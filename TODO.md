@@ -129,17 +129,17 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - inspect a published record: it contains only the relay URL
   - measure lookup time, cold and warm
   - `no_publish` works
-- [ ] V5 **iroh-blobs soak test:**
+- [x] V5 **iroh-blobs soak test** — ✅ PASS at 4 GB, [docs/validation/V5.md](docs/validation/V5.md): fallback between dying providers, 10× resume, **2× SIGKILL recovered byte-exact**, 128 parts from 3 providers. — done 2026-09-24. Original plan:
   - a 4 GB raw blob interrupted and resumed at least 10 times, with fallback between 3 providers
   - a 4 GB hash sequence of 32 MiB parts fetched from 3 providers with `SplitStrategy::Split` + `Shuffled`
   - verify progress events, final hashes, and memory and disk use
   - repeat with the machine killed mid-write (durability)
   - (SPEC §17.2 item 3)
 - [ ] V6 **Hole punching:** measure the direct-connection success rate through the friend relay across at least 5 real network pairs (home–home, home–mobile, mobile–mobile, corporate), and record what works with no relay.
-- [ ] V7 **In-place storage:** can iroh-blobs import and serve files from the BitBook folder without copying them? Measure the disk use.
+- [x] V7 **In-place storage** — ✅ PASS, [docs/validation/V7.md](docs/validation/V7.md): `TryReference` keeps only a 0.39% outboard, move-export has no copy, tampering is detected. Parts still need a copy during the seeding window. — done 2026-09-24
 - [ ] V8 **Gossip scale:** 150 simulated peers on one topic, measuring announce latency and resource use.
 - [x] V9 **Keys** — ✅ PASS, [docs/validation/V9.md](docs/validation/V9.md). The sidecar holds only the endpoint key, and signing stays in C# (SPEC §17.2 item 5). — done 2026-09-24
-- [ ] V10 **Libraries:** confirm the C# libraries cover everything:
+- [x] V10 **Libraries** — ✅ PASS, [docs/validation/V10.md](docs/validation/V10.md): NSec + Geralt + Blake3 cover everything (verified by a spike and official BLAKE3 vectors). bech32m, BIP39 and JCS are implemented in-house with official vectors. Key wrapping uses **HPKE (RFC 9180)**. — done 2026-09-24. Original plan:
   - NSec: Ed25519, X25519, Argon2id, XChaCha20-Poly1305
   - a BLAKE3 package
   - sealed box (`crypto_box_seal` isn't in NSec, so choose a libsodium binding or build it from X25519 + XChaCha)
@@ -150,7 +150,8 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 ### Decisions and spec freeze
 - [ ] V12 **Plugin sandboxing:** can a plugin process be restricted at OS level (Linux bubblewrap or Flatpak, Windows AppContainer, macOS App Sandbox) so it can't read the BitBook folder or open its own network connections? Report what's feasible per OS, and the effort (analysis §9.1).
-- [ ] D1 **iroh-blobs or our own transfer**, based on V5 and V7. Record it in the Decisions log and as ADR-0009.
+- [x] D1 **Keep iroh-blobs 0.103** (ADR-0009). The V5 soak suite (`./build.sh soak`) is the regression gate for every upgrade. — done 2026-09-24
+- [ ] D5 **Approve the crypto dependencies** *(owner)*: NSec.Cryptography 26.4.0 (MIT), Geralt 4.4.0 (MIT) and Blake3 3.0.2 (BSD-2-Clause), needed from Stage 1 (V10).
 - [x] D2 Plugin SDK license: **GPL-3.0-or-later**, so every plugin must be GPL. The manifest has a required `license` field (analysis §9.1). — done 2026-09-24
 - [ ] V13 **Media engine** (DESIGN.md §7.5):
   - build a minimal Avalonia 12 video and audio player with **libmpv** (render API into our surface) and with **LibVLC** (frame callbacks)
@@ -440,6 +441,8 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | **Git:** GitFlow (`main`, `develop`, `feature/*`, `release/*`, `hotfix/*`), **local only** until the owner creates the public repository. | AGENTS.md → Git workflow |
 | 2026-09-24 | **Plugin license:** SDK, abstractions and `plugin.proto` are GPL-3.0-or-later, so plugins must be GPL. | analysis §9.1 |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
+| 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
+| 2026-09-24 | **Test-only dependency** `futures-lite =2.6.1`, approved by the owner (already an iroh dependency). | native/bitbook-net/Cargo.toml |
 | 2026-09-24 | **DOX children:** a subfolder gets its own `AGENTS.md` only when it's a durable boundary with its own rules. | AGENTS.md → Child DOX Index |
 | 2026-09-24 | **GUI design:** Material 3 with BitBook design tokens (tokens only in views), seed `#00696B` (proposed and changeable), Material.Avalonia, adaptive size classes, calm UX (chronological, no autoplay). | DESIGN.md, ADR-0011 |
 | 2026-09-24 | **Media:** in-app audio and video with our own Material controls over the video. The engine (libmpv or LibVLC) is decided by V13. | DESIGN.md §7, ADR-0012 |
@@ -459,5 +462,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | P10: `DESIGN.md` draft 0.1 (Material 3, tokens, seed `#00696B`, adaptive layout, components, in-app media, screens, accessibility). ADR-0011 and ADR-0012 added. TODO gains V13 (media engine spike), V14 (theme spike), D4, 4.3f–g and 4.6a–b. Owner install for V13: `libmpv2`, and `libvlc5` + `vlc-plugin-base`. |
 | 2026-09-24 | Stage 0 started. S0.1–S0.4 done: research notes (p2panda, Bailiwick, SSB) and THREAT_MODEL.md draft 0.1. Bailiwick confirms iroh-docs sync problems, which validates our own protocol. The threat model found 2 spec issues (pairing-code digits, no friend confirmation code) and 4 requirements for S0.8. |
 | 2026-09-24 | S0.6 prototype (no-n0 endpoint, friends-only access at 3 levels) and V1 ✅, V9 ✅. Found: iroh 1.2's `after_handshake` hook is the right enforcement point; `Builder::empty()` needs `presets::Minimal` to bind; **the DHT's default bootstrap uses 4 public third-party servers** (for V4/V2). S0.6's relay part waits on S0.5. |
+| 2026-09-24 | V5 ✅ (4 GB: fallback, 10× resume, 2× SIGKILL recovered byte-exact, 128 parallel parts), V7 ✅ (in-place storage, tamper detection), V10 ✅ (NSec + Geralt + Blake3, official vectors), **D1 decided** (ADR-0009). `./build.sh soak` added. D5 (crypto dependency approval) opened. |
 
 

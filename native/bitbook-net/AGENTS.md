@@ -20,6 +20,9 @@ Everything under `native/bitbook-net/`. The Iroh configuration rules themselves 
   - `endpoint.rs`: builds the endpoint from `presets::Minimal`, with no n0 services
   - `access.rs`: the `after_handshake` friends-only hook and the `Allowlist`
   - `blob_access.rs`: blob connect and per-hash interception, and the `BlobAcl`
+- **Lifecycle:** shut the node down with `Router::shutdown()` only. It already shuts down the blob store (through `BlobsProtocol::shutdown`), and a second `store.shutdown()` fails with "Sender closed" (V5).
+- **Storage:** import own media with `ImportMode::TryReference`, and place verified downloads with `ExportMode::TryReference`, so the folder holds the only copy (V7).
+- **Soak suite** (`tests/soak.rs`, ignored by default): `./build.sh soak`. **It must pass on every iroh or iroh-blobs upgrade** (ADR-0009).
 - **Every negative access test has a control** (grant the permission, then the same action must succeed). See `tests/access_control.rs`.
 
 ## Work Guidance

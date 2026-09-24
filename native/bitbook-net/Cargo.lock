@@ -247,6 +247,7 @@ dependencies = [
 name = "bitbook-net"
 version = "0.1.0"
 dependencies = [
+ "futures-lite",
  "iroh",
  "iroh-blobs",
  "iroh-gossip",
