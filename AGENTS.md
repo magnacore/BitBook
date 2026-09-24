@@ -18,6 +18,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 | [SPEC.md](SPEC.md) | **What.** Normative node-to-node formats and protocol (`format: 1`, `bitbook/1`). The spec wins over the code. |
 | [TODO.md](TODO.md) | **When.** The step-by-step plan, the current focus, the decisions log and the progress log. |
 | [DESIGN.md](DESIGN.md) | **How it looks and behaves.** GUI design: Material 3, design tokens, adaptive layout, components, media, screens, accessibility. |
+| [THREAT_MODEL.md](THREAT_MODEL.md) | **What we defend against.** Assets, adversaries, protections, residual risks. Update it when the protocol or architecture changes. |
 
 ## Architecture in brief
 
@@ -51,12 +52,12 @@ Plugins (C#,      ─┘   sync engine, index, identity,
 ## Repository layout
 
 ```
-AGENTS.md, CLAUDE.md, README.md, SPEC.md, DESIGN.md, TODO.md, feasability_analysis.md, LICENSE
+AGENTS.md, CLAUDE.md, README.md, SPEC.md, DESIGN.md, THREAT_MODEL.md, TODO.md, feasability_analysis.md, LICENSE
 BitBook.slnx, global.json, Directory.Build.props, Directory.Packages.props, nuget.config, .editorconfig, build.sh
 src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .Cli (bitbook),
             .App (shared UI), .Desktop (desktop head), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host
 native/     bitbook-net (Rust sidecar)
-docs/       adr/  (later: research/, validation/, test-vectors/)
+docs/       adr/, research/  (later: validation/, test-vectors/)
 tests/      BitBook.Core.Tests, BitBook.Architecture.Tests  (later: .Sync.Tests, .Integration.Tests, soak/)
 .claude/    skills/ (project skills, see User Preferences)
 planned:    plugins/ (sample plugins), deploy/ (relay and node recipes)
@@ -257,7 +258,7 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 | Path | Owner | Contents |
 |---|---|---|
 | `AGENTS.md`, `CLAUDE.md` | root | This contract. `CLAUDE.md` imports it for Claude Code. |
-| `feasability_analysis.md`, `SPEC.md`, `DESIGN.md`, `TODO.md`, `README.md` | root | Analysis, normative protocol spec, GUI design, plan, public front page |
+| `feasability_analysis.md`, `SPEC.md`, `DESIGN.md`, `THREAT_MODEL.md`, `TODO.md`, `README.md` | root | Analysis, normative protocol spec, GUI design, threat model, plan, public front page |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
 | `BitBook.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `.editorconfig`, `build.sh` | root | Build configuration and the local build (see Commands) |
 | `.claude/skills/` | root | Project skills. Currently `bitbook-build` (toolchains and gotchas). |
