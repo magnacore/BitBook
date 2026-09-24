@@ -16,6 +16,11 @@ Everything under `native/bitbook-net/`. The Iroh configuration rules themselves 
 - **Toolchain:** Rust 1.97.1 from `/opt/anaconda3/envs/rustvenv/bin`. There's no `rustup`, so the minimum version is `rust-version = "1.97"` in `Cargo.toml`. Don't add `rust-toolchain.toml`.
 - **Targets:** only `x86_64-unknown-linux-gnu` is installed locally. Other targets are built in CI, or after the owner installs them (TODO table).
 - The protocol constants (`BITBOOK_ALPN`, `FORMAT_VERSION`) must match `BitBook.Core.ProtocolConstants`.
+- **Modules:**
+  - `endpoint.rs`: builds the endpoint from `presets::Minimal`, with no n0 services
+  - `access.rs`: the `after_handshake` friends-only hook and the `Allowlist`
+  - `blob_access.rs`: blob connect and per-hash interception, and the `BlobAcl`
+- **Every negative access test has a control** (grant the permission, then the same action must succeed). See `tests/access_control.rs`.
 
 ## Work Guidance
 
