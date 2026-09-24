@@ -20,6 +20,7 @@ Always set `DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1`. BitBook allows no te
 ./build.sh            # everything CI runs
 ./build.sh dotnet     # locked restore, build, format check, tests
 ./build.sh rust       # fmt --check, clippy -D warnings, tests, build (--locked)
+./build.sh soak       # heavy iroh-blobs soak suite (V5); BITBOOK_SOAK_MB=256 for a quick run
 ```
 
 ## Gotchas already solved (don't rediscover them)
@@ -30,6 +31,11 @@ Always set `DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1`. BitBook allows no te
 4. **Clippy `doc_markdown` flags "BitBook"**: it's the product name. It's allowed in `native/bitbook-net/clippy.toml` (`doc-valid-idents = ["BitBook", ".."]`). Put real code names in backticks.
 5. **No `rustup`**: `rust-toolchain.toml` has no effect. The minimum version is `rust-version` in `Cargo.toml`. Only the `x86_64-unknown-linux-gnu` target is installed.
 6. **`using BitBook.Core;` inside `namespace BitBook.Core.Tests` is IDE0005**: parent namespaces are already in scope.
+8. **iroh-blobs `Router::shutdown()` already shuts down the store**: calling `store.shutdown()` afterwards fails with "Oneshot recv error / Sender closed". Shut down through the router only.
+9. **Clippy pedantic in tests:** avoid `u64 as usize` and `as f64` (use `usize` constants and `u32::try_from`), don't `collect()` from `format!`, and keep functions at 100 lines or fewer (extract helpers).
+10. **iroh endpoint:** `Builder::empty()` can't bind without a crypto provider, so use `Endpoint::builder(presets::Minimal)`. Friends-only enforcement belongs in `EndpointHooks::after_handshake` (it sees the endpoint ID and ALPN).
+11. **NSec 26** has no `RandomGenerator`, so use `System.Security.Cryptography.RandomNumberGenerator`. Geralt's `IncrementalXChaCha20Poly1305(header, key, encryption)` means `true` = encrypt.
+12. **Big test files** go under `env!("CARGO_TARGET_TMPDIR")` (inside the repo, ignored), never `/tmp` (a RAM-backed tmpfs here).
 7. **Lock files**: restore is `--locked-mode` in `build.sh`. After changing packages, run a normal `dotnet restore` once to update `packages.lock.json`, then commit the lock files.
 
 ## Proving a rule works

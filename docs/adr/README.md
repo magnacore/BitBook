@@ -12,7 +12,7 @@ Each ADR records one significant decision: its context, the alternatives and the
 | [0006](0006-device-signing-keys.md) | Device keys sign content; the identity key signs only the device list | Accepted |
 | [0007](0007-avalonia-not-maui.md) | Avalonia, not MAUI, with a mobile-ready UI structure | Accepted |
 | [0008](0008-out-of-process-gpl-plugins.md) | Out-of-process C# plugins, licensed GPL | Accepted |
-| 0009 | *Reserved:* iroh-blobs or our own transfer (TODO D1) | Planned |
+| [0009](0009-keep-iroh-blobs.md) | Keep iroh-blobs 0.103 for blob transfer (the V5 soak suite is the regression gate) | Accepted |
 | 0010 | *Reserved:* plugin API design (TODO D3) | Planned |
 | [0011](0011-material-3-design-system.md) | Material 3 design language with BitBook design tokens | Accepted |
 | [0012](0012-in-app-media-playback.md) | In-app audio and video playback (engine: libmpv or LibVLC) | Proposed (engine pending V13) |
