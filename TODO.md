@@ -65,10 +65,15 @@ Agents don't install software (AGENTS.md, Working agreements). Tick each item wh
   - Verified: the build has 0 warnings, 10 of 10 tests pass, and `dotnet format --verify-no-changes` is clean. Deliberate `var`, naming and missing-header violations each failed the build or tests, and the probes were removed. `bitbook --version` and `bitbookd` run.
   - `BitBook.Sync.Tests` and `BitBook.Integration.Tests` are created when their first tests exist (Stages 1–2). Empty test projects add nothing.
 - [x] P6a The owner installed Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv`. — done 2026-09-24
-- [ ] P6 Rust workspace `native/bitbook-net`:
-  - `rust-version = "1.97"` in `Cargo.toml` (there's no `rustup`, so there's no `rust-toolchain.toml` and nothing is ever downloaded automatically)
-  - `Cargo.toml` with **exact pins**: `iroh = "=1.2.0"`, `iroh-blobs = "=0.103.0"`, `iroh-gossip = "=0.101.0"`, `iroh-mainline-address-lookup = "=0.5.0"`, `iroh-mdns-address-lookup = "=0.5.0"` (all four add-on crates require iroh ^1, checked 2026-09-24), `tonic`, `tokio`
-  - `clippy` and `rustfmt` configuration
+- [x] P6 Rust workspace `native/bitbook-net`. — done 2026-09-24
+  - `Cargo.toml`: edition 2024, `rust-version = "1.97"` (no `rustup`, no `rust-toolchain.toml`), GPL-3.0-or-later
+  - **exact pins**, resolved in `Cargo.lock` exactly as pinned: `iroh =1.2.0`, `iroh-blobs =0.103.0`, `iroh-gossip =0.101.0`, `iroh-mainline-address-lookup =0.5.0`, `iroh-mdns-address-lookup =0.5.0`, plus `tokio` 1.53
+  - `tonic`/`prost` are deferred to the sidecar API (2.1–2.2), because they aren't needed until there's a `.proto`
+  - lints: `unsafe_code = forbid`, `missing_docs`, clippy `all` + `pedantic`. `clippy.toml` lists "BitBook" as a valid doc word, and `rustfmt.toml` sets style edition 2024.
+  - `lib.rs` with protocol constants and `main.rs`, which prints the version
+  - **Verified:**
+    - `cargo build` (1m19s cold), 4 of 4 tests pass, `cargo clippy --all-targets -D warnings` is clean, `cargo fmt --check` is clean, and the binary runs
+    - a compile-time test confirms that iroh 1.2.0 has `iroh::endpoint::Builder::empty()` (SPEC §10.1)
 - [ ] P7 CI pipeline. Write it together with a **local `build` script** that runs the same checks on this machine. The CI part only runs once the remote exists (P3).
   - .NET build and test on Windows, macOS and Linux
   - Rust build for linux-x64, linux-arm64, macos-x64, macos-arm64 and win-x64 (`cross` or `cargo-zigbuild`)
