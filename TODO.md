@@ -42,7 +42,7 @@ Agents don't install software (AGENTS.md, Working agreements). Tick each item wh
   - [x] the initial commit on `main` (the docs only)
   - [x] `develop` created from `main`. From now on, all work is on `feature/<todo-id>-<slug>` branches from `develop`.
 - [!] P3 Hosting and CI. **Waiting on the owner** to create the public repository. Until then, development is local only (AGENTS.md → Git workflow). Once it exists: add the remote, push `main` and `develop`, and enable CI (P7).
-- [ ] P4 `README.md`: what BitBook is, status ("pre-release, in development"), and links to the analysis, spec and plan.
+- [x] P4 `README.md`: what BitBook is, status ("pre-release, in development"), and links to the analysis, spec, plan and agent rules. — done 2026-09-24
 - [ ] P5 .NET solution skeleton:
   - `BitBook.slnx`
   - `Directory.Build.props`: `net10.0`, nullable enabled, warnings as errors, latest language version, deterministic builds, `GenerateDocumentationFile` (XML docs), `EnforceCodeStyleInBuild`

@@ -50,7 +50,7 @@ Plugins (C#,      ─┘   sync engine, index, identity,
 ## Repository layout (target)
 
 ```
-AGENTS.md, CLAUDE.md, SPEC.md, TODO.md, feasability_analysis.md, LICENSE
+AGENTS.md, CLAUDE.md, README.md, SPEC.md, TODO.md, feasability_analysis.md, LICENSE
 src/        BitBook.Core, BitBook.Sync, BitBook.Net, BitBook.Index,
             BitBook.Daemon, BitBook.Contracts, BitBook.Cli,
             BitBook.App (shared UI), BitBook.Desktop (desktop head),
@@ -256,6 +256,7 @@ Scanned 2026-09-24. The repository currently has only root-level files, so this 
 | `AGENTS.md` | root | This contract |
 | `CLAUDE.md` | root | Imports `AGENTS.md` (for Claude Code) |
 | `feasability_analysis.md`, `SPEC.md`, `TODO.md` | root | Design, normative spec, plan (see Documents) |
+| `README.md` | root | Public front page |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
 
 **When a subfolder gets its own AGENTS.md** (DOX "Child Doc Shape"): only when the folder is a **durable boundary** with its own purpose, rules, workflow or quality standards. Folders that just hold files under the parent's rules don't get one, because duplicating rules is against DOX style. Every child `AGENTS.md` uses the DOX section order (Purpose, Ownership, Local Contracts, Work Guidance, Verification, Child DOX Index) and is listed here.

@@ -1,0 +1,38 @@
+# BitBook
+
+**A private, friend-to-friend social network where your data lives in one folder you own.**
+
+BitBook is free and open-source software (GPL-3.0-or-later). You meet friends **face to face**, scan each other's QR codes, and from then on your posts, photos, videos and chats sync **directly between your devices and theirs**, peer to peer. There's **no central server**, **no ads**, **no tracking** and **no telemetry**.
+
+> **Status: pre-release, in development.** There's nothing to install yet. The design is complete, and the protocol spec is a draft. See the [plan](TODO.md) for progress.
+
+## How it works
+
+- **Your folder is your account.** Everything you post is plain Markdown plus media in a single folder, like [Logseq](https://logseq.com/). Back it up, move it to another computer, read it with any text editor.
+- **Friends only.** Only people you've approved can even connect to you. Everything is encrypted in transit and signed by its author.
+- **Peer to peer, no servers.** Networking uses [Iroh](https://github.com/n0-computer/iroh) (QUIC and hole punching). Friends help deliver each other's posts, and a friend-run relay helps through home routers.
+- **Big files work.** Photos and videos transfer verified and resumable, and large files download from several friends at once.
+- **Many devices.** Use the same identity on several computers at the same time. Pair a new device by scanning a QR code.
+- **Retention you control.** Old content is removed after 6 months by default, which you can change to suit your disk.
+- **Extensible.** Add features with C# plugins that run in their own process, with the permissions you grant.
+
+## Platforms (v1.0)
+
+Windows, macOS and Linux desktop (x64 and arm64), plus headless always-on nodes (for example a Raspberry Pi). The UI is built with [Avalonia](https://avaloniaui.net/), so an Android app can follow later.
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [feasability_analysis.md](feasability_analysis.md) | Why BitBook is built this way: decisions, alternatives, risks |
+| [SPEC.md](SPEC.md) | The protocol and file formats (normative, draft) |
+| [TODO.md](TODO.md) | The step-by-step plan and progress |
+| [AGENTS.md](AGENTS.md) | Rules for contributors and coding agents |
+
+## Building
+
+The project is being scaffolded. Build instructions will appear here once the solution builds (TODO P5–P8).
+
+## License
+
+BitBook is licensed under the [GNU General Public License v3.0 or later](LICENSE). Plugins built on the BitBook plugin SDK must also be GPL-licensed.
