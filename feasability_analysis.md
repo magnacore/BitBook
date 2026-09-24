@@ -914,7 +914,18 @@ BitBook is released **once, as a complete v1.0**. Development is staged so the r
 - the relay and node recipes have been tested by non-developers
 - friend circles in pre-release testing sync reliably over the internet
 
-**Effort (rough):** building the full v1.0, including plugins, is roughly **13–20 months for one experienced .NET developer** who is comfortable with some Rust, or roughly **7–10 months for a team of 2–3**. The Stage 0 results will tighten this estimate.
+**Effort (re-estimated after Stage 0, TODO S0.11):** roughly **14–22 months for one experienced .NET developer** comfortable with some Rust, or roughly **8–11 months for a team of 2–3**.
+
+| Change | Effect |
+|---|---|
+| iroh-blobs validated at 4 GB, including crash recovery (V5, ADR-0009): no in-house transfer layer | about −1 month of contingency removed |
+| Sidecar endpoint and friends-only access control already prototyped and tested (S0.6, V1) | small head start on Stage 2 |
+| Custom Material 3 theme instead of Material.Avalonia (V14, ADR-0013) | about +3–4 weeks |
+| Plugin OS sandboxing on Linux and Windows (V12) | about +3–5 weeks |
+| Device KEM keys and HPKE storage-node encryption (SPEC §12) | contained in Stage 5 (no change) |
+| Mandatory anti-entropy (V8) | small, inside Stage 2 |
+
+**Net:** about +1–2 months over the earlier 13–20 months. Remaining uncertainty is mostly in V6 (real-network hole punching) and V13 (the media engine), which need the owner's infrastructure and installs.
 
 ---
 
