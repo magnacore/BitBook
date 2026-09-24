@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 0**, foundation and validation. Research (S0.1–S0.4) and the sidecar prototype (S0.5–S0.6) come first, then experiments V1–V12. Stage P is done, except P3 and P7b, which wait on the public repository and don't block Stage 0.
+**Current focus:** Stage 0 is done **except the items that need the owner**: S0.5 (relay VPS and domain), V2 (`tcpdump`), V3 (Raspberry Pi and other OSes), V6 (real networks), V13 (media libraries), and the decisions D3 (macOS plugins), D5, D6 and D7 (dependency approvals). **S0.9 (test vectors) and S0.10 (spec freeze) follow D5 and V2.** Stage 1 can start once D5 is approved.
 
 ---
 
@@ -180,7 +180,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - 11: self-feed merge rules and compaction acknowledgement
 - [ ] S0.9 Produce **test vectors** in `docs/test-vectors/`: a known seed, then the expected keys, bech32m strings, signed record bytes, signed JSON, batch, head, feed ID and topic ID.
 - [ ] S0.10 **Freeze SPEC.md** as version 1.0 (`format: 1`, `bitbook/1`). From then on, changes need a version bump (SPEC §17.1).
-- [ ] S0.11 Re-estimate effort for Stages 1–6 using what was learned. Update the analysis §14.
+- [x] S0.11 Effort re-estimated: **14–22 months solo, or 8–11 months for a team of 2–3** (about +1–2 months: theme and sandboxing added, transfer contingency removed). Analysis §14. — done 2026-09-24
 
 **Exit criterion:** V1–V10 all pass or are resolved, D1 is decided, SPEC 1.0 is frozen with test vectors, and the threat model draft exists.
 
@@ -473,5 +473,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | V11 ✅ (machine binding refined with a per-profile installation ID), V12 (Linux sandbox proven with bwrap: folder and network blocked; Windows feasible; macOS uncertain). |
 | 2026-09-24 | V14: colours from `#00696B` pass WCAG AA (26/26), derived high contrast passes AAA. **Material.Avalonia is Material 2**, so there'll be a custom Material 3 theme (ADR-0013, +3–4 weeks in Stage 4). docs/design/color-tokens.md committed. D7 (UI dependency approval) opened. |
 | 2026-09-24 | S0.7 and S0.8 done: **SPEC draft 0.4** (§12 final encryption, KEM keys, friend code, anti-entropy, DHT bootstrap through friends, local API access, tie-breaks, compaction). THREAT_MODEL draft 0.2. Spec freeze blocked only by V2 (capture) and S0.9 (test vectors, which needs D5). |
+| 2026-09-24 | S0.11: effort re-estimated at 14–22 months solo, or 8–11 months for a team of 2–3. **Stage 0 status:** everything that can be done on this machine is done. The rest waits on the owner (infrastructure, installs, dependency approvals). |
 
 

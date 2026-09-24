@@ -8,7 +8,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 - v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
 - The UI is structured so a later Android phone and tablet app can reuse it.
 
-**Status:** Stage P (project setup) is done: the skeleton builds and tests green locally. Next is Stage 0 (validation and spec freeze). The spec is at draft 0.3. Work follows [TODO.md](TODO.md).
+**Status:** Stage P is done. Stage 0 is done except the owner-dependent items (see TODO current focus). The spec is at **draft 0.4** (not frozen yet). Work follows [TODO.md](TODO.md).
 
 ## Documents: read before changing anything
 
