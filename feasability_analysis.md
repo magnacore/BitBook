@@ -210,14 +210,14 @@ Checked against the docs, the API reference (docs.rs) and the source code. It mu
 **4. No n0 services:** `RelayMode` is one of `Disabled`, `Default` (n0), `Staging` (n0) or `Custom(RelayMap)`. The default builder uses "N0 DNS and N0 relays". **`Builder::empty()`** "creates an empty builder with no address lookup services, and `RelayMode::Disabled`".
 
 ```rust
-Builder::empty()                                   // no n0 DNS, no relays
+Endpoint::builder(presets::Minimal)                // Builder::empty() + TLS provider: no n0 DNS, no relays (V1)
     .relay_mode(RelayMode::Custom(friend_relays))  // only relays run by the friend circle
     .address_lookup(dht_lookup)                    // Mainline DHT, relay_only filter (default)
     .address_lookup(mdns_lookup)                   // local network
     // + incoming_filter and blob ConnectMode/RequestMode::Intercept for friends-only access
 ```
 
-*(Illustrative. Exact names come from the 1.2.0 API.)*
+*(Illustrative. **Corrected by V1:** start from `Endpoint::builder(presets::Minimal)` (`Builder::empty()` plus the mandatory TLS crypto provider), and enforce friends-only access with the `EndpointHooks::after_handshake` hook. See `native/bitbook-net/src/endpoint.rs` and `access.rs`.)*
 
 **Consequence:** relays coordinate hole punching, so without one, two friends behind home routers can probably connect only on the same LAN. **Every friend circle needs one relay** (§7.5).
 
@@ -427,7 +427,7 @@ Face to face solves **introductions**. Afterwards, friends must **find each othe
 
 | Iroh default | In BitBook |
 |---|---|
-| DNS address lookup (n0 servers) | **Off** (`Builder::empty()`) |
+| DNS address lookup (n0 servers) | **Off** (`presets::Minimal`, i.e. `Builder::empty()` plus the TLS provider) |
 | Relays (n0) | **Replaced** by friend-run relays (`RelayMode::Custom`) |
 | DHT lookup | **On**, relay URL only. The user can choose `no_publish` or off. |
 | mDNS | **On** |
@@ -634,7 +634,7 @@ Keeping the core logic in plain .NET libraries, with Iroh behind `INetworkTransp
  │  bitbook-net  (Rust sidecar, iroh 1.2.0)                 │
  │  endpoint · iroh-blobs · iroh-gossip                     │
  │  DHT + mDNS lookup · allowlist · per-feed ACLs           │
- │  Builder::empty(): no n0 DNS · RelayMode::Custom         │
+ │  presets::Minimal: no n0 DNS · RelayMode::Custom         │
  └───────────────────────────┬──────────────────────────────┘
                              │ QUIC + TLS 1.3 (direct / hole-punched / friend relay)
                              ▼
@@ -871,7 +871,7 @@ BitBook is released **once, as a complete v1.0**. Development is staged so the r
 
 **Stage 0: Foundation and validation**
 - Complete **[SPEC.md](SPEC.md)** (draft 0.3 exists): resolve its open items (SPEC §17.2), produce test vectors, and freeze it at `format: 1`. Draft `THREAT_MODEL.md`.
-- Prototype `bitbook-net` on iroh 1.2.0 from `Builder::empty()`, with `RelayMode::Custom` pointing at one self-hosted `iroh-relay`, plus DHT (relay-only) and mDNS.
+- Prototype `bitbook-net` on iroh 1.2.0 from `presets::Minimal` (V1: `Builder::empty()` alone can't bind), with `RelayMode::Custom` pointing at one self-hosted `iroh-relay`, plus DHT (relay-only) and mDNS.
 - **Confirm in running code:**
   1. non-friends and `endpoint_id = None` are rejected at all three levels, and per-feed access lists work through the `connection_id` map
   2. a network capture shows **no traffic to n0 hosts**
@@ -989,6 +989,7 @@ Yes. It's split into 32 MB parts, downloaded in parallel from several friends, r
 | 3.2 | SQLite, hops and large files explained; parallel download verified in source; iroh 1.2.0 pinned |
 | **Final** | **No MVP: full v1.0 scope, staged build plan, all features decided. Syncthing dropped.** |
 | Final, update 1 | Corrected iroh-blobs and iroh-gossip release dates (15 June 2026). Added iroh-blobs stability evidence and a release gate. Added p2panda, Meli and Bailiwick (§12.1). |
+| Final, update 9 | SPEC draft 0.4 (S0.7/S0.8): HPKE storage-node encryption with device KEM keys, friend confirmation code, mandatory anti-entropy, DHT bootstrap through friends, local API access control. `presets::Minimal` corrections. |
 | Final, update 8 | Stage 0 results: V1, V4, V5, V7–V12 and V14 done (see docs/validation). D1: keep iroh-blobs (ADR-0009). V14: custom Material 3 theme (ADR-0013). |
 | Final, update 7 | Added DESIGN.md (Material 3 GUI design), ADR-0011 and ADR-0012 (media engine pending V13), and the design-system and media rows in the technology stack. |
 | Final, update 6 | Plugin license decided: GPL-3.0-or-later for the SDK and API, so plugins must be GPL (§9.1). |

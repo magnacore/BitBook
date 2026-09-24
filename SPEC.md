@@ -1,6 +1,16 @@
 # BitBook Specification
 
-**Version:** draft 0.3 (targets `format: 1` and protocol `bitbook/1`).
+**Version:** draft 0.4 (targets `format: 1` and protocol `bitbook/1`).
+- Draft 0.4 folds in the Stage 0 results (docs/validation V1–V14):
+  - final storage-node encryption (§12)
+  - device KEM keys (§3.3)
+  - fixed pairing code and a new friend confirmation code (§3.5, §9.3)
+  - `presets::Minimal` and the `after_handshake` hook (§10.1)
+  - mandatory anti-entropy (§9.4)
+  - DHT bootstrap through friends (§10.1)
+  - machine binding with an installation ID (§3.4)
+  - local API access control (§11.5)
+  - deterministic tie-breaks (§7.1) and self-feed compaction (§7.5)
 - Draft 0.2 added multi-device pairing, the self feed, recovery and duplicate-device detection.
 - Draft 0.3 fixes the friend-acceptance path for invitees (§9.3), binds connections to the device lists in messages, and adds the plugin scope note.
 **Status:** DRAFT. It's frozen at the end of Stage 0 (see [TODO.md](TODO.md)). Until then, anything here may change.
@@ -15,7 +25,7 @@ This document defines what two BitBook nodes must agree on to interoperate: keys
 
 The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are used as in RFC 2119.
 
-Items marked **[OPEN]** must be resolved before the spec is frozen. They're listed together in §17.
+Open items, with their resolution status, are listed in §17.2. The spec is frozen once they're all resolved.
 
 ---
 
@@ -69,6 +79,7 @@ Implementations MUST use NSec/libsodium (C#) or the Rust crates used by iroh. Ha
 | Identity public key | bech32m (BIP-350), HRP `bb` | `bb1q…` |
 | Device signing public key | bech32m, HRP `bbs` | `bbs1q…` |
 | Device endpoint public key | bech32m, HRP `bbe`. Converted to Iroh `EndpointId` bytes internally. | `bbe1q…` |
+| Device KEM public key (X25519, §3.3) | bech32m, HRP `bbk` | `bbk1q…` |
 | Hash | `blake3:` + 64 lowercase hex characters | `blake3:9f86d0…` |
 | Signature | `ed25519:` + base64url without padding | `ed25519:MEUC…` |
 | Binary values (salts, nonces, tokens, ciphertext) | base64url without padding | |
@@ -91,6 +102,8 @@ signing_input = UTF-8(tag) || 0x00 || payload
 | `bitbook/v1/presence` | presence documents (§10.3) |
 | `bitbook/v1/batch` | batches (§8.1) |
 | `bitbook/v1/head` | heads (§8.2) |
+| `bitbook/v1/self` | self-feed events and `state.json` (§7.5) |
+| `bitbook/v1/epoch-keys` | epoch-key documents (§12.2) |
 
 `derive_key` contexts:
 
@@ -99,6 +112,13 @@ signing_input = UTF-8(tag) || 0x00 || payload
 | `bitbook/v1/feed-id` | feed IDs (§7.1) |
 | `bitbook/v1/gossip-topic` | gossip topic IDs (§9.4) |
 | `bitbook/v1/device-key-wrap` | encrypting device keys (§3.4) |
+| `bitbook/v1/machine-binding` | the machine binding (§3.4) |
+| `bitbook/v1/pair-code` | the pairing confirmation code (§3.5) |
+| `bitbook/v1/friend-code` | the friend confirmation code (§9.3) |
+| `bitbook/v1/blob-key` | per-blob keys for storage-node encryption (§12.3) |
+| `bitbook/v1/mirror-index` | the mirror index key (§12.4) |
+
+**6-digit codes** (§3.5, §9.3) are computed as `uint32_be(first 4 bytes of the derive_key output) mod 1 000 000`, shown zero-padded to 6 digits (about 19.9 bits).
 
 ### 2.4 Signed JSON
 
@@ -150,6 +170,7 @@ This is a state document at `feeds/main/devices.json`, signed by the **identity 
       "name": "Laptop",
       "endpoint": "bbe1q…",
       "signing": "bbs1q…",
+      "kem": "bbk1q…",
       "role": "full",
       "added": "2026-09-24T14:00:00Z"
     },
@@ -157,6 +178,7 @@ This is a state document at `feeds/main/devices.json`, signed by the **identity 
       "name": "Pi node",
       "endpoint": "bbe1q…",
       "signing": "bbs1q…",
+      "kem": "bbk1q…",
       "role": "node",
       "added": "2026-10-01T09:00:00Z"
     },
@@ -164,6 +186,7 @@ This is a state document at `feeds/main/devices.json`, signed by the **identity 
       "name": "Old phone",
       "endpoint": "bbe1q…",
       "signing": "bbs1q…",
+      "kem": "bbk1q…",
       "role": "full",
       "added": "2026-01-01T00:00:00Z",
       "revoked": { "at": "2026-09-01T00:00:00Z", "last_seq": { "<feed-id>": 88 } }
@@ -186,11 +209,12 @@ This is a state document at `feeds/main/devices.json`, signed by the **identity 
 
 ### 3.3 Device keys
 
-Each device has two Ed25519 key pairs:
-- **Endpoint key:** Iroh transport identity (TLS 1.3 raw public key).
-- **Signing key:** signs records, batches, heads, `audience.json` and presence.
+Each device has three key pairs:
+- **Endpoint key** (Ed25519): the Iroh transport identity (TLS 1.3 raw public key).
+- **Signing key** (Ed25519): signs records, batches, heads, `audience.json`, presence, self-feed events and epoch-key documents.
+- **KEM key** (X25519): receives epoch keys through HPKE (§12.2). A separate per-device key means the identity key can stay offline, and every device of a member can decrypt.
 
-They're separate so transport keys and content-signing keys are never reused across protocols.
+They're separate so no key is ever reused across protocols. The sidecar only ever holds the endpoint key (V9).
 
 ### 3.4 Key files
 
@@ -210,13 +234,24 @@ They're separate so transport keys and content-signing keys are never reused acr
 
 `identity/device-key.enc` holds this device's endpoint and signing seeds:
 - Same structure, with `"type": "device-key"`.
-- The plaintext is `endpoint_seed (32) || signing_seed (32)`.
+- The plaintext is `endpoint_seed (32) || signing_seed (32) || kem_secret (32)`.
 - The wrapping key is **either** Argon2id(passphrase) **or**, when the identity key is present, `derive_key("bitbook/v1/device-key-wrap", identity_seed)`. `kdf.alg` is `"argon2id"` or `"identity"`.
 - The associated data is `bitbook/v1/device-key`.
 
 **Unattended headless nodes** MAY store `device-key.enc` with `"kdf": {"alg": "none"}`, relying on file permissions (0600) or an OS keyring (`bitbook.toml` → `[unlock] mode`). They MUST NOT store the identity key.
 
-`device-key.enc` also carries an unencrypted **machine binding**: `"machine": "blake3:<hash of the OS machine ID>"`. The OS machine ID is `/etc/machine-id` on Linux, `IOPlatformUUID` on macOS, and `MachineGuid` on Windows (§3.7).
+`device-key.enc` also carries an unencrypted **machine binding** (V11):
+
+```
+machine = "blake3:" + hex(BLAKE3.derive_key("bitbook/v1/machine-binding", os_machine_id || installation_id))
+```
+
+- **`os_machine_id`** (UTF-8, empty if unavailable): `/etc/machine-id` (falling back to `/var/lib/dbus/machine-id`) on Linux, `IOPlatformUUID` on macOS, `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` on Windows.
+- **`installation_id`**: 16 random bytes created at first run and stored **outside the BitBook folder**, in the OS user profile:
+  - Linux: `~/.config/bitbook/installation-id`
+  - macOS: `~/Library/Application Support/BitBook/installation-id`
+  - Windows: `%APPDATA%\BitBook\installation-id`
+- This detects copies to another machine, **another OS user** or a container. A mismatch never blocks: it always offers "moved" (§3.7).
 
 ### 3.5 Adding a device (pairing)
 
@@ -227,14 +262,14 @@ A user can have any number of devices in use **at the same time**: desktops, lap
 1. N runs `bitbook init --join`, or chooses "Add to existing account" in the GUI. N generates its device keys and shows a **pairing QR code**: the URI `bitbook:pair?d=<base64url(JSON)>`.
    ```json
    { "format": 1, "type": "pair", "name": "Work laptop",
-     "endpoint": "bbe1q…", "signing": "bbs1q…", "addrs": ["192.168.1.30:41641"],
+     "endpoint": "bbe1q…", "signing": "bbs1q…", "kem": "bbk1q…", "addrs": ["192.168.1.30:41641"],
      "token": "<16 random bytes b64u>", "expires": "…" }
    ```
    The token expires after 10 minutes.
 2. E scans it, connects to N, and sends `DEVICE_PAIR` (§9.3).
 3. **Both screens show a 6-digit confirmation code**:
    ```
-   code = first 20 bits of BLAKE3(identity_pub || N.endpoint || N.signing || token), in decimal
+   code = 6-digit code (§2.3) of BLAKE3.derive_key("bitbook/v1/pair-code", identity_pub || N.endpoint || N.signing || N.kem || token)
    ```
    The user confirms that the codes match on both devices. This stops the wrong device from being paired.
 4. E signs a new `devices.json` (`seq + 1`) that adds N. The role is chosen by the user: `full`, `node` or `storage`.
@@ -465,7 +500,9 @@ attachments:
 
 ### 7.1 General
 
-State documents are signed JSON (§2.4), signed by a device signing key except `devices.json` (§3.2). They're replaced wholesale by a higher `seq`. Ties are broken by `signer` in lexicographic order.
+State documents are signed JSON (§2.4), signed by a device signing key except `devices.json` (§3.2). They're replaced wholesale by a higher `seq`.
+- **Tie-break (deterministic):** with equal `seq`, the document whose `signer` string (bech32m, compared byte-wise) sorts **higher** wins.
+- Two *different* documents with the same `seq` **and** the same `signer` are a fork by one device. Both are quarantined, the previously held document stays in effect, and the user is warned (§3.7).
 
 ### 7.2 `devices.json`
 
@@ -520,7 +557,11 @@ The self feed synchronizes the user's **private state** between their own device
 | `setting.set` | `key`, `value` (string, integer or boolean) | latest by ULID wins, per key. Only keys marked *shared* in §15 are synced. |
 
 - **State** is the fold of all events in ULID order (ties broken by `signer`), using the rules above. Unknown events MUST be preserved and ignored.
-- **Compaction:** a device MAY write `state.json`, a signed JSON document (`type: "self-state"`, `upto: <ULID>`) with the folded state. Events older than a `state.json` that every own device has acknowledged in its presence document (`self_upto`) MAY be pruned.
+- **Compaction:**
+  - A device MAY write `state.json`, a signed JSON document (`type: "self-state"`, `upto: <ULID>`) holding the state folded over all events with `id ≤ upto`.
+  - Each own device reports in its presence document `self_upto`: the highest event ULID such that it holds **every** own-device event up to and including it.
+  - Events with `id ≤ U`, where `U` is the **minimum** `self_upto` over all non-revoked own devices with role `full` or `node`, MAY be pruned, but only if a valid `state.json` with `upto ≥ U` exists.
+  - A device whose presence is unknown blocks pruning.
 - **Relationship to feeds:** accepting a friend writes `friend.accepted` **and** updates `audience.json` of the affected feeds. `audience.json` stays the authority for access control (§11), and the self feed is the authority for the user's *intent*. On conflict, a device reconciles `audience.json` to match the folded self state.
 
 ---
@@ -639,7 +680,15 @@ An invite is shown as a QR code containing the URI `bitbook:invite?d=<base64url(
 - Anything else MUST close the connection. Nodes MUST rate-limit these attempts.
 
 **Binding the connection to the documents:** for `FRIEND_REQUEST`, `FRIEND_ACCEPT`, `DEVICE_ANNOUNCE` and `DEVICE_PAIR`, the receiver MUST check that the connection's authenticated remote endpoint key appears in the embedded `devices` document, and that the document is validly signed by its identity key. Otherwise it MUST reject the message with `not_allowed`. For `FRIEND_ACCEPT` and `FRIEND_REJECT`, the `devices` identity MUST also equal the `identity` in the scanned invite. That stops a third party from answering on the inviter's behalf.
-- **[OPEN]** Confirm that the iroh `incoming_filter` and protocol router allow "`bitbook/1` only" for unknown endpoints (Stage 0, V1).
+- **Enforcement (V1):** these rules are enforced by an `EndpointHooks::after_handshake` hook, which sees the remote endpoint ID and ALPN. Unknown endpoints are accepted only on `bitbook/1`, and the `bitbook/1` handler then applies the one-message rule.
+
+**Friend confirmation code** (THREAT_MODEL A2):
+```
+code = 6-digit code (§2.3) of BLAKE3.derive_key("bitbook/v1/friend-code", inviter_identity || invitee_identity || token)
+```
+- After sending `FRIEND_REQUEST`, the invitee's device shows this code.
+- The inviter's pending-request screen shows it too, and the inviter SHOULD approve only after comparing the two codes face to face.
+- This stops someone who photographed the invite QR from being approved under a friend's name.
 
 **Error codes:** `bad_request`, `invalid_token`, `expired_token`, `not_allowed`, `too_large`, `rate_limited`, `internal`.
 
@@ -653,6 +702,12 @@ topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id_bytes)
 - **Message:** `{ "type": "HEAD_ANNOUNCE", "head": <head> }`, at most 4 KiB.
 - Receivers verify the head (§8.4) before acting on it.
 - Gossip only happens over friends-only connections (§11.1), so knowing a `topic_id` alone gives no access.
+- **Gossip is best effort** (V8: 12 of 15 runs delivered 100%, and one run 78.5%), so **anti-entropy is mandatory**. Every node MUST send `HEADS_QUERY` for the feeds it follows:
+  - to at least 2 connected friends (preferring the feed owner's devices)
+  - **every 5 minutes ± 60 s of random jitter**
+  - **immediately after (re)connecting** to a friend
+
+  Heads learned this way are handled exactly like gossiped heads. Delivery is therefore **eventually complete**, and gossip only lowers latency.
 
 ---
 
@@ -660,10 +715,12 @@ topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id_bytes)
 
 ### 10.1 Iroh configuration (normative)
 
-- The endpoint MUST be built from `Builder::empty()`: **no n0 DNS lookup and no n0 relays**.
+- The endpoint MUST be built from **`presets::Minimal`**: iroh's empty builder plus the mandatory TLS crypto provider, with **no n0 DNS lookup and no n0 relays**. `Builder::empty()` alone can't bind (V1).
+- Friends-only access MUST be installed as an `EndpointHooks::after_handshake` hook (§9.3, §11.1), plus blob-protocol interception (§11.2).
 - **Relays:** `RelayMode::Custom`, listing only the relays configured by the user, plus friends' relays learned from `FRIEND_ACCEPT`, the ack, and presence.
 - **Address lookup:**
-  - Mainline DHT with the default `relay_only` address filter. Publishing can be turned off (`dht_publish = false`).
+  - Mainline DHT with the default `relay_only` address filter. This never publishes IP addresses, and publishes nothing at all without a relay (V4). Publishing can be turned off (`dht_publish = false`).
+  - **DHT bootstrap:** nodes SHOULD bootstrap the DHT from reachable friends' nodes (addresses from presence), and MAY fall back to the public Mainline bootstrap servers (`network.dht_public_bootstrap`, default `true`). Those servers learn the node's IP address (THREAT_MODEL A5, TODO D6).
   - mDNS.
 - Nodes MUST NOT contact any n0-operated service.
 
@@ -724,19 +781,66 @@ Chat outboxes are never mesh-served. They're served only by their owner's device
 
 The self feed MUST be served **only to the owner's own non-revoked devices** with role `full` or `node`. It MUST NOT be mesh-served, MUST NOT be served to friends, and MUST NOT be given to `storage` nodes. Its `topic_id` MUST only be joined by own devices.
 
+### 11.5 Local APIs
+
+The daemon's local APIs (GUI and CLI, the sidecar API, and the plugin API) MUST be reachable **only by the same OS user**, and never from the network:
+- **Linux and macOS:** a Unix domain socket in a per-user runtime directory (the directory at mode 0700, the socket at 0600).
+- **Windows:** a named pipe whose ACL grants only the current user.
+- **Plugins** (analysis §9.1) authenticate with a per-plugin token. Sandboxed plugins receive their socket bind-mounted or as a pipe granted to their AppContainer (V12).
+
 ---
 
-## 12. Per-audience encryption (semi-trusted storage nodes)
+## 12. Per-audience encryption (storage nodes)
 
-**[OPEN]** The scheme below is a draft. Before freezing, it must be reviewed against `p2panda-encryption` (analysis §12.1), and the chunked AEAD construction must be fixed.
+Encryption at rest is used **only for replicas held by devices with role `storage`** (semi-trusted, for example a rented VPS). Friends, and the owner's `full` and `node` devices, receive plaintext over authenticated TLS. They're the intended readers (§11). The construction follows the "data encryption" model studied in docs/research/p2panda.md: a group key per epoch, rotated on removal, with late joiners able to read. It only uses primitives verified in V10.
 
-- Each audience feed has a 32-byte random **content key per epoch** (`audience.json → epoch`). A new epoch starts when a member is removed.
-- **Key distribution:** for each member, the epoch key is wrapped with an X25519 sealed box to that member's key, derived from their identity Ed25519 key (libsodium `crypto_sign_ed25519_pk_to_curve25519`). Wrapped keys are published in `keys/<epoch>.json` (signed JSON, `type: "epoch-keys"`), which is itself only served to members.
-- **Storage nodes** (`role: "storage"`) receive **ciphertext copies** only:
-  - Each blob is encrypted with XChaCha20-Poly1305 in 64 KiB chunks, with a per-blob random nonce prefix, a chunk counter and a final flag.
-  - An encrypted mirror index maps plaintext hash → ciphertext hash. The index is itself encrypted.
-- Members who fetch from a storage node decrypt locally, and MUST verify the plaintext against the plaintext hash in the batch.
-- Encryption isn't used between friends directly. That traffic is already end-to-end encrypted by TLS, and friends are the intended readers.
+### 12.1 Epochs
+
+- Each audience feed (`main`, `aud-*`) has a 32-byte random **epoch key** `EK` per epoch. The epoch number is in `audience.json` (§7.3).
+- A **new epoch** MUST start when a member is removed, when a member device is revoked, or when an own device is revoked. Content published after that uses the new `EK` only. Earlier content isn't re-encrypted, because removed members already had it.
+
+### 12.2 Distributing epoch keys: HPKE
+
+- Stored at `keys/<epoch>.json` in the feed. It's signed JSON (tag `bitbook/v1/epoch-keys`), replaceable by `seq` (§7.1), and **served to audience members and own devices only**:
+
+```json
+{ "format": 1, "type": "epoch-keys", "feed": "main", "owner": "bb1q…", "epoch": 3, "seq": 5,
+  "recipients": [ { "kem": "bbk1q…", "enc": "<32 bytes b64u>", "ct": "<48 bytes b64u>" } ],
+  "signer": "bbs1q…", "sig": "ed25519:…" }
+```
+
+- **Recipients** are the KEM keys of every non-revoked device of every member, plus the owner's own `full` and `node` devices. When a member adds a device (a newer `devices.json`), an owner device adds a recipient entry (`seq + 1`).
+- Each entry is **HPKE (RFC 9180) base mode**, `mode_base`, with suite **DHKEM(X25519, HKDF-SHA256) / HKDF-SHA256 / ChaCha20-Poly1305** (KEM `0x0020`, KDF `0x0001`, AEAD `0x0003`):
+  - `info = "bitbook/v1/epoch-key" || feed_id (32 bytes) || uint64_be(epoch)`
+  - `aad` is empty
+  - the plaintext is `EK`
+  - `enc` is the encapsulated key, and `ct` is the AEAD ciphertext (32 + 16 bytes)
+- Implementations MUST pass the RFC 9180 Appendix A test vectors for this suite.
+
+### 12.3 Encrypted blobs
+
+```
+blob_key   = BLAKE3.derive_key("bitbook/v1/blob-key", EK || plaintext_blake3_hash)
+ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 || … || chunk_n
+```
+
+- **Chunks:** libsodium `secretstream` XChaCha20-Poly1305 (Geralt `IncrementalXChaCha20Poly1305`, V10). The plaintext is split into **64 KiB** chunks, the last one shorter and tagged `FINAL`. Each chunk grows by 17 bytes, and the per-chunk AD is empty.
+- The ciphertext is a normal raw blob, with its own BLAKE3 hash.
+- After decrypting, a receiver MUST check that `BLAKE3(plaintext)` equals the plaintext hash it expected.
+
+### 12.4 Mirror feeds (what storage nodes hold)
+
+- For each audience feed and epoch, the owner's `full` devices maintain a **mirror feed**, named `mirror-<feed>-<epoch>`, with feed ID per §5.1. It's an ordinary single-writer feed (§8) whose files are **only ciphertext**:
+  - `c/<ciphertext-hash>`: each encrypted blob. This covers encrypted **batches** and **records** as well as media, so paths, kinds and text never appear in plaintext.
+  - `index/<seq>`: an encrypted **mirror index** (same ciphertext format, with key `BLAKE3.derive_key("bitbook/v1/mirror-index", EK)`) mapping each plaintext hash to its ciphertext hash and size.
+- **Storage nodes MUST receive only mirror feeds**: never plaintext feeds, chats or the self feed (§11.4). They serve mirror-feed blobs to the owner's devices and to audience members' devices (the audience comes from `keys/<epoch>.json` recipients, as endpoint allowlist hints from the owner).
+- A member reading through a storage node:
+  1. fetches the mirror head and index
+  2. decrypts it with `EK`
+  3. fetches and decrypts the encrypted batches and records
+  4. verifies all signatures and hashes exactly as in §8.4
+- **What a storage node learns:** blob counts, sizes and timing, and which endpoints fetch. Never content, paths or signatures (THREAT_MODEL A8).
+- This is scheduled for TODO 5.1.
 
 ---
 
@@ -790,6 +894,7 @@ downscale_video_1080p = false
 relays = ["https://relay.example.org"]
 dht = true
 dht_publish = true
+dht_public_bootstrap = true   # fall back to public Mainline bootstrap servers (§10.1)
 mdns = true
 
 [unlock]
@@ -817,6 +922,9 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | Reaction | 32 bytes |
 | Future-dated records | ULID time more than 24 h ahead of the receiver's clock is displayed at receipt time |
 
+- These are the **fixed limits of `format: 1`**. Senders MUST NOT exceed them. Receivers MUST accept everything within them, and MUST reject anything beyond them. The V5 soak and V8 gossip tests found no reason to change them.
+- **Per-friend quotas** (local policy, THREAT_MODEL A7): stored bytes per friend feed, excluding on-demand media (default 10 GiB), and incoming batches per friend per hour (default 600). When a quota is exceeded, fetching from that feed pauses and the user is told.
+
 ---
 
 ## 17. Versioning and open items
@@ -829,14 +937,20 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 
 ### 17.2 Open items (resolve in Stage 0, then freeze)
 
-1. §9.3: allowing only `bitbook/1` for unknown endpoints, using the iroh 1.2.0 router and `incoming_filter`.
-2. §12: final encryption construction (chunked AEAD, mirror index), reviewed against p2panda-encryption.
-3. §6.8 and §8.1: confirm that iroh-blobs' hash-sequence format and `SplitStrategy::Split` behave as assumed with 32 MiB parts, or adjust the part size.
-4. §2.2: confirm bech32m libraries for C# and Rust, or switch to a simpler encoding.
-5. §3.3: confirm that separate endpoint and signing keys work cleanly with the sidecar's key handling.
-6. §8.3: define deterministic merge ordering for state documents across devices with equal `seq` (the current tie-break is `signer`).
-7. §10.1: confirm that no traffic reaches n0 services, via network capture (Stage 0, V2).
-8. §16: tune limits after the soak and scale tests.
-9. §3.5: review the pairing confirmation code (a 20-bit, 6-digit comparison) and the identity-key transfer inside `DEVICE_PAIR` against the threat model.
-10. §3.7: confirm that a machine ID is available and stable on every target OS (including a future Android), and that the check can't lock out legitimate moves.
-11. §7.5: confirm that the self-feed merge rules cover every concurrent case (property tests), and define the acknowledgement rule for compaction precisely.
+| # | Item | Status |
+|---|---|---|
+| 1 | §9.3 unknown endpoints limited to `bitbook/1` | ✅ resolved: the `after_handshake` hook (V1) |
+| 2 | §12 encryption construction | ✅ resolved (S0.7): HPKE key wrapping, `secretstream` blobs, mirror feeds |
+| 3 | §6.8 / §8.1 hash sequences with 32 MiB parts | ✅ resolved (V5: 128 parts, parallel, exact reassembly) |
+| 4 | §2.2 bech32m libraries | ✅ resolved (V10: implemented in-house against the BIP-350 vectors) |
+| 5 | §3.3 separate device keys | ✅ resolved (V9), plus a third KEM key (§3.3) |
+| 6 | §8.3 / §7.1 tie-break for state documents | ✅ resolved (§7.1) |
+| 7 | §10.1 no traffic to n0 services | 🟡 configuration verified in code (V1, V4). **The network-capture check (V2) is pending** the owner's `tcpdump` or Wireshark. |
+| 8 | §16 limits | ✅ resolved: kept as the fixed limits of format 1, plus per-friend quotas |
+| 9 | §3.5 pairing code and identity-key transfer | ✅ resolved: correct 6-digit encoding (§2.3), transfer acceptable after code confirmation. Friend code added (§9.3). |
+| 10 | §3.7 machine ID | ✅ resolved (V11): binding includes an installation ID |
+| 11 | §7.5 self-feed merge and compaction | ✅ rules defined (§7.5). Property tests in TODO 1.7a. |
+
+**Freeze (TODO S0.10) is blocked by:**
+- item 7 (V2 capture)
+- the test vectors (TODO S0.9), which need the approved crypto libraries (TODO D5)

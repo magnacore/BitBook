@@ -172,8 +172,8 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - the declarative UI contribution schema
   - package format and author signing
   - Informed by V12. ADR-0010.
-- [ ] S0.7 Finalize per-audience encryption (SPEC §12), using S0.1. Specify the chunked AEAD and the mirror index exactly (SPEC §17.2 item 2).
-- [ ] S0.8 Resolve the remaining SPEC §17.2 items **and THREAT_MODEL.md §6 items 1–6** (pairing-code encoding, friend confirmation code, per-friend quotas, local IPC access control, identity-key transfer, full-disk-encryption guidance):
+- [x] S0.7 Per-audience encryption finalized in **SPEC §12** (draft 0.4): HPKE (RFC 9180) to per-device **KEM keys** (new, SPEC §3.3), `secretstream` blobs, and storage nodes holding only **encrypted mirror feeds**. — done 2026-09-24
+- [x] S0.8 SPEC §17.2 items 1–6 and 8–11 resolved (draft 0.4). THREAT_MODEL §6 items 1–5 resolved. **Still open:** item 7 (the V2 network capture) and threat item 6 (onboarding copy, TODO 4.4). — done 2026-09-24. Original scope: resolve the remaining SPEC §17.2 items **and THREAT_MODEL.md §6 items 1–6** (pairing-code encoding, friend confirmation code, per-friend quotas, local IPC access control, identity-key transfer, full-disk-encryption guidance):
   - 6: merge tie-break
   - 8: limits
   - 9: review pairing and identity-key transfer against the threat model
@@ -443,6 +443,9 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | **Caches:** build tools may use the default home caches (`~/.nuget`, `~/.dotnet`, `~/.cargo`). | AGENTS.md → User Preferences |
 | 2026-09-24 | **Git:** GitFlow (`main`, `develop`, `feature/*`, `release/*`, `hotfix/*`), **local only** until the owner creates the public repository. | AGENTS.md → Git workflow |
 | 2026-09-24 | **Plugin license:** SDK, abstractions and `plugin.proto` are GPL-3.0-or-later, so plugins must be GPL. | analysis §9.1 |
+| 2026-09-24 | **Storage-node encryption:** HPKE to per-device KEM keys, `secretstream` blobs, mirror feeds. Devices get a third key (KEM). | SPEC §3.3, §12 |
+| 2026-09-24 | **Anti-entropy is mandatory** (`HEADS_QUERY` every 5 min ± 60 s, and on reconnect), because gossip is best effort (V8). | SPEC §9.4 |
+| 2026-09-24 | **Friend confirmation code**, and a corrected 6-digit pairing code. | SPEC §2.3, §3.5, §9.3 |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
 | 2026-09-24 | **Test-only dependency** `futures-lite =2.6.1`, approved by the owner (already an iroh dependency). | native/bitbook-net/Cargo.toml |
@@ -469,5 +472,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | V4 ✅ (live DHT, IP never published, cold lookup 8–9 s, **public bootstrap servers found** → D6), V8 ✅ (150 peers, median 1.5 ms; **gossip best effort**, so periodic `HEADS_QUERY` anti-entropy is required). |
 | 2026-09-24 | V11 ✅ (machine binding refined with a per-profile installation ID), V12 (Linux sandbox proven with bwrap: folder and network blocked; Windows feasible; macOS uncertain). |
 | 2026-09-24 | V14: colours from `#00696B` pass WCAG AA (26/26), derived high contrast passes AAA. **Material.Avalonia is Material 2**, so there'll be a custom Material 3 theme (ADR-0013, +3–4 weeks in Stage 4). docs/design/color-tokens.md committed. D7 (UI dependency approval) opened. |
+| 2026-09-24 | S0.7 and S0.8 done: **SPEC draft 0.4** (§12 final encryption, KEM keys, friend code, anti-entropy, DHT bootstrap through friends, local API access, tie-breaks, compaction). THREAT_MODEL draft 0.2. Spec freeze blocked only by V2 (capture) and S0.9 (test vectors, which needs D5). |
 
 

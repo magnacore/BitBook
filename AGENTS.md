@@ -42,7 +42,7 @@ Plugins (C#,      ─┘   sync engine, index, identity,
 4. **One set of device keys per running device.** Never reuse device keys across two running machines. Adding a device means pairing, not copying the folder. Moving vs copying is detected (SPEC §3.7).
 5. **Verify everything.** Signatures, hash chains and hashes are checked before anything is written into the folder. Invalid data goes to `.local/quarantine/`.
 6. **Friends-only, fail closed.** Unknown or `None` endpoint IDs are rejected, except the few allowed `bitbook/1` messages (SPEC §9.3). Push to the blob store stays disabled.
-7. **No n0 services.** The Iroh endpoint is built from `Builder::empty()`, with `RelayMode::Custom` and DHT (relay_only) plus mDNS only. Never add code that contacts n0 DNS, n0 relays or any other central service. **No telemetry** (this includes the .NET CLI, see Environment).
+7. **No n0 services.** The Iroh endpoint is built from `presets::Minimal` (`Builder::empty()` plus the TLS provider, V1), with the `after_handshake` friends-only hook, `RelayMode::Custom` and DHT (relay_only) plus mDNS only. Never add code that contacts n0 DNS, n0 relays or any other central service. **No telemetry** (this includes the .NET CLI, see Environment).
 8. **Direct IP addresses go only to friends** (presence documents), never to the DHT.
 9. **Pinned versions.** `iroh =1.2.0`, `iroh-blobs =0.103.0`, `iroh-gossip =0.101.0`, `iroh-mainline-address-lookup =0.5.0`, `iroh-mdns-address-lookup =0.5.0`. Upgrades are deliberate tasks in TODO.md, never incidental.
 10. **Crypto only through vetted libraries** (NSec/libsodium, the BLAKE3 crate or package). Use domain-separated signing (SPEC §2.3). No hand-rolled primitives.
