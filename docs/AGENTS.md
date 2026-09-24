@@ -12,7 +12,7 @@ Everything under `docs/`. The root documents (`feasability_analysis.md`, `SPEC.m
 
 - **`adr/`:** one decision per ADR, copied from `0000-template.md` and numbered sequentially. Accepted ADRs are **never edited**. A change of decision is a new ADR that supersedes the old one, and both statuses are updated. Keep `adr/README.md` current.
 - **`research/`**: notes on studied projects (`p2panda.md`, `bailiwick.md`, `ssb.md`). Each note ends with "Implications for BitBook". Ideas only: no code is copied from other projects unless its license allows it, with attribution.
-- **`validation/`** (Stage 0, V1–V12): one report per experiment (`Vn.md`), covering the goal, setup, results, verdict and follow-ups.
+- **`validation/`** (Stage 0, V1–V14): one report per experiment (`Vn.md`), covering the goal, setup, results, verdict and follow-ups. Negative results need a control that shows the same setup succeeding.
 - **`test-vectors/`** (Stage 0, S0.9): gets its own child AGENTS.md when created, because its files are **byte-exact** (`.gitattributes` marks them `-text -eol`).
 
 ## Work Guidance

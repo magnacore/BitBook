@@ -111,14 +111,15 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 ### Infrastructure
 - [ ] S0.5 Deploy one test `iroh-relay` 1.2.0 (a VPS with a domain and Let's Encrypt). Document the steps as the first draft of `deploy/relay/README.md`.
-- [ ] S0.6 Build a prototype `bitbook-net`:
-  - endpoint from `Builder::empty()`
-  - `RelayMode::Custom` pointing at S0.5
-  - DHT address lookup (relay_only) and mDNS
-  - a CLI harness to connect two endpoints by key and send bytes
+- [~] S0.6 Prototype `bitbook-net`:
+  - [x] endpoint from **`presets::Minimal`** (`Builder::empty()` plus the mandatory TLS provider; `empty()` alone can't bind), with no n0 DNS and no n0 relays, `RelayMode::Custom` or `Disabled`, and optional DHT (relay-only) and mDNS: `src/endpoint.rs`
+  - [x] friends-only access at 3 levels: the `after_handshake` hook (`src/access.rs`), and blob connect plus per-hash interception (`src/blob_access.rs`)
+  - [x] two or more endpoints connecting by key on localhost, exchanging `bitbook/1` messages and blobs (`tests/access_control.rs`)
+  - [!] against a self-hosted `iroh-relay`, **waiting on S0.5** (the owner's VPS and domain)
+  — 2026-09-24
 
 ### Validation experiments (each produces a short report in `docs/validation/Vn.md`)
-- [ ] V1 **Access control:**
+- [x] V1 **Access control** — ✅ PASS, [docs/validation/V1.md](docs/validation/V1.md). The `after_handshake` hook resolves SPEC §17.2 item 1, and the 3 levels are proven independent by a mutation test. — done 2026-09-24
   - non-friends and `endpoint_id = None` are rejected by `incoming_filter`, blobs `ConnectMode::Intercept` and `RequestMode::Intercept`
   - per-feed ACLs work through the `connection_id → endpoint` map
   - **unknown endpoints can reach `bitbook/1` only** (SPEC §17.2 item 1)
@@ -137,7 +138,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [ ] V6 **Hole punching:** measure the direct-connection success rate through the friend relay across at least 5 real network pairs (home–home, home–mobile, mobile–mobile, corporate), and record what works with no relay.
 - [ ] V7 **In-place storage:** can iroh-blobs import and serve files from the BitBook folder without copying them? Measure the disk use.
 - [ ] V8 **Gossip scale:** 150 simulated peers on one topic, measuring announce latency and resource use.
-- [ ] V9 **Keys:** separate endpoint and signing keys per device work cleanly with the sidecar (SPEC §17.2 item 5).
+- [x] V9 **Keys** — ✅ PASS, [docs/validation/V9.md](docs/validation/V9.md). The sidecar holds only the endpoint key, and signing stays in C# (SPEC §17.2 item 5). — done 2026-09-24
 - [ ] V10 **Libraries:** confirm the C# libraries cover everything:
   - NSec: Ed25519, X25519, Argon2id, XChaCha20-Poly1305
   - a BLAKE3 package
@@ -457,5 +458,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | **Stage P done**, on `feature/*` branches merged into `develop`: P4 README, P5 .NET skeleton (12 projects, strict rules, architecture tests), P6 Rust sidecar workspace (exact iroh pins, `Builder::empty()` confirmed at compile time), P7a `build.sh`, P9 ADR-0001–0008, and P8 DOX children plus the `bitbook-build` skill. `./build.sh` is green: .NET has 0 warnings and 10 of 10 tests pass, and Rust is clippy-clean with 4 of 4 tests. P3 and P7b wait on the public repository. |
 | 2026-09-24 | P10: `DESIGN.md` draft 0.1 (Material 3, tokens, seed `#00696B`, adaptive layout, components, in-app media, screens, accessibility). ADR-0011 and ADR-0012 added. TODO gains V13 (media engine spike), V14 (theme spike), D4, 4.3f–g and 4.6a–b. Owner install for V13: `libmpv2`, and `libvlc5` + `vlc-plugin-base`. |
 | 2026-09-24 | Stage 0 started. S0.1–S0.4 done: research notes (p2panda, Bailiwick, SSB) and THREAT_MODEL.md draft 0.1. Bailiwick confirms iroh-docs sync problems, which validates our own protocol. The threat model found 2 spec issues (pairing-code digits, no friend confirmation code) and 4 requirements for S0.8. |
+| 2026-09-24 | S0.6 prototype (no-n0 endpoint, friends-only access at 3 levels) and V1 ✅, V9 ✅. Found: iroh 1.2's `after_handshake` hook is the right enforcement point; `Builder::empty()` needs `presets::Minimal` to bind; **the DHT's default bootstrap uses 4 public third-party servers** (for V4/V2). S0.6's relay part waits on S0.5. |
 
 
