@@ -125,7 +125,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - **unknown endpoints can reach `bitbook/1` only** (SPEC §17.2 item 1)
 - [ ] V2 **No n0 traffic:** a network capture over 24 h of operation shows zero connections to n0-operated hosts (SPEC §17.2 item 7).
 - [ ] V3 **Platforms:** the sidecar builds in CI for all targets, and runs on a real Raspberry Pi (arm64) and on Windows, macOS and Linux desktops.
-- [ ] V4 **DHT:**
+- [x] V4 **DHT** — ✅ PASS, [docs/validation/V4.md](docs/validation/V4.md): live publish → resolve in 8–9 s, record carries the relay URL only (IP stripped), nothing is published without a relay. ⚠️ **The default bootstrap uses 4 public servers** (D6). — done 2026-09-24. Original plan:
   - inspect a published record: it contains only the relay URL
   - measure lookup time, cold and warm
   - `no_publish` works
@@ -137,7 +137,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - (SPEC §17.2 item 3)
 - [ ] V6 **Hole punching:** measure the direct-connection success rate through the friend relay across at least 5 real network pairs (home–home, home–mobile, mobile–mobile, corporate), and record what works with no relay.
 - [x] V7 **In-place storage** — ✅ PASS, [docs/validation/V7.md](docs/validation/V7.md): `TryReference` keeps only a 0.39% outboard, move-export has no copy, tampering is detected. Parts still need a copy during the seeding window. — done 2026-09-24
-- [ ] V8 **Gossip scale:** 150 simulated peers on one topic, measuring announce latency and resource use.
+- [x] V8 **Gossip scale** — ✅ PASS as a fast path, [docs/validation/V8.md](docs/validation/V8.md): 150 peers, median about 1.5 ms, about 4 MiB per peer. **Best effort** (12 of 15 runs 100%, 1 run 78.5%), so periodic `HEADS_QUERY` anti-entropy becomes a requirement (S0.8). — done 2026-09-24
 - [x] V9 **Keys** — ✅ PASS, [docs/validation/V9.md](docs/validation/V9.md). The sidecar holds only the endpoint key, and signing stays in C# (SPEC §17.2 item 5). — done 2026-09-24
 - [x] V10 **Libraries** — ✅ PASS, [docs/validation/V10.md](docs/validation/V10.md): NSec + Geralt + Blake3 cover everything (verified by a spike and official BLAKE3 vectors). bech32m, BIP39 and JCS are implemented in-house with official vectors. Key wrapping uses **HPKE (RFC 9180)**. — done 2026-09-24. Original plan:
   - NSec: Ed25519, X25519, Argon2id, XChaCha20-Poly1305
@@ -151,6 +151,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 ### Decisions and spec freeze
 - [ ] V12 **Plugin sandboxing:** can a plugin process be restricted at OS level (Linux bubblewrap or Flatpak, Windows AppContainer, macOS App Sandbox) so it can't read the BitBook folder or open its own network connections? Report what's feasible per OS, and the effort (analysis §9.1).
 - [x] D1 **Keep iroh-blobs 0.103** (ADR-0009). The V5 soak suite (`./build.sh soak`) is the regression gate for every upgrade. — done 2026-09-24
+- [ ] D6 **DHT bootstrap via friends** *(owner)*: approve `n0-mainline =0.6.0` (MIT/Apache-2.0, already an indirect dependency) as a direct dependency, so friends' nodes can bootstrap the DHT, with the public bootstrap servers as an optional fallback (V4).
 - [ ] D5 **Approve the crypto dependencies** *(owner)*: NSec.Cryptography 26.4.0 (MIT), Geralt 4.4.0 (MIT) and Blake3 3.0.2 (BSD-2-Clause), needed from Stage 1 (V10).
 - [x] D2 Plugin SDK license: **GPL-3.0-or-later**, so every plugin must be GPL. The manifest has a required `license` field (analysis §9.1). — done 2026-09-24
 - [ ] V13 **Media engine** (DESIGN.md §7.5):
@@ -230,7 +231,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [ ] 2.6 Friend flow (SPEC §9.3): `FRIEND_REQUEST`, pending approvals, `FRIEND_ACCEPT` and its ack, `FRIEND_REJECT`, `UNFRIEND`, block, and `friends.json`.
 - [ ] 2.7 Publishing pipeline: create a record → sign it → add blobs → batch → head → `HEAD_ANNOUNCE` gossip.
 - [ ] 2.8 File watcher: manual edits in own feeds become edit or delete intents, and changes in received feeds become local purges (SPEC §4.2).
-- [ ] 2.9 Fetch pipeline: gossip or `HEADS_QUERY` → batches → verification → blobs by policy → write to the folder → index → events.
+- [ ] 2.9 Fetch pipeline: gossip or `HEADS_QUERY` → batches → verification → blobs by policy → write to the folder → index → events. Plus **periodic anti-entropy**: `HEADS_QUERY` to a few friends every 5 minutes (with jitter) and on every reconnect, because gossip is best effort (V8).
 - [ ] 2.10 Access control: audiences drive the sidecar ACLs, and ACLs update on friend and audience changes (SPEC §11).
 - [ ] 2.11 Presence: publish, consume, pass address hints to the sidecar, and relay-map updates (SPEC §10).
 - [ ] 2.12 Mutual-friend mesh serving, respecting the `mesh` flag (SPEC §11.3).
@@ -265,6 +266,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - mesh delivery while the author is offline
   - multi-device posting (2 devices of one user posting and chatting at the same time)
   - pairing, and self-feed convergence under concurrent changes
+  - **anti-entropy completeness**: with gossip deliberately dropping messages, every node still learns every head (V8)
   - recovery without any own device
   - the copied-folder duplicate case
   - revocation
@@ -463,5 +465,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | Stage 0 started. S0.1–S0.4 done: research notes (p2panda, Bailiwick, SSB) and THREAT_MODEL.md draft 0.1. Bailiwick confirms iroh-docs sync problems, which validates our own protocol. The threat model found 2 spec issues (pairing-code digits, no friend confirmation code) and 4 requirements for S0.8. |
 | 2026-09-24 | S0.6 prototype (no-n0 endpoint, friends-only access at 3 levels) and V1 ✅, V9 ✅. Found: iroh 1.2's `after_handshake` hook is the right enforcement point; `Builder::empty()` needs `presets::Minimal` to bind; **the DHT's default bootstrap uses 4 public third-party servers** (for V4/V2). S0.6's relay part waits on S0.5. |
 | 2026-09-24 | V5 ✅ (4 GB: fallback, 10× resume, 2× SIGKILL recovered byte-exact, 128 parallel parts), V7 ✅ (in-place storage, tamper detection), V10 ✅ (NSec + Geralt + Blake3, official vectors), **D1 decided** (ADR-0009). `./build.sh soak` added. D5 (crypto dependency approval) opened. |
+| 2026-09-24 | V4 ✅ (live DHT, IP never published, cold lookup 8–9 s, **public bootstrap servers found** → D6), V8 ✅ (150 peers, median 1.5 ms; **gossip best effort**, so periodic `HEADS_QUERY` anti-entropy is required). |
 
 
