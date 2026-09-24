@@ -17,6 +17,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 | [feasability_analysis.md](feasability_analysis.md) | **Why.** Decisions, alternatives, verified facts about Iroh, risks. |
 | [SPEC.md](SPEC.md) | **What.** Normative node-to-node formats and protocol (`format: 1`, `bitbook/1`). The spec wins over the code. |
 | [TODO.md](TODO.md) | **When.** The step-by-step plan, the current focus, the decisions log and the progress log. |
+| [DESIGN.md](DESIGN.md) | **How it looks and behaves.** GUI design: Material 3, design tokens, adaptive layout, components, media, screens, accessibility. |
 
 ## Architecture in brief
 
@@ -50,7 +51,7 @@ Plugins (C#,      ─┘   sync engine, index, identity,
 ## Repository layout
 
 ```
-AGENTS.md, CLAUDE.md, README.md, SPEC.md, TODO.md, feasability_analysis.md, LICENSE
+AGENTS.md, CLAUDE.md, README.md, SPEC.md, DESIGN.md, TODO.md, feasability_analysis.md, LICENSE
 BitBook.slnx, global.json, Directory.Build.props, Directory.Packages.props, nuget.config, .editorconfig, build.sh
 src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .Cli (bitbook),
             .App (shared UI), .Desktop (desktop head), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host
@@ -103,7 +104,7 @@ cargo build  --manifest-path native/bitbook-net/Cargo.toml --locked
   - Parallelize CPU-bound work (hashing, signature verification, thumbnails) and independent network fetches, using `Parallel.ForEachAsync`, TPL Dataflow or `Channel<T>`.
   - **All writes to the folder and the SQLite index go through the daemon's single writer queue**. Parallelism never bypasses the single-writer rule.
 - **Design:** modular projects with clear interfaces. Use dependency injection (`Microsoft.Extensions.DependencyInjection`) and patterns where they fit: strategy (transports, media handlers), repository (index), pipeline (publish and fetch), observer (event streams).
-- **UI (mobile-ready):** Avalonia, **not MAUI** (ADR-0007). All UI lives in the platform-neutral `BitBook.App`, and platform heads stay thin. The concrete rules are in [src/BitBook.App/AGENTS.md](src/BitBook.App/AGENTS.md).
+- **UI (mobile-ready):** Avalonia, **not MAUI** (ADR-0007), following **[DESIGN.md](DESIGN.md)** (Material 3, tokens only, ADR-0011). All UI lives in the platform-neutral `BitBook.App`, and platform heads stay thin. The concrete rules are in [src/BitBook.App/AGENTS.md](src/BitBook.App/AGENTS.md).
 - **Rust:** see [native/bitbook-net/AGENTS.md](native/bitbook-net/AGENTS.md) (no `unsafe`, clippy pedantic with `-D warnings`, `rust-version` pin, `--locked`).
 - **Tests (TDD):**
   - Write the test first.
@@ -256,7 +257,7 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 | Path | Owner | Contents |
 |---|---|---|
 | `AGENTS.md`, `CLAUDE.md` | root | This contract. `CLAUDE.md` imports it for Claude Code. |
-| `feasability_analysis.md`, `SPEC.md`, `TODO.md`, `README.md` | root | Design, normative spec, plan, public front page |
+| `feasability_analysis.md`, `SPEC.md`, `DESIGN.md`, `TODO.md`, `README.md` | root | Analysis, normative protocol spec, GUI design, plan, public front page |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
 | `BitBook.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `.editorconfig`, `build.sh` | root | Build configuration and the local build (see Commands) |
 | `.claude/skills/` | root | Project skills. Currently `bitbook-build` (toolchains and gotchas). |

@@ -26,6 +26,7 @@ Agents don't install software (AGENTS.md, Working agreements). Tick each item wh
 | S0.5, 5.9 relay recipe testing | Docker (or Podman) | ❌ missing (needed for the Docker recipe only) |
 | V2 no-n0-traffic capture | `tcpdump` or Wireshark | not checked yet |
 | 5.7 installers | WiX (Windows), Xcode on a Mac (DMG, notarization), `flatpak-builder` (Linux) | later, per platform |
+| V13 media engine spike | Runtime library for each candidate: **`libmpv2`** (Debian) and **`libvlc5` + `vlc-plugin-base`** | ❌ missing (the `mpv` 0.40 player is installed, but not the `libmpv` library). Needed when V13 starts. |
 
 ---
 
@@ -92,6 +93,7 @@ Agents don't install software (AGENTS.md, Working agreements). Tick each item wh
   6. device signing keys, with the identity key signing only the device list
   7. Avalonia, not MAUI, with a mobile-ready UI structure
   8. out-of-process GPL plugins
+- [x] P10 **`DESIGN.md`** (GUI design, draft 0.1): Material 3 principles, design tokens (seed `#00696B`, type, shape, spacing, motion), adaptive layout, components, in-app media playback, sync and privacy UX, screens, accessibility, plugin UI. Plus ADR-0011 (Material 3 design system) and ADR-0012 (in-app media playback, engine pending V13). — done 2026-09-24
 
 **Exit criterion:** the license is chosen, `develop` exists, the empty skeleton builds, tests and lints green **locally** with the build script, and `AGENTS.md` has real commands. CI going green follows once P3 unblocks, and doesn't block Stage 0.
 
@@ -149,6 +151,16 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [ ] V12 **Plugin sandboxing:** can a plugin process be restricted at OS level (Linux bubblewrap or Flatpak, Windows AppContainer, macOS App Sandbox) so it can't read the BitBook folder or open its own network connections? Report what's feasible per OS, and the effort (analysis §9.1).
 - [ ] D1 **iroh-blobs or our own transfer**, based on V5 and V7. Record it in the Decisions log and as ADR-0009.
 - [x] D2 Plugin SDK license: **GPL-3.0-or-later**, so every plugin must be GPL. The manifest has a required `license` field (analysis §9.1). — done 2026-09-24
+- [ ] V13 **Media engine** (DESIGN.md §7.5):
+  - build a minimal Avalonia 12 video and audio player with **libmpv** (render API into our surface) and with **LibVLC** (frame callbacks)
+  - measure Material-control overlays on the video, GPU and CPU use and smoothness at 1080p and 4K, A/V sync, memory, and startup time
+  - evaluate packaging for Windows, macOS, Linux and Android, the binding maintenance burden, and licenses
+  - Report in `docs/validation/V13.md`. **Needs the owner to install `libmpv2`, and `libvlc5` + `vlc-plugin-base`.**
+- [ ] V14 **Theme** (DESIGN.md §2, §3):
+  - does Material.Avalonia 3.20 on Avalonia 12 reach Material 3 fidelity, and can our generated colour roles drive it?
+  - generate the light, dark and high-contrast schemes from `#00696B` with MaterialColorUtilities, and check WCAG AA contrast
+  - Report in `docs/validation/V14.md`. If it falls short, the fallback is our tokens on a custom theme (ADR-0011).
+- [ ] D4 **Media engine decision** from V13. Update ADR-0012 to *Accepted*, naming the engine.
 - [ ] D3 **Plugin API design:**
   - `plugin.proto` (versioned `bitbook.plugin.v1`)
   - the `plugin.toml` manifest format
@@ -298,6 +310,11 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - [ ] 4.3c `BitBook.Desktop` head: entry point, and desktop implementations of the platform services (webcam QR via a GPL-compatible library, native file dialogs, OS notifications, tray or login item)
   - [ ] 4.3d Adaptive layout system: phone, tablet and desktop width breakpoints, with a layout test harness that renders the key screens at all three widths
   - [ ] 4.3e A CI check that `BitBook.App` doesn't reference desktop-only APIs (an analyzer or architecture test)
+  - [ ] 4.3f **Design tokens and theme** (DESIGN.md §3–§4):
+    - `BitBook.App/Theme/Tokens.axaml`: the generated colour schemes (light, dark, high-contrast), type scale, shape, spacing and motion
+    - Material.Avalonia (or the V14 fallback) driven by the tokens
+    - theme mode System, Light or Dark, following the OS live and synced as a shared setting
+  - [ ] 4.3g Architecture test: `.axaml` views contain **no hard-coded colours or font sizes** outside `Theme/` (DESIGN.md §4)
 - [ ] 4.4 GUI onboarding:
   - three paths: **create a new identity**, **add this device to an existing account** (pairing QR with the confirmation code), or **restore from the recovery phrase**
   - the recovery phrase is shown once, then confirmed
@@ -309,7 +326,17 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - **scan it with the webcam, paste an invite link, or open a QR image**
   - pending requests and approval
   - friend list, audiences, block and unfriend
-- [ ] 4.6 GUI timeline and posts: the timeline, compose with attachments, post detail, comments, reactions, edit and delete, and media placeholders with progress.
+- [ ] 4.6 GUI timeline and posts: the timeline, compose with attachments and the **audience selector**, post detail, comments, reactions, edit and delete, and media placeholders with progress (DESIGN.md §6, §9).
+  - [ ] 4.6a **Media UI** (DESIGN.md §7):
+    - the attachment state machine (not downloaded, downloading, verifying, ready, failed)
+    - the image viewer
+    - the inline **video player** with Material controls over the video, and fullscreen
+    - the inline **audio bar**, and the mini player
+    - one player at a time, no autoplay, keyboard shortcuts
+  - [ ] 4.6b **Media engine integration** (per D4):
+    - `IMediaEngine` / `IMediaPlayer` in `BitBook.App`
+    - a `BitBook.Media.Mpv` or `BitBook.Media.Vlc` project, registered by the desktop head
+    - native libraries bundled per platform (feeds into 5.7)
 - [ ] 4.7 GUI chats: the conversation list and conversation view, with attachments.
 - [ ] 4.8 GUI sync and status: overall sync status, "last synced" per friend, transfers (with sources and direct or relayed), and warnings (no relay, disk nearly full).
 - [ ] 4.9 GUI settings and devices:
@@ -362,6 +389,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - a signed and notarized macOS DMG with a launchd agent
   - Flatpak, AppImage and .deb with a systemd user service
   - the sidecar bundled for each platform
+  - the media engine's native libraries bundled for each platform (D4)
 - [ ] 5.8 Code-signing certificates (Windows, macOS).
 - [ ] 5.9 `deploy/relay/`: a one-command relay (Docker Compose, plus the Pi binary with a systemd unit, dynamic DNS and Let's Encrypt), **tested by a non-developer**.
 - [ ] 5.10 `deploy/node/`: a one-command always-on node (Pi, NAS, VPS), tested by a non-developer.
@@ -412,6 +440,8 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | **Plugin license:** SDK, abstractions and `plugin.proto` are GPL-3.0-or-later, so plugins must be GPL. | analysis §9.1 |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **DOX children:** a subfolder gets its own `AGENTS.md` only when it's a durable boundary with its own rules. | AGENTS.md → Child DOX Index |
+| 2026-09-24 | **GUI design:** Material 3 with BitBook design tokens (tokens only in views), seed `#00696B` (proposed and changeable), Material.Avalonia, adaptive size classes, calm UX (chronological, no autoplay). | DESIGN.md, ADR-0011 |
+| 2026-09-24 | **Media:** in-app audio and video with our own Material controls over the video. The engine (libmpv or LibVLC) is decided by V13. | DESIGN.md §7, ADR-0012 |
 | 2026-09-24 | **C# style:** no `var` (enforced as a build error), XML docs, TDD, dependency injection. Parallelism never bypasses the single writer. | AGENTS.md → Conventions |
 
 ## Progress log
@@ -425,5 +455,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | Pre-development verification (P0.5): all cross-references resolve, and all 11 SPEC open items map to tasks. Environment checked: .NET 10 SDK present, **Rust missing (P6 blocked)**. SPEC draft 0.3 fixes the invitee's `FRIEND_ACCEPT` being dropped as unknown, and binds connections to device lists. `AGENTS.md` created (DOX). Plugin tasks added (V12, D2, D3, 4.13–4.19). The owner's working agreements are recorded. |
 | 2026-09-24 | Rust 1.97.1 is available (P6a). D2 decided (plugins must be GPL). Development is local only (P3 waiting). DOX child-doc rule recorded. **P2 done: initial commit on `main`, `develop` created.** Next: P4, P5, P6 on feature branches. |
 | 2026-09-24 | **Stage P done**, on `feature/*` branches merged into `develop`: P4 README, P5 .NET skeleton (12 projects, strict rules, architecture tests), P6 Rust sidecar workspace (exact iroh pins, `Builder::empty()` confirmed at compile time), P7a `build.sh`, P9 ADR-0001–0008, and P8 DOX children plus the `bitbook-build` skill. `./build.sh` is green: .NET has 0 warnings and 10 of 10 tests pass, and Rust is clippy-clean with 4 of 4 tests. P3 and P7b wait on the public repository. |
+| 2026-09-24 | P10: `DESIGN.md` draft 0.1 (Material 3, tokens, seed `#00696B`, adaptive layout, components, in-app media, screens, accessibility). ADR-0011 and ADR-0012 added. TODO gains V13 (media engine spike), V14 (theme spike), D4, 4.3f–g and 4.6a–b. Owner install for V13: `libmpv2`, and `libvlc5` + `vlc-plugin-base`. |
 
 

@@ -1,0 +1,286 @@
+# BitBook GUI Design
+
+**Status:** draft 0.1 (2026-09-24). **Scope:** the Avalonia GUI (`src/BitBook.App`) on desktop now, and on phone and tablet later.
+
+**Companion documents:**
+- [SPEC.md](SPEC.md): what the protocol does
+- [feasability_analysis.md](feasability_analysis.md): why
+- [TODO.md](TODO.md): when
+- [AGENTS.md](AGENTS.md) and [src/BitBook.App/AGENTS.md](src/BitBook.App/AGENTS.md): the UI code rules
+
+SPEC defines the protocol. **This document defines the interface.** Where a screen shows protocol concepts (audiences, devices, sync), SPEC is the authority on their meaning.
+
+Items marked **[OPEN]** are resolved by the Stage 0 spikes V13 and V14 (§12).
+
+---
+
+## 1. Principles
+
+1. **Clean and minimal.** One primary action per screen, plenty of white space, and no clutter. If a feature isn't needed on a screen, it's not on that screen.
+2. **Content first.** Posts, photos and videos are the interface. Chrome (toolbars, borders, badges) recedes.
+3. **Calm by design.** The timeline is **chronological**, with no algorithmic feed. There's **no autoplay**, no infinite-scroll traps, no red-dot pressure, and no "engagement" counters beyond what friends actually did. It matches BitBook's no-ads, no-tracking purpose.
+4. **Honest about privacy and sync.** Every post shows who can see it. Sync state is visible but quiet. Nothing is hidden behind a "something went wrong".
+5. **One design, every size.** The same screens adapt from phone to tablet to desktop (§5). The desktop is never a stretched phone, and the phone is never a squeezed desktop.
+6. **Accessible by default** (§10).
+7. **Material 3** is the design language, via BitBook's own design tokens (§3) and one component set (§6).
+
+---
+
+## 2. Design language: Material 3
+
+BitBook follows **Material Design 3** (Material You): colour roles, tonal elevation, the type scale, shape and motion.
+
+- **Implementation:** **Material.Avalonia** (MIT, built against Avalonia 12.1.1) for Material-styled controls, and **Material.Icons.Avalonia** (MIT, Avalonia 12) for icons.
+- **Colours:** **MaterialColorUtilities** (Apache-2.0, a C# port of Google's official library) generates the palettes from the seed colour (§3.1).
+
+**[OPEN] V14:** Material.Avalonia's docs don't say whether it implements Material 2 or Material 3. The spike checks its fidelity to Material 3 and whether our generated colour roles can drive it. If it falls short, BitBook's tokens drive a custom Material 3 theme on top of Avalonia's Fluent controls. The tokens and components in this document are the same either way. Only the implementation underneath changes.
+
+---
+
+## 3. Design tokens
+
+**Views use tokens only: no hard-coded colours, font sizes, radii or durations.** Tokens are Avalonia resources, defined once in `BitBook.App/Theme/`.
+
+### 3.1 Colour
+
+- **Seed colour: BitBook Teal `#00696B`.** It's calm and trustworthy, distinct from the blues of mainstream social networks, and gives good contrast in both schemes. It's a proposal and can be changed by updating one value.
+- **Schemes:** MaterialColorUtilities generates the **light** and **dark** schemes (and high-contrast variants) from the seed as Material 3 tonal palettes. The generated values are committed as resources and aren't computed at runtime, so the UI doesn't depend on the library at run time.
+- **Colour roles used by BitBook**, which are the only colours views may reference:
+
+| Role | Used for |
+|---|---|
+| `Primary` / `OnPrimary` | The compose button, primary buttons, active navigation, links |
+| `PrimaryContainer` / `OnPrimaryContainer` | Selected chips, the "your post" accent |
+| `Secondary` / `OnSecondary`, `SecondaryContainer` | Filters, secondary actions |
+| `Tertiary` / `TertiaryContainer` | Accents: reactions, audience badges |
+| `Surface`, `SurfaceContainerLowest` … `SurfaceContainerHighest` | Backgrounds, cards, sheets, dialogs (tonal elevation) |
+| `OnSurface`, `OnSurfaceVariant` | Text and icons |
+| `Outline`, `OutlineVariant` | Dividers, input borders |
+| `Error` / `OnError`, `ErrorContainer` | Verification failures, errors |
+| `InverseSurface` / `InverseOnSurface` | Snackbars |
+| `Scrim` | Behind modal dialogs and the media viewer |
+
+- **Theme mode:** **System** (the default, following the OS light or dark setting live), **Light** or **Dark**. The choice is a shared setting that syncs through the self feed (SPEC §15).
+- **High contrast:** follows the OS high-contrast setting and uses the generated high-contrast schemes.
+
+### 3.2 Typography
+
+The font is **Inter** (bundled, already referenced by the desktop head) with Material 3's type scale. Sizes are in device-independent pixels, and they scale with the OS text size.
+
+| Token | Size / line height | Weight | Used for |
+|---|---|---|---|
+| `DisplaySmall` | 36 / 44 | 400 | Onboarding hero text |
+| `HeadlineMedium` | 28 / 36 | 400 | Screen titles on expanded layouts |
+| `HeadlineSmall` | 24 / 32 | 400 | Screen titles on compact layouts |
+| `TitleLarge` | 22 / 28 | 400 | Dialog titles, profile names |
+| `TitleMedium` | 16 / 24 | 500 | Card titles, the author name on a post |
+| `TitleSmall` | 14 / 20 | 500 | Section headers |
+| `BodyLarge` | 16 / 24 | 400 | **Post text**, chat messages |
+| `BodyMedium` | 14 / 20 | 400 | Secondary text, comments |
+| `BodySmall` | 12 / 16 | 400 | Timestamps, metadata |
+| `LabelLarge` | 14 / 20 | 500 | Buttons |
+| `LabelMedium` | 12 / 16 | 500 | Chips, navigation labels |
+| `LabelSmall` | 11 / 16 | 500 | Badges |
+
+### 3.3 Shape, spacing, elevation, motion
+
+- **Corner radius:** `None` 0 · `ExtraSmall` 4 · `Small` 8 · `Medium` 12 (cards) · `Large` 16 (sheets) · `ExtraLarge` 28 (dialogs, the compose button) · `Full` (chips, avatars)
+- **Spacing:** a 4-pixel grid. The tokens are `Space1` 4 · `Space2` 8 · `Space3` 12 · `Space4` 16 (the default padding) · `Space6` 24 · `Space8` 32 · `Space12` 48.
+- **Elevation:** tonal, using surface container roles rather than shadows. Levels 0–5 map to `Surface` → `SurfaceContainerHighest`. Shadows are used only for the compose button and menus.
+- **Motion:** Material 3 durations (`Short` 100 ms, `Medium` 250 ms, `Long` 400 ms) and easings (`Standard`, `Emphasized`). **Reduced motion** (the OS setting) replaces movement with fades or nothing.
+- **Icons:** Material Symbols (outlined by default, filled for the selected state), 24 px, via Material.Icons.Avalonia.
+- **Touch targets:** at least 48 × 48 px on every size class, even when the visible icon is smaller.
+
+---
+
+## 4. Theming mechanics
+
+- `BitBook.App/Theme/Tokens.axaml` defines the colours (light, dark and high-contrast resource dictionaries, switched by `ThemeVariant`), plus type, shape, spacing and motion.
+- `BitBookApplication` applies the stored theme mode at startup and listens for OS changes when the mode is **System**.
+- Material.Avalonia's theme (or the V14 fallback) takes its colours **from our tokens**, never from its named palettes.
+- **Enforcement:** an architecture test (TODO 4.3g) fails the build if an `.axaml` view contains a hard-coded colour (`#…`, a named colour) or a literal font size outside `Theme/`.
+
+---
+
+## 5. Adaptive layout
+
+Layouts follow Material's **window size classes**, based on the window's width, not the device type:
+
+| Size class | Width | Navigation | Content | Typical device |
+|---|---|---|---|---|
+| **Compact** | < 600 | Bottom **navigation bar** | One pane | Phone (portrait), narrow desktop window |
+| **Medium** | 600–839 | **Navigation rail** | One pane, or list and detail on demand | Tablet (portrait), small window |
+| **Expanded** | 840–1199 | Navigation rail | **List and detail** (two panes) | Tablet (landscape), laptop |
+| **Large** | ≥ 1200 | Navigation rail (or drawer) | List and detail, with a supporting pane (for example sync or friends) | Desktop |
+
+**Destinations** (the same on every size class): **Timeline · Chats · Friends · Me** (profile, devices, settings). **Compose** is a floating action button on compact and medium, and a rail action on expanded and large.
+
+**Wireframes:**
+
+```
+Compact (phone)                      Expanded / Large (desktop)
+┌──────────────────────────┐         ┌────┬────────────────────────┬──────────────────────┐
+│ Timeline          ⟳ ◉    │         │ ✎  │ Timeline          ⟳ ◉  │  Post / chat detail  │
+├──────────────────────────┤         │    ├────────────────────────┤                      │
+│ ┌──────────────────────┐ │         │ ⌂  │ ┌────────────────────┐ │  ┌────────────────┐  │
+│ │ ◯ Anna · 2h · 👥     │ │         │ ✉  │ │ ◯ Anna · 2h · 👥   │ │  │ media / text   │  │
+│ │ Road trip!           │ │         │ 👥 │ │ Road trip!         │ │  └────────────────┘  │
+│ │ ┌──────────────────┐ │ │         │ ◯  │ │ [▶ video 4:12]     │ │  comments…           │
+│ │ │ ▶  video 4:12    │ │ │         │    │ │ ♡ 3   💬 2         │ │                      │
+│ │ └──────────────────┘ │ │         │    │ └────────────────────┘ │                      │
+│ │ ♡ 3   💬 2           │ │         │    │ ┌────────────────────┐ │                      │
+│ └──────────────────────┘ │         │    │ │ …                  │ │                      │
+│                     (✎)  │         │    │                        │                      │
+├──────────────────────────┤         └────┴────────────────────────┴──────────────────────┘
+│  ⌂      ✉      👥     ◯  │          rail │ list pane               │ detail pane
+└──────────────────────────┘
+ ⟳ = sync status   ◉ = connection   👥 = audience badge   ✎ = compose
+```
+
+---
+
+## 6. Components
+
+BitBook uses **one component set**. Screens and plugin UI (§11) compose these, and nothing else.
+
+| Component | Material 3 basis | Notes |
+|---|---|---|
+| **Post card** | Card (filled, `Medium` radius) | Avatar, author (`TitleMedium`), relative time, **audience badge**, body (`BodyLarge`, Markdown), media block (§7), actions (react, comment, more). Edited posts show "edited". |
+| **Media block** | Card content | 1 item: full width. 2–4 items: grid. More than 4: grid with a "+N" overlay. Aspect ratio preserved. |
+| **Composer** | Full-screen dialog (compact) or side sheet (expanded) | Text field, attachments row, **audience selector** (required, defaults to the last used), post button |
+| **Audience selector** | Chips (single select) | "Friends", "Close friends", …, with the member count, which opens the member list |
+| **Chat bubble** | Surface container shapes | Own messages use `PrimaryContainer`, the other person's use `SurfaceContainerHigh`. Timestamps are grouped. |
+| **Avatar** | Circular image (`Full` radius) | Initials on `TertiaryContainer` when there's no photo |
+| **Sync indicator** | Icon button plus a sheet | Quiet in the top bar. States: synced ✓ / syncing ⟳ with progress / offline ⚠ / no relay ⚠ (§8) |
+| **Connection badge** | Small icon | Direct or relayed, per friend and per transfer |
+| **Snackbar** | Snackbar (`InverseSurface`) | Short events: "3 new posts", "Posted", "Download failed. Retry." |
+| **Progress** | Linear (per media), circular (per action) | Always with a label when longer than 2 seconds: "1.3 GB of 4 GB · from Anna, Ben" |
+| **Dialog** | Basic dialog (`ExtraLarge` radius) | Confirmations, consent (plugins, device pairing) |
+| **Empty state** | Illustration-free: icon, one line, one action | For example "No posts yet. Invite a friend face to face." |
+| **List item** | Material list item | Friends, devices, plugins, settings |
+| **QR panel** | Card | Shows an invite or pairing QR code, the 6-digit confirmation code, the expiry countdown and "copy link" |
+
+---
+
+## 7. Media
+
+### 7.1 States of every attachment
+
+Every attachment, whether image, audio or video, moves through visible states. They map to the media policy (SPEC §14) and the sync protocol (SPEC §8.4).
+
+| State | What the user sees | Action |
+|---|---|---|
+| **Not downloaded** (over the auto-download limit) | Thumbnail (or waveform placeholder for audio), size, duration | "Download (1.2 GB)" |
+| **Downloading** | Thumbnail with a linear progress bar and label ("42% · from Anna") | Pause, cancel |
+| **Verifying** | Progress bar in an indeterminate state, "Verifying…" | none |
+| **Ready** | The playable media (§7.2–7.4) | Play, open |
+| **Failed** | Thumbnail, `ErrorContainer` label, reason ("No friend with this file is online") | Retry |
+
+A post's **text always appears first** (SPEC §8.4). Media never blocks reading.
+
+### 7.2 Images
+
+- Shown inline in the media block. Tapping one opens the **media viewer**: a full-window `Scrim`, swipe or arrow keys between items, pinch or scroll to zoom, and actions to download or save.
+- EXIF orientation is honoured. The viewer never shows location metadata.
+
+### 7.3 Video (in-app playback)
+
+- **Inline player** in the card: the poster frame (thumbnail) with a centred play button. **There's no autoplay**, and nothing plays until the user taps.
+- **Controls** are drawn by BitBook in Material style, **over** the video: play and pause, a seek bar with buffered and played ranges, elapsed and total time, volume and mute, and fullscreen. They auto-hide after 3 seconds of inactivity while playing.
+- **Fullscreen** uses the media viewer. Keyboard: Space (play or pause), ← → (seek 5 s), ↑ ↓ (volume), M (mute), F (fullscreen), Esc (exit).
+- **Playback starts only once the file is fully downloaded and verified** in v1.0. Playing while downloading is a post-1.0 idea (analysis §7.12).
+- **One player at a time:** starting a video pauses any other media.
+
+### 7.4 Audio (in-app playback)
+
+- An inline **audio bar**: play and pause, a seek bar, and elapsed and total time. The title comes from the file name or tags.
+- It keeps playing while the user scrolls. A slim **mini player** stays at the bottom (compact) or in the supporting pane (large) until playback stops.
+- The same keyboard shortcuts as video.
+
+### 7.5 Media engine: **[OPEN] V13**
+
+Avalonia has no built-in media playback. There are two candidates, and **V13 decides between them** (ADR-0012):
+
+| | **libmpv** (render API) | **LibVLC** (LibVLCSharp) |
+|---|---|---|
+| Quality and formats | Excellent (FFmpeg + libplacebo) | Excellent |
+| Drawing inside our UI | Renders frames into **our** surface (OpenGL, or software), so the Material controls overlay the video cleanly | The Avalonia control uses a native window, so there are **no overlays**. Frame callbacks into an Avalonia bitmap are the workaround. |
+| Avalonia 12 | No maintained .NET binding, so we write a small P/Invoke wrapper | `LibVLCSharp.Avalonia` 3.10.1 targets Avalonia **11.3** |
+| License | GPL-2.0-or-later (compatible with GPL-3.0-or-later) | LGPL-2.1+ (compatible) |
+| Android later | ✅ (mpv-android builds) | ✅ (LibVLCSharp supports Android) |
+| Packaging for Windows and macOS | Community or self-built binaries | ✅ Official VideoLAN NuGet packages |
+| On the dev machine | the `mpv` 0.40 player ✅, but the `libmpv2` runtime ❌ (the owner installs it for V13) | ❌ (`libvlc5` and `vlc-plugin-base` for V13) |
+
+**Architecture, whichever engine wins:**
+- `BitBook.App` defines **`IMediaPlayer`** and **`IMediaEngine`**: load, play, pause, seek, volume, a state stream and a frame surface. It never references an engine.
+- The engine lives in a separate project, `BitBook.Media.Mpv` or `BitBook.Media.Vlc`, and each platform head registers it.
+- This keeps the shared UI platform-neutral (ADR-0007) and lets the engine be swapped later.
+
+---
+
+## 8. Sync, connection and privacy UX
+
+- **Sync indicator** (top bar): quiet ✓ when synced. When syncing, ⟳ with an optional progress ring. It opens the **sync sheet**:
+  - per-friend "last synced" times
+  - active transfers, with sources and direct or relayed badges
+  - queued downloads
+- **Warnings are banners**, never modal:
+  - "No relay set up: friends outside your network can't reach you" (action: set up a relay)
+  - "Disk almost full: old media will be removed" (action: settings)
+  - "This device's keys are in use on another machine" (SPEC §3.7, action: re-key or revoke). **This one is urgent: it stops publishing, and the banner uses `ErrorContainer`.**
+- **Audience is always visible:** the badge on every post, and a required choice in the composer. Tapping the badge lists who can see the post.
+- **Verification failures:** quarantined content never appears in the timeline. A "1 item failed verification" entry shows in the sync sheet, with details.
+
+---
+
+## 9. Screens
+
+| Screen | Key content | Notes |
+|---|---|---|
+| **Onboarding** | Three paths: **Create identity** · **Add this device** (show pairing QR + 6-digit code) · **Restore** (24-word phrase) → passphrase → **relay setup (required)** → first invite | Show the recovery phrase once, then confirm three random words |
+| **Timeline** | Chronological post cards, "new posts" pill, pull or refresh | No algorithmic ordering, and no "suggested" content |
+| **Post detail** | Post, all media, comments and reactions | Detail pane on expanded layouts |
+| **Compose** | §6 Composer | Draft autosave (local) |
+| **Chats** | Conversation list, then the conversation | List and detail on expanded layouts |
+| **Friends** | Friends list, pending requests (approve or reject), **Add friend** (show my QR, or scan with the webcam / paste a link / open a QR image), audiences | Face to face first, and the copy says so |
+| **Me** | Profile (edit), **Devices** (list, roles, last seen, pair, revoke, re-key), **Settings** (theme mode, retention, disk cap, media policy, network and relays, plugins, export) | |
+| **Plugins** | Installed list, details, **consent dialog** (requested permissions, author, hash, GPL license), grant or revoke | Contributions appear where plugins declare them (§11) |
+
+Each screen gets a short spec (states, empty state, errors, compact and expanded wireframes) as it's implemented (TODO 4.4–4.9, 4.17). Those specs are added here, as sub-sections of §9.
+
+---
+
+## 10. Accessibility and localization
+
+- **Contrast:** WCAG 2.2 AA at minimum (4.5:1 for text, 3:1 for large text and UI). The generated schemes are verified in V14.
+- **Keyboard:** everything is reachable and operable by keyboard, with visible focus rings (`Primary` outline) and a logical tab order. Media shortcuts are in §7.3.
+- **Screen readers:** every control has an automation name. Images have alt text: the author can add it in the composer, otherwise it falls back to the file name.
+- **Text scaling** up to 200% without clipping. Layouts reflow and don't truncate.
+- **Reduced motion** and **high contrast** follow the OS (§3.1, §3.3).
+- **Localization-ready:** all strings are in resources, layouts tolerate longer text, and right-to-left languages are supported by the layout system. v1.0 ships English.
+
+---
+
+## 11. Plugin UI contributions
+
+Plugins describe UI as data, and BitBook renders it with **§6 components only** (analysis §9.1). The declarative schema (TODO D3) is limited to:
+- text and Markdown
+- list items
+- buttons (text or tonal)
+- chips
+- text fields, switches and dropdowns
+- progress
+- a card container
+- a settings page
+
+**Placements:** a plugin panel in the supporting pane or its own destination, an action in a post's "more" menu, a settings page, and a command-palette entry. Plugins can't use custom colours, fonts or arbitrary layout, so the app stays consistent and works on every size class.
+
+---
+
+## 12. Open items and spikes
+
+| ID | Question | Resolved by |
+|---|---|---|
+| **V13** | Media engine: libmpv (render API) or LibVLC? Build a minimal Avalonia 12 player with each. Measure overlay support, GPU use and smoothness at 1080p and 4K, audio sync, and memory. Evaluate packaging for Windows, macOS, Linux and Android, and the maintenance burden. | TODO V13 → ADR-0012 |
+| **V14** | Theme: does Material.Avalonia (Avalonia 12) reach Material 3 fidelity, and accept our generated colour roles? Check the contrast of the generated light, dark and high-contrast schemes from `#00696B`. | TODO V14 → ADR-0011 update if the fallback is needed |
+| D-UI-1 | Final seed colour. `#00696B` is proposed by the maintainer's request and changeable at any time. | Owner |

@@ -10,6 +10,9 @@ Everything in `src/BitBook.App/`. Platform implementations live in the heads, no
 
 ## Local Contracts
 
+- **[DESIGN.md](../../DESIGN.md) is the UI specification**: Material 3, the components in §6, media behaviour in §7, and screens in §9. Changes to the look or behaviour go into DESIGN.md first.
+- **Tokens only:** views reference the design tokens in `Theme/` (colour roles, type scale, shape, spacing, motion). No hard-coded colours, font sizes, radii or durations in views (DESIGN.md §3–§4). An architecture test enforces this (TODO 4.3g).
+- **Media playback** goes only through `IMediaEngine` / `IMediaPlayer`. This project never references an engine (`BitBook.Media.*`, ADR-0012).
 - **No platform-specific code.** No `System.Diagnostics.Process`, desktop-only APIs, OS file paths, `Avalonia.Desktop`, or references to any head (the architecture tests enforce the references).
 - **Platform services go behind interfaces defined here**, implemented per head:
   - camera or QR scanning

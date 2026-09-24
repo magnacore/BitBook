@@ -6,6 +6,7 @@
 
 *Companion documents:*
 - *[SPEC.md](SPEC.md): normative formats and protocol. Where this document and SPEC.md differ in detail, SPEC.md wins.*
+- *[DESIGN.md](DESIGN.md): the GUI design (Material 3, tokens, adaptive layout, media).*
 - *[TODO.md](TODO.md): the execution plan and progress.*
 - *[AGENTS.md](AGENTS.md): working rules for the repository (the DOX root). `CLAUDE.md` imports it.*
 
@@ -751,6 +752,8 @@ Stage 0 researches it (TODO V12). Until then, plugins are installed only on expl
 |---|---|---|
 | Runtime | .NET 10 (LTS) | Windows, Linux, macOS |
 | GUI | **Avalonia** | MVVM (CommunityToolkit.Mvvm). Markdown rendering through community controls. One shared UI project with platform heads (§10.1). |
+| Design system | **Material 3** via **Material.Avalonia** + **Material.Icons.Avalonia** (MIT), with palettes from **MaterialColorUtilities** (Apache-2.0), seed `#00696B` | DESIGN.md §2–§4, ADR-0011. Fidelity checked in V14. |
+| Media playback | **libmpv** (GPL-2.0-or-later) or **LibVLC** (LGPL-2.1+) behind `IMediaEngine` | DESIGN.md §7.5, ADR-0012. Decided by V13. |
 | CLI | **System.CommandLine** | |
 | Daemon | **Worker Service** (`Microsoft.Extensions.Hosting`) | Runs as a systemd service, a Windows Service, or a login item |
 | Local IPC | **gRPC** (Grpc.AspNetCore / Grpc.Net.Client) over Unix domain sockets or named pipes | Used for GUI/CLI ↔ daemon and daemon ↔ sidecar |
@@ -986,6 +989,7 @@ Yes. It's split into 32 MB parts, downloaded in parallel from several friends, r
 | 3.2 | SQLite, hops and large files explained; parallel download verified in source; iroh 1.2.0 pinned |
 | **Final** | **No MVP: full v1.0 scope, staged build plan, all features decided. Syncthing dropped.** |
 | Final, update 1 | Corrected iroh-blobs and iroh-gossip release dates (15 June 2026). Added iroh-blobs stability evidence and a release gate. Added p2panda, Meli and Bailiwick (§12.1). |
+| Final, update 7 | Added DESIGN.md (Material 3 GUI design), ADR-0011 and ADR-0012 (media engine pending V13), and the design-system and media rows in the technology stack. |
 | Final, update 6 | Plugin license decided: GPL-3.0-or-later for the SDK and API, so plugins must be GPL (§9.1). |
 | Final, update 5 | Out-of-process C# plugins in v1.0 (§9.1), with a scope row, a risk and a plugin-sandboxing check. Effort raised to 13–20 months (solo). `AGENTS.md` is the working-rules root (DOX). The Stage 0 list points to TODO.md. The spec is at draft 0.3. |
 | Final, update 4 | UI framework: Avalonia kept over .NET MAUI (MAUI has no Linux), with a mobile-ready structure: a shared `BitBook.App`, platform heads, platform-service interfaces, and layouts that adapt to window width (§10.1). |
