@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>bitbook: the BitBook command-line client. A thin gRPC client of the daemon.</Description>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>bitbook</AssemblyName>
+    <RootNamespace>BitBook.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BitBook.Contracts/BitBook.Contracts.csproj" />
+  </ItemGroup>
+</Project>

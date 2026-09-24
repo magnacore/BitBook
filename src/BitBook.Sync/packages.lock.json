@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "bitbook.core": {
+        "type": "Project"
+      },
+      "bitbook.index": {
+        "type": "Project",
+        "dependencies": {
+          "BitBook.Core": "[0.1.0-dev, )"
+        }
+      },
+      "bitbook.net": {
+        "type": "Project",
+        "dependencies": {
+          "BitBook.Core": "[0.1.0-dev, )"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Repository and architecture rules as tests (AGENTS.md invariants and conventions).
+     It reads files from the repository and references no production projects. -->
+<Project Sdk="Microsoft.NET.Sdk">
+</Project>

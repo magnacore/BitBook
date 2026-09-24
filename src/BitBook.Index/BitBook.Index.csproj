@@ -1,0 +1,9 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>SQLite timeline and search index: a rebuildable cache of the folder.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BitBook.Core/BitBook.Core.csproj" />
+  </ItemGroup>
+</Project>

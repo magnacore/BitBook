@@ -43,12 +43,27 @@ Agents don't install software (AGENTS.md, Working agreements). Tick each item wh
   - [x] `develop` created from `main`. From now on, all work is on `feature/<todo-id>-<slug>` branches from `develop`.
 - [!] P3 Hosting and CI. **Waiting on the owner** to create the public repository. Until then, development is local only (AGENTS.md → Git workflow). Once it exists: add the remote, push `main` and `develop`, and enable CI (P7).
 - [x] P4 `README.md`: what BitBook is, status ("pre-release, in development"), and links to the analysis, spec, plan and agent rules. — done 2026-09-24
-- [ ] P5 .NET solution skeleton:
-  - `BitBook.slnx`
-  - `Directory.Build.props`: `net10.0`, nullable enabled, warnings as errors, latest language version, deterministic builds, `GenerateDocumentationFile` (XML docs), `EnforceCodeStyleInBuild`
-  - `Directory.Packages.props` for central package versions
-  - `.editorconfig`, including the **no-`var` rule as a build error**: `csharp_style_var_for_built_in_types = false:error`, `csharp_style_var_when_type_is_apparent = false:error`, `csharp_style_var_elsewhere = false:error`, and `dotnet_diagnostic.IDE0008.severity = error`
-  - empty projects matching the analysis §9 layout (including `BitBook.App` for the shared UI and `BitBook.Desktop` as its head), plus test projects
+- [x] P5 .NET solution skeleton. — done 2026-09-24
+  - `BitBook.slnx` with 12 `src/` projects (analysis §9 layout, including `BitBook.App` and the `BitBook.Desktop` head) and 2 test projects
+  - `global.json`: SDK 10.0.302, and **Microsoft.Testing.Platform** as the test runner (needed by xUnit v3 4.x on .NET 10)
+  - `Directory.Build.props`:
+    - `net10.0`, nullable enabled, warnings as errors, latest language version, `AnalysisLevel` latest-recommended, deterministic builds
+    - `GenerateDocumentationFile` and `EnforceCodeStyleInBuild`
+    - **package lock files** (locked mode in CI)
+  - `Directory.Packages.props`: Avalonia 12.1.3, CommunityToolkit.Mvvm 8.4.2, Microsoft.Extensions.Hosting 10.0.12, System.CommandLine 2.0.12, xunit.v3 4.0.1
+  - `nuget.config` limited to nuget.org
+  - `.editorconfig`:
+    - **no `var`** (IDE0008), file-scoped namespaces, accessibility modifiers, braces and unnecessary usings, all as build errors
+    - naming rules (IDE1006): `_camelCase` for instance fields, PascalCase for constants and static readonly fields
+  - `tests/Directory.Build.props`: xUnit v3 test projects
+  - `BitBook.Architecture.Tests` turn repository rules into tests:
+    - SPDX headers on every source file
+    - Core and plugin abstractions have no dependencies
+    - the shared UI never references a platform head or `Avalonia.Desktop`
+    - libraries never reference UI projects or executables
+    - every project is listed in the solution
+  - Verified: the build has 0 warnings, 10 of 10 tests pass, and `dotnet format --verify-no-changes` is clean. Deliberate `var`, naming and missing-header violations each failed the build or tests, and the probes were removed. `bitbook --version` and `bitbookd` run.
+  - `BitBook.Sync.Tests` and `BitBook.Integration.Tests` are created when their first tests exist (Stages 1–2). Empty test projects add nothing.
 - [x] P6a The owner installed Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv`. — done 2026-09-24
 - [ ] P6 Rust workspace `native/bitbook-net`:
   - `rust-version = "1.97"` in `Cargo.toml` (there's no `rustup`, so there's no `rust-toolchain.toml` and nothing is ever downloaded automatically)

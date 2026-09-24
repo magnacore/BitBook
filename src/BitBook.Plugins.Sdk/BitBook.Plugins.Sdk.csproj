@@ -1,0 +1,10 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>SDK for out-of-process BitBook plugins (GPL-3.0-or-later).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BitBook.Plugins.Abstractions/BitBook.Plugins.Abstractions.csproj" />
+    <ProjectReference Include="../BitBook.Contracts/BitBook.Contracts.csproj" />
+  </ItemGroup>
+</Project>

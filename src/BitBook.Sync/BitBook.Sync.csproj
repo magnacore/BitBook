@@ -1,0 +1,11 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Feed sync engine: batches, heads, snapshots, fetch scheduler, retention.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BitBook.Core/BitBook.Core.csproj" />
+    <ProjectReference Include="../BitBook.Net/BitBook.Net.csproj" />
+    <ProjectReference Include="../BitBook.Index/BitBook.Index.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Identity, signing, encryption, file formats, folder layout and manifests (no dependencies).</Description>
+  </PropertyGroup>
+</Project>

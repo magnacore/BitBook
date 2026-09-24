@@ -1,0 +1,27 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="nuget.config" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/BitBook.Core/BitBook.Core.csproj" />
+    <Project Path="src/BitBook.Sync/BitBook.Sync.csproj" />
+    <Project Path="src/BitBook.Net/BitBook.Net.csproj" />
+    <Project Path="src/BitBook.Index/BitBook.Index.csproj" />
+    <Project Path="src/BitBook.Contracts/BitBook.Contracts.csproj" />
+    <Project Path="src/BitBook.Daemon/BitBook.Daemon.csproj" />
+    <Project Path="src/BitBook.Cli/BitBook.Cli.csproj" />
+    <Project Path="src/BitBook.App/BitBook.App.csproj" />
+    <Project Path="src/BitBook.Desktop/BitBook.Desktop.csproj" />
+    <Project Path="src/BitBook.Plugins.Abstractions/BitBook.Plugins.Abstractions.csproj" />
+    <Project Path="src/BitBook.Plugins.Sdk/BitBook.Plugins.Sdk.csproj" />
+    <Project Path="src/BitBook.Plugins.Host/BitBook.Plugins.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BitBook.Core.Tests/BitBook.Core.Tests.csproj" />
+    <Project Path="tests/BitBook.Architecture.Tests/BitBook.Architecture.Tests.csproj" />
+  </Folder>
+</Solution>
