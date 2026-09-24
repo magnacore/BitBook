@@ -152,6 +152,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [x] V12 **Plugin sandboxing** — [docs/validation/V12.md](docs/validation/V12.md): ✅ **Linux proven** (bwrap blocks folder and network, with controls), 🟡 Windows feasible (AppContainer), ⚠️ macOS uncertain (owner decision in D3). — done 2026-09-24. Original plan: can a plugin process be restricted at OS level (Linux bubblewrap or Flatpak, Windows AppContainer, macOS App Sandbox) so it can't read the BitBook folder or open its own network connections? Report what's feasible per OS, and the effort (analysis §9.1).
 - [x] D1 **Keep iroh-blobs 0.103** (ADR-0009). The V5 soak suite (`./build.sh soak`) is the regression gate for every upgrade. — done 2026-09-24
 - [ ] D6 **DHT bootstrap via friends** *(owner)*: approve `n0-mainline =0.6.0` (MIT/Apache-2.0, already an indirect dependency) as a direct dependency, so friends' nodes can bootstrap the DHT, with the public bootstrap servers as an optional fallback (V4).
+- [ ] D7 **Approve the UI dependencies** *(owner)*: Material.Icons.Avalonia 3.0.2 (MIT, runtime, icons), and MaterialColorUtilities 0.3.0 (Apache-2.0, **design-time only**, to regenerate colour tokens) (V14).
 - [ ] D5 **Approve the crypto dependencies** *(owner)*: NSec.Cryptography 26.4.0 (MIT), Geralt 4.4.0 (MIT) and Blake3 3.0.2 (BSD-2-Clause), needed from Stage 1 (V10).
 - [x] D2 Plugin SDK license: **GPL-3.0-or-later**, so every plugin must be GPL. The manifest has a required `license` field (analysis §9.1). — done 2026-09-24
 - [ ] V13 **Media engine** (DESIGN.md §7.5):
@@ -159,7 +160,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - measure Material-control overlays on the video, GPU and CPU use and smoothness at 1080p and 4K, A/V sync, memory, and startup time
   - evaluate packaging for Windows, macOS, Linux and Android, the binding maintenance burden, and licenses
   - Report in `docs/validation/V13.md`. **Needs the owner to install `libmpv2`, and `libvlc5` + `vlc-plugin-base`.**
-- [ ] V14 **Theme** (DESIGN.md §2, §3):
+- [x] V14 **Theme** — [docs/validation/V14.md](docs/validation/V14.md): ✅ colours pass WCAG AA (26/26) and high contrast passes AAA. ❌ Material.Avalonia is Material 2, so we build a **custom Material 3 theme** (ADR-0013). Tokens are in [docs/design/color-tokens.md](docs/design/color-tokens.md). — done 2026-09-24. Original plan:
   - does Material.Avalonia 3.20 on Avalonia 12 reach Material 3 fidelity, and can our generated colour roles drive it?
   - generate the light, dark and high-contrast schemes from `#00696B` with MaterialColorUtilities, and check WCAG AA contrast
   - Report in `docs/validation/V14.md`. If it falls short, the fallback is our tokens on a custom theme (ADR-0011).
@@ -316,7 +317,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - [ ] 4.3e A CI check that `BitBook.App` doesn't reference desktop-only APIs (an analyzer or architecture test)
   - [ ] 4.3f **Design tokens and theme** (DESIGN.md §3–§4):
     - `BitBook.App/Theme/Tokens.axaml`: the generated colour schemes (light, dark, high-contrast), type scale, shape, spacing and motion
-    - Material.Avalonia (or the V14 fallback) driven by the tokens
+    - **BitBook's own Material 3 `ControlTheme`s** for the DESIGN.md §6 components, driven by the tokens (ADR-0013, about 3–4 weeks)
     - theme mode System, Light or Dark, following the OS live and synced as a shared setting
   - [ ] 4.3g Architecture test: `.axaml` views contain **no hard-coded colours or font sizes** outside `Theme/` (DESIGN.md §4)
 - [ ] 4.4 GUI onboarding:
@@ -467,5 +468,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | V5 ✅ (4 GB: fallback, 10× resume, 2× SIGKILL recovered byte-exact, 128 parallel parts), V7 ✅ (in-place storage, tamper detection), V10 ✅ (NSec + Geralt + Blake3, official vectors), **D1 decided** (ADR-0009). `./build.sh soak` added. D5 (crypto dependency approval) opened. |
 | 2026-09-24 | V4 ✅ (live DHT, IP never published, cold lookup 8–9 s, **public bootstrap servers found** → D6), V8 ✅ (150 peers, median 1.5 ms; **gossip best effort**, so periodic `HEADS_QUERY` anti-entropy is required). |
 | 2026-09-24 | V11 ✅ (machine binding refined with a per-profile installation ID), V12 (Linux sandbox proven with bwrap: folder and network blocked; Windows feasible; macOS uncertain). |
+| 2026-09-24 | V14: colours from `#00696B` pass WCAG AA (26/26), derived high contrast passes AAA. **Material.Avalonia is Material 2**, so there'll be a custom Material 3 theme (ADR-0013, +3–4 weeks in Stage 4). docs/design/color-tokens.md committed. D7 (UI dependency approval) opened. |
 
 

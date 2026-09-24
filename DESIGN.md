@@ -30,10 +30,10 @@ Items marked **[OPEN]** are resolved by the Stage 0 spikes V13 and V14 (§12).
 
 BitBook follows **Material Design 3** (Material You): colour roles, tonal elevation, the type scale, shape and motion.
 
-- **Implementation:** **Material.Avalonia** (MIT, built against Avalonia 12.1.1) for Material-styled controls, and **Material.Icons.Avalonia** (MIT, Avalonia 12) for icons.
+- **Implementation:** **BitBook's own Material 3 theme** (ADR-0013): Avalonia `ControlTheme`s for the §6 components, driven only by our tokens. **Material.Icons.Avalonia** (MIT, Avalonia 12) provides icons.
 - **Colours:** **MaterialColorUtilities** (Apache-2.0, a C# port of Google's official library) generates the palettes from the seed colour (§3.1).
 
-**[OPEN] V14:** Material.Avalonia's docs don't say whether it implements Material 2 or Material 3. The spike checks its fidelity to Material 3 and whether our generated colour roles can drive it. If it falls short, BitBook's tokens drive a custom Material 3 theme on top of Avalonia's Fluent controls. The tokens and components in this document are the same either way. Only the implementation underneath changes.
+**Resolved by V14:** Material.Avalonia 3.20 turned out to implement **Material Design 2's** colour model, with no Material 3 roles, so BitBook builds its own Material 3 theme from the tokens (ADR-0013). The tokens and components in this document are unchanged.
 
 ---
 
@@ -44,7 +44,7 @@ BitBook follows **Material Design 3** (Material You): colour roles, tonal elevat
 ### 3.1 Colour
 
 - **Seed colour: BitBook Teal `#00696B`.** It's calm and trustworthy, distinct from the blues of mainstream social networks, and gives good contrast in both schemes. It's a proposal and can be changed by updating one value.
-- **Schemes:** MaterialColorUtilities generates the **light** and **dark** schemes (and high-contrast variants) from the seed as Material 3 tonal palettes. The generated values are committed as resources and aren't computed at runtime, so the UI doesn't depend on the library at run time.
+- **Schemes:** MaterialColorUtilities generates the **light** and **dark** schemes from the seed as Material 3 tonal palettes. **High-contrast** schemes are derived by fixed tone rules, because the library has no contrast levels. **All values are in [docs/design/color-tokens.md](docs/design/color-tokens.md)**, and they're committed as resources rather than computed at run time. V14 verified WCAG **AA** for the standard schemes (26 of 26 pairings) and **AAA** for high contrast.
 - **Colour roles used by BitBook**, which are the only colours views may reference:
 
 | Role | Used for |
@@ -282,5 +282,5 @@ Plugins describe UI as data, and BitBook renders it with **§6 components only**
 | ID | Question | Resolved by |
 |---|---|---|
 | **V13** | Media engine: libmpv (render API) or LibVLC? Build a minimal Avalonia 12 player with each. Measure overlay support, GPU use and smoothness at 1080p and 4K, audio sync, and memory. Evaluate packaging for Windows, macOS, Linux and Android, and the maintenance burden. | TODO V13 → ADR-0012 |
-| **V14** | Theme: does Material.Avalonia (Avalonia 12) reach Material 3 fidelity, and accept our generated colour roles? Check the contrast of the generated light, dark and high-contrast schemes from `#00696B`. | TODO V14 → ADR-0011 update if the fallback is needed |
+| ~~V14~~ | ✅ Resolved: the colours pass AA/AAA, and Material.Avalonia is Material 2, so we build a custom Material 3 theme (docs/validation/V14.md, ADR-0013) | done |
 | D-UI-1 | Final seed colour. `#00696B` is proposed by the maintainer's request and changeable at any time. | Owner |

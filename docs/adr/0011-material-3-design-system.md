@@ -1,6 +1,6 @@
 # ADR-0011: Material 3 design language with BitBook design tokens
 
-- **Status:** Accepted
+- **Status:** Accepted. Its *implementation* (Material.Avalonia) is **superseded by ADR-0013**, because V14 found Material.Avalonia is Material 2. The design language decision stands.
 - **Date:** 2026-09-24
 - **TODO:** P10, V14, 4.3f–4.3g
 
