@@ -146,10 +146,10 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - bech32m and BIP39 libraries
   - RFC 8785 JCS
   - Record the choices (SPEC §17.2 item 4).
-- [ ] V11 **Machine binding:** confirm that a stable machine ID can be read on Windows, macOS and Linux (and note the options for a future Android). Check that the move-vs-copy prompt can't lock out a legitimate move, for example after an OS reinstall (SPEC §3.7, §17.2 item 10).
+- [x] V11 **Machine binding** — ✅ PASS, [docs/validation/V11.md](docs/validation/V11.md): the binding becomes `BLAKE3(os_machine_id ‖ installation_id)` with the installation ID stored in the OS profile (catches copies to another user or a container). The prompt never locks anyone out. — done 2026-09-24. Original plan: confirm that a stable machine ID can be read on Windows, macOS and Linux (and note the options for a future Android). Check that the move-vs-copy prompt can't lock out a legitimate move, for example after an OS reinstall (SPEC §3.7, §17.2 item 10).
 
 ### Decisions and spec freeze
-- [ ] V12 **Plugin sandboxing:** can a plugin process be restricted at OS level (Linux bubblewrap or Flatpak, Windows AppContainer, macOS App Sandbox) so it can't read the BitBook folder or open its own network connections? Report what's feasible per OS, and the effort (analysis §9.1).
+- [x] V12 **Plugin sandboxing** — [docs/validation/V12.md](docs/validation/V12.md): ✅ **Linux proven** (bwrap blocks folder and network, with controls), 🟡 Windows feasible (AppContainer), ⚠️ macOS uncertain (owner decision in D3). — done 2026-09-24. Original plan: can a plugin process be restricted at OS level (Linux bubblewrap or Flatpak, Windows AppContainer, macOS App Sandbox) so it can't read the BitBook folder or open its own network connections? Report what's feasible per OS, and the effort (analysis §9.1).
 - [x] D1 **Keep iroh-blobs 0.103** (ADR-0009). The V5 soak suite (`./build.sh soak`) is the regression gate for every upgrade. — done 2026-09-24
 - [ ] D6 **DHT bootstrap via friends** *(owner)*: approve `n0-mainline =0.6.0` (MIT/Apache-2.0, already an indirect dependency) as a direct dependency, so friends' nodes can bootstrap the DHT, with the public bootstrap servers as an optional fallback (V4).
 - [ ] D5 **Approve the crypto dependencies** *(owner)*: NSec.Cryptography 26.4.0 (MIT), Geralt 4.4.0 (MIT) and Blake3 3.0.2 (BSD-2-Clause), needed from Stage 1 (V10).
@@ -466,5 +466,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | S0.6 prototype (no-n0 endpoint, friends-only access at 3 levels) and V1 ✅, V9 ✅. Found: iroh 1.2's `after_handshake` hook is the right enforcement point; `Builder::empty()` needs `presets::Minimal` to bind; **the DHT's default bootstrap uses 4 public third-party servers** (for V4/V2). S0.6's relay part waits on S0.5. |
 | 2026-09-24 | V5 ✅ (4 GB: fallback, 10× resume, 2× SIGKILL recovered byte-exact, 128 parallel parts), V7 ✅ (in-place storage, tamper detection), V10 ✅ (NSec + Geralt + Blake3, official vectors), **D1 decided** (ADR-0009). `./build.sh soak` added. D5 (crypto dependency approval) opened. |
 | 2026-09-24 | V4 ✅ (live DHT, IP never published, cold lookup 8–9 s, **public bootstrap servers found** → D6), V8 ✅ (150 peers, median 1.5 ms; **gossip best effort**, so periodic `HEADS_QUERY` anti-entropy is required). |
+| 2026-09-24 | V11 ✅ (machine binding refined with a per-profile installation ID), V12 (Linux sandbox proven with bwrap: folder and network blocked; Windows feasible; macOS uncertain). |
 
 
