@@ -1,0 +1,34 @@
+# tests/AGENTS.md
+
+## Purpose
+
+Automated tests for the C# code, written test-first (TDD, working agreement).
+
+## Ownership
+
+Every test project under `tests/`. Rust tests live next to the Rust code in `native/bitbook-net`.
+
+## Local Contracts
+
+- **Framework:** xUnit v3 on **Microsoft.Testing.Platform**, selected in `global.json`. There's no VSTest adapter and no `Microsoft.NET.Test.Sdk`.
+- `tests/Directory.Build.props` sets up every test project: it's an executable, references `xunit.v3`, has a global `using Xunit`, and keeps the documentation file on (IDE0005 needs it) with `CS1591` suppressed.
+- One test project per production area: `BitBook.<Area>.Tests`. Every test project is listed in `BitBook.slnx` (a test checks this).
+- `BitBook.Architecture.Tests` turns repository rules into tests (SPDX headers, project boundaries). **When a rule is added to an AGENTS.md, add a test for it here if it can be checked mechanically.**
+- A test project is created together with its first test, never empty.
+
+## Work Guidance
+
+- Test names describe behaviour, for example `AlpnMatchesSpecSection9`.
+- Formats and protocol tests use the golden files in `docs/test-vectors/` once they exist (TODO S0.9).
+- Sync logic is tested against the in-memory fake transport. Multi-daemon scenarios go in `BitBook.Integration.Tests`.
+
+## Verification
+
+```bash
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet test --solution BitBook.slnx
+```
+
+## Child DOX Index
+
+None.

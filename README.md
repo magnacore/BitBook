@@ -31,7 +31,15 @@ Windows, macOS and Linux desktop (x64 and arm64), plus headless always-on nodes 
 
 ## Building
 
-The project is being scaffolded. Build instructions will appear here once the solution builds (TODO P5–P8).
+You need the **.NET 10 SDK** and **Rust 1.97+** (with `rustfmt` and `clippy`). Then run:
+
+```bash
+./build.sh            # restore, build, format check and tests for .NET and Rust
+./build.sh dotnet     # .NET only
+./build.sh rust       # Rust sidecar only
+```
+
+`build.sh` defaults to the maintainer's toolchain paths. To use your own, set `DOTNET=/path/to/dotnet` and `RUST_BIN=/path/to/rust/bin`. The build turns .NET telemetry off. There's nothing useful to run yet: the apps are pre-release skeletons.
 
 ## License
 
