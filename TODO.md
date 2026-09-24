@@ -78,7 +78,7 @@ Agents don't install software (AGENTS.md, Working agreements). Tick each item wh
   - [x] P7a **`./build.sh [all|dotnet|rust]`**, which runs the same checks CI will: .NET locked restore, build (warnings as errors), `dotnet format --verify-no-changes` and tests, then Rust `fmt --check`, `clippy -D warnings`, tests and build (all `--locked`). Telemetry is off, the toolchain paths come from AGENTS.md, and they can be overridden with `DOTNET` and `RUST_BIN`. Verified green, and verified that it fails on a missing toolchain, a bad argument and a formatting violation. — done 2026-09-24
   - [!] P7b CI workflow (waiting on P3, since the syntax depends on the host). It runs `build.sh` on Linux, plus native Windows and macOS jobs, and Rust builds for linux-arm64, macos-x64, macos-arm64 and win-x64. A Windows equivalent of `build.sh` (`build.ps1`) is written with it.
 - [ ] P8 Update `AGENTS.md` (Commands section) with the real build, test and lint commands once P5–P7 exist. Add child `AGENTS.md` files and update the Child DOX Index as folders appear (DOX).
-- [ ] P9 `docs/adr/`: an ADR template, plus ADR-0001–0008 capturing the decisions already made:
+- [x] P9 `docs/adr/`: the template, a README index, and ADR-0001–0008 for the decisions already made. — done 2026-09-24
   1. Iroh, not BitTorrent or Syncthing
   2. Rust sidecar
   3. BitBook's own single-writer sync protocol
@@ -86,7 +86,7 @@ Agents don't install software (AGENTS.md, Working agreements). Tick each item wh
   5. SQLite as a cache
   6. device signing keys, with the identity key signing only the device list
   7. Avalonia, not MAUI, with a mobile-ready UI structure
-  8. out-of-process plugins
+  8. out-of-process GPL plugins
 
 **Exit criterion:** the license is chosen, `develop` exists, the empty skeleton builds, tests and lints green **locally** with the build script, and `AGENTS.md` has real commands. CI going green follows once P3 unblocks, and doesn't block Stage 0.
 
