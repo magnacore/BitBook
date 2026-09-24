@@ -752,7 +752,7 @@ Stage 0 researches it (TODO V12). Until then, plugins are installed only on expl
 |---|---|---|
 | Runtime | .NET 10 (LTS) | Windows, Linux, macOS |
 | GUI | **Avalonia** | MVVM (CommunityToolkit.Mvvm). Markdown rendering through community controls. One shared UI project with platform heads (§10.1). |
-| Design system | **Material 3** via **Material.Avalonia** + **Material.Icons.Avalonia** (MIT), with palettes from **MaterialColorUtilities** (Apache-2.0), seed `#00696B` | DESIGN.md §2–§4, ADR-0011. Fidelity checked in V14. |
+| Design system | **Material 3** via **BitBook's own theme** from design tokens (ADR-0013), with **Material.Icons.Avalonia** (MIT) for icons. Palettes are generated at design time by **MaterialColorUtilities** (Apache-2.0) from seed `#00696B`. | DESIGN.md §2–§4, docs/design/color-tokens.md. V14: Material.Avalonia is Material 2, so a custom theme. Colours pass AA/AAA. |
 | Media playback | **libmpv** (GPL-2.0-or-later) or **LibVLC** (LGPL-2.1+) behind `IMediaEngine` | DESIGN.md §7.5, ADR-0012. Decided by V13. |
 | CLI | **System.CommandLine** | |
 | Daemon | **Worker Service** (`Microsoft.Extensions.Hosting`) | Runs as a systemd service, a Windows Service, or a login item |
@@ -989,6 +989,7 @@ Yes. It's split into 32 MB parts, downloaded in parallel from several friends, r
 | 3.2 | SQLite, hops and large files explained; parallel download verified in source; iroh 1.2.0 pinned |
 | **Final** | **No MVP: full v1.0 scope, staged build plan, all features decided. Syncthing dropped.** |
 | Final, update 1 | Corrected iroh-blobs and iroh-gossip release dates (15 June 2026). Added iroh-blobs stability evidence and a release gate. Added p2panda, Meli and Bailiwick (§12.1). |
+| Final, update 8 | Stage 0 results: V1, V4, V5, V7–V12 and V14 done (see docs/validation). D1: keep iroh-blobs (ADR-0009). V14: custom Material 3 theme (ADR-0013). |
 | Final, update 7 | Added DESIGN.md (Material 3 GUI design), ADR-0011 and ADR-0012 (media engine pending V13), and the design-system and media rows in the technology stack. |
 | Final, update 6 | Plugin license decided: GPL-3.0-or-later for the SDK and API, so plugins must be GPL (§9.1). |
 | Final, update 5 | Out-of-process C# plugins in v1.0 (§9.1), with a scope row, a risk and a plugin-sandboxing check. Effort raised to 13–20 months (solo). `AGENTS.md` is the working-rules root (DOX). The Stage 0 list points to TODO.md. The spec is at draft 0.3. |
