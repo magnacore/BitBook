@@ -74,10 +74,9 @@ Agents don't install software (AGENTS.md, Working agreements). Tick each item wh
   - **Verified:**
     - `cargo build` (1m19s cold), 4 of 4 tests pass, `cargo clippy --all-targets -D warnings` is clean, `cargo fmt --check` is clean, and the binary runs
     - a compile-time test confirms that iroh 1.2.0 has `iroh::endpoint::Builder::empty()` (SPEC §10.1)
-- [ ] P7 CI pipeline. Write it together with a **local `build` script** that runs the same checks on this machine. The CI part only runs once the remote exists (P3).
-  - .NET build and test on Windows, macOS and Linux
-  - Rust build for linux-x64, linux-arm64, macos-x64, macos-arm64 and win-x64 (`cross` or `cargo-zigbuild`)
-  - lint (`dotnet format --verify-no-changes`, `cargo fmt --check`, `cargo clippy -D warnings`)
+- [~] P7 Build and CI:
+  - [x] P7a **`./build.sh [all|dotnet|rust]`**, which runs the same checks CI will: .NET locked restore, build (warnings as errors), `dotnet format --verify-no-changes` and tests, then Rust `fmt --check`, `clippy -D warnings`, tests and build (all `--locked`). Telemetry is off, the toolchain paths come from AGENTS.md, and they can be overridden with `DOTNET` and `RUST_BIN`. Verified green, and verified that it fails on a missing toolchain, a bad argument and a formatting violation. — done 2026-09-24
+  - [!] P7b CI workflow (waiting on P3, since the syntax depends on the host). It runs `build.sh` on Linux, plus native Windows and macOS jobs, and Rust builds for linux-arm64, macos-x64, macos-arm64 and win-x64. A Windows equivalent of `build.sh` (`build.ps1`) is written with it.
 - [ ] P8 Update `AGENTS.md` (Commands section) with the real build, test and lint commands once P5–P7 exist. Add child `AGENTS.md` files and update the Child DOX Index as folders appear (DOX).
 - [ ] P9 `docs/adr/`: an ADR template, plus ADR-0001–0008 capturing the decisions already made:
   1. Iroh, not BitTorrent or Syncthing

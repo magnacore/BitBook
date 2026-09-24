@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Local build: runs the same checks CI will run (TODO P7).
+#
+# Usage: ./build.sh [all|dotnet|rust]   (default: all)
+#
+# Toolchains (AGENTS.md → Environment) can be overridden with environment variables:
+#   DOTNET    path to the dotnet executable (default: /opt/anaconda3/envs/dotnet/lib/dotnet/dotnet)
+#   RUST_BIN  folder containing cargo and rustc (default: /opt/anaconda3/envs/rustvenv/bin)
+set -euo pipefail
+
+readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly DOTNET="${DOTNET:-/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet}"
+readonly RUST_BIN="${RUST_BIN:-/opt/anaconda3/envs/rustvenv/bin}"
+readonly SIDECAR_MANIFEST="${REPO_ROOT}/native/bitbook-net/Cargo.toml"
+readonly TARGET="${1:-all}"
+
+# No telemetry, ever (AGENTS.md invariant 7).
+export DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_NOLOGO=1
+export PATH="${RUST_BIN}:${PATH}"
+
+step() {
+    printf '\n==> %s\n' "$*"
+}
+
+require() {
+    if ! command -v "$1" > /dev/null 2>&1 && [[ ! -x "$1" ]]; then
+        printf 'error: %s not found. See AGENTS.md → Environment.\n' "$1" >&2
+        exit 1
+    fi
+}
+
+build_dotnet() {
+    require "${DOTNET}"
+    cd "${REPO_ROOT}"
+    step ".NET restore (locked: lock files must be up to date)"
+    "${DOTNET}" restore BitBook.slnx --locked-mode
+    step ".NET build (warnings are errors, code style enforced)"
+    "${DOTNET}" build BitBook.slnx --no-restore -nologo
+    step ".NET format check"
+    "${DOTNET}" format BitBook.slnx --verify-no-changes --no-restore
+    step ".NET tests"
+    "${DOTNET}" test --solution BitBook.slnx --no-build
+}
+
+build_rust() {
+    require cargo
+    step "Rust format check"
+    cargo fmt --manifest-path "${SIDECAR_MANIFEST}" --check
+    step "Rust clippy (warnings are errors)"
+    cargo clippy --manifest-path "${SIDECAR_MANIFEST}" --all-targets --locked -- -D warnings
+    step "Rust tests"
+    cargo test --manifest-path "${SIDECAR_MANIFEST}" --locked
+    step "Rust build"
+    cargo build --manifest-path "${SIDECAR_MANIFEST}" --locked
+}
+
+case "${TARGET}" in
+    all)
+        build_dotnet
+        build_rust
+        ;;
+    dotnet)
+        build_dotnet
+        ;;
+    rust)
+        build_rust
+        ;;
+    *)
+        printf 'usage: %s [all|dotnet|rust]\n' "$0" >&2
+        exit 2
+        ;;
+esac
+
+step "All checks passed (${TARGET})."
