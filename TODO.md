@@ -1,0 +1,404 @@
+# BitBook: Execution Plan and Progress
+
+This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It follows the build plan in [feasability_analysis.md §14](feasability_analysis.md) and implements [SPEC.md](SPEC.md).
+
+**How to use this file**
+- Status marks: `[ ]` not started · `[~]` in progress · `[x]` done · `[-]` dropped (say why) · `[!]` blocked (say on what).
+- When a task finishes, tick it, add the date (`— done 2026-09-24`), and add a line to the **Progress log** at the bottom.
+- Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
+- Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
+
+**Current focus:** Stage P, project setup: P4 (README), then P5 (.NET solution skeleton) and P6 (Rust workspace), on `feature/*` branches from `develop`. Everything stays **local** until the owner creates the public repository (P3).
+
+---
+
+## Software the owner needs to install
+
+Agents don't install software (AGENTS.md, Working agreements). Tick each item when it's installed and give its path or version.
+
+| Needed for | Software | Status |
+|---|---|---|
+| All .NET work | .NET 10 SDK | ✅ present: SDK 10.0.302, runtime 10.0.10, at `/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet` (not on `PATH`) |
+| P6, S0.6, all sidecar work | Rust (`rustc`, `cargo`, `rustfmt`, `clippy`) | ✅ present: **1.97.1** at `/opt/anaconda3/envs/rustvenv/bin` (not on `PATH`, no `rustup`, only the `x86_64-unknown-linux-gnu` target) |
+| V3 / P7 other targets locally (optional, CI can do it) | Rust standard libraries for `aarch64-unknown-linux-gnu`, macOS and Windows, plus `zig` + `cargo-zigbuild` or Docker/Podman + `cross` | ❌ missing (only needed to build non-Linux-x64 binaries on this machine) |
+| Rust gRPC codegen | `protoc` | ✅ present at `/opt/anaconda3/bin/protoc` (check the version when P6 starts) |
+| 3.1–3.2 video thumbnails and downscaling | `ffmpeg` | ✅ present at `/usr/bin/ffmpeg` |
+| S0.5, 5.9 relay recipe testing | Docker (or Podman) | ❌ missing (needed for the Docker recipe only) |
+| V2 no-n0-traffic capture | `tcpdump` or Wireshark | not checked yet |
+| 5.7 installers | WiX (Windows), Xcode on a Mac (DMG, notarization), `flatpak-builder` (Linux) | later, per platform |
+
+---
+
+## Stage P: Project setup
+
+- [x] P0.1 Feasibility analysis and final approach, in `feasability_analysis.md` — done 2026-09-24
+- [x] P0.2 Draft specification, `SPEC.md` draft 0.1 — done 2026-09-24
+- [x] P0.3 `CLAUDE.md` and `TODO.md` — done 2026-09-24
+- [x] P0.4 `AGENTS.md` as the DOX root (all working rules, working agreements, DOX framework, Child DOX Index). `CLAUDE.md` now only imports it. — done 2026-09-24
+- [x] P0.5 Pre-development verification: cross-references, consistency, environment. SPEC draft 0.3 fixes the friend-acceptance gap. — done 2026-09-24
+- [x] P1 Decide the license: **GPL-3.0-or-later**. `LICENSE` holds the official GNU text, and the SPDX header convention is in `AGENTS.md`. — done 2026-09-24
+- [x] P2 Create the git repository (GitFlow, AGENTS.md → Git workflow). — done 2026-09-24
+  - [x] `git init -b main`, `.gitignore` (.NET, Rust, OS files, dev data, key files), and `.gitattributes` (LF everywhere, test vectors byte-exact)
+  - [x] the initial commit on `main` (the docs only)
+  - [x] `develop` created from `main`. From now on, all work is on `feature/<todo-id>-<slug>` branches from `develop`.
+- [!] P3 Hosting and CI. **Waiting on the owner** to create the public repository. Until then, development is local only (AGENTS.md → Git workflow). Once it exists: add the remote, push `main` and `develop`, and enable CI (P7).
+- [ ] P4 `README.md`: what BitBook is, status ("pre-release, in development"), and links to the analysis, spec and plan.
+- [ ] P5 .NET solution skeleton:
+  - `BitBook.slnx`
+  - `Directory.Build.props`: `net10.0`, nullable enabled, warnings as errors, latest language version, deterministic builds, `GenerateDocumentationFile` (XML docs), `EnforceCodeStyleInBuild`
+  - `Directory.Packages.props` for central package versions
+  - `.editorconfig`, including the **no-`var` rule as a build error**: `csharp_style_var_for_built_in_types = false:error`, `csharp_style_var_when_type_is_apparent = false:error`, `csharp_style_var_elsewhere = false:error`, and `dotnet_diagnostic.IDE0008.severity = error`
+  - empty projects matching the analysis §9 layout (including `BitBook.App` for the shared UI and `BitBook.Desktop` as its head), plus test projects
+- [x] P6a The owner installed Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv`. — done 2026-09-24
+- [ ] P6 Rust workspace `native/bitbook-net`:
+  - `rust-version = "1.97"` in `Cargo.toml` (there's no `rustup`, so there's no `rust-toolchain.toml` and nothing is ever downloaded automatically)
+  - `Cargo.toml` with **exact pins**: `iroh = "=1.2.0"`, `iroh-blobs = "=0.103.0"`, `iroh-gossip = "=0.101.0"`, `iroh-mainline-address-lookup = "=0.5.0"`, `iroh-mdns-address-lookup = "=0.5.0"` (all four add-on crates require iroh ^1, checked 2026-09-24), `tonic`, `tokio`
+  - `clippy` and `rustfmt` configuration
+- [ ] P7 CI pipeline. Write it together with a **local `build` script** that runs the same checks on this machine. The CI part only runs once the remote exists (P3).
+  - .NET build and test on Windows, macOS and Linux
+  - Rust build for linux-x64, linux-arm64, macos-x64, macos-arm64 and win-x64 (`cross` or `cargo-zigbuild`)
+  - lint (`dotnet format --verify-no-changes`, `cargo fmt --check`, `cargo clippy -D warnings`)
+- [ ] P8 Update `AGENTS.md` (Commands section) with the real build, test and lint commands once P5–P7 exist. Add child `AGENTS.md` files and update the Child DOX Index as folders appear (DOX).
+- [ ] P9 `docs/adr/`: an ADR template, plus ADR-0001–0008 capturing the decisions already made:
+  1. Iroh, not BitTorrent or Syncthing
+  2. Rust sidecar
+  3. BitBook's own single-writer sync protocol
+  4. friend-run relays and no n0 services
+  5. SQLite as a cache
+  6. device signing keys, with the identity key signing only the device list
+  7. Avalonia, not MAUI, with a mobile-ready UI structure
+  8. out-of-process plugins
+
+**Exit criterion:** the license is chosen, `develop` exists, the empty skeleton builds, tests and lints green **locally** with the build script, and `AGENTS.md` has real commands. CI going green follows once P3 unblocks, and doesn't block Stage 0.
+
+---
+
+## Stage 0: Foundation and validation
+
+Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and freeze the spec at `format: 1`.
+
+### Research (can run in parallel with the experiments)
+- [ ] S0.1 Read p2panda `p2panda-core`, `p2panda-sync` and **`p2panda-encryption`**. Write notes on log format, sync and group encryption in `docs/research/p2panda.md`.
+- [ ] S0.2 Read Bailiwick's `docs/`, `designs/` and `diagrams/` (for ideas only, since it's GPL-3.0). Notes in `docs/research/bailiwick.md`.
+- [ ] S0.3 Read the Scuttlebutt Protocol Guide for lessons on feeds, forks and spam. Notes in `docs/research/ssb.md`.
+- [ ] S0.4 Draft `THREAT_MODEL.md`: assets, adversaries (a non-friend, a malicious friend, relay operator, DHT observer, network observer, a thief with the device), what's protected and what isn't.
+
+### Infrastructure
+- [ ] S0.5 Deploy one test `iroh-relay` 1.2.0 (a VPS with a domain and Let's Encrypt). Document the steps as the first draft of `deploy/relay/README.md`.
+- [ ] S0.6 Build a prototype `bitbook-net`:
+  - endpoint from `Builder::empty()`
+  - `RelayMode::Custom` pointing at S0.5
+  - DHT address lookup (relay_only) and mDNS
+  - a CLI harness to connect two endpoints by key and send bytes
+
+### Validation experiments (each produces a short report in `docs/validation/Vn.md`)
+- [ ] V1 **Access control:**
+  - non-friends and `endpoint_id = None` are rejected by `incoming_filter`, blobs `ConnectMode::Intercept` and `RequestMode::Intercept`
+  - per-feed ACLs work through the `connection_id → endpoint` map
+  - **unknown endpoints can reach `bitbook/1` only** (SPEC §17.2 item 1)
+- [ ] V2 **No n0 traffic:** a network capture over 24 h of operation shows zero connections to n0-operated hosts (SPEC §17.2 item 7).
+- [ ] V3 **Platforms:** the sidecar builds in CI for all targets, and runs on a real Raspberry Pi (arm64) and on Windows, macOS and Linux desktops.
+- [ ] V4 **DHT:**
+  - inspect a published record: it contains only the relay URL
+  - measure lookup time, cold and warm
+  - `no_publish` works
+- [ ] V5 **iroh-blobs soak test:**
+  - a 4 GB raw blob interrupted and resumed at least 10 times, with fallback between 3 providers
+  - a 4 GB hash sequence of 32 MiB parts fetched from 3 providers with `SplitStrategy::Split` + `Shuffled`
+  - verify progress events, final hashes, and memory and disk use
+  - repeat with the machine killed mid-write (durability)
+  - (SPEC §17.2 item 3)
+- [ ] V6 **Hole punching:** measure the direct-connection success rate through the friend relay across at least 5 real network pairs (home–home, home–mobile, mobile–mobile, corporate), and record what works with no relay.
+- [ ] V7 **In-place storage:** can iroh-blobs import and serve files from the BitBook folder without copying them? Measure the disk use.
+- [ ] V8 **Gossip scale:** 150 simulated peers on one topic, measuring announce latency and resource use.
+- [ ] V9 **Keys:** separate endpoint and signing keys per device work cleanly with the sidecar (SPEC §17.2 item 5).
+- [ ] V10 **Libraries:** confirm the C# libraries cover everything:
+  - NSec: Ed25519, X25519, Argon2id, XChaCha20-Poly1305
+  - a BLAKE3 package
+  - sealed box (`crypto_box_seal` isn't in NSec, so choose a libsodium binding or build it from X25519 + XChaCha)
+  - bech32m and BIP39 libraries
+  - RFC 8785 JCS
+  - Record the choices (SPEC §17.2 item 4).
+- [ ] V11 **Machine binding:** confirm that a stable machine ID can be read on Windows, macOS and Linux (and note the options for a future Android). Check that the move-vs-copy prompt can't lock out a legitimate move, for example after an OS reinstall (SPEC §3.7, §17.2 item 10).
+
+### Decisions and spec freeze
+- [ ] V12 **Plugin sandboxing:** can a plugin process be restricted at OS level (Linux bubblewrap or Flatpak, Windows AppContainer, macOS App Sandbox) so it can't read the BitBook folder or open its own network connections? Report what's feasible per OS, and the effort (analysis §9.1).
+- [ ] D1 **iroh-blobs or our own transfer**, based on V5 and V7. Record it in the Decisions log and as ADR-0009.
+- [x] D2 Plugin SDK license: **GPL-3.0-or-later**, so every plugin must be GPL. The manifest has a required `license` field (analysis §9.1). — done 2026-09-24
+- [ ] D3 **Plugin API design:**
+  - `plugin.proto` (versioned `bitbook.plugin.v1`)
+  - the `plugin.toml` manifest format
+  - the permission scopes
+  - the declarative UI contribution schema
+  - package format and author signing
+  - Informed by V12. ADR-0010.
+- [ ] S0.7 Finalize per-audience encryption (SPEC §12), using S0.1. Specify the chunked AEAD and the mirror index exactly (SPEC §17.2 item 2).
+- [ ] S0.8 Resolve the remaining SPEC §17.2 items:
+  - 6: merge tie-break
+  - 8: limits
+  - 9: review pairing and identity-key transfer against the threat model
+  - 11: self-feed merge rules and compaction acknowledgement
+- [ ] S0.9 Produce **test vectors** in `docs/test-vectors/`: a known seed, then the expected keys, bech32m strings, signed record bytes, signed JSON, batch, head, feed ID and topic ID.
+- [ ] S0.10 **Freeze SPEC.md** as version 1.0 (`format: 1`, `bitbook/1`). From then on, changes need a version bump (SPEC §17.1).
+- [ ] S0.11 Re-estimate effort for Stages 1–6 using what was learned. Update the analysis §14.
+
+**Exit criterion:** V1–V10 all pass or are resolved, D1 is decided, SPEC 1.0 is frozen with test vectors, and the threat model draft exists.
+
+---
+
+## Stage 1: Core (C#)
+
+- [ ] 1.1 `BitBook.Core/Encoding`: bech32m (bb, bbs, bbe), base64url, `blake3:` hash strings, `ed25519:` signature strings, ULID, RFC 3339 timestamps. Tests against the test vectors.
+- [ ] 1.2 `BitBook.Core/Crypto`: wrappers for Ed25519, BLAKE3 (hash and derive_key), Argon2id, XChaCha20-Poly1305 and sealed boxes, with the domain-separation helper (SPEC §2.3).
+- [ ] 1.3 Signed JSON (JCS canonicalizer with integers only) and a signed Markdown record reader and writer (SPEC §2.4–2.5).
+- [ ] 1.4 Key files (`identity.key.enc`, `device-key.enc` with the `machine` binding), the BIP39 recovery phrase, and unlock modes (SPEC §3.4).
+- [ ] 1.5 `devices.json` model, validation, revocation logic and `seq` handling (SPEC §3.2).
+- [ ] 1.6 Record models for every kind (post, chat, comment, reaction, profile, edit, delete) and their validation (SPEC §6).
+- [ ] 1.7 State documents: `audience.json` and presence, including `instance` and `self_upto` (SPEC §7, §10.3).
+- [ ] 1.7a **Self feed:**
+  - event model for every event type
+  - fold and merge rules
+  - `state.json` compaction
+  - materializing `.local/friends.json`
+  - **property tests with concurrent events from several devices**
+  - (SPEC §7.5)
+- [ ] 1.8 Folder layout service: path rules, sanitization, and `YYYY/MM` placement (SPEC §4).
+- [ ] 1.9 Manifests: batch creation, heads, snapshots, chain verification, fork detection and quarantine (SPEC §8).
+- [ ] 1.10 Feed state materialization: the union of chains, the state-document resolution, and edit and delete application.
+- [ ] 1.11 `bitbook.toml` loader with defaults and validation (SPEC §15).
+- [ ] 1.12 `BitBook.Index`: SQLite schema (posts, comments, reactions, chats, friends, media state, sync state), FTS5, **reconciliation against the folder and full rebuild** (analysis §7.11).
+- [ ] 1.13 Property tests on chains (random ops, reorderings, forks) and fuzz tests on the parsers.
+
+**Exit criterion:** every format round-trips and verifies against the test vectors, the index rebuilds from a folder, and there's 90%+ line coverage on Core.
+
+---
+
+## Stage 2: Networking and sync
+
+- [ ] 2.1 `BitBook.Contracts/sidecar.proto`: the full sidecar API (analysis §5.3).
+- [ ] 2.2 `bitbook-net` production sidecar:
+  - endpoint lifecycle
+  - allowlist and `incoming_filter`
+  - `bitbook/1` stream passthrough with length framing (SPEC §9.1)
+  - blobs with connect and request interception plus ACLs
+  - `AddChunked`, `Drop`
+  - gossip join, broadcast and subscribe
+  - DHT and mDNS
+  - an event stream
+  - clean shutdown
+- [ ] 2.3 `BitBook.Net`: `INetworkTransport`, `SidecarTransport` (gRPC client), a **process supervisor** (start, health check, restart with backoff, version handshake), and an in-memory fake transport for tests.
+- [ ] 2.4 `BitBook.Daemon`: the Worker Service host, unlock flow, single-instance lock on the folder, and `daemon.proto` with the gRPC server over a Unix domain socket or named pipe.
+- [ ] 2.5 Invites (SPEC §9.2): create an invite, get its URI and QR payload, expiry, and single-use tokens.
+- [ ] 2.6 Friend flow (SPEC §9.3): `FRIEND_REQUEST`, pending approvals, `FRIEND_ACCEPT` and its ack, `FRIEND_REJECT`, `UNFRIEND`, block, and `friends.json`.
+- [ ] 2.7 Publishing pipeline: create a record → sign it → add blobs → batch → head → `HEAD_ANNOUNCE` gossip.
+- [ ] 2.8 File watcher: manual edits in own feeds become edit or delete intents, and changes in received feeds become local purges (SPEC §4.2).
+- [ ] 2.9 Fetch pipeline: gossip or `HEADS_QUERY` → batches → verification → blobs by policy → write to the folder → index → events.
+- [ ] 2.10 Access control: audiences drive the sidecar ACLs, and ACLs update on friend and audience changes (SPEC §11).
+- [ ] 2.11 Presence: publish, consume, pass address hints to the sidecar, and relay-map updates (SPEC §10).
+- [ ] 2.12 Mutual-friend mesh serving, respecting the `mesh` flag (SPEC §11.3).
+- [ ] 2.13 Chats: two outbox feeds per friend, merged into a conversation view (SPEC §7.4).
+- [ ] 2.14 Comments and reactions: delivered via the chat outbox, then copied into the author's feed, along with `authors/<identity>.json` (SPEC §6.4).
+- [ ] 2.15 Edits and deletes (SPEC §6.6).
+- [ ] 2.16 Multi-device (SPEC §3.5–3.7):
+  - [ ] 2.16a **Pairing:**
+    - `bitbook init --join`
+    - pairing QR code and token
+    - `DEVICE_PAIR` / `PAIR_ACK`
+    - the 6-digit confirmation code
+    - role selection
+    - optional identity-key transfer
+    - publishing the new `devices.json` in `main` and `self`
+  - [ ] 2.16b **Self-feed sync** between own devices: served only to own `full` and `node` devices (SPEC §11.4), with the new device bootstrapping friends, audiences, read markers and settings.
+  - [ ] 2.16c Own devices replicate each other's chains in every feed and chat outbox, so conversations continue across devices.
+  - [ ] 2.16d **Recovery:**
+    - `bitbook init --restore`
+    - `DEVICE_ANNOUNCE` / `DEVICES_CURRENT`
+    - manual approval by friends
+    - restoring `main` from a friend's copy, and `self` from an own node
+  - [ ] 2.16e **Move vs copy:** the machine-binding check at startup, with the "moved" or "copied" prompt, and re-keying for copies.
+  - [ ] 2.16f **Duplicate-device detection at runtime:**
+    - presence `instance` mismatch, or a foreign batch in own chain
+    - stop publishing
+    - offer to re-key or revoke
+  - [ ] 2.16g Revocation with `last_seq`, and rejecting later batches.
+- [ ] 2.17 Integration tests with 3–5 real daemons and sidecars on localhost:
+  - friend flow
+  - posting and fetching
+  - mesh delivery while the author is offline
+  - multi-device posting (2 devices of one user posting and chatting at the same time)
+  - pairing, and self-feed convergence under concurrent changes
+  - recovery without any own device
+  - the copied-folder duplicate case
+  - revocation
+  - unfriending
+  - fork detection
+
+**Exit criterion:** a scripted scenario with 5 nodes passes in CI, including an offline author with mesh delivery.
+
+---
+
+## Stage 3: Media
+
+- [ ] 3.1 Thumbnails: images (ImageSharp or SkiaSharp) and video (FFmpeg), WebP at most 256 KiB.
+- [ ] 3.2 Optional 1080p video downscaling before posting (FFmpeg), with the original kept locally.
+- [ ] 3.3 Large files:
+  - hash-sequence creation for files over 256 MiB
+  - `Split` + `Shuffled` fetch
+  - reassembly
+  - `file_hash` verification before writing to the folder (SPEC §6.8)
+  - *(If D1 chose our own transfer, implement it in the sidecar behind the same API.)*
+- [ ] 3.4 Seeding window: keep parts for 14 days, then drop them (SPEC §14).
+- [ ] 3.5 Media policy: auto-download thresholds (friends and close friends), on-demand fetch, and a free-space check.
+- [ ] 3.6 Retention job, disk-cap eviction, and author snapshots with pruning (SPEC §13, §8.1).
+- [ ] 3.7 End-to-end progress events: per blob, per post and per friend, including the source and connection type.
+- [ ] 3.8 Soak tests: large files with several providers, churn (nodes joining and leaving), and killing processes during transfers.
+
+**Exit criterion:** 4 GB files transfer reliably with resume and parallel parts, retention and eviction are correct, and the soak tests are green.
+
+---
+
+## Stage 4: Applications
+
+- [ ] 4.1 Complete `daemon.proto`: every command and a unified event stream. Version it.
+- [ ] 4.2 CLI (`bitbook`), all commands:
+  - `init`, `unlock`, `status`
+  - `invite`, `accept`, `approve`, `reject`, `friends`, `unfriend`, `block`
+  - `post`, `edit`, `delete`, `timeline`, `show`, `comment`, `react`
+  - `chat`
+  - `audience`, `devices` (`pair`, `join`, `list`, `revoke`, `rekey`), `init --join`, `init --restore`
+  - `media` (fetch, policy), `sync` (progress)
+  - `config`, `export`
+- [ ] 4.3 GUI foundation, mobile-ready (analysis §10.1):
+  - [ ] 4.3a `BitBook.App` (shared UI): app shell, MVVM (CommunityToolkit.Mvvm), navigation, theming (light and dark), with **no platform-specific code**
+  - [ ] 4.3b Platform-service interfaces in `BitBook.App`: `IQrScanner`, `IFilePicker`, `INotifications`, `IBackgroundSync`, `IFolderLocation`, `ILauncher`, `IClipboard`, `IDaemonConnection` (gRPC with reconnection on desktop)
+  - [ ] 4.3c `BitBook.Desktop` head: entry point, and desktop implementations of the platform services (webcam QR via a GPL-compatible library, native file dialogs, OS notifications, tray or login item)
+  - [ ] 4.3d Adaptive layout system: phone, tablet and desktop width breakpoints, with a layout test harness that renders the key screens at all three widths
+  - [ ] 4.3e A CI check that `BitBook.App` doesn't reference desktop-only APIs (an analyzer or architecture test)
+- [ ] 4.4 GUI onboarding:
+  - three paths: **create a new identity**, **add this device to an existing account** (pairing QR with the confirmation code), or **restore from the recovery phrase**
+  - the recovery phrase is shown once, then confirmed
+  - passphrase
+  - **relay setup or selection (required)**
+  - the first invite
+- [ ] 4.5 GUI friends:
+  - show an invite QR code
+  - **scan it with the webcam, paste an invite link, or open a QR image**
+  - pending requests and approval
+  - friend list, audiences, block and unfriend
+- [ ] 4.6 GUI timeline and posts: the timeline, compose with attachments, post detail, comments, reactions, edit and delete, and media placeholders with progress.
+- [ ] 4.7 GUI chats: the conversation list and conversation view, with attachments.
+- [ ] 4.8 GUI sync and status: overall sync status, "last synced" per friend, transfers (with sources and direct or relayed), and warnings (no relay, disk nearly full).
+- [ ] 4.9 GUI settings and devices:
+  - retention, disk cap, media policy, network (relays, DHT), and export
+  - device management:
+    - list devices with their roles and last seen
+    - pair a new device (scan its QR)
+    - revoke
+    - re-key
+    - the duplicate-device warning, and the move-or-copy prompt
+- [ ] 4.10 Headless node mode (`bitbookd --headless`) with unattended unlock (SPEC §3.4).
+- [ ] 4.11 Accessibility (keyboard navigation, screen-reader labels) and localization-ready strings.
+- [ ] 4.12 UI tests (Avalonia headless testing) for the main flows, **at phone, tablet and desktop widths**.
+
+### Plugins (analysis §9.1, design from D3)
+- [ ] 4.13 `BitBook.Plugins.Abstractions`: `plugin.proto`, manifest model and parser, permission scopes. Tests first.
+- [ ] 4.14 `BitBook.Plugins.Host` in the daemon:
+  - install from a file or URL, showing the hash, author and permissions
+  - launch, supervise and stop, with a per-plugin auth token over a local socket
+  - enforce permissions on **every** call
+  - the event fan-out
+  - plugin actions go through the normal publish pipeline, so content is signed by the device key and the plugin never sees keys
+  - apply OS sandboxing per V12 where feasible
+- [ ] 4.15 `BitBook.Plugins.Sdk` NuGet package: a typed client, event subscriptions, command registration, declarative UI builders, docs and templates. License per D2.
+- [ ] 4.16 Declarative UI contributions rendered in `BitBook.App` (panels, settings pages, post context actions). They must work at all three layout widths.
+- [ ] 4.17 Plugin management in the GUI and CLI: `bitbook plugin install|list|enable|disable|remove|grant|revoke`, plus the consent dialog and the permissions view.
+- [ ] 4.18 Sample plugins in `plugins/samples/`:
+  - a social-media export importer
+  - a reminder or bot plugin using events and actions
+  - a UI-contribution example
+- [ ] 4.19 Plugin tests:
+  - permission enforcement (denied calls fail)
+  - a crashing plugin doesn't affect the daemon
+  - a malicious-plugin test suite against the API
+
+**Exit criterion:** every v1.0 feature (analysis §8) is usable from both the GUI and the CLI on all three desktop OSes, and the sample plugins run with permission enforcement verified.
+
+---
+
+## Stage 5: Hardening and release preparation
+
+- [ ] 5.1 Per-audience encryption and `storage`-role nodes (SPEC §12, as frozen in S0.7).
+- [ ] 5.2 Key rotation flows: a new epoch on unfriend, device revocation, and rotating an identity-offline device.
+- [ ] 5.3 End-to-end test matrix: Windows, macOS (x64 and arm64), Linux (x64 and arm64), and Pi nodes.
+- [ ] 5.4 Scale test: 150 friends and 6 months of synthetic data. Measure timeline latency, index size, memory and startup time.
+- [ ] 5.5 Finalize `THREAT_MODEL.md` and write `SECURITY.md` (vulnerability reporting).
+- [ ] 5.6 **External security review** (crypto, protocol, sidecar and **plugin API and host**). Fix every finding.
+- [ ] 5.7 Installers and background service:
+  - MSI (WiX) with a Windows service or login item
+  - a signed and notarized macOS DMG with a launchd agent
+  - Flatpak, AppImage and .deb with a systemd user service
+  - the sidecar bundled for each platform
+- [ ] 5.8 Code-signing certificates (Windows, macOS).
+- [ ] 5.9 `deploy/relay/`: a one-command relay (Docker Compose, plus the Pi binary with a systemd unit, dynamic DNS and Let's Encrypt), **tested by a non-developer**.
+- [ ] 5.10 `deploy/node/`: a one-command always-on node (Pi, NAS, VPS), tested by a non-developer.
+- [ ] 5.11 User documentation: getting started, face-to-face invites, relays for friend circles, backups and recovery, privacy limits, and troubleshooting.
+- [ ] 5.12 `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`.
+
+**Exit criterion:** the security review is closed, installers work on all platforms, and the recipes have been verified by non-developers.
+
+---
+
+## Stage 6: Pre-release testing
+
+- [ ] 6.1 Recruit at least 3 real friend circles (5–15 people each, a mix of OSes and networks, and at least one Pi node).
+- [ ] 6.2 Ship release candidates (`v1.0.0-rc.N`) to them. Feedback is collected manually (BitBook has **no telemetry**).
+- [ ] 6.3 Triage and fix. Repeat RCs until there are no known data-loss bugs and sync over the internet is reliable.
+- [ ] 6.4 Check the release criteria (analysis §14).
+
+---
+
+## Release
+
+- [ ] R1 `CHANGELOG.md` for v1.0.0.
+- [ ] R2 Tag `v1.0.0`, build signed artifacts, publish the release.
+- [ ] R3 Publish the docs and an announcement.
+
+---
+
+## Decisions log
+
+| Date | Decision | Where |
+|---|---|---|
+| 2026-09-24 | Networking: Iroh 1.2.0 (pinned), run in a Rust sidecar. No n0 services. | analysis §5 |
+| 2026-09-24 | Folder sync: BitBook's own single-writer protocol (batches, heads, snapshots) | analysis §6, SPEC §8 |
+| 2026-09-24 | No BitTorrent, no Syncthing | analysis §3, §11 |
+| 2026-09-24 | Full v1.0 product, no MVP | analysis §8, §14 |
+| 2026-09-24 | Large files over 256 MiB become hash sequences of 32 MiB parts, fetched in parallel | analysis §7.12, SPEC §6.8 |
+| 2026-09-24 | iroh-blobs 0.103 behind the Blobs API, with a release gate and our own transfer as fallback | analysis §5.4 |
+| 2026-09-24 | Device signing keys sign content. The identity key signs only `devices.json`. | SPEC §3 |
+| 2026-09-24 | p2panda, Bailiwick and Meli are references, not dependencies | analysis §12.1 |
+| 2026-09-24 | License: GPL-3.0-or-later. Dependencies must be GPL-3.0-compatible. GPL-3.0 code (e.g. Bailiwick) may be reused with attribution. | LICENSE, AGENTS.md |
+| 2026-09-24 | One identity on any number of devices at once, each with its own keys. Pairing by QR with a confirmation code. Private state syncs through a `self` feed (an event log). Move-vs-copy detection. | SPEC §3.5–3.7, §7.5 |
+| 2026-09-24 | A future Android app is just another device, with the same protocol and Iroh linked in-process. It's not in v1.0 scope. | analysis §8.1 |
+| 2026-09-24 | UI framework: **Avalonia, not MAUI** (MAUI has no Linux desktop or Pi). Mobile-ready structure: shared `BitBook.App`, thin platform heads, platform-service interfaces, adaptive layouts. | analysis §10.1, AGENTS.md |
+| 2026-09-24 | **Plugins:** C#, out of process, in v1.0, through a permissioned plugin API. No keys, no direct folder writes, declarative UI only. | analysis §9.1, AGENTS.md invariant 12 |
+| 2026-09-24 | **Docs structure:** `AGENTS.md` is the DOX root, and `CLAUDE.md` = `@AGENTS.md`. | AGENTS.md |
+| 2026-09-24 | **Caches:** build tools may use the default home caches (`~/.nuget`, `~/.dotnet`, `~/.cargo`). | AGENTS.md → User Preferences |
+| 2026-09-24 | **Git:** GitFlow (`main`, `develop`, `feature/*`, `release/*`, `hotfix/*`), **local only** until the owner creates the public repository. | AGENTS.md → Git workflow |
+| 2026-09-24 | **Plugin license:** SDK, abstractions and `plugin.proto` are GPL-3.0-or-later, so plugins must be GPL. | analysis §9.1 |
+| 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
+| 2026-09-24 | **DOX children:** a subfolder gets its own `AGENTS.md` only when it's a durable boundary with its own rules. | AGENTS.md → Child DOX Index |
+| 2026-09-24 | **C# style:** no `var` (enforced as a build error), XML docs, TDD, dependency injection. Parallelism never bypasses the single writer. | AGENTS.md → Conventions |
+
+## Progress log
+
+| Date | Entry |
+|---|---|
+| 2026-09-24 | Feasibility analysis finalized. SPEC.md draft 0.1, CLAUDE.md and TODO.md created. Next: P1 (license decision). |
+| 2026-09-24 | P1 done (GPL-3.0-or-later). P2: git initialized on `main` with `.gitignore` and `.gitattributes`, and all files staged. Initial commit pending. |
+| 2026-09-24 | SPEC draft 0.2: multi-device pairing, self feed, recovery, move-vs-copy and duplicate detection. TODO tasks V11, 1.7a, 2.16a–g and the GUI/CLI device flows added. |
+| 2026-09-24 | UI decision: Avalonia kept over MAUI, with a mobile-ready structure. Task 4.3 split into 4.3a–e. Docs updated. |
+| 2026-09-24 | Pre-development verification (P0.5): all cross-references resolve, and all 11 SPEC open items map to tasks. Environment checked: .NET 10 SDK present, **Rust missing (P6 blocked)**. SPEC draft 0.3 fixes the invitee's `FRIEND_ACCEPT` being dropped as unknown, and binds connections to device lists. `AGENTS.md` created (DOX). Plugin tasks added (V12, D2, D3, 4.13–4.19). The owner's working agreements are recorded. |
+| 2026-09-24 | Rust 1.97.1 is available (P6a). D2 decided (plugins must be GPL). Development is local only (P3 waiting). DOX child-doc rule recorded. **P2 done: initial commit on `main`, `develop` created.** Next: P4, P5, P6 on feature branches. |
+
+

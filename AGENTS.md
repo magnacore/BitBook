@@ -1,0 +1,274 @@
+# AGENTS.md
+
+Root work contract (DOX rail) for BitBook, for AI agents and humans. `CLAUDE.md` imports this file.
+
+## What BitBook is
+
+A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's social life lives in **one folder** of Markdown files and media (Logseq-style). It's synced **peer to peer** between friends who met face to face, with **no central server**.
+- v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
+- The UI is structured so a later Android phone and tablet app can reuse it.
+
+**Status:** pre-code. The design is done, and the spec is a draft (SPEC draft 0.2). Work follows [TODO.md](TODO.md).
+
+## Documents: read before changing anything
+
+| File | Role |
+|---|---|
+| [feasability_analysis.md](feasability_analysis.md) | **Why.** Decisions, alternatives, verified facts about Iroh, risks. |
+| [SPEC.md](SPEC.md) | **What.** Normative node-to-node formats and protocol (`format: 1`, `bitbook/1`). The spec wins over the code. |
+| [TODO.md](TODO.md) | **When.** The step-by-step plan, the current focus, the decisions log and the progress log. |
+
+## Architecture in brief
+
+```
+Avalonia GUI (C#) ─┐                                  ┌─► bitbook-net sidecar (Rust)
+CLI (C#)          ─┼─► bitbookd daemon (C#) ──gRPC────┘   iroh 1.2.0, iroh-blobs, iroh-gossip, DHT + mDNS
+Plugins (C#,      ─┘   sync engine, index, identity,
+ own processes)        media, retention, plugin host
+```
+
+- **The daemon is the core.** It's the only writer of the folder and the SQLite index. The GUI, CLI and plugins are gRPC clients. The GUI never shells out to the CLI.
+- **The sidecar is thin.** It handles networking only: connections, allowlist and ACL enforcement, blobs, gossip and lookup. **All social and sync logic stays in C#.**
+- `INetworkTransport` is the boundary between the daemon and the sidecar. Keep Iroh types out of the rest of the C# code.
+- **Plugins run out of process** (analysis §9.1). They talk to the daemon through the versioned plugin API (`plugin.proto`), with user-granted permissions.
+
+## Invariants: never break these without a SPEC change
+
+1. **Single writer.** Each feed is written only by its owner's devices, and each device has its own batch chain.
+2. **Content records are immutable.** Records are never edited in place, and edits and deletes are new records. Only state documents (`devices.json`, `audience.json`, presence, `profile.md`) are replaced, by a higher `seq`.
+3. **The folder is the truth.** `.local/` (blob store, `index.db`, `friends.json`) is a disposable cache and must always be rebuildable from the feeds. Private state (friends, audiences, read markers, shared settings) lives in the **self feed**, as an event log that only own devices can see.
+4. **One set of device keys per running device.** Never reuse device keys across two running machines. Adding a device means pairing, not copying the folder. Moving vs copying is detected (SPEC §3.7).
+5. **Verify everything.** Signatures, hash chains and hashes are checked before anything is written into the folder. Invalid data goes to `.local/quarantine/`.
+6. **Friends-only, fail closed.** Unknown or `None` endpoint IDs are rejected, except the few allowed `bitbook/1` messages (SPEC §9.3). Push to the blob store stays disabled.
+7. **No n0 services.** The Iroh endpoint is built from `Builder::empty()`, with `RelayMode::Custom` and DHT (relay_only) plus mDNS only. Never add code that contacts n0 DNS, n0 relays or any other central service. **No telemetry** (this includes the .NET CLI, see Environment).
+8. **Direct IP addresses go only to friends** (presence documents), never to the DHT.
+9. **Pinned versions.** `iroh =1.2.0`, `iroh-blobs =0.103.0`, `iroh-gossip =0.101.0`, `iroh-mainline-address-lookup =0.5.0`, `iroh-mdns-address-lookup =0.5.0`. Upgrades are deliberate tasks in TODO.md, never incidental.
+10. **Crypto only through vetted libraries** (NSec/libsodium, the BLAKE3 crate or package). Use domain-separated signing (SPEC §2.3). No hand-rolled primitives.
+11. **Exact bytes matter.** Signed Markdown and JSON use LF line endings and UTF-8. `.gitattributes` enforces LF, and tools must not reformat signed test vectors.
+12. **Plugins never get keys and never write the folder.** Everything a plugin does goes through the daemon's plugin API, is checked against the permissions the user granted, and follows the same rules as the user's own actions.
+
+## Repository layout (target)
+
+```
+AGENTS.md, CLAUDE.md, SPEC.md, TODO.md, feasability_analysis.md, LICENSE
+src/        BitBook.Core, BitBook.Sync, BitBook.Net, BitBook.Index,
+            BitBook.Daemon, BitBook.Contracts, BitBook.Cli,
+            BitBook.App (shared UI), BitBook.Desktop (desktop head),
+            BitBook.Plugins.Abstractions / BitBook.Plugins.Sdk (plugin API + SDK)
+native/     bitbook-net (Rust sidecar)
+plugins/    sample plugins
+deploy/     relay/, node/ recipes
+docs/       adr/, research/, validation/, test-vectors/
+tests/      BitBook.*.Tests, BitBook.Integration.Tests, soak/
+```
+
+## Environment
+
+- **.NET 10 SDK 10.0.302** (runtime 10.0.10, ASP.NET Core 10.0.10) at `/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet`. It's **not on `PATH`**, so use the full path. There are no workloads installed, and none are needed for v1.0.
+- **Always set** `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` when running `dotnet` (invariant 7).
+- **Rust 1.97.1** (`rustc`, `cargo`, `rustfmt`, `clippy`, `rust-analyzer`) is in the conda environment `/opt/anaconda3/envs/rustvenv/bin`. It's **not on `PATH`**. There's **no `rustup`**, so `rust-toolchain.toml` has no effect: the minimum toolchain is pinned with `rust-version` in `Cargo.toml` instead. The only installed target is `x86_64-unknown-linux-gnu`, so other targets (arm64, macOS, Windows) are built in CI or after the owner adds their standard libraries.
+- Available: `git`, `protoc` (`/opt/anaconda3/bin/protoc`) and `ffmpeg`. Not available: Docker, `cross` and `cargo-zigbuild`.
+- Package caches in their default home locations (`~/.nuget/packages`, `~/.dotnet`, `~/.cargo`) are permitted (User Preferences).
+
+## Commands
+
+The project isn't scaffolded yet (TODO P5–P7). **Update this section with the real commands as soon as they exist.** The expected shape:
+
+```bash
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+export PATH=/opt/anaconda3/envs/rustvenv/bin:$PATH     # cargo needs rustc on PATH
+DOTNET=/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet
+$DOTNET build BitBook.slnx
+$DOTNET test BitBook.slnx
+$DOTNET format --verify-no-changes
+cargo build --manifest-path native/bitbook-net/Cargo.toml
+cargo test  --manifest-path native/bitbook-net/Cargo.toml
+cargo clippy --manifest-path native/bitbook-net/Cargo.toml -- -D warnings
+```
+
+## Conventions
+
+- **C#:**
+  - .NET 10, nullable enabled, warnings as errors, file-scoped namespaces
+  - `async` all the way (no `.Result` or `.Wait()`), and a `CancellationToken` on every async API
+  - central package management (`Directory.Packages.props`)
+  - **No `var`**: explicit types everywhere, enforced by `.editorconfig` as build errors (TODO P5)
+  - XML doc comments on all public APIs
+- **Parallelism:**
+  - Parallelize CPU-bound work (hashing, signature verification, thumbnails) and independent network fetches, using `Parallel.ForEachAsync`, TPL Dataflow or `Channel<T>`.
+  - **All writes to the folder and the SQLite index go through the daemon's single writer queue**. Parallelism never bypasses the single-writer rule.
+- **Design:** modular projects with clear interfaces. Use dependency injection (`Microsoft.Extensions.DependencyInjection`) and patterns where they fit: strategy (transports, media handlers), repository (index), pipeline (publish and fetch), observer (event streams).
+- **UI (mobile-ready):** the GUI is Avalonia, **not MAUI** (MAUI has no Linux; analysis §10.1).
+  - Views, view models, navigation and styles live in **`BitBook.App`**, with **no platform-specific code**. `BitBook.Desktop` is a thin head. A future `BitBook.Android` head reuses `BitBook.App` unchanged.
+  - Anything platform-specific goes behind an interface in `BitBook.App`, implemented per head: camera or QR scanning, file picking, notifications, background sync, folder location, launching files or URLs, clipboard, and the daemon connection.
+  - Layouts must work at phone, tablet and desktop widths. Controls must work without hover or right-click. View models must not reference `System.Diagnostics.Process`, desktop-only APIs or file paths directly.
+- **Rust:** minimum toolchain pinned with `rust-version = "1.97"` in `Cargo.toml` (no `rustup`, see Environment), `clippy -D warnings`, `rustfmt`, no `unsafe` in the sidecar, `tokio`, `tonic` for gRPC.
+- **Tests (TDD):**
+  - Write the test first.
+  - Every format and protocol change comes with test-vector updates (`docs/test-vectors/`).
+  - Sync logic is tested against the in-memory fake transport, plus multi-daemon integration tests.
+  - Parsers get fuzz or property tests.
+- **Names:** "feed", "record", "state document", "batch", "chain", "head", "audience", "mesh" mean exactly what SPEC §1 says.
+- **License:** GPL-3.0-or-later (see [LICENSE](LICENSE)). Every source file starts with an SPDX header:
+  - C#, Rust and `.proto`: `// SPDX-License-Identifier: GPL-3.0-or-later`
+  - TOML and shell: `# SPDX-License-Identifier: GPL-3.0-or-later`
+  - New dependencies must be GPL-3.0-compatible (MIT, Apache-2.0, BSD and ISC are fine, as are Iroh, NSec and Avalonia). Check before adding one.
+
+## Git workflow (GitFlow)
+
+- `main` holds released code only, and every release is tagged `vX.Y.Z`. `develop` is the integration branch.
+- Work happens on `feature/<todo-id>-<slug>` (for example `feature/P5-solution-skeleton`), branched from `develop` and merged back into `develop`.
+- Releases are prepared on `release/X.Y.Z` (from `develop`), then merged into `main` and `develop`. Urgent fixes go on `hotfix/X.Y.Z` (from `main`), merged into both.
+- Never commit directly to `main` or `develop` after the initial commit. Commit only when the owner asks.
+- **Local only for now:** there's no remote. Don't add a remote or push until the owner creates the public repository and says so.
+
+## How to work here
+
+1. **Check TODO.md first.** Work on the current focus, in order. If you want to do something not in TODO.md, add it there first.
+2. **Spec first.** If a change affects formats, messages, access rules or the folder layout, update SPEC.md (and the test vectors) before or together with the code. Once the spec is frozen (TODO S0.10), such changes need a version bump (SPEC §17.1).
+3. **Record decisions.** Non-trivial decisions go in the TODO.md Decisions log, and an ADR in `docs/adr/` once that folder exists.
+4. **Track progress.** When a task is done, tick it in TODO.md with the date, and add a line to the Progress log.
+5. **Keep the analysis honest.** If you verify or disprove a fact in `feasability_analysis.md` (for example about Iroh's behaviour), correct it there with the date and source.
+6. **Ask before:**
+   - changing pinned dependency versions
+   - adding a new external dependency or service
+   - weakening any invariant above
+   - anything that sends data off the machine outside the defined protocol
+
+
+## Working agreements
+
+- Use modern C# features and best practices.
+- Bitbook should be extendable via plugins written in C#.
+- Use parallel processing wherever it makes sense.
+- Write unit tests so Bitbook can be tested using Test Driven Development.
+- .NET is available in `/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet`.
+- Write well documented code.
+- Write secure code.
+- Write maintainable code.
+- Write extendable code.
+- Write modular code.
+- Do not use `var` - use explicit types.
+- Do not modify anything outside the repo directory without permission.
+- Use GitFlow methodology for branches.
+- Use correct software design patterns wherever applicable.
+- Do not install anything on the computer. If you need any software, let the user know and she will install it and let you know.
+- Never risk data. 
+- If you come across an important piece of learning that will be beneficial in the future, turn it into a skill.
+
+
+# DOX framework
+
+- DOX is highly performant AGENTS.md hierarchy installed here
+- Agent must follow DOX instructions across any edits
+
+## Core Contract
+
+- AGENTS.md files are binding work contracts for their subtrees
+- Work products, source materials, instructions, records, assets, and durable docs must stay understandable from the nearest applicable AGENTS.md plus every parent AGENTS.md above it
+
+## Read Before Editing
+
+1. Read the root AGENTS.md
+2. Identify every file or folder you expect to touch
+3. Walk from the repository root to each target path
+4. Read every AGENTS.md found along each route
+5. If a parent AGENTS.md lists a child AGENTS.md whose scope contains the path, read that child and continue from there
+6. Use the nearest AGENTS.md as the local contract and parent docs for repo-wide rules
+7. If docs conflict, the closer doc controls local work details, but no child doc may weaken DOX
+
+Do not rely on memory. Re-read the applicable DOX chain in the current session before editing.
+
+## Update After Editing
+
+Every meaningful change requires a DOX pass before the task is done.
+
+Update the closest owning AGENTS.md when a change affects:
+
+- purpose, scope, ownership, or responsibilities
+- durable structure, contracts, workflows, or operating rules
+- required inputs, outputs, permissions, constraints, side effects, or artifacts
+- user preferences about behavior, communication, process, organization, or quality
+- AGENTS.md creation, deletion, move, rename, or index contents
+
+Update parent docs when parent-level structure, ownership, workflow, or child index changes. Update child docs when parent changes alter local rules. Remove stale or contradictory text immediately. Small edits that do not change behavior or contracts may leave docs unchanged, but the DOX pass still must happen.
+
+## Hierarchy
+
+- Root AGENTS.md is the DOX rail: project-wide instructions, global preferences, durable workflow rules, and the top-level Child DOX Index
+- Child AGENTS.md files own domain-specific instructions and their own Child DOX Index
+- Each parent explains what its direct children cover and what stays owned by the parent
+- The closer a doc is to the work, the more specific and practical it must be
+
+## Child Doc Shape
+
+- Create a child AGENTS.md when a folder becomes a durable boundary with its own purpose, rules, responsibilities, workflow, materials, or quality standards
+- Work Guidance must reflect the current standards of the project or user instructions; if there are no specific standards or instructions yet, leave it empty
+- Verification must reflect an existing check; if no verification framework exists yet, leave it empty and update it when one exists
+
+Default section order:
+- Purpose
+- Ownership
+- Local Contracts
+- Work Guidance
+- Verification
+- Child DOX Index
+
+## Style
+
+- Keep docs concise, current, and operational
+- Document stable contracts, not diary entries
+- Put broad rules in parent docs and concrete details in child docs
+- Prefer direct bullets with explicit names
+- Do not duplicate rules across many files unless each scope needs a local version
+- Delete stale notes instead of explaining history
+- Trim obvious statements, repeated rules, misplaced detail, and warnings for risks that no longer exist
+
+## Closeout
+
+1. Re-check changed paths against the DOX chain
+2. Update nearest owning docs and any affected parents or children
+3. Refresh every affected Child DOX Index
+4. Remove stale or contradictory text
+5. Run existing verification when relevant
+6. Report any docs intentionally left unchanged and why
+
+## User Preferences
+
+When the user requests a durable behavior change, record it here or in the relevant child AGENTS.md
+
+- (2026-09-24) Build tools may use their **default home cache locations**: `~/.nuget/packages`, `~/.dotnet` and `~/.cargo`. Anything else outside the repo still needs permission.
+- (2026-09-24) Plugins are **out-of-process C# programs in v1.0**, talking to the daemon through a permissioned API (analysis §9.1).
+- (2026-09-24) `AGENTS.md` is the root DOX rail, and `CLAUDE.md` only imports it.
+- (2026-09-24) Learnings worth keeping become skills in `.claude/skills/<skill-name>/SKILL.md`, inside the repo.
+- (2026-09-24) Nothing is committed or pushed without the owner's go-ahead. The owner installs any required software.
+- (2026-09-24) Rust lives in `/opt/anaconda3/envs/rustvenv`, and .NET in `/opt/anaconda3/envs/dotnet`. Use these; don't install others.
+- (2026-09-24) Development is **local only** (GitFlow branches in the local repo). Push only after the owner creates the public repository and asks.
+- (2026-09-24) The plugin SDK and plugin API are **GPL-3.0-or-later**, so plugins must be GPL too (analysis §9.1).
+- (2026-09-24) Any subfolder **may** have its own `AGENTS.md` when DOX calls for it, meaning the folder is a durable boundary with its own purpose or rules (Child DOX Index).
+
+## Child DOX Index
+
+Scanned 2026-09-24. The repository currently has only root-level files, so this root AGENTS.md owns everything.
+
+| Path | Owner | Contents |
+|---|---|---|
+| `AGENTS.md` | root | This contract |
+| `CLAUDE.md` | root | Imports `AGENTS.md` (for Claude Code) |
+| `feasability_analysis.md`, `SPEC.md`, `TODO.md` | root | Design, normative spec, plan (see Documents) |
+| `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
+
+**When a subfolder gets its own AGENTS.md** (DOX "Child Doc Shape"): only when the folder is a **durable boundary** with its own purpose, rules, workflow or quality standards. Folders that just hold files under the parent's rules don't get one, because duplicating rules is against DOX style. Every child `AGENTS.md` uses the DOX section order (Purpose, Ownership, Local Contracts, Work Guidance, Verification, Child DOX Index) and is listed here.
+
+**No child AGENTS.md exists yet.** Create one, and add it to this index, when each of these folders is created:
+- `src/`: C# projects, conventions and project boundaries. Per-project children are expected where a project has its own contract:
+  - `src/BitBook.App/`: UI rules, no platform code
+  - `src/BitBook.Daemon/`: single writer, API versioning
+  - `src/BitBook.Core/`: formats, crypto, test vectors
+  - `src/BitBook.Plugins.Host/`: plugin security
+  - Projects without special rules stay covered by `src/AGENTS.md`.
+- `native/bitbook-net/`: the Rust sidecar, its pinned crates, the iroh configuration contract and the build targets.
+- `docs/`: ADRs, research and validation reports. `docs/test-vectors/` gets its own child for the **byte-exact rules**.
+- `deploy/`: relay and node recipes.
+- `plugins/`: sample plugins and plugin packaging.
+- `tests/`: test strategy, fixtures and the soak and scale harness.

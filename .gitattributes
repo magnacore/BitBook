@@ -1,0 +1,41 @@
+# BitBook signs files byte-for-byte (SPEC §2.4–2.5), so line endings must never be rewritten.
+# Normalize all text to LF in the repository and in working copies, on every OS.
+* text=auto eol=lf
+
+# Source, docs, and data formats: always LF.
+*.md      text eol=lf
+*.json    text eol=lf
+*.toml    text eol=lf
+*.yaml    text eol=lf
+*.yml     text eol=lf
+*.proto   text eol=lf
+*.cs      text eol=lf
+*.csproj  text eol=lf
+*.props   text eol=lf
+*.targets text eol=lf
+*.slnx    text eol=lf
+*.axaml   text eol=lf
+*.xaml    text eol=lf
+*.rs      text eol=lf
+*.sh      text eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat     text eol=crlf
+*.cmd     text eol=crlf
+*.ps1     text eol=crlf
+
+# Test vectors are golden bytes: never convert them in any way.
+docs/test-vectors/** -text -eol
+
+# Binary assets.
+*.png     binary
+*.jpg     binary
+*.jpeg    binary
+*.webp    binary
+*.gif     binary
+*.ico     binary
+*.icns    binary
+*.mp4     binary
+*.webm    binary
+*.pdf     binary
+*.db      binary

@@ -1,0 +1,42 @@
+# .NET build output
+bin/
+obj/
+artifacts/
+publish/
+*.user
+*.suo
+*.rsuser
+.vs/
+TestResults/
+*.trx
+coverage/
+*.coverage
+*.coveragexml
+
+# Rust build output
+native/**/target/
+target/
+
+# IDEs and editors
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local BitBook data used while developing (never commit a real identity or folder)
+dev-data/
+*.key.enc
+device-key.enc
+friends.json
+!docs/test-vectors/**
+
+# Logs and temp
+*.log
+tmp/
