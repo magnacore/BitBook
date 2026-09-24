@@ -1,0 +1,18 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Shared UI: views, view models, navigation, styles and platform-service interfaces.
+     No platform-specific code (AGENTS.md → UI). Reused unchanged by every platform head. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>BitBook shared Avalonia UI (platform-neutral).</Description>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BitBook.Contracts/BitBook.Contracts.csproj" />
+    <ProjectReference Include="../BitBook.Plugins.Abstractions/BitBook.Plugins.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

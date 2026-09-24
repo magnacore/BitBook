@@ -1,0 +1,17 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Desktop head (Windows, macOS, Linux): entry point plus desktop implementations of platform services. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>BitBook desktop app (Avalonia desktop head).</Description>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>BitBook</AssemblyName>
+    <RootNamespace>BitBook.Desktop</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BitBook.App/BitBook.App.csproj" />
+  </ItemGroup>
+</Project>

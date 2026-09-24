@@ -1,0 +1,11 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Plugin host inside the daemon: install, launch, supervise, enforce permissions.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BitBook.Plugins.Abstractions/BitBook.Plugins.Abstractions.csproj" />
+    <ProjectReference Include="../BitBook.Contracts/BitBook.Contracts.csproj" />
+    <ProjectReference Include="../BitBook.Core/BitBook.Core.csproj" />
+  </ItemGroup>
+</Project>

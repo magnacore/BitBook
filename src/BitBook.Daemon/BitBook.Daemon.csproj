@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+    <Description>bitbookd: the BitBook daemon. The only writer of the folder and the index.</Description>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>bitbookd</AssemblyName>
+    <RootNamespace>BitBook.Daemon</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BitBook.Core/BitBook.Core.csproj" />
+    <ProjectReference Include="../BitBook.Sync/BitBook.Sync.csproj" />
+    <ProjectReference Include="../BitBook.Net/BitBook.Net.csproj" />
+    <ProjectReference Include="../BitBook.Index/BitBook.Index.csproj" />
+    <ProjectReference Include="../BitBook.Contracts/BitBook.Contracts.csproj" />
+    <ProjectReference Include="../BitBook.Plugins.Host/BitBook.Plugins.Host.csproj" />
+  </ItemGroup>
+</Project>

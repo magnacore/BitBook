@@ -1,0 +1,11 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             x:Class="BitBook.App.Views.MainView"
+             x:DataType="vm:MainViewModel">
+  <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+    <TextBlock Text="{Binding Title}" FontSize="32" HorizontalAlignment="Center" />
+    <TextBlock Text="{Binding Status}" HorizontalAlignment="Center" TextWrapping="Wrap" />
+  </StackPanel>
+</UserControl>

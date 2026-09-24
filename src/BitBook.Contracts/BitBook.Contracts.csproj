@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>gRPC contracts: daemon API, sidecar API and plugin API (.proto).</Description>
+  </PropertyGroup>
+</Project>
