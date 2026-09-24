@@ -27,6 +27,7 @@ Windows, macOS and Linux desktop (x64 and arm64), plus headless always-on nodes 
 | [feasability_analysis.md](feasability_analysis.md) | Why BitBook is built this way: decisions, alternatives, risks |
 | [SPEC.md](SPEC.md) | The protocol and file formats (normative, draft) |
 | [DESIGN.md](DESIGN.md) | The GUI design: Material 3, light and dark mode, media playback |
+| [THREAT_MODEL.md](THREAT_MODEL.md) | What BitBook protects against, and what it doesn't |
 | [TODO.md](TODO.md) | The step-by-step plan and progress |
 | [AGENTS.md](AGENTS.md) | Rules for contributors and coding agents |
 

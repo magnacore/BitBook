@@ -104,10 +104,10 @@ Agents don't install software (AGENTS.md, Working agreements). Tick each item wh
 Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and freeze the spec at `format: 1`.
 
 ### Research (can run in parallel with the experiments)
-- [ ] S0.1 Read p2panda `p2panda-core`, `p2panda-sync` and **`p2panda-encryption`**. Write notes on log format, sync and group encryption in `docs/research/p2panda.md`.
-- [ ] S0.2 Read Bailiwick's `docs/`, `designs/` and `diagrams/` (for ideas only, since it's GPL-3.0). Notes in `docs/research/bailiwick.md`.
-- [ ] S0.3 Read the Scuttlebutt Protocol Guide for lessons on feeds, forks and spam. Notes in `docs/research/ssb.md`.
-- [ ] S0.4 Draft `THREAT_MODEL.md`: assets, adversaries (a non-friend, a malicious friend, relay operator, DHT observer, network observer, a thief with the device), what's protected and what isn't.
+- [x] S0.1 p2panda research: [docs/research/p2panda.md](docs/research/p2panda.md). Header and body separation and pruning match our design. For S0.7: keep the epoch-key ("data encryption") model, wrap keys with HPKE if available, and use a streaming AEAD. — done 2026-09-24
+- [x] S0.2 Bailiwick research: [docs/research/bailiwick.md](docs/research/bailiwick.md). **iroh-docs sync is broken for them** (issues #51 and #56), which validates ADR-0003. Their workarounds equal our manifests, gossip and `HEADS_QUERY`. iroh-blobs worked on 0.28/0.35. — done 2026-09-24
+- [x] S0.3 SSB research: [docs/research/ssb.md](docs/research/ssb.md). The lessons (fatal forks, append-only growth, second-class blobs, the 7-recipient cap, spam, onboarding) are already addressed by the design. — done 2026-09-24
+- [x] S0.4 [THREAT_MODEL.md](THREAT_MODEL.md) draft 0.1: 15 adversaries (A1–A15). **Found:** the pairing code encoding gives 7 digits, not 6; friend requests need a confirmation code; per-friend quotas; a local IPC access-control requirement. These go into S0.8. — done 2026-09-24
 
 ### Infrastructure
 - [ ] S0.5 Deploy one test `iroh-relay` 1.2.0 (a VPS with a domain and Let's Encrypt). Document the steps as the first draft of `deploy/relay/README.md`.
@@ -169,7 +169,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - package format and author signing
   - Informed by V12. ADR-0010.
 - [ ] S0.7 Finalize per-audience encryption (SPEC §12), using S0.1. Specify the chunked AEAD and the mirror index exactly (SPEC §17.2 item 2).
-- [ ] S0.8 Resolve the remaining SPEC §17.2 items:
+- [ ] S0.8 Resolve the remaining SPEC §17.2 items **and THREAT_MODEL.md §6 items 1–6** (pairing-code encoding, friend confirmation code, per-friend quotas, local IPC access control, identity-key transfer, full-disk-encryption guidance):
   - 6: merge tie-break
   - 8: limits
   - 9: review pairing and identity-key transfer against the threat model
@@ -456,5 +456,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | Rust 1.97.1 is available (P6a). D2 decided (plugins must be GPL). Development is local only (P3 waiting). DOX child-doc rule recorded. **P2 done: initial commit on `main`, `develop` created.** Next: P4, P5, P6 on feature branches. |
 | 2026-09-24 | **Stage P done**, on `feature/*` branches merged into `develop`: P4 README, P5 .NET skeleton (12 projects, strict rules, architecture tests), P6 Rust sidecar workspace (exact iroh pins, `Builder::empty()` confirmed at compile time), P7a `build.sh`, P9 ADR-0001–0008, and P8 DOX children plus the `bitbook-build` skill. `./build.sh` is green: .NET has 0 warnings and 10 of 10 tests pass, and Rust is clippy-clean with 4 of 4 tests. P3 and P7b wait on the public repository. |
 | 2026-09-24 | P10: `DESIGN.md` draft 0.1 (Material 3, tokens, seed `#00696B`, adaptive layout, components, in-app media, screens, accessibility). ADR-0011 and ADR-0012 added. TODO gains V13 (media engine spike), V14 (theme spike), D4, 4.3f–g and 4.6a–b. Owner install for V13: `libmpv2`, and `libvlc5` + `vlc-plugin-base`. |
+| 2026-09-24 | Stage 0 started. S0.1–S0.4 done: research notes (p2panda, Bailiwick, SSB) and THREAT_MODEL.md draft 0.1. Bailiwick confirms iroh-docs sync problems, which validates our own protocol. The threat model found 2 spec issues (pairing-code digits, no friend confirmation code) and 4 requirements for S0.8. |
 
 
