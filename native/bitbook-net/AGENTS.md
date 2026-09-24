@@ -1,0 +1,33 @@
+# native/bitbook-net/AGENTS.md
+
+## Purpose
+
+`bitbook-net`, the Rust networking sidecar. It hosts Iroh (connections, hole punching), `iroh-blobs`, `iroh-gossip`, DHT and mDNS address lookup, and friends-only access control, and it exposes a narrow gRPC API to the daemon (analysis §5.3, ADR-0002).
+
+## Ownership
+
+Everything under `native/bitbook-net/`. The Iroh configuration rules themselves are root invariants 6–9 and SPEC §10–11.
+
+## Local Contracts
+
+- **Thin:** no social or sync logic here. Only networking, access-control enforcement and blob and gossip plumbing.
+- **Dependencies:** exact `=` pins for the Iroh crates (root invariant 9). `Cargo.lock` is committed, and builds use `--locked`. A new crate must be GPL-3.0-compatible and needs the owner's approval.
+- **Lints (`Cargo.toml`):** `unsafe_code = forbid`, `missing_docs`, clippy `all` + `pedantic`. Everything must be clean under `-D warnings`. `clippy.toml` lists "BitBook" as a valid doc word.
+- **Toolchain:** Rust 1.97.1 from `/opt/anaconda3/envs/rustvenv/bin`. There's no `rustup`, so the minimum version is `rust-version = "1.97"` in `Cargo.toml`. Don't add `rust-toolchain.toml`.
+- **Targets:** only `x86_64-unknown-linux-gnu` is installed locally. Other targets are built in CI, or after the owner installs them (TODO table).
+- The protocol constants (`BITBOOK_ALPN`, `FORMAT_VERSION`) must match `BitBook.Core.ProtocolConstants`.
+
+## Work Guidance
+
+- Async code uses `tokio`. gRPC uses `tonic` and `prost`, added with the sidecar API (TODO 2.1–2.2).
+- Every `.rs` and `.toml` file starts with the SPDX header.
+
+## Verification
+
+```bash
+./build.sh rust     # fmt --check, clippy -D warnings, tests, build (all --locked)
+```
+
+## Child DOX Index
+
+None.

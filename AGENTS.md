@@ -8,7 +8,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 - v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
 - The UI is structured so a later Android phone and tablet app can reuse it.
 
-**Status:** pre-code. The design is done, and the spec is a draft (SPEC draft 0.2). Work follows [TODO.md](TODO.md).
+**Status:** Stage P (project setup) is done: the skeleton builds and tests green locally. Next is Stage 0 (validation and spec freeze). The spec is at draft 0.3. Work follows [TODO.md](TODO.md).
 
 ## Documents: read before changing anything
 
@@ -47,19 +47,18 @@ Plugins (C#,      ─┘   sync engine, index, identity,
 11. **Exact bytes matter.** Signed Markdown and JSON use LF line endings and UTF-8. `.gitattributes` enforces LF, and tools must not reformat signed test vectors.
 12. **Plugins never get keys and never write the folder.** Everything a plugin does goes through the daemon's plugin API, is checked against the permissions the user granted, and follows the same rules as the user's own actions.
 
-## Repository layout (target)
+## Repository layout
 
 ```
 AGENTS.md, CLAUDE.md, README.md, SPEC.md, TODO.md, feasability_analysis.md, LICENSE
-src/        BitBook.Core, BitBook.Sync, BitBook.Net, BitBook.Index,
-            BitBook.Daemon, BitBook.Contracts, BitBook.Cli,
-            BitBook.App (shared UI), BitBook.Desktop (desktop head),
-            BitBook.Plugins.Abstractions / BitBook.Plugins.Sdk (plugin API + SDK)
+BitBook.slnx, global.json, Directory.Build.props, Directory.Packages.props, nuget.config, .editorconfig, build.sh
+src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .Cli (bitbook),
+            .App (shared UI), .Desktop (desktop head), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host
 native/     bitbook-net (Rust sidecar)
-plugins/    sample plugins
-deploy/     relay/, node/ recipes
-docs/       adr/, research/, validation/, test-vectors/
-tests/      BitBook.*.Tests, BitBook.Integration.Tests, soak/
+docs/       adr/  (later: research/, validation/, test-vectors/)
+tests/      BitBook.Core.Tests, BitBook.Architecture.Tests  (later: .Sync.Tests, .Integration.Tests, soak/)
+.claude/    skills/ (project skills, see User Preferences)
+planned:    plugins/ (sample plugins), deploy/ (relay and node recipes)
 ```
 
 ## Environment
@@ -72,18 +71,24 @@ tests/      BitBook.*.Tests, BitBook.Integration.Tests, soak/
 
 ## Commands
 
-The project isn't scaffolded yet (TODO P5–P7). **Update this section with the real commands as soon as they exist.** The expected shape:
+**Run everything CI runs:** `./build.sh` (or `./build.sh dotnet` / `./build.sh rust`). It must be green before any merge into `develop`. The `bitbook-build` skill (`.claude/skills/bitbook-build/`) lists the toolchain gotchas.
+
+Individual commands:
 
 ```bash
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 export PATH=/opt/anaconda3/envs/rustvenv/bin:$PATH     # cargo needs rustc on PATH
 DOTNET=/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet
-$DOTNET build BitBook.slnx
-$DOTNET test BitBook.slnx
-$DOTNET format --verify-no-changes
-cargo build --manifest-path native/bitbook-net/Cargo.toml
-cargo test  --manifest-path native/bitbook-net/Cargo.toml
-cargo clippy --manifest-path native/bitbook-net/Cargo.toml -- -D warnings
+$DOTNET restore BitBook.slnx --locked-mode             # plain `restore` after changing packages
+$DOTNET build BitBook.slnx --no-restore
+$DOTNET format BitBook.slnx --verify-no-changes --no-restore
+$DOTNET test --solution BitBook.slnx --no-build        # Microsoft.Testing.Platform (global.json)
+$DOTNET run --project src/BitBook.Daemon               # bitbookd
+$DOTNET run --project src/BitBook.Cli -- --help        # bitbook
+cargo fmt    --manifest-path native/bitbook-net/Cargo.toml --check
+cargo clippy --manifest-path native/bitbook-net/Cargo.toml --all-targets --locked -- -D warnings
+cargo test   --manifest-path native/bitbook-net/Cargo.toml --locked
+cargo build  --manifest-path native/bitbook-net/Cargo.toml --locked
 ```
 
 ## Conventions
@@ -98,11 +103,8 @@ cargo clippy --manifest-path native/bitbook-net/Cargo.toml -- -D warnings
   - Parallelize CPU-bound work (hashing, signature verification, thumbnails) and independent network fetches, using `Parallel.ForEachAsync`, TPL Dataflow or `Channel<T>`.
   - **All writes to the folder and the SQLite index go through the daemon's single writer queue**. Parallelism never bypasses the single-writer rule.
 - **Design:** modular projects with clear interfaces. Use dependency injection (`Microsoft.Extensions.DependencyInjection`) and patterns where they fit: strategy (transports, media handlers), repository (index), pipeline (publish and fetch), observer (event streams).
-- **UI (mobile-ready):** the GUI is Avalonia, **not MAUI** (MAUI has no Linux; analysis §10.1).
-  - Views, view models, navigation and styles live in **`BitBook.App`**, with **no platform-specific code**. `BitBook.Desktop` is a thin head. A future `BitBook.Android` head reuses `BitBook.App` unchanged.
-  - Anything platform-specific goes behind an interface in `BitBook.App`, implemented per head: camera or QR scanning, file picking, notifications, background sync, folder location, launching files or URLs, clipboard, and the daemon connection.
-  - Layouts must work at phone, tablet and desktop widths. Controls must work without hover or right-click. View models must not reference `System.Diagnostics.Process`, desktop-only APIs or file paths directly.
-- **Rust:** minimum toolchain pinned with `rust-version = "1.97"` in `Cargo.toml` (no `rustup`, see Environment), `clippy -D warnings`, `rustfmt`, no `unsafe` in the sidecar, `tokio`, `tonic` for gRPC.
+- **UI (mobile-ready):** Avalonia, **not MAUI** (ADR-0007). All UI lives in the platform-neutral `BitBook.App`, and platform heads stay thin. The concrete rules are in [src/BitBook.App/AGENTS.md](src/BitBook.App/AGENTS.md).
+- **Rust:** see [native/bitbook-net/AGENTS.md](native/bitbook-net/AGENTS.md) (no `unsafe`, clippy pedantic with `-D warnings`, `rust-version` pin, `--locked`).
 - **Tests (TDD):**
   - Write the test first.
   - Every format and protocol change comes with test-vector updates (`docs/test-vectors/`).
@@ -249,27 +251,25 @@ When the user requests a durable behavior change, record it here or in the relev
 
 ## Child DOX Index
 
-Scanned 2026-09-24. The repository currently has only root-level files, so this root AGENTS.md owns everything.
+Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this document.
 
 | Path | Owner | Contents |
 |---|---|---|
-| `AGENTS.md` | root | This contract |
-| `CLAUDE.md` | root | Imports `AGENTS.md` (for Claude Code) |
-| `feasability_analysis.md`, `SPEC.md`, `TODO.md` | root | Design, normative spec, plan (see Documents) |
-| `README.md` | root | Public front page |
+| `AGENTS.md`, `CLAUDE.md` | root | This contract. `CLAUDE.md` imports it for Claude Code. |
+| `feasability_analysis.md`, `SPEC.md`, `TODO.md`, `README.md` | root | Design, normative spec, plan, public front page |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
+| `BitBook.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `.editorconfig`, `build.sh` | root | Build configuration and the local build (see Commands) |
+| `.claude/skills/` | root | Project skills. Currently `bitbook-build` (toolchains and gotchas). |
+| [src/AGENTS.md](src/AGENTS.md) | child | C# production code: project roles and allowed references |
+| [src/BitBook.App/AGENTS.md](src/BitBook.App/AGENTS.md) | grandchild (via `src/`) | Shared UI rules |
+| [tests/AGENTS.md](tests/AGENTS.md) | child | Test framework, conventions, architecture tests |
+| [native/bitbook-net/AGENTS.md](native/bitbook-net/AGENTS.md) | child | Rust sidecar: thin, pinned, lints, toolchain |
+| [docs/AGENTS.md](docs/AGENTS.md) | child | ADRs, and the planned research, validation and test-vector folders |
 
-**When a subfolder gets its own AGENTS.md** (DOX "Child Doc Shape"): only when the folder is a **durable boundary** with its own purpose, rules, workflow or quality standards. Folders that just hold files under the parent's rules don't get one, because duplicating rules is against DOX style. Every child `AGENTS.md` uses the DOX section order (Purpose, Ownership, Local Contracts, Work Guidance, Verification, Child DOX Index) and is listed here.
+**When a subfolder gets its own AGENTS.md** (DOX "Child Doc Shape"): only when the folder is a **durable boundary** with its own purpose, rules, workflow or quality standards. Folders that just hold files under the parent's rules don't get one, because duplicating rules is against DOX style. Every child `AGENTS.md` uses the DOX section order (Purpose, Ownership, Local Contracts, Work Guidance, Verification, Child DOX Index) and is listed in its parent's index.
 
-**No child AGENTS.md exists yet.** Create one, and add it to this index, when each of these folders is created:
-- `src/`: C# projects, conventions and project boundaries. Per-project children are expected where a project has its own contract:
-  - `src/BitBook.App/`: UI rules, no platform code
-  - `src/BitBook.Daemon/`: single writer, API versioning
-  - `src/BitBook.Core/`: formats, crypto, test vectors
-  - `src/BitBook.Plugins.Host/`: plugin security
-  - Projects without special rules stay covered by `src/AGENTS.md`.
-- `native/bitbook-net/`: the Rust sidecar, its pinned crates, the iroh configuration contract and the build targets.
-- `docs/`: ADRs, research and validation reports. `docs/test-vectors/` gets its own child for the **byte-exact rules**.
-- `deploy/`: relay and node recipes.
-- `plugins/`: sample plugins and plugin packaging.
-- `tests/`: test strategy, fixtures and the soak and scale harness.
+**Planned children**, created with their folders or when their rules become concrete:
+- `deploy/`: relay and node recipes
+- `plugins/`: sample plugins and packaging
+- `docs/test-vectors/`: byte-exact rules
+- `src/BitBook.Core/`, `src/BitBook.Daemon/`, `src/BitBook.Plugins.Host/`: indexed from `src/AGENTS.md`

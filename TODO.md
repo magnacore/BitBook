@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** Stage P, project setup: P4 (README), then P5 (.NET solution skeleton) and P6 (Rust workspace), on `feature/*` branches from `develop`. Everything stays **local** until the owner creates the public repository (P3).
+**Current focus:** **Stage 0**, foundation and validation. Research (S0.1–S0.4) and the sidecar prototype (S0.5–S0.6) come first, then experiments V1–V12. Stage P is done, except P3 and P7b, which wait on the public repository and don't block Stage 0.
 
 ---
 
@@ -77,7 +77,12 @@ Agents don't install software (AGENTS.md, Working agreements). Tick each item wh
 - [~] P7 Build and CI:
   - [x] P7a **`./build.sh [all|dotnet|rust]`**, which runs the same checks CI will: .NET locked restore, build (warnings as errors), `dotnet format --verify-no-changes` and tests, then Rust `fmt --check`, `clippy -D warnings`, tests and build (all `--locked`). Telemetry is off, the toolchain paths come from AGENTS.md, and they can be overridden with `DOTNET` and `RUST_BIN`. Verified green, and verified that it fails on a missing toolchain, a bad argument and a formatting violation. — done 2026-09-24
   - [!] P7b CI workflow (waiting on P3, since the syntax depends on the host). It runs `build.sh` on Linux, plus native Windows and macOS jobs, and Rust builds for linux-arm64, macos-x64, macos-arm64 and win-x64. A Windows equivalent of `build.sh` (`build.ps1`) is written with it.
-- [ ] P8 Update `AGENTS.md` (Commands section) with the real build, test and lint commands once P5–P7 exist. Add child `AGENTS.md` files and update the Child DOX Index as folders appear (DOX).
+- [x] P8 DOX pass. — done 2026-09-24
+  - real commands in `AGENTS.md` (`./build.sh` plus the individual commands)
+  - child `AGENTS.md` files for `src/`, `src/BitBook.App/` (the UI rules moved there from the root), `tests/`, `native/bitbook-net/` and `docs/`
+  - the Child DOX Index refreshed
+  - the build section in the README
+  - the **`bitbook-build` skill** (`.claude/skills/bitbook-build/SKILL.md`) with the toolchain gotchas solved in P5–P7
 - [x] P9 `docs/adr/`: the template, a README index, and ADR-0001–0008 for the decisions already made. — done 2026-09-24
   1. Iroh, not BitTorrent or Syncthing
   2. Rust sidecar
@@ -419,5 +424,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | UI decision: Avalonia kept over MAUI, with a mobile-ready structure. Task 4.3 split into 4.3a–e. Docs updated. |
 | 2026-09-24 | Pre-development verification (P0.5): all cross-references resolve, and all 11 SPEC open items map to tasks. Environment checked: .NET 10 SDK present, **Rust missing (P6 blocked)**. SPEC draft 0.3 fixes the invitee's `FRIEND_ACCEPT` being dropped as unknown, and binds connections to device lists. `AGENTS.md` created (DOX). Plugin tasks added (V12, D2, D3, 4.13–4.19). The owner's working agreements are recorded. |
 | 2026-09-24 | Rust 1.97.1 is available (P6a). D2 decided (plugins must be GPL). Development is local only (P3 waiting). DOX child-doc rule recorded. **P2 done: initial commit on `main`, `develop` created.** Next: P4, P5, P6 on feature branches. |
+| 2026-09-24 | **Stage P done**, on `feature/*` branches merged into `develop`: P4 README, P5 .NET skeleton (12 projects, strict rules, architecture tests), P6 Rust sidecar workspace (exact iroh pins, `Builder::empty()` confirmed at compile time), P7a `build.sh`, P9 ADR-0001–0008, and P8 DOX children plus the `bitbook-build` skill. `./build.sh` is green: .NET has 0 warnings and 10 of 10 tests pass, and Rust is clippy-clean with 4 of 4 tests. P3 and P7b wait on the public repository. |
 
 
