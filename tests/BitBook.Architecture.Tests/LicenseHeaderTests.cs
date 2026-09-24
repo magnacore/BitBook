@@ -36,7 +36,7 @@ public sealed class LicenseHeaderTests
     [Fact]
     public void RootBuildFilesStartWithSpdxHeader()
     {
-        string[] rootFiles = ["Directory.Build.props", "Directory.Packages.props", ".editorconfig", "nuget.config"];
+        string[] rootFiles = ["Directory.Build.props", "Directory.Packages.props", ".editorconfig", "nuget.config", "build.sh"];
         foreach (string relativePath in rootFiles)
         {
             FileInfo file = new(RepositoryRoot.PathOf(relativePath));
@@ -85,7 +85,9 @@ public sealed class LicenseHeaderTests
         }
     }
 
-    /// <summary>The header must be on the first line, or the second line after an XML declaration.</summary>
+    /// <summary>
+    /// The header must be on the first line, or on the second line after an XML declaration or a shebang.
+    /// </summary>
     private static bool HasSpdxHeader(FileInfo file)
     {
         using StreamReader reader = file.OpenText();
@@ -95,7 +97,7 @@ public sealed class LicenseHeaderTests
             return false;
         }
 
-        if (first.StartsWith("<?xml", StringComparison.Ordinal))
+        if (first.StartsWith("<?xml", StringComparison.Ordinal) || first.StartsWith("#!", StringComparison.Ordinal))
         {
             first = reader.ReadLine() ?? string.Empty;
         }
