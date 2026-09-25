@@ -1,6 +1,28 @@
 # BitBook Specification
 
-**Version:** draft 0.4 (targets `format: 1` and protocol `bitbook/1`).
+**Version:** draft 0.5 (targets `format: 1` and protocol `bitbook/1`).
+- Draft 0.5 fixes the pre-freeze review (TODO S0.12):
+  - role signing rights and a presence-only chain for `node` and `storage` devices (§3.2)
+  - storage devices get mirror feeds only (§11.2)
+  - presence binding and key uniqueness (§10.3, §3.2)
+  - strict Ed25519 and base64url (§2.1, §2.2)
+  - feed binding of heads and batches (§8.4)
+  - gossip topics keyed by a per-audience `topic_key` (§7.3, §9.4)
+  - tombstones and an order-independent merge (§8.3)
+  - fail-closed revocation (§3.2)
+  - an exact YAML subset (§2.5)
+  - comment verification (§6.4)
+  - **a primary device** writes all shared state (`audience.json`, epoch keys, `state.json`), and other devices request changes through self events (§3.2.1, owner decision)
+  - revocation checked by each item's chain `origin`, not by clocks (§3.2)
+  - device claims, so nobody can list another identity's device keys (§3.2, §3.5)
+  - monotonic self-event ULIDs (§7.5)
+  - snapshot manifests (§8.1)
+  - message shapes and feed discovery (§9.1, §9.3)
+  - `state.json` and progress documents with version vectors (§7.5)
+  - format constants (§6.8)
+  - kinds and paths, and case-insensitive path rules (§4.1)
+  - key-file variants (§3.4)
+  - the §12.3 chunking edge cases and the mirror index
 - Draft 0.4 folds in the Stage 0 results (docs/validation V1–V14):
   - final storage-node encryption (§12)
   - device KEM keys (§3.3)
@@ -75,6 +97,8 @@ Open items, with their resolution status, are listed in §17.2. The spec is froz
 
 Implementations MUST use NSec/libsodium (C#) or the Rust crates used by iroh. Hand-written cryptographic primitives MUST NOT be used.
 
+**Ed25519 verification MUST be strict:** reject a non-canonical `S` (S ≥ L), and a non-canonical or small-order public key or `R`. That's libsodium's `crypto_sign_verify_detached`, or ed25519-dalek's `verify_strict`. With strict verification, nobody but the signer can make a second valid signature for the same payload.
+
 ### 2.2 Text encodings
 
 | Value | Encoding | Example |
@@ -85,9 +109,9 @@ Implementations MUST use NSec/libsodium (C#) or the Rust crates used by iroh. Ha
 | Device KEM public key (X25519, §3.3) | bech32m, HRP `bbk` | `bbk1q…` |
 | Hash | `blake3:` + 64 lowercase hex characters | `blake3:9f86d0…` |
 | Signature | `ed25519:` + base64url without padding | `ed25519:MEUC…` |
-| Binary values (salts, nonces, tokens, ciphertext) | base64url without padding | |
+| Binary values (salts, nonces, tokens, ciphertext) | base64url without padding. Decoders MUST reject `=`, characters outside the URL-safe alphabet, and non-zero trailing bits, so every value has exactly one encoding. | |
 | Timestamp | RFC 3339, UTC, `Z` suffix, second precision | `2026-09-24T14:32:00Z` |
-| Record ID | ULID | `01J8Z3X9QKXW7N5TQ4V8R2M6PA` |
+| Record ID | ULID in **canonical form**: 26 uppercase Crockford base32 characters (`0-9A-HJKMNP-TV-Z`), first character `0`–`7`. Decoders MUST reject lowercase, the aliases `I`, `L`, `O` and `U`, and any other length. | `01J8Z3X9QKXW7N5TQ4V8R2M6PA` |
 
 **bech32m keys (normative):**
 - The data part is the 32 key bytes regrouped into 5-bit values, most significant bit first, with the last group zero-padded (52 characters). There's **no version prefix**, so the character after `1` depends on the key, and the `bb1q…` style of the examples is only a placeholder.
@@ -115,9 +139,10 @@ signing_input = UTF-8(tag) || 0x00 || payload
 | `bitbook/v1/presence` | presence documents (§10.3) |
 | `bitbook/v1/batch` | batches (§8.1) |
 | `bitbook/v1/head` | heads (§8.2) |
-| `bitbook/v1/self` | self-feed events and `state.json` (§7.5) |
+| `bitbook/v1/self` | self-feed events, `state.json` and progress documents (§7.5) |
 | `bitbook/v1/epoch-keys` | epoch-key documents (§12.2) |
 | `bitbook/v1/plugin` | plugin package signatures (docs/design/plugin-api.md §2.1) |
+| `bitbook/v1/device-claim` | a device's claim to belong to an identity (§3.2) |
 
 `derive_key` contexts:
 
@@ -131,6 +156,15 @@ signing_input = UTF-8(tag) || 0x00 || payload
 | `bitbook/v1/friend-code` | the friend confirmation code (§9.3) |
 | `bitbook/v1/blob-key` | per-blob keys for storage-node encryption (§12.3) |
 | `bitbook/v1/mirror-index` | the mirror index key (§12.4) |
+| `bitbook/v1/lan-fingerprint` | trusted-network fingerprints (§10.1) |
+
+Other fixed labels (not signing tags or `derive_key` contexts, listed so none is reused):
+
+| Label | Used as |
+|---|---|
+| `bitbook/v1/identity-key` | AEAD associated data of `identity.key.enc` (§3.4) |
+| `bitbook/v1/device-key` | AEAD associated data of `device-key.enc` (§3.4) |
+| `bitbook/v1/epoch-key` | prefix of the HPKE `info` (§12.2). Don't confuse it with the tag `bitbook/v1/epoch-keys`. |
 
 **Inputs are raw bytes.** Wherever a `derive_key` input or a signed payload concatenates values, public keys enter as their **32 raw bytes** (not bech32m), tokens and installation IDs as their **16 raw bytes** (not base64url), hashes as their **32 raw bytes**, and text as UTF-8. `docs/test-vectors/v1/derive.json` covers every context.
 
@@ -159,7 +193,15 @@ Rules:
 1. The file MUST start with `---\n`.
 2. The **last** front-matter line MUST be the `sig:` line, followed immediately by the closing `---\n`.
 3. The payload is the **exact file bytes with the `sig:` line (including its `\n`) removed**.
-4. The front-matter MUST use this YAML subset only: mappings, sequences, plain or quoted strings, integers and booleans. There are no anchors, aliases, tags or multi-document streams.
+4. The front-matter MUST use this YAML subset only, read with the **YAML 1.2 JSON schema**:
+   - block mappings and block sequences only (no flow `{}` or `[]`), indented by 2 spaces per level
+   - keys matching `[a-z_]+`, and **no duplicate keys** at any level
+   - single-line scalars only: an integer (`-?(0|[1-9][0-9]*)`, within ±(2^53 − 1)), `true` or `false`, a plain string, or a double-quoted string with only the escapes `\"`, `\\` and `\uXXXX`
+   - anything else is a string: timestamps, ULIDs and keys are plain strings, never YAML timestamps. A string MUST be double-quoted if it's empty, has leading or trailing spaces, would read as a number (anything matching `-?(0|[1-9][0-9]*)(\.[0-9]*)?([eE][-+]?[0-9]+)?`), a boolean or `null`, starts with a YAML indicator character, or contains `: ` or ` #`.
+   - no anchors, aliases, tags, comments, multi-line scalars or multi-document streams
+   - the `sig` line is exactly `sig: ed25519:` followed by the 86-character signature. The front-matter ends at the first line that is exactly `---`.
+
+   Receivers MUST reject anything outside this subset.
 5. The daemon writes records. If the user edits a record by hand, the daemon treats it as a new edit (§6.6) and never re-signs the original in place.
 
 ---
@@ -182,6 +224,8 @@ This is a state document at `feeds/main/devices.json`, signed by the **identity 
   "type": "devices",
   "identity": "bb1q…",
   "seq": 7,
+  "primary": "bbe1q…",
+  "former_primaries": ["bbe1q…"],
   "devices": [
     {
       "name": "Laptop",
@@ -189,7 +233,8 @@ This is a state document at `feeds/main/devices.json`, signed by the **identity 
       "signing": "bbs1q…",
       "kem": "bbk1q…",
       "role": "full",
-      "added": "2026-09-24T14:00:00Z"
+      "added": "2026-09-24T14:00:00Z",
+      "claim": { "signing": "ed25519:…", "endpoint": "ed25519:…" }
     },
     {
       "name": "Pi node",
@@ -213,22 +258,43 @@ This is a state document at `feeds/main/devices.json`, signed by the **identity 
 }
 ```
 
-- **Roles:**
-  - `full`: can post, and holds the device signing key
-  - `node`: an always-on node that stores and serves, and never authors content
-  - `storage`: a semi-trusted node that holds ciphertext only (§12)
+- **Roles and what each may sign (normative).** Receivers MUST reject anything signed by a device outside its role's rights.
+
+  | Role | Purpose | May sign |
+  |---|---|---|
+  | `full` | the user's normal devices | records, batches and heads of any of the owner's feeds, self events (§7.5), its own presence and progress documents, and, **only while it's the primary**, the shared state documents (§3.2.1) |
+  | `node` | an always-on node that stores and serves the owner's feeds, and never authors content | while it's the primary, the shared state documents (§3.2.1). Its batches MAY carry shared-state and `devices.json` ops **whether or not it's primary**: the documents themselves are accepted only per §3.2.1 and §3.2. Besides that, only its **own presence document** (§10.3), carried in its own chain in `main` whose ops only add or replace `presence/<its endpoint>.json`, and its **own progress document** (§7.5), in its own chain in `self` whose ops only add or replace `progress/<its endpoint>.json`. Plus the heads of those two chains. |
+  | `storage` | a semi-trusted node that holds ciphertext only (§12) | only its own presence document, in its own `main` chain as for `node`, and that chain's head |
 - **`seq`** MUST increase with every change. Receivers keep the highest valid `seq`.
-- **Revocation:** `revoked.last_seq` lists, per feed, the last batch `seq` from that device that stays valid. Batches from a revoked device with a higher `seq` MUST be rejected.
-- **Updating device lists:**
-  - Receivers MUST accept a new `devices.json` only if it's signed by the identity key they already hold for that user.
-  - A new `devices.json` that arrives through the user's feed (§8), from an already trusted device, is applied automatically.
-  - One presented by an unknown endpoint (§9.3 `DEVICE_ANNOUNCE`) requires manual approval.
+- **Tie-break:** if two different valid versions have the same `seq`, the one whose payload (§2.4) has the **higher BLAKE3 hash** (compared byte-wise) wins.
+- **Entries are never dropped or un-revoked.** A version MUST contain every entry of the previous version with the same `endpoint`, `signing`, `kem` and `role`. A revocation may only tighten: `at` may only move earlier, `last_seq` values may only decrease, and no feed may be added to an existing revocation. Receivers check this against the **previous version**: the tie-break winner at the highest `seq` they hold below the new one. They re-check versions they rejected when a version with a lower `seq` arrives.
+- **Writers:** only identity-key holders sign `devices.json` (pairing, revocation, promotion), which is a deliberate user action. Before signing, a device MUST fetch the latest version from its reachable own devices and merge every version it knows at the previous `seq` (union of entries, tightest revocation). **Convergence:** an identity-key holder that learns of a version with entries, revocations or `former_primaries` missing from its own latest version MUST sign a merged version at a higher `seq`. That covers losing a same-`seq` race, and signing on top of a version that later lost one.
+- **`primary`** is the endpoint of the owner's **primary device** (§3.2.1): a non-revoked `full` or `node` device in this document. A version that revokes the primary MUST name a new one.
+- **`former_primaries`** lists every earlier primary's endpoint, oldest first. It's append-only like the entries: a version that changes `primary` MUST append the previous primary.
+- **Merging `primary`:** a merged version keeps the `primary` of the highest-`seq` version it merges (on a tie, of the tie-break winner), and the union of `former_primaries` in first-seen order.
+- **Device claims (normative):** every entry carries `claim`, two signatures with tag `bitbook/v1/device-claim` over `identity (32) || endpoint (32) || signing (32) || kem (32)` (raw public keys): one by the entry's **signing** key and one by its **endpoint** key (the sidecar signs this one, V9). Receivers MUST verify both, and reject a `devices.json` with a missing or invalid claim. So nobody can list another identity's device keys, because only the device itself can claim them. (The example shows it on the first entry only.)
+- **Key uniqueness:** a device key (endpoint, signing or KEM) MUST appear in only one entry of one identity's `devices.json`. Because of the claims, a collision means the device itself claimed two identities. A receiver MUST then quarantine the later `devices.json` and warn the user.
+- **Revocation (fail closed):**
+  - `revoked.last_seq` lists, per feed ID, the last batch `seq` of that device's chain that stays valid. Batches from a revoked device with a higher `seq` MUST be rejected. **For a feed not listed, no batch of that device is valid.** Its heads are valid only up to `last_seq`.
+  - Anything else signed by a revoked device (a record, a state document or a self event) stays valid only if its **origin** (the chain and batch that first added it: that device's own chain, at a `seq`) is within `last_seq`. Snapshot manifests (§8.1) and `state.json` (§7.5) carry each item's `origin`, so this check survives pruning without trusting anyone's clock.
+  - The revoking device sets `last_seq` to the last batch of that chain the owner's devices had received **before** the device was lost (by their own receive times, never by the lost device's claimed `time`). The UI asks for that moment as "the last time you had this device".
+  - A receiver that learns of a revocation MUST re-check what it already accepted from that device, and remove what's no longer valid. The primary also re-folds the self feed without the revoked device's invalid events, and republishes the shared state (§3.2.1).
+
+#### 3.2.1 The primary device
+
+Shared state is written by **one device at a time**, so it never has to be merged:
+- The **primary** (named in `devices.json`, §3.2) is the only device that signs the **shared state documents**: every feed's `audience.json` (§7.3), the epoch keys `keys/<epoch>.json` (§12.2), `state.json` (§7.5), and mirror feeds' `readers.json` (§12.4). It also writes the mirror feeds.
+- **Other own devices request changes** by writing self events (§7.5), as they already do for friends, audiences and settings. The primary folds the self feed and publishes the resulting documents. So a change made on another device reaches friends when the primary is next online.
+- Until then, every own device **applies a removal locally at once**: it stops serving the removed friend and drops them from its allowlist.
+- **Which document is current, per path:** receivers use the highest-`seq` version signed by the **current** primary. Until the current primary has published that path, they use the highest-`seq` version signed by the **most recent former primary** (from `former_primaries`, §3.2) that published it. Versions from any other device MUST be rejected.
+- **Changing the primary** ("make primary" in the GUI, or promoting a device after the primary is lost): an identity-key holder signs a new `devices.json`. The new primary MUST fetch the latest shared state and self feed from reachable own devices before it writes, continues their `seq`, and **starts a new epoch** for every audience feed, so it never reuses an epoch number with a different key. A former primary that learns it's no longer primary MUST stop writing shared state, and re-submits any of its unpublished changes as self events.
+- The first device of an identity (§3.1) is its primary. A recovered device (§3.6) makes itself primary.
 
 ### 3.3 Device keys
 
 Each device has three key pairs:
 - **Endpoint key** (Ed25519): the Iroh transport identity (TLS 1.3 raw public key).
-- **Signing key** (Ed25519): signs records, batches, heads, `audience.json`, presence, self-feed events and epoch-key documents.
+- **Signing key** (Ed25519): signs records, batches, heads, `audience.json`, presence, self-feed events, `state.json`, progress documents and epoch-key documents, within its role's rights (§3.2).
 - **KEM key** (X25519): receives epoch keys through HPKE (§12.2). A separate per-device key means the identity key can stay offline, and every device of a member can decrypt.
 
 They're separate so no key is ever reused across protocols. The sidecar only ever holds the endpoint key (V9).
@@ -248,14 +314,22 @@ They're separate so no key is ever reused across protocols. The sidecar only eve
 ```
 
 - The plaintext is the 32-byte Ed25519 seed. The AEAD associated data is `bitbook/v1/identity-key`.
+- **Argon2id is fully pinned:** version 0x13, parallelism 1, a 32-byte output (libsodium `crypto_pwhash` with `ALG_ARGON2ID13`), with `ops` and `mem_kib` from the file (defaults 3 and 262144, minimums 2 and 65536).
 
 `identity/device-key.enc` holds this device's endpoint and signing seeds:
 - Same structure, with `"type": "device-key"`.
 - The plaintext is `endpoint_seed (32) || signing_seed (32) || kem_secret (32)`.
-- The wrapping key is **either** Argon2id(passphrase) **or**, when the identity key is present, `derive_key("bitbook/v1/device-key-wrap", identity_seed)`. `kdf.alg` is `"argon2id"` or `"identity"`.
 - The associated data is `bitbook/v1/device-key`.
+- `kdf.alg` says where the 32-byte wrapping key comes from, and matches `bitbook.toml` `[unlock] mode`:
 
-**Unattended headless nodes** MAY store `device-key.enc` with `"kdf": {"alg": "none"}`, relying on file permissions (0600) or an OS keyring (`bitbook.toml` → `[unlock] mode`). They MUST NOT store the identity key.
+  | `kdf.alg` | `unlock.mode` | Wrapping key | Other `kdf` fields |
+  |---|---|---|---|
+  | `argon2id` | `passphrase` | Argon2id(passphrase), as above | `ops`, `mem_kib`, `salt` |
+  | `identity` | `passphrase` (the identity key file is unlocked first) | `derive_key("bitbook/v1/device-key-wrap", identity_seed)` | none |
+  | `keyring` | `keyring` | 32 random bytes stored in the OS keyring under the name `bitbook-device-key-<hex installation_id>` | none |
+  | `none` | `plaintext` | no encryption: the file has no `aead` and holds `"plaintext": "<b64u>"` instead of `ciphertext` | none |
+
+**Unattended headless nodes** MAY use `keyring` or `none` (with file permissions 0600). They MUST NOT store the identity key.
 
 `device-key.enc` also carries an unencrypted **machine binding** (V11):
 
@@ -283,15 +357,15 @@ A user can have any number of devices in use **at the same time**: desktops, lap
      "token": "<16 random bytes b64u>", "expires": "…" }
    ```
    The token expires after 10 minutes.
-2. E scans it, connects to N, and sends `DEVICE_PAIR` (§9.3).
+2. E scans it, connects to N, and sends `DEVICE_CLAIM_REQUEST` with the token and its `identity` (§9.3).
 3. **Both screens show a 6-digit confirmation code**:
    ```
    code = 6-digit code (§2.3) of BLAKE3.derive_key("bitbook/v1/pair-code", identity_pub || N.endpoint || N.signing || N.kem || token)
    ```
-   The user confirms that the codes match on both devices. This stops the wrong device from being paired.
-4. E signs a new `devices.json` (`seq + 1`) that adds N. The role is chosen by the user: `full`, `node` or `storage`.
+   The user confirms that the codes match on both devices. This stops the wrong device from being paired. **Only after the user confirms on N** does N answer `DEVICE_CLAIM` with its `claim` for that identity (§3.2), and N answers for **at most one identity per token**. So a photographed pairing QR can't harvest N's claim for someone else's identity.
+4. E signs a new `devices.json` (`seq + 1`) that adds N with that claim, and may make N the primary. E then sends it in `DEVICE_PAIR`. The role is chosen by the user: `full`, `node` or `storage`. `DEVICE_PAIR.role` MUST equal N's role in that document, or N MUST refuse with `bad_request`.
 5. **The identity key is transferred only if the user explicitly chooses "this device can add devices".** It's sent inside `DEVICE_PAIR` over the authenticated connection. N MUST then store it encrypted with a passphrase set on N (§3.4). By default N does **not** receive the identity key.
-6. E publishes the new `devices.json` in `feeds/main` and in the self feed. Friends apply it automatically, because it arrives through the user's feed from a trusted device (§3.2).
+6. E publishes the new `devices.json` in `feeds/main`. Friends and the user's other devices apply it automatically, because it arrives through the user's feed from a trusted device (§3.2).
 7. N syncs the **self feed** from E (§7.5), which gives it friends, audiences, read markers and settings, and then fetches all feeds as usual.
 
 ### 3.6 Recovery onto a new device
@@ -299,11 +373,11 @@ A user can have any number of devices in use **at the same time**: desktops, lap
 When no existing device is available (for example, all devices were lost):
 
 1. N runs `bitbook init --restore` and enters the 24-word recovery phrase. N now holds the identity key, and generates new device keys.
-2. **If the BitBook folder was restored from a backup**, N reads `feeds/main/devices.json`, signs `seq + 1` adding itself (and SHOULD revoke the lost devices), and proceeds as a moved device (§3.7).
+2. **If the BitBook folder was restored from a backup**, N reads `feeds/main/devices.json`, signs `seq + 1` adding itself (and SHOULD revoke the lost devices, with each `last_seq` taken from the heads it holds or fetches from friends first, so their valid history stays valid), and proceeds as a moved device (§3.7).
 3. **If there is no folder backup**, N has no friend addresses. The user re-meets at least one friend and scans that friend's invite QR. N then sends `DEVICE_ANNOUNCE` (§9.3) with a `devices.json` signed by the identity key.
    - The friend's node answers `DEVICES_CURRENT` if it holds a higher `seq`. N merges the device list, re-signs at a higher `seq`, and announces again.
    - The friend's user approves the new device manually.
-4. Once one friend accepts, N fetches its own `main` feed **from that friend's copy**, which restores the history and `audience.json` (the list of friend identities). The **self feed** can only come from the user's own node (§11.4), if they have one. Without a node, N rebuilds the friend list from `audience.json`. It then contacts friends found through presence documents and mutual friends, and each of them approves the new device (step 3).
+4. Once one friend accepts, N fetches its own `main` feed **from that friend's copy**, which restores the history and `audience.json` (the list of friend identities). The **self feed** can only come from the user's own node (§11.4), if they have one. Without a node, N rebuilds the friend list from `audience.json`: it makes itself primary (§3.2.1), starts a **new self feed** (a new self `topic_key`), and writes a `friend.accepted` event for every current member. It then contacts friends found through presence documents and mutual friends, and each of them approves the new device (step 3).
 
 Because friends only hold `self` if it was served to them, and it never is (§11.4), full friend-list recovery without any backup and without any other own device relies on the **user's own nodes** (role `node`). Users SHOULD run a node or keep a folder backup.
 
@@ -318,7 +392,7 @@ Because friends only hold `self` if it was served to them, and it never is (§11
 
 **Duplicate-device detection at runtime:**
 - Each running device puts a random 16-byte `instance` value, regenerated at every start, in its presence document (§10.3).
-- If a device sees a valid presence document for **its own endpoint** with a different `instance` and a newer `time`, **or** receives a batch in **its own chain** that it didn't write, it MUST:
+- If a device sees a valid presence document (§10.3) **of its own identity** for **its own endpoint** with a different `instance` and a newer `time`, **or** receives a batch in **its own chain** that it didn't write, it MUST:
   - stop publishing
   - tell the user "this device's keys are in use on another machine"
   - offer to **re-key this device** (new keys, pair again) or **revoke the other copy**
@@ -350,15 +424,20 @@ BitBook/
 │   │   ├── edits/YYYY/MM/<ULID>.md
 │   │   ├── deletes/YYYY/MM/<ULID>.md
 │   │   ├── media/YYYY/MM/<post-ULID>/<filename>
-│   │   └── .manifest/<device-signing-key>/{head.json, batches/<seq>.json}
+│   │   ├── keys/<epoch>.json            # epoch keys for storage-node encryption (§12.2)
+│   │   └── .manifest/<device-signing-key>/{head.json, batches/<seq>.json, snapshots/<seq>.json}
 │   ├── self/                            # private state for my own devices only (§7.5)
+│   │   ├── audience.json                # members [] (own devices only); carries the topic key (§7.3)
 │   │   ├── events/YYYY/MM/<ULID>.json
+│   │   ├── progress/<device-endpoint>.json  # each own device's held version vector (§7.5)
 │   │   ├── state.json                   # optional compacted snapshot of the events
 │   │   └── .manifest/<device-signing-key>/…
-│   ├── aud-<name>/                      # additional audience feeds (e.g. aud-close), same structure minus devices/profile
+│   ├── aud-<name>/                      # additional audience feeds (e.g. aud-close), same structure minus devices/profile/presence/authors
+│   ├── mirror-<feed>-<epoch>/           # encrypted mirror feeds for storage nodes (§12.4): devices.json, c/<hash>, index/<seq>, .manifest/
 │   └── peers/<identity>/<feed-name>/    # friends' feeds as received (read-only)
 ├── chats/<friend-identity>/
-│   ├── out/                             # my chat outbox to this friend (a feed, §7.4)
+│   ├── out/                             # my chat outbox to this friend (a feed, §7.4): audience.json, messages/,
+│   │                                    #   media/, comments/, reactions/, edits/, deletes/, .manifest/
 │   └── in/                              # their chat outbox to me (a feed, received)
 └── .local/                              # derived or ephemeral. Safe to delete.
     ├── blobs/                           # iroh-blobs store
@@ -371,6 +450,21 @@ BitBook/
 
 - `YYYY/MM` is the UTC year and month of the ULID timestamp.
 - **Paths inside a feed** are relative, use `/`, MUST NOT contain `..`, empty segments or a leading `/`, and MUST be at most 255 bytes of UTF-8. File names are limited to `[A-Za-z0-9._-]` plus the ULID and the original file name, sanitized to that set.
+- Paths MUST also be **unique ignoring ASCII case** within a feed (macOS and Windows file systems), MUST NOT use a Windows reserved name as any segment (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, with or without an extension, in any case), and no segment may end in `.` or a space. Ops MUST NOT target `.manifest/`, which is written by the daemon only.
+- **Kinds and paths (normative):** a batch op's `kind` MUST match its path.
+
+  | `kind` | Path |
+  |---|---|
+  | `post` · `comment` · `reaction` · `edit` · `delete` | `posts/` · `comments/` · `reactions/` · `edits/` · `deletes/` + `YYYY/MM/<ULID>.md` |
+  | `chat` | `messages/YYYY/MM/<ULID>.md` (chat outboxes only) |
+  | `profile` | `profile.md` (`main` only) |
+  | `media` · `thumb` | `media/YYYY/MM/<post-ULID>/<filename>` |
+  | `state` | `devices.json` (`main` and mirror feeds), `authors/<identity>.json` (`main` only, and used to verify comments in every feed, §6.4), `audience.json` (every feed except mirror feeds), `presence/<endpoint>.json` (`main` only), `keys/<epoch>.json` (`main` and `aud-*`), `progress/<endpoint>.json` and `state.json` (`self` only), `readers.json` (mirror feeds only) |
+  | `event` | `events/YYYY/MM/<ULID>.json` (`self` only) |
+  | `cipher` | `c/<hash>` and `index/<seq>` (mirror feeds only, §12.4) |
+  | any other kind | `x/<kind>/…` only. Unknown kinds are stored opaquely and not displayed (§17.1). A new kind under `format: 1` MUST use this prefix. |
+
+- **Content paths** (every kind except `state` and `profile`) are **immutable**: once added, the file never changes, and once removed it's **tombstoned** (§8.3).
 
 ### 4.2 Source of truth
 
@@ -408,6 +502,7 @@ It isn't synced itself. Its content syncs through the self feed. Users SHOULD st
 | Audience feed | `aud-<name>` (`[a-z0-9-]{1,32}`) | `feeds/aud-<name>/` | a chosen subset of friends |
 | Chat outbox | `chat-<recipient-identity>` | `chats/<recipient>/out/` | exactly one friend |
 | Self feed | `self` | `feeds/self/` | **only the user's own devices** (roles `full` and `node`, never `storage`) |
+| Mirror feed | `mirror-<feed>-<epoch>` | `feeds/mirror-<feed>-<epoch>/` | ciphertext for the owner's `storage` devices and the audience of `<feed>` (§12.4) |
 
 ```
 feed_id = BLAKE3.derive_key("bitbook/v1/feed-id", identity_pubkey_bytes || UTF-8(feed_name))
@@ -427,7 +522,7 @@ It's shown as 64 lowercase hex characters.
 | `kind` | yes | `post`, `comment`, `reaction`, `edit`, `delete`, `chat`, `profile` |
 | `id` | yes | ULID. It MUST equal the file name stem, except for `profile`. |
 | `author` | yes | identity key (`bb1…`) |
-| `signer` | yes | the device signing key (`bbs1…`). It MUST be a non-revoked `full` device in the author's `devices.json`. |
+| `signer` | yes | the device signing key (`bbs1…`). It MUST be a `full` device of the author that's valid for this record under §3.2 (revocation included). |
 | `generator` | no | `<plugin id>/<version>` when the record was created by a plugin (docs/design/plugin-api.md §4). It's informational, and the GUI shows "via <plugin>". |
 | `created` | yes | timestamp (claimed by the author) |
 | `sig` | yes | last line (§2.5) |
@@ -456,13 +551,18 @@ It lives in a chat outbox at `messages/YYYY/MM/<ULID>.md`.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `target` | yes | `{ author: bb1…, id: <ULID> }` for the post being commented on or reacted to |
+| `target` | yes | a block mapping with `author` (`bb1…`) and `id` (ULID) of the post being commented on or reacted to |
 | `reaction` | reaction only | one emoji or short string, at most 32 bytes of UTF-8 |
 
 **Delivery (§7.7 of the analysis):**
 1. The commenter writes the record into **their chat outbox to the post author**, at `comments/YYYY/MM/<ULID>.md` or `reactions/…`.
 2. The post author's daemon verifies it and **copies it unchanged** into the author's own feed, into the same feed as the target post.
 3. The daemon also copies the commenter's current `devices.json` to `authors/<commenter-identity>.json`, so audience members who aren't friends with the commenter can still verify the signature.
+
+**Verification of copied comments and reactions:**
+- `authors/<identity>.json` lives in the post author's **`main` feed**, even for comments copied into an `aud-*` feed. It MUST be a valid `devices.json` whose `identity` equals `<identity>` in its file name. A comment's `author` MUST have such a file (or be a friend of the receiver).
+- A receiver verifies with the **highest-`seq` valid `devices.json`** of the author it holds: its own friend copy or the copied file, whichever is newer. Revocation applies as in §3.2, by **origin**: the post author's `add` op for a copied record (and its snapshot entry) carries `origin: { "feed": <outbox feed ID>, "signer": …, "seq": n }`, the commenter's outbox chain and batch that carried it. If the signer is revoked, the record stays valid only if that `seq` is within its `last_seq` for that outbox feed.
+- **The commenter changes their comment** with an `edit` or `delete` record (`target` = their own comment), written to their outbox under `edits/` or `deletes/`. The post author copies it into the same feed exactly like the comment. **Un-reacting** is a `delete` of the reaction.
 
 ### 6.5 `profile`
 
@@ -480,7 +580,7 @@ The body is the bio, at most 4 KiB.
 
 | Field | Kind | Meaning |
 |---|---|---|
-| `target` | both | `{ author, id }`. It MUST be the author's own record. |
+| `target` | both | `{ author, id }` as a block mapping. It MUST be the record author's own record (`target.author` = `author`). |
 | `attachments` | edit | replaces the target's attachments if present |
 
 - **Edit:** the body replaces the target's body. The latest edit (by ULID) wins. The original file is never modified.
@@ -489,8 +589,10 @@ The body is the bio, at most 4 KiB.
 ### 6.7 Validation
 
 A receiver MUST reject (quarantine) a record if:
-- the signature is invalid, or `signer` isn't a valid device of `author` at the batch's `seq`
-- `author` isn't the feed owner. Exception: `comment` and `reaction` records copied under §6.4, whose `target.author` MUST be the feed owner.
+- the signature is invalid, or `signer` isn't a `full` device of `author` that's valid for it under §3.2 (revocation included)
+- `author` isn't the feed owner. Exceptions: `comment` and `reaction` records copied under §6.4, whose `target.author` MUST be the feed owner, and the commenter's `edit` and `delete` records of those, copied the same way.
+- a `post`'s `audience` isn't the name of the feed it's in, or a `chat` isn't in the outbox `chat-<to>` of its author
+- its kind doesn't match its path (§4.1)
 - `id` isn't a valid ULID, or doesn't match the file name
 - size limits (§16) are exceeded
 
@@ -498,17 +600,19 @@ A receiver MUST reject (quarantine) a record if:
 
 ```yaml
 attachments:
-  - path: media/2026/09/01J8Z3X9QK/trip.mp4
-    thumb: media/2026/09/01J8Z3X9QK/thumb.webp
+  - path: media/2026/09/01J8Z3X9QKXW7N5TQ4V8R2M6PA/trip.mp4
+    thumb: media/2026/09/01J8Z3X9QKXW7N5TQ4V8R2M6PA/thumb.webp
     mime: video/mp4
-    size: 4294967296
-    file_hash: blake3:…        # BLAKE3 of the whole file
-    blob: hashseq              # raw | hashseq
-    hash: blake3:…             # raw: equals file_hash. hashseq: hash of the hash-sequence blob
-    part_size: 33554432        # hashseq only
+    size: 1073741824
+    file_hash: blake3:…
+    blob: hashseq
+    hash: blake3:…
+    part_size: 33554432
 ```
 
-- Files **≤ 256 MiB** MUST use `blob: raw`. Larger files MUST use `blob: hashseq` with `part_size` 32 MiB, where the last part may be shorter.
+- `file_hash` is the BLAKE3 of the whole file. `blob` is `raw` or `hashseq`. `hash` equals `file_hash` for `raw`, and is the hash of the hash-sequence blob for `hashseq`. `part_size` is present for `hashseq` only.
+
+- Files **≤ 256 MiB** MUST use `blob: raw`. Larger files MUST use `blob: hashseq` with `part_size` 32 MiB, where the last part may be shorter. These are **constants of `format: 1`**, not settings.
 - After reassembly, the receiver MUST check `file_hash` before writing the file into the folder.
 - A `thumb` (WebP, at most 256 KiB) SHOULD be present for images and videos.
 
@@ -518,9 +622,14 @@ attachments:
 
 ### 7.1 General
 
-State documents are signed JSON (§2.4), signed by a device signing key except `devices.json` (§3.2). They're replaced wholesale by a higher `seq`.
-- **Tie-break (deterministic):** with equal `seq`, the document whose `signer` string (bech32m, compared byte-wise) sorts **higher** wins.
-- Two *different* documents with the same `seq` **and** the same `signer` are a fork by one device. Both are quarantined, the previously held document stays in effect, and the user is warned (§3.7).
+State documents are signed JSON (§2.4), signed by a device signing key except `devices.json` (§3.2).
+- They're replaced wholesale by a higher `seq`. Each has **one writer at a time**:
+  - presence and progress documents: their own device
+  - `profile.md`: any `full` device (the user's last edit wins)
+  - `devices.json`: identity-key holders (§3.2)
+  - the **shared state documents** `audience.json`, `keys/<epoch>.json`, `state.json` and mirror feeds' `readers.json`: the primary device (§3.2.1, which also defines which one is current).
+- **Tie-break (deterministic):** with equal `seq`, the document whose `signer` string (bech32m, compared byte-wise) sorts **higher** wins. `devices.json` has its own rule (§3.2).
+- Two documents with the same `seq` **and** the same `signer` whose **payloads** (§2.4) differ are a fork by one device. Both are quarantined, the previously held document stays in effect, and the user is warned (§3.7). Different bytes with the same payload aren't a fork: keep the first seen.
 
 ### 7.2 `devices.json`
 
@@ -533,20 +642,26 @@ Every feed has one, at its root. It's visible only to the feed's audience.
 ```json
 {
   "format": 1, "type": "audience", "feed": "main", "owner": "bb1q…", "seq": 12,
+  "time": "2026-09-25T10:00:00Z",
   "members": ["bb1q…", "bb1q…"],
   "mesh": true,
   "epoch": 3,
+  "topic_key": "<32 random bytes b64u>",
   "signer": "bbs1q…", "sig": "ed25519:…"
 }
 ```
 
-- `members` MUST contain every identity allowed to read the feed.
+- It's a shared state document: **only the primary signs it** (§3.2.1), from its folded self state (§7.5).
+- `members` MUST contain every identity allowed to read the feed, **sorted byte-wise by the bech32m string**, with no duplicates. For a chat outbox it's exactly the recipient. For `self` it's `[]`, because the audience is the owner's own `full` and `node` devices. Both have `mesh: false` and `epoch` `0`, and aren't mirrored.
 - `mesh: false` forbids mesh serving of this feed (§11.3).
 - `epoch` is used by encryption (§12).
+- **`topic_key`** keys the feed's gossip topic (§9.4), so only members can compute it. **Removing a member MUST set a new random `topic_key` and a new `epoch`.** A new `topic_key` SHOULD also come with every other new `epoch`.
+- `time` is informational: when this version was written.
+- Every feed has an `audience.json` except mirror feeds (§12.4).
 
 ### 7.4 Chat outboxes
 
-A chat outbox is a feed named `chat-<recipient>`. Its only audience member is the recipient, and it has no `audience.json`. It contains `messages/`, and `comments/` and `reactions/` for §6.4.
+A chat outbox is a feed named `chat-<recipient>`. Its only audience member is the recipient, as its `audience.json` says (§7.3). It contains `messages/`, and `comments/`, `reactions/`, `edits/` and `deletes/` for §6.4.
 
 Every one of the user's devices writes its own chain into the same outbox (§8.3). The user's other devices replicate both outboxes of each chat (their own `out/` and the friend's `in/`), so a conversation continues seamlessly across desktop, laptop and phone.
 
@@ -565,22 +680,43 @@ The self feed synchronizes the user's **private state** between their own device
 
 | `event` | `data` | Merge rule |
 |---|---|---|
-| `friend.request_received` | `identity`, `request` (the `FRIEND_REQUEST` body) | adds to pending, unless the identity is already accepted or blocked |
-| `friend.request_sent` | `identity` | adds to pending_out |
-| `friend.accepted` | `identity`, `name`, `relay`, `audiences` | per identity: the **latest event by ULID wins** among `accepted` / `rejected` / `removed` / `blocked` |
+| `friend.request_received` | `identity`, `request` (the `FRIEND_REQUEST` body) | per identity, the latest by ULID. It's **pending** while no deciding event (`friend.accepted`, `rejected`, `removed` or `blocked`) for that identity has a later ULID. |
+| `friend.request_sent` | `identity` | per identity, the latest by ULID. It's **pending_out** under the same rule as above. |
+| `friend.accepted` | `identity`, `name`, `relay`, `audiences` | per identity: the **latest event by ULID wins** among `accepted` / `rejected` / `removed` / `blocked` / `unblocked` (`unblocked` leaves the identity neither friend nor blocked) |
 | `friend.rejected` · `friend.removed` · `friend.blocked` · `friend.unblocked` | `identity` | same, latest by ULID wins |
 | `audience.created` · `audience.deleted` | `name` | latest by ULID wins, per audience name |
 | `audience.member_added` · `audience.member_removed` | `name`, `identity` | latest by ULID wins, per (audience, identity) |
+
+**Audience membership (normative):** `friend.accepted` counts as an `audience.member_added` (with its own ULID) for every audience it lists. `friend.removed` and `friend.blocked` count as an `audience.member_removed` for every audience. `main`'s members are exactly the accepted friends. An `aud-*` feed's members are the accepted friends whose latest (audience, identity) event is an add, provided the audience's latest `audience.created`/`deleted` event is a create.
 | `read.marker` | `feed` (feed_id), `upto` (ULID) | **maximum** `upto` wins (monotonic) |
-| `setting.set` | `key`, `value` (string, integer or boolean) | latest by ULID wins, per key. Only keys marked *shared* in §15 are synced. |
+| `setting.set` | `key`, `value` (a string, integer, boolean, or array of strings) | latest by ULID wins, per key. Only keys marked *shared* in §15 are synced. |
 
 - **State** is the fold of all events in ULID order (ties broken by `signer`), using the rules above. Unknown events MUST be preserved and ignored.
+- **Monotonic ULIDs:** a device writing an event MUST give it a ULID greater than that of every event it holds with the same merge key, raising the time part above its clock if needed. Receivers MUST keep an event whose ULID time is more than 24 h ahead of their clock pending (not folded) until that time. So a device with a fast clock can't lock a friend's status.
 - **Compaction:**
-  - A device MAY write `state.json`, a signed JSON document (`type: "self-state"`, `upto: <ULID>`) holding the state folded over all events with `id ≤ upto`.
-  - Each own device reports in its presence document `self_upto`: the highest event ULID such that it holds **every** own-device event up to and including it.
-  - Events with `id ≤ U`, where `U` is the **minimum** `self_upto` over all non-revoked own devices with role `full` or `node`, MAY be pruned, but only if a valid `state.json` with `upto ≥ U` exists.
-  - A device whose presence is unknown blocks pruning.
-- **Relationship to feeds:** accepting a friend writes `friend.accepted` **and** updates `audience.json` of the affected feeds. `audience.json` stays the authority for access control (§11), and the self feed is the authority for the user's *intent*. On conflict, a device reconciles `audience.json` to match the folded self state.
+  - Progress and completeness use **version vectors**: `held` maps each own device's self-feed chain (its `signer`) to the highest batch `seq` of that chain the device holds with no gaps, counting from the chain's start or from a snapshot the device started from.
+  - Pending events (more than 24 h in the future) are never folded into `state.json` and never pruned. Pruned events are removed with `remove` ops, so they're tombstoned (§8.3).
+  - The primary MAY write `state.json`, a shared state document (§3.2.1):
+    ```json
+    { "format": 1, "type": "self-state", "seq": 4, "held": { "bbs1q…": 17, "bbs1q…": 3 },
+      "events": [ { "origin": { "signer": "bbs1q…", "seq": 17 }, "event": <event> }, … ],
+      "signer": "bbs1q…", "sig": "ed25519:…" }
+    ```
+    - `held` is covered by the events it folds: the events in each chain up to `held[chain]`, which the writer MUST hold.
+    - `events` holds, as complete signed event objects in ULID order, **the winning event for every merge key** among those events, plus **every** unknown event among them. A request event is kept only while it's still pending.
+    - Each `origin` is the chain and batch `seq` that added the event, carried over unchanged (§3.2 revocation checks it).
+    - Folding `state.json`'s events, then every event in a chain beyond `held[chain]`, gives exactly the state of folding all events.
+    - Receivers verify each embedded event's signature.
+    - A new `state.json`'s `held` MUST be ≥ the previous one's for every chain.
+  - Each own `full` and `node` device keeps a **progress document** at `progress/<its endpoint>.json` in the self feed, never in a friend-visible feed:
+    ```json
+    { "format": 1, "type": "self-progress", "endpoint": "bbe1q…", "seq": 9, "time": "…",
+      "held": { "bbs1q…": 17, "bbs1q…": 3 }, "signer": "bbs1q…", "sig": "ed25519:…" }
+    ```
+    `endpoint` and `signer` MUST be the same `devices.json` entry, and the path MUST match `endpoint`.
+  - **Pruning:** an event that chain `c` added at `seq` `k` MAY be pruned only when `k ≤ held[c]` both in the latest progress document of **every** non-revoked own `full` and `node` device and in the current `state.json`. A device whose progress document is unknown, or that doesn't list a chain, blocks pruning of that chain. Every device can check this exactly from what it holds.
+- **Relationship to feeds:** accepting a friend writes `friend.accepted` **and** updates `audience.json` of the affected feeds. `audience.json` stays the authority for access control (§11), and the self feed is the authority for the user's *intent*.
+- **Reconciliation:** only the primary turns intent into access control. It folds the self feed and writes every `audience.json` (and epoch keys) to match. Other devices never write them, so there's nothing to reconcile between devices: a stale device can't undo a removal, because it can't publish audience state at all. When the primary learns of a revoked device, it re-folds without that device's invalid events (§3.2), which undoes a thief's requests as far as the retained events allow. Because pruned events can't be restored, the primary SHOULD NOT prune events younger than 30 days.
 
 ---
 
@@ -600,23 +736,29 @@ It's stored at `.manifest/<signer>/batches/<seq>.json` and is itself a raw blob.
   "seq": 124,
   "prev": "blake3:…",
   "time": "2026-09-24T14:32:05Z",
-  "snapshot": false,
+  "snapshot": null,
   "ops": [
-    { "op": "add", "path": "posts/2026/09/01J8Z3X9QK.md", "hash": "blake3:…", "size": 812, "kind": "post" },
-    { "op": "add", "path": "media/2026/09/01J8Z3X9QK/thumb.webp", "hash": "blake3:…", "size": 18344, "kind": "thumb" },
-    { "op": "add", "path": "media/2026/09/01J8Z3X9QK/trip.mp4", "hash": "blake3:…", "size": 4294967296,
+    { "op": "add", "path": "posts/2026/09/01J8Z3X9QKXW7N5TQ4V8R2M6PA.md", "hash": "blake3:…", "size": 812, "kind": "post" },
+    { "op": "add", "path": "media/2026/09/01J8Z3X9QKXW7N5TQ4V8R2M6PA/thumb.webp", "hash": "blake3:…", "size": 18344, "kind": "thumb" },
+    { "op": "add", "path": "media/2026/09/01J8Z3X9QKXW7N5TQ4V8R2M6PA/trip.mp4", "hash": "blake3:…", "size": 1073741824,
       "kind": "media", "blob": "hashseq", "part_size": 33554432 },
-    { "op": "remove", "path": "posts/2026/08/01J7…" }
+    { "op": "remove", "path": "posts/2026/08/01J7Q2W4E6R8T0Y2V4X6Z8P0AS.md" }
   ],
   "sig": "ed25519:…"
 }
 ```
 
-- **`kind`** is one of `post`, `comment`, `reaction`, `edit`, `delete`, `chat`, `profile`, `media`, `thumb`, `state`, `event` (self-feed events, §7.5).
+- **`kind`** is one of `post`, `comment`, `reaction`, `edit`, `delete`, `chat`, `profile`, `media`, `thumb`, `state`, `event` (self-feed events, §7.5) and `cipher` (mirror feeds, §12.4), or any other kind under `x/<kind>/` (§4.1, §17.1). It MUST match the path.
+- **Op fields:** `add` has `path`, `hash`, `size` and `kind`, plus `blob: "hashseq"` and `part_size` for hash sequences only (a raw blob has neither), and `origin` for records copied from a friend's outbox (§6.4). `remove` has `path`, plus `seq` when the path is a state document (it removes the versions with that `seq` or lower). **Ops apply in list order.**
 - **Chains:** `seq` starts at 1 per (feed, signer), and `prev` is `null` for seq 1. Each subsequent batch MUST have `seq = prev.seq + 1`, and `prev` MUST be the BLAKE3 hash of the previous batch's bytes.
 - **`add`** creates a path, or replaces it for state documents and `profile.md`. Content records MUST NOT be replaced.
 - **`remove`** deletes a path.
-- **Snapshots:** a batch with `"snapshot": true` MUST list, as `add` ops, the **complete current file set** of the feed as seen by this signer's chain, merged with all the owner's chains the signer knows of.
+- **Snapshots:** `snapshot` is `null` for a normal batch. A snapshot batch has `"snapshot": { "manifest": "blake3:…", "size": <bytes>, "count": <number of files entries> }` and **empty `ops`**.
+  - The **manifest** is a raw blob at `.manifest/<signer>/snapshots/<seq>.json`: the JCS canonical form (§2.4) of `{ "files": [<add op>, …], "removed": [<path>, …] }`.
+    - `files` lists the **complete current file set** of the feed as this signer knows it (merged over all the owner's chains), sorted by `path` (byte-wise), with no duplicates. Each entry is an `add` op plus **`origin`**: `{ "signer": …, "seq": n }`, the chain and batch that first added that version. It's carried over unchanged by later snapshots, and it's what §3.2 revocation checks.
+    - `removed` lists, sorted by path, every **explicit removal** the signer knows (§8.3): a content path as a string, or `{ "path": …, "seq": n }` for a state document. That way tombstones survive when old batches are pruned. Local retention prunes (§13) are never listed.
+    - A path MUST NOT appear in both.
+    - It's at most 256 MiB and 1,000,000 entries in total, so snapshots aren't bound by the batch limits (§16).
   - Authors SHOULD write a snapshot every `snapshot_interval_days` (default 30), and after retention prunes their own history.
   - **Omission from a snapshot isn't a removal.** Only explicit `remove` ops remove files at receivers.
 
@@ -630,22 +772,25 @@ It's stored at `.manifest/<signer>/head.json`.
   "sig": "ed25519:…" }
 ```
 
-- `audience` is the hash of the current `audience.json`, and it's `null` for chat outboxes.
+- `audience` is the hash of the feed's current `audience.json` (§7.3). It's `null` for mirror feeds (§12.4) and for the presence-only chains of `storage` devices, which never see `audience.json`.
 - `last_snapshot` is the `seq` of this chain's most recent snapshot batch, or `null` if the chain has none yet.
 
 ### 8.3 Feed state
 
-A feed's state is the **union of all its chains** (one per `full` device of the owner), applied in the order `(ULID of the record or path, then signer)`.
-
-Paths never collide between devices, because records use ULIDs. State documents are resolved by `seq` (§7.1).
+A feed's state is the **merge of all its chains**: one per device allowed to write that feed (§3.2). The merge is order-independent:
+- **Content paths** (§4.1) form a set. A path is present if some valid batch or snapshot added it and it isn't tombstoned.
+  - A `remove` op, or a snapshot's `removed` entry, **tombstones** a content path permanently for that feed. A later `add` of that path (from any chain, including snapshots) MUST be ignored. Receivers keep tombstones in their derived state. A receiver's own retention prunes (§13) act like tombstones **locally only**: it doesn't re-fetch them, and it never lists them in `removed`.
+  - Two valid `add`s of the same content path with **different hashes** are a conflict. The receiver keeps neither, quarantines both, and warns.
+- **State documents and `profile.md`** are resolved as §7.1 and §3.2.1 say, whichever chain carried them: by `seq` and the tie-break, and for shared state documents as §3.2.1 says. A `remove` of a state document path with `seq: n` (as an op, or as a snapshot `removed` entry) removes every version with `seq ≤ n`, from any chain. A later version with a higher `seq` is valid again.
 
 ### 8.4 Receiver rules
 
 A receiver MUST:
-1. Verify the head and batch signatures, and that `signer` is a valid device of `owner` (including revocation limits).
+1. Verify the head and batch signatures, and that `signer` is a device of `owner` allowed to write this feed (§3.2, including revocation limits and role rights).
+   - The head's and batch's `feed` MUST equal the feed ID of the feed being synced (from its owner and name, §5.1), and `owner` MUST be that feed's owner. Anything else MUST be rejected, whoever relayed it. That stops content from one feed being passed off as another's.
 2. Verify the hash chain from its last known batch to the new head.
    - If it's behind by more than the author retains, it MAY start from `last_snapshot`.
-   - It MUST NOT accept a batch whose `seq` it already holds with different content. That's a **fork**: quarantine it, and flag the device to the user.
+   - It MUST NOT accept a batch whose `seq` it already holds with a different **payload** (§2.4). That's a **fork**: quarantine it, and flag the device to the user.
 3. Enforce limits (§16) and path rules (§4.1).
 4. Fetch blobs according to the media policy (§14). Records and state documents are always fetched.
 5. Write a file into the folder only after its hash (and `file_hash` for hash sequences) has been verified.
@@ -663,6 +808,11 @@ A receiver MUST:
   - the iroh-gossip ALPN: announcements (§9.4)
 - **Messages:** one request and one response per bidirectional stream. Each message is a **UTF-8 JSON object, at most 1 MiB**, framed with a 4-byte big-endian length prefix.
 - Messages aren't signed themselves. The sender is authenticated by its endpoint key, and embedded documents carry their own signatures.
+- **Message shape (normative):**
+  - Every message is a JSON object with a `type` member (the message name below) and the fields its row lists. Unknown fields MUST be ignored.
+  - Embedded signed JSON documents (`devices`, `head`, and so on) are embedded **as JSON objects**. The receiver verifies them over their canonical form (§2.4), and stores that canonical form.
+  - `profile` is the complete text of `profile.md` as a JSON string.
+  - `identity_key` is the 32-byte identity seed as base64url.
 
 ### 9.2 Invites (face to face)
 
@@ -681,24 +831,25 @@ An invite is shown as a QR code containing the URI `bitbook:invite?d=<base64url(
 
 | Type | Direction | Fields | Response |
 |---|---|---|---|
-| `FRIEND_REQUEST` | invitee → inviter | `token`, `devices` (the invitee's identity-signed `devices.json`), `profile` (the text of `profile.md`) | `FRIEND_PENDING` or `ERROR` |
-| `FRIEND_ACCEPT` | inviter → invitee (after the user approves) | `devices`, `profile`, `audiences` (feed names the invitee may read), `relay` | `FRIEND_ACCEPT_ACK` with the invitee's `audiences` and `relay` |
-| `FRIEND_REJECT` | inviter → invitee (optional) | `devices` (so the invitee can bind the sender, see below) | `OK` |
+| `FRIEND_REQUEST` | invitee → inviter | `token`, `devices` (the invitee's identity-signed `devices.json`), `profile` (the text of `profile.md`), `relay` (the invitee's relay URL or `null`), optionally `addrs` (the invitee's direct addresses, as in an invite) | `FRIEND_PENDING` (no fields) or `ERROR` |
+| `FRIEND_ACCEPT` | inviter → invitee (after the user approves) | `devices`, `profile`, `audiences` (feed names the invitee may read), `relay` | `FRIEND_ACCEPT_ACK` with `audiences` (the feed names the inviter may read) and `relay` |
+| `FRIEND_REJECT` | inviter → invitee (optional) | `devices` (so the invitee can bind the sender, see below) | `OK` (no fields) |
 | `UNFRIEND` | either way (optional courtesy) | none | `OK` |
-| `HEADS_QUERY` | any friend | `feeds`: list of `feed_id` | `HEADS`: `heads[]`, **only** for feeds the requester may read (§11). Others are silently omitted. |
-| `DEVICE_ANNOUNCE` | new, unknown device of a friend (§3.6) | `devices` (a higher `seq`, identity-signed) | `OK`: the receiver asks its user to approve. Or `DEVICES_CURRENT` with the receiver's held `devices.json`, if it's the same or a higher `seq`. |
-| `DEVICE_PAIR` | existing own device → new device (§3.5) | `token`, `identity`, `devices` (the new identity-signed `devices.json` including the new device), `role`, optionally `identity_key` (only on explicit user choice) | `PAIR_ACK` after the user confirms the 6-digit code on the new device, or `ERROR` |
+| `HEADS_QUERY` | any friend or own device | `owner` (the feed owner's identity) and `feeds`: a list of `feed_id`, or `null` for **every** feed of that owner the responder may serve to the requester | `HEADS`: `feeds`, a list of `{ "name": <feed name>, "feed_id": …, "heads": [<head>, …] }` with **every chain's** latest head, **only** for feeds the requester may read (§11). Others are silently omitted. |
+| `DEVICE_ANNOUNCE` | new, unknown device of a friend (§3.6) | `devices` (a higher `seq`, identity-signed) | `OK`: the receiver asks its user to approve. Or `DEVICES_CURRENT` with `devices`, the receiver's held `devices.json`, if it's the same or a higher `seq`. |
+| `DEVICE_CLAIM_REQUEST` | existing own device → new device (§3.5) | `token`, `identity` | `DEVICE_CLAIM` with `claim` (§3.2), or `ERROR` |
+| `DEVICE_PAIR` | existing own device → new device (§3.5) | `token`, `identity`, `devices` (the new identity-signed `devices.json` including the new device), `role`, optionally `identity_key` (only on explicit user choice) | `PAIR_ACK` (no fields) after the user confirms the 6-digit code on the new device, or `ERROR` |
 | `ERROR` | response | `code`, `message` | none |
 
 **Rules for unknown endpoints (not on the allowlist):**
 - They MAY open only `bitbook/1`, and MAY send exactly one message:
   - `FRIEND_REQUEST`, with a valid unexpired invite token
   - `DEVICE_ANNOUNCE`, whose `devices` MUST be signed by the identity key of an existing friend
-  - `DEVICE_PAIR`, only to a device in pairing mode, with its valid unexpired pairing token
-  - `FRIEND_ACCEPT` or `FRIEND_REJECT`, only from an endpoint listed in an invite this node scanned and sent a `FRIEND_REQUEST` for (a `pending_out` entry). That's how the inviter's reply reaches the invitee before they're friends.
+  - `DEVICE_CLAIM_REQUEST` and then `DEVICE_PAIR` (one message per stream), only to a device in pairing mode, with its valid unexpired pairing token
+  - `FRIEND_ACCEPT` or `FRIEND_REJECT` for a `pending_out` entry (an invite this node scanned and sent a `FRIEND_REQUEST` for), from any endpoint that the embedded `devices` lists, signed by that invite's `identity`. That's how the inviter's reply reaches the invitee before they're friends, from whichever of the inviter's devices sends it.
 - Anything else MUST close the connection. Nodes MUST rate-limit these attempts.
 
-**Binding the connection to the documents:** for `FRIEND_REQUEST`, `FRIEND_ACCEPT`, `DEVICE_ANNOUNCE` and `DEVICE_PAIR`, the receiver MUST check that the connection's authenticated remote endpoint key appears in the embedded `devices` document, and that the document is validly signed by its identity key. Otherwise it MUST reject the message with `not_allowed`. For `FRIEND_ACCEPT` and `FRIEND_REJECT`, the `devices` identity MUST also equal the `identity` in the scanned invite. That stops a third party from answering on the inviter's behalf.
+**Binding the connection to the documents:** for `FRIEND_REQUEST`, `FRIEND_ACCEPT`, `FRIEND_REJECT`, `DEVICE_ANNOUNCE` and `DEVICE_PAIR`, the receiver MUST check that the connection's authenticated remote endpoint key appears in the embedded `devices` document, and that the document is validly signed by its identity key. Otherwise it MUST reject the message with `not_allowed`. For `FRIEND_ACCEPT` and `FRIEND_REJECT`, the `devices` identity MUST also equal the `identity` in the scanned invite. That stops a third party from answering on the inviter's behalf.
 - **Enforcement (V1):** these rules are enforced by an `EndpointHooks::after_handshake` hook, which sees the remote endpoint ID and ALPN. Unknown endpoints are accepted only on `bitbook/1`, and the `bitbook/1` handler then applies the one-message rule.
 
 **Friend confirmation code** (THREAT_MODEL A2):
@@ -711,18 +862,22 @@ code = 6-digit code (§2.3) of BLAKE3.derive_key("bitbook/v1/friend-code", invit
 
 **Error codes:** `bad_request`, `invalid_token`, `expired_token`, `not_allowed`, `too_large`, `rate_limited`, `internal`.
 
+**Learning about feeds:** the feeds a friend may read change over time (for example a new `aud-*`). Nodes MUST send `HEADS_QUERY` with `feeds: null` for each friend's identity when they connect, and at least with every anti-entropy round (§9.4). The `name`s in the answer are the feeds to follow.
+
 ### 9.4 Gossip
 
 ```
-topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id_bytes)
+topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id (32) || topic_key (32))
 ```
+
+`topic_key` comes from the feed's current `audience.json` (§7.3), which only the audience can read, and it changes when a member is removed. So the topic can't be computed by a friend outside the audience, or by a removed member. Nodes SHOULD also refuse gossip neighbours whose identity may not read the feed, where the gossip implementation allows it.
 
 - Nodes join the topics of feeds they may read. The bootstrap peers are the feed owner's devices and the known mesh peers.
 - **Message:** `{ "type": "HEAD_ANNOUNCE", "head": <head> }`, at most 4 KiB.
 - Receivers verify the head (§8.4) before acting on it.
-- Gossip only happens over friends-only connections (§11.1), so knowing a `topic_id` alone gives no access.
+- Gossip only happens over friends-only connections (§11.1), so knowing a `topic_id` alone gives no access to anyone who isn't a friend. When `topic_key` changes, nodes leave the old topic and join the new one.
 - **Gossip is best effort** (V8: 12 of 15 runs delivered 100%, and one run 78.5%), so **anti-entropy is mandatory**. Every node MUST send `HEADS_QUERY` for the feeds it follows:
-  - to at least 2 connected friends (preferring the feed owner's devices)
+  - to at least 2 connected friends who may read the feed (preferring the feed owner's devices)
   - **every 5 minutes ± 60 s of random jitter**
   - **immediately after (re)connecting** to a friend
 
@@ -744,7 +899,7 @@ topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id_bytes)
     - `"trusted"` (**default**): **browse on every network**, and **announce only while the device's current network is trusted**
     - `"always"`: browse and announce on every network
     - `"off"`: neither
-  - **Trusted networks** are identified by a *network fingerprint*: `hex(BLAKE3("bitbook/v1/lan" || gateway_mac)[0..16])`, where `gateway_mac` is the 6-byte link-layer address of the default gateway on the interface that holds the default route. The user marks the current network as trusted, and the fingerprints are stored device-locally in `network.mdns_trusted`. If the gateway's address can't be determined (no default route, some VPNs), the network is untrusted.
+  - **Trusted networks** are identified by a *network fingerprint*: `hex(first 16 bytes of BLAKE3.derive_key("bitbook/v1/lan-fingerprint", gateway_mac))`, where `gateway_mac` is the 6-byte link-layer address of the default gateway on the interface that holds the default route. The user marks the current network as trusted, and the fingerprints are stored device-locally in `network.mdns_trusted`. If the gateway's address can't be determined (no default route, some VPNs), the network is untrusted.
   - When the network changes, the node re-evaluates and switches announcing on or off (rebuilding its address-lookup services). Invites and pairing codes carry direct addresses (§9.2, §3.5), so meeting face to face never depends on mDNS announcing.
 - Nodes MUST NOT contact any n0-operated service.
 
@@ -763,11 +918,12 @@ It's stored at `feeds/main/presence/<device-endpoint>.json`, one per device, and
 ```json
 { "format": 1, "type": "presence", "owner": "bb1q…", "endpoint": "bbe1q…", "seq": 301,
   "time": "…", "addrs": ["203.0.113.7:41641", "[2001:db8::7]:41641"], "relay": "https://relay.example.org",
-  "instance": "<16 random bytes b64u, new at every start>", "self_upto": "<ULID>",
+  "instance": "<16 random bytes b64u, new at every start>",
   "signer": "bbs1q…", "sig": "ed25519:…" }
 ```
 
-`instance` is used for duplicate-device detection (§3.7), and `self_upto` for self-feed compaction (§7.5).
+- `instance` is used for duplicate-device detection (§3.7). `relay` is a URL or `null`.
+- **Binding (normative):** a presence document is valid only if `owner`'s current `devices.json` has one non-revoked entry whose `endpoint` equals `endpoint` **and** whose `signing` equals `signer`, and its path is `presence/<endpoint>.json`. A `node` or `storage` device carries it in its own presence-only chain (§3.2).
 
 - It's updated when addresses change, at most once per 5 minutes.
 - **Direct IP addresses are shared only here**, never on the DHT.
@@ -787,8 +943,11 @@ Connections whose remote endpoint ID is unknown (`None`) MUST be rejected. Unkno
 ### 11.2 Blob requests
 
 A node MUST serve a blob only if:
-- the requester is one of the node's own devices, **or**
-- the blob belongs to a feed (own, or received with mesh allowed) whose current audience includes the requester's identity.
+- the requester is one of the node's own devices with role `full` or `node`, **or**
+- the blob belongs to a feed (own, or received with mesh allowed) whose current audience includes the requester's identity, and the requester's role isn't `storage`, **or**
+- the requester has role `storage`, belongs to the same owner as the feed, and the blob belongs to one of that owner's **mirror feeds** (§12.4).
+
+**A device with role `storage`, whether it's the owner's or a friend's, MUST NOT be served anything except its own owner's mirror feeds.** Each mirror feed carries the owner's current `devices.json` as its only plaintext file (§4.1), so the storage node can check signers, and `readers.json` (§12.4) is its allowlist. That covers heads, batches and blobs over every protocol (§9.3, §9.4, §11.2).
 
 It MUST reject other requests with `AbortReason::Permission`. The sidecar maps `connection_id → endpoint → identity` (analysis §5.4). **Push requests MUST be disabled.**
 
@@ -799,7 +958,7 @@ A node MAY serve friend X's feed data (heads, batches, blobs) to requester R onl
 2. R is in the latest verified `audience.json` of that feed
 3. that `audience.json` has `mesh: true`
 
-Chat outboxes are never mesh-served. They're served only by their owner's devices, to the recipient, and to the owner's other devices.
+Chat outboxes are never mesh-served to third parties. They're served by the owner's `full` and `node` devices to the recipient and to the owner's other devices, and a recipient's `full` and `node` devices serve a received outbox to each other, so every device of both people has the whole conversation.
 
 ### 11.4 Self feed
 
@@ -825,7 +984,7 @@ Encryption at rest is used **only for replicas held by devices with role `storag
 
 ### 12.2 Distributing epoch keys: HPKE
 
-- Stored at `keys/<epoch>.json` in the feed. It's signed JSON (tag `bitbook/v1/epoch-keys`), replaceable by `seq` (§7.1), and **served to audience members and own devices only**:
+- Stored at `keys/<epoch>.json` in the feed. It's signed JSON (tag `bitbook/v1/epoch-keys`), a shared state document **signed only by the primary** (§3.2.1), and **served to audience members and own devices only**:
 
 ```json
 { "format": 1, "type": "epoch-keys", "feed": "main", "owner": "bb1q…", "epoch": 3, "seq": 5,
@@ -833,7 +992,7 @@ Encryption at rest is used **only for replicas held by devices with role `storag
   "signer": "bbs1q…", "sig": "ed25519:…" }
 ```
 
-- **Recipients** are the KEM keys of every non-revoked device of every member, plus the owner's own `full` and `node` devices. When a member adds a device (a newer `devices.json`), an owner device adds a recipient entry (`seq + 1`).
+- **Recipients** are the KEM keys of every non-revoked device of every member, plus the owner's own `full` and `node` devices. When a member adds a device (a newer `devices.json`), the primary adds a recipient entry (`seq + 1`).
 - Each entry is **HPKE (RFC 9180) base mode**, `mode_base`, with suite **DHKEM(X25519, HKDF-SHA256) / HKDF-SHA256 / ChaCha20-Poly1305** (KEM `0x0020`, KDF `0x0001`, AEAD `0x0003`):
   - `info = "bitbook/v1/epoch-key" || feed_id (32 bytes) || uint64_be(epoch)`
   - `aad` is empty
@@ -848,16 +1007,21 @@ blob_key   = BLAKE3.derive_key("bitbook/v1/blob-key", EK || plaintext_blake3_has
 ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 || … || chunk_n
 ```
 
-- **Chunks:** libsodium `secretstream` XChaCha20-Poly1305 (Geralt `IncrementalXChaCha20Poly1305`, V10). The plaintext is split into **64 KiB** chunks, the last one shorter and tagged `FINAL`. Each chunk grows by 17 bytes, and the per-chunk AD is empty.
+- **Chunks:** libsodium `secretstream` XChaCha20-Poly1305 (Geralt `IncrementalXChaCha20Poly1305`, V10). The plaintext is split into **64 KiB** chunks. Only the last chunk is tagged `FINAL` (all others `MESSAGE`): an empty plaintext is one empty `FINAL` chunk, and a plaintext that's an exact multiple of 64 KiB ends with a full `FINAL` chunk (no empty extra chunk). Each chunk grows by 17 bytes, and the per-chunk AD is empty.
 - The ciphertext is a normal raw blob, with its own BLAKE3 hash.
 - After decrypting, a receiver MUST check that `BLAKE3(plaintext)` equals the plaintext hash it expected.
 
 ### 12.4 Mirror feeds (what storage nodes hold)
 
-- For each audience feed and epoch, the owner's `full` devices maintain a **mirror feed**, named `mirror-<feed>-<epoch>`, with feed ID per §5.1. It's an ordinary single-writer feed (§8) whose files are **only ciphertext**:
+- For each audience feed and epoch, **the primary** (§3.2.1) maintains a **mirror feed**, named `mirror-<feed>-<epoch>`, with feed ID per §5.1. It's an ordinary feed (§8), written only by the primary, whose files are **only ciphertext** apart from two plaintext state documents:
+  - `devices.json`: a copy of the owner's
+  - `readers.json`: a shared state document signed by the primary, `{ "format": 1, "type": "readers", "feed": <mirror feed name>, "seq": n, "endpoints": ["bbe1q…", …], "signer": …, "sig": … }`. It lists, sorted, the endpoint keys allowed to fetch this mirror feed: the non-revoked devices of the audience's members and the owner's own devices.
+
+  Its ciphertext files are:
   - `c/<ciphertext-hash>`: each encrypted blob. This covers encrypted **batches** and **records** as well as media, so paths, kinds and text never appear in plaintext.
-  - `index/<seq>`: an encrypted **mirror index** (same ciphertext format, with key `BLAKE3.derive_key("bitbook/v1/mirror-index", EK)`) mapping each plaintext hash to its ciphertext hash and size.
-- **Storage nodes MUST receive only mirror feeds**: never plaintext feeds, chats or the self feed (§11.4). They serve mirror-feed blobs to the owner's devices and to audience members' devices (the audience comes from `keys/<epoch>.json` recipients, as endpoint allowlist hints from the owner).
+  - `index/<seq>`: an encrypted **mirror index** (same ciphertext format, with key `BLAKE3.derive_key("bitbook/v1/mirror-index", EK)`). Its plaintext is the JCS canonical form of `{ "format": 1, "type": "mirror-index", "feed": <plaintext feed_id>, "epoch": n, "seq": n, "entries": [ { "plain": "blake3:…", "cipher": "blake3:…", "size": <plaintext bytes> }, … ] }`, sorted by `plain`. `seq` increases with every index. It's unsigned inside, because the mirror feed's batches (signed by a `full` device) carry it.
+- Mirror feeds carry only `devices.json` and `readers.json` in plaintext (kind `state`). They have no `audience.json` and **don't use gossip**: storage nodes and readers learn their heads with `HEADS_QUERY` (§9.3).
+- **Storage nodes MUST receive only mirror feeds**: never plaintext feeds, chats or the self feed (§11.4). They serve a mirror feed only to the endpoints in its current `readers.json`, which is also their §11.1 allowlist for it.
 - A member reading through a storage node:
   1. fetches the mirror head and index
   2. decrypts it with `EK`
@@ -887,7 +1051,7 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
 | Always fetch | records, state documents, thumbnails |
 | Auto-download media | ≤ 50 MiB (friends), ≤ 500 MiB (friends in `aud-close`) |
 | Otherwise | fetched on user request |
-| Large-file threshold (author side) | 256 MiB, which means `hashseq` with 32 MiB parts |
+| Large-file threshold (author side) | 256 MiB, which means `hashseq` with 32 MiB parts (fixed by §6.8, not a setting) |
 | Seeding window | parts kept 14 days after download, then only the reassembled file is kept |
 | Max attachment size (author side) | 2 GiB |
 
@@ -909,8 +1073,6 @@ disk_cap_gb = 50
 auto_download_mb = 50
 close_friends_auto_download_mb = 500
 max_attachment_mb = 2048
-chunk_threshold_mb = 256
-part_size_mb = 32
 seeding_window_days = 14
 downscale_video_1080p = false
 
@@ -927,7 +1089,7 @@ mode = "passphrase"   # passphrase | keyring | plaintext (headless nodes only)
 ```
 
 **Shared vs device-local settings.**
-- **Shared** (synced through the self feed as `setting.set`): `retention.months`, `media.max_attachment_mb`, `media.chunk_threshold_mb`, `media.part_size_mb`, `media.downscale_video_1080p` and `network.relays`.
+- **Shared** (synced through the self feed as `setting.set`): `retention.months`, `media.max_attachment_mb`, `media.downscale_video_1080p` and `network.relays`.
 - **Device-local** (never synced): `storage.*`, `media.auto_download_mb`, `media.close_friends_auto_download_mb`, `media.seeding_window_days`, `network.dht*`, `network.mdns*` and `unlock.*`.
 
 A shared value in the self feed overrides `bitbook.toml`. The daemon writes the effective value back to `bitbook.toml` for readability.
@@ -957,7 +1119,7 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 ### 17.1 Versioning
 
 - Every file and document carries `format: 1`.
-- Receivers MUST ignore unknown fields (keeping them in signed data) and MUST store but not display unknown `kind`s.
+- Receivers MUST ignore unknown fields (keeping them in signed data) and MUST store but not display unknown `kind`s, which may only appear under `x/<kind>/` (§4.1).
 - An incompatible change requires `format: 2` **and** the ALPN `bitbook/2`. Nodes SHOULD support the previous version for at least one major release.
 
 ### 17.3 Test vectors
@@ -970,7 +1132,11 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
   - exact-byte signed documents and chains
   - broken documents that MUST be rejected
 - They're computed by an independent generator (`docs/test-vectors/generator`, using iroh's Rust crypto crates) and cross-checked with OpenSSL.
-- **Conforming implementations MUST reproduce every valid vector byte for byte, and reject every invalid one.**
+- **Conforming implementations MUST:**
+  - verify every valid document and reject every invalid one
+  - reproduce every derived value (keys, encodings, feed and topic IDs, codes, hashes)
+  - produce the canonical JSON bytes of every JSON document
+  - Records and batches may be serialized in any way the rules allow, such as another front-matter order or op order, so an implementation's *own* output needn't match these particular files byte for byte.
 - A change to a format changes the vectors in the same commit, and `./build.sh` fails if the committed files differ from a fresh run.
 - Not yet covered: the key-file encryption (§3.4, with TODO 1.4) and the storage-node encryption (§12, with TODO 5.1). Those add vectors with fixed salts and nonces when they're implemented, and §12.2 already requires the RFC 9180 test vectors.
 
@@ -990,4 +1156,4 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | 10 | §3.7 machine ID | ✅ resolved (V11): binding includes an installation ID |
 | 11 | §7.5 self-feed merge and compaction | ✅ rules defined (§7.5). Property tests in TODO 1.7a. |
 
-**Freeze (TODO S0.10)** is blocked by the pre-freeze review findings (TODO S0.12). The test vectors (TODO S0.9) are in `docs/test-vectors/v1/` (§17.3).
+**Freeze (TODO S0.10)** is blocked by TODO S0.12: the review findings are fixed in draft 0.5, and the test vectors are being regenerated to match. The test vectors (TODO S0.9) are in `docs/test-vectors/v1/` (§17.3).

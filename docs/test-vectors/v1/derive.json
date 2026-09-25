@@ -1,7 +1,7 @@
 {
   "description": "Every derive_key context of SPEC §2.3 with concrete inputs. Keys and tokens enter as raw bytes.",
   "warning": "TEST ONLY. Every key here is public. Never use these seeds for real identities.",
-  "spec": "SPEC.md draft 0.4, format 1, protocol bitbook/1",
+  "spec": "SPEC.md draft 0.5, format 1, protocol bitbook/1",
   "generator": "docs/test-vectors/generator (cargo run -- generate docs/test-vectors/v1)",
   "feed_ids": [
     {
@@ -50,39 +50,43 @@
   "topic_ids": [
     {
       "context": "bitbook/v1/gossip-topic",
-      "input_hex": "67e54ee23a93dbb08ede68fcda213cb79f3e6399ce8b82e8dc3f5360daff1ed1",
+      "input_hex": "67e54ee23a93dbb08ede68fcda213cb79f3e6399ce8b82e8dc3f5360daff1ed14d5d068fca2955bbf35f0547eb4a078fac3a71f65871589e060d1bba50bad99c",
       "feed_id": "67e54ee23a93dbb08ede68fcda213cb79f3e6399ce8b82e8dc3f5360daff1ed1",
-      "output_hex": "f0839d478762d765d2c518e96126f4a281151a9fbab1b972d47f8ab81c550c78"
+      "topic_key_b64u": "TV0Gj8opVbvzXwVH60oHj6w6cfZYcVieBg0bulC62Zw",
+      "input_layout": "feed_id (32) || topic_key (32); topic_key from the feed's audience.json",
+      "output_hex": "649a4d5550e421ca9592f4994a37dcddee5046ade620eb9d2a2dfc55b711524b"
     },
     {
       "context": "bitbook/v1/gossip-topic",
-      "input_hex": "753ac9212a475fbeb58bef42779bbccc9ed72f9735c6d8aeb78d8b20fe06ab24",
+      "input_hex": "753ac9212a475fbeb58bef42779bbccc9ed72f9735c6d8aeb78d8b20fe06ab24fdf7b2bc62321b80f82dbdd6a5cc77b3fe69e1b85eaf150afe077f355308d87c",
       "feed_id": "753ac9212a475fbeb58bef42779bbccc9ed72f9735c6d8aeb78d8b20fe06ab24",
-      "output_hex": "9601078f5b453838ac8c2536a9d9f1edd81884b0605593af48d7822b03bf05f8"
+      "topic_key_b64u": "_feyvGIyG4D4Lb3Wpcx3s_5p4bherxUK_gd_NVMI2Hw",
+      "input_layout": "feed_id (32) || topic_key (32); topic_key from the feed's audience.json",
+      "output_hex": "d85711f456fdd8bbff52e038153bb94522898d25b91190214ed3d287e1d429f0"
     },
     {
       "context": "bitbook/v1/gossip-topic",
-      "input_hex": "9976eef5b25490dc5d683770e0d9ecad4b14af453e8d07898327164f64371bc0",
+      "input_hex": "9976eef5b25490dc5d683770e0d9ecad4b14af453e8d07898327164f64371bc0e9bc2601f9683fd4e93d40f9ed28ddc3e4e6d64343d0f78d2e60756fc0bb2f07",
       "feed_id": "9976eef5b25490dc5d683770e0d9ecad4b14af453e8d07898327164f64371bc0",
-      "output_hex": "f7bfe4ff7d17126c13378bb1a5a0b94b450c1d95aeba61e66212a436b95100a8"
+      "topic_key_b64u": "6bwmAfloP9TpPUD57Sjdw-Tm1kND0PeNLmB1b8C7Lwc",
+      "input_layout": "feed_id (32) || topic_key (32); topic_key from the feed's audience.json",
+      "output_hex": "bce10c4cdca97af0aaad9c1f2bdaf67fd0fbd26b86a1b4c3eafbaa84f2c3d4d1"
     },
     {
       "context": "bitbook/v1/gossip-topic",
-      "input_hex": "69702b5ed38d5b6da9224c89f8fd0dca534d1307001f23815960d7fb512e90cc",
+      "input_hex": "69702b5ed38d5b6da9224c89f8fd0dca534d1307001f23815960d7fb512e90ccc6cae68dfba99459b7fb7bf37e6535fd81cff4b33581153346f76f72498550d0",
       "feed_id": "69702b5ed38d5b6da9224c89f8fd0dca534d1307001f23815960d7fb512e90cc",
-      "output_hex": "8414c896730de4d7c3ed4df4d4eb511ac303f7f91fc182a0c0658b3245f8cbe7"
+      "topic_key_b64u": "xsrmjfuplFm3-3vzfmU1_YHP9LM1gRUzRvdvckmFUNA",
+      "input_layout": "feed_id (32) || topic_key (32); topic_key from the feed's audience.json",
+      "output_hex": "7ce1476134cd965b321b5ba186eb49dff8cb3b591c8e56acb5d34a76a213e7cb"
     },
     {
       "context": "bitbook/v1/gossip-topic",
-      "input_hex": "f6173092816e84b4478235a04a8f0e341e6d63b3c42775bf888d44f75de13d83",
-      "feed_id": "f6173092816e84b4478235a04a8f0e341e6d63b3c42775bf888d44f75de13d83",
-      "output_hex": "5efb65bac17ef5d53e1cceb53c15dd46a67f0bd906d137ac8003120b859f38ec"
-    },
-    {
-      "context": "bitbook/v1/gossip-topic",
-      "input_hex": "66447bb233ac36a8f6db568b061dc8f7882678543694d44a63ebf9195a3f220e",
+      "input_hex": "66447bb233ac36a8f6db568b061dc8f7882678543694d44a63ebf9195a3f220e2c7324f58f57b3eeae6c8213e67ba2bc780f3d80dca83de8ccf259a57aee5560",
       "feed_id": "66447bb233ac36a8f6db568b061dc8f7882678543694d44a63ebf9195a3f220e",
-      "output_hex": "0286ef4da7561c5fce3f6bf8842735b6051983d72c8d66657450222c06db6f78"
+      "topic_key_b64u": "LHMk9Y9Xs-6ubIIT5nuivHgPPYDcqD3ozPJZpXruVWA",
+      "input_layout": "feed_id (32) || topic_key (32); topic_key from the feed's audience.json",
+      "output_hex": "0ba84c727662fb6e9ea34ed874fde13e61ba8aa92cac29984bc1c314d2cf95dd"
     }
   ],
   "pair_code": {
@@ -155,8 +159,15 @@
     "epoch": 1,
     "info_hex": "626974626f6f6b2f76312f65706f63682d6b657967e54ee23a93dbb08ede68fcda213cb79f3e6399ce8b82e8dc3f5360daff1ed10000000000000001"
   },
+  "lan_fingerprint": {
+    "context": "bitbook/v1/lan-fingerprint",
+    "input_hex": "02005e102030",
+    "input_layout": "the default gateway's 6-byte MAC address (SPEC §10.1)",
+    "output_hex": "fe81c669cb0dd2c756069980a9b8343e0c66bc14e4c3f4538dd6a865e9a274fa",
+    "fingerprint": "fe81c669cb0dd2c756069980a9b8343e"
+  },
   "hash_sequence": {
-    "rule": "SPEC §6.8: parts of part_size bytes (the last shorter); the hash-sequence blob is the concatenation of the 32-byte part hashes",
+    "rule": "CONSTRUCTION ONLY: shows how SPEC §6.8 builds a hash sequence (32 MiB parts, the last shorter; the blob is the concatenation of the 32-byte part hashes). This 64 MiB file is below the 256 MiB threshold, so a real record MUST store it as blob: raw.",
     "content": "byte i of the file is i mod 251",
     "size": 67109864,
     "part_size": 33554432,

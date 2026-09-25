@@ -4,7 +4,7 @@
 //! copies under `files/invalid/` that verifiers MUST reject.
 
 use crate::jcs::{self, Value, int, s, strs};
-use crate::model::{Device, Key, User, b64, feed_id, hash_str, seed_n};
+use crate::model::{Device, Key, User, b64, feed_id, hash_str, seed_n, topic_key};
 use crate::ulid;
 
 /// The attachment used by the post (and by the blob-key vector).
@@ -23,7 +23,9 @@ pub struct Doc {
 }
 
 fn ulid_at(ts: &str, label: &str) -> String {
-    ulid::encode(ulid::unix_ms(ts), seed_n(label))
+    let id = ulid::encode(ulid::unix_ms(ts), seed_n(label));
+    assert!(ulid::is_canonical(&id));
+    id
 }
 
 /// Signs a JSON document: the payload is JCS without `sig`; the stored bytes are JCS with `sig`.
@@ -81,7 +83,19 @@ fn record(name: &str, feed_path: &str, front: &str, body: &str, key: &Key, key_s
     }
 }
 
-fn device_entry(d: &Device) -> Value {
+/// The payload a device signs to claim an identity (SPEC §3.2): identity || endpoint || signing || kem.
+pub fn claim_payload(owner: &User, d: &Device) -> Vec<u8> {
+    [
+        owner.identity.public(),
+        d.endpoint.public(),
+        d.signing.public(),
+        d.kem_public(),
+    ]
+    .concat()
+}
+
+fn device_entry(owner: &User, d: &Device) -> Value {
+    let payload = claim_payload(owner, d);
     Value::obj(vec![
         ("name", s(d.name)),
         ("endpoint", s(d.bbe())),
@@ -89,6 +103,19 @@ fn device_entry(d: &Device) -> Value {
         ("kem", s(d.bbk())),
         ("role", s(d.role)),
         ("added", s(d.added)),
+        (
+            "claim",
+            Value::obj(vec![
+                (
+                    "signing",
+                    s(d.signing.sign("bitbook/v1/device-claim", &payload)),
+                ),
+                (
+                    "endpoint",
+                    s(d.endpoint.sign("bitbook/v1/device-claim", &payload)),
+                ),
+            ]),
+        ),
     ])
 }
 
@@ -98,6 +125,9 @@ fn devices_doc(u: &User, seq: i64, entries: Vec<Value>) -> Value {
         ("type", s("devices")),
         ("identity", s(u.bb())),
         ("seq", int(seq)),
+        // The first device is the primary (SPEC §3.2.1); nobody was primary before it.
+        ("primary", s(u.devices[0].bbe())),
+        ("former_primaries", Value::Arr(vec![])),
         ("devices", Value::Arr(entries)),
     ])
 }
@@ -123,7 +153,7 @@ struct BatchArgs<'a> {
     seq: i64,
     prev: Option<&'a [u8]>,
     time: &'a str,
-    snapshot: bool,
+    snapshot: Option<Value>,
     ops: Vec<Value>,
 }
 
@@ -137,7 +167,7 @@ fn batch(name: &str, b: BatchArgs) -> Doc {
         ("seq", int(b.seq)),
         ("prev", b.prev.map_or(Value::Null, |p| s(hash_str(p)))),
         ("time", s(b.time)),
-        ("snapshot", Value::Bool(b.snapshot)),
+        ("snapshot", b.snapshot.unwrap_or(Value::Null)),
         ("ops", Value::Arr(b.ops)),
     ]);
     let path = format!(".manifest/{}/batches/{}.json", b.device.bbs(), b.seq);
@@ -186,11 +216,51 @@ fn head(
     )
 }
 
+/// An `audience.json` (SPEC §7.3) with the feed's first `topic_key`.
+#[allow(clippy::too_many_arguments)] // one argument per audience.json field
+fn audience_doc(
+    owner: &User,
+    feed: &str,
+    members: &[&str],
+    mesh: bool,
+    epoch: i64,
+    signer: &Device,
+    time: &str,
+) -> Value {
+    let mut sorted = members.to_vec();
+    sorted.sort_unstable();
+    Value::obj(vec![
+        ("format", int(1)),
+        ("type", s("audience")),
+        ("feed", s(feed)),
+        ("owner", s(owner.bb())),
+        ("seq", int(1)),
+        ("time", s(time)),
+        ("members", strs(&sorted)),
+        ("mesh", Value::Bool(mesh)),
+        ("epoch", int(epoch)),
+        ("topic_key", s(b64(&topic_key(owner, feed)))),
+        ("signer", s(signer.bbs())),
+    ])
+}
+
 fn invalid(name: &str, bytes: Vec<u8>, rule: &str, verify_with: &str, tag: &str) -> Doc {
+    // These rules are checked after a signature that verifies; the others fail at parsing or verification.
+    let signed_ok = [
+        "chain:",
+        "binding:",
+        "feed:",
+        "semantic:",
+        "entries:",
+        "primary:",
+    ]
+    .iter()
+    .any(|p| rule.starts_with(p));
     let meta = Value::obj(vec![
         ("file", s(format!("files/invalid/{name}"))),
         ("tag", s(tag)),
         ("verify_with", s(verify_with)),
+        ("signature_valid", Value::Bool(signed_ok)),
         ("must_reject_because", s(rule)),
     ]);
     Doc {
@@ -208,17 +278,20 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     let (pi, phone) = (a.device("pi"), a.device("phone"));
     let b_laptop = b.device("laptop");
     let main_id = hex::encode(feed_id(a, "main"));
+    let event_id = ulid_at("2026-09-25T10:06:00Z", "A/self/event-1");
+    let bob_id = b.bb();
+    let bob = [bob_id.as_str()];
 
     // State documents.
     let a_dev1 = signed_json(
         "a-devices-1.json",
         "devices.json",
-        &devices_doc(a, 1, vec![device_entry(laptop)]),
+        &devices_doc(a, 1, vec![device_entry(a, laptop)]),
         "bitbook/v1/devices",
         &a.identity,
         &a.bb(),
     );
-    let revoked = device_entry(phone).with(
+    let revoked = device_entry(a, phone).with(
         "revoked",
         Value::obj(vec![
             ("at", s("2026-09-20T00:00:00Z")),
@@ -228,7 +301,11 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     let a_dev2 = signed_json(
         "a-devices-2.json",
         "devices.json",
-        &devices_doc(a, 2, vec![device_entry(laptop), device_entry(pi), revoked]),
+        &devices_doc(
+            a,
+            2,
+            vec![device_entry(a, laptop), device_entry(a, pi), revoked],
+        ),
         "bitbook/v1/devices",
         &a.identity,
         &a.bb(),
@@ -236,22 +313,12 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     let b_dev1 = signed_json(
         "b-devices-1.json",
         "devices.json",
-        &devices_doc(b, 1, vec![device_entry(b_laptop)]),
+        &devices_doc(b, 1, vec![device_entry(b, b_laptop)]),
         "bitbook/v1/devices",
         &b.identity,
         &b.bb(),
     );
-    let audience_obj = Value::obj(vec![
-        ("format", int(1)),
-        ("type", s("audience")),
-        ("feed", s("main")),
-        ("owner", s(a.bb())),
-        ("seq", int(1)),
-        ("members", strs(&[&b.bb()])),
-        ("mesh", Value::Bool(true)),
-        ("epoch", int(1)),
-        ("signer", s(laptop.bbs())),
-    ]);
+    let audience_obj = audience_doc(a, "main", &bob, true, 1, laptop, "2026-09-25T10:07:00Z");
     let audience = signed_json(
         "a-audience-main-1.json",
         "audience.json",
@@ -261,7 +328,6 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         &laptop.bbs(),
     );
 
-    let event_id = ulid_at("2026-09-25T10:06:00Z", "A/self/event-1");
     let event_obj = Value::obj(vec![
         ("format", int(1)),
         ("type", s("self-event")),
@@ -299,7 +365,6 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         ("addrs", strs(&["203.0.113.7:41641", "[2001:db8::7]:41641"])),
         ("relay", s("https://relay.example.org")),
         ("instance", s(b64(&seed_n::<16>("A/laptop/instance-1")))),
-        ("self_upto", s(event_id.clone())),
         ("signer", s(laptop.bbs())),
     ]);
     let presence_path = format!("presence/{}.json", laptop.bbe());
@@ -308,6 +373,75 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         &presence_path,
         &presence_obj,
         "bitbook/v1/presence",
+        &laptop.signing,
+        &laptop.bbs(),
+    );
+
+    let self_audience = signed_json(
+        "a-audience-self-1.json",
+        "audience.json",
+        &audience_doc(a, "self", &[], false, 0, laptop, "2026-09-25T10:00:00Z"),
+        "bitbook/v1/audience",
+        &laptop.signing,
+        &laptop.bbs(),
+    );
+    let progress_path = format!("progress/{}.json", laptop.bbe());
+    let progress = signed_json(
+        "a-progress-laptop-1.json",
+        &progress_path,
+        &Value::obj(vec![
+            ("format", int(1)),
+            ("type", s("self-progress")),
+            ("endpoint", s(laptop.bbe())),
+            ("seq", int(1)),
+            ("time", s("2026-09-25T10:07:00Z")),
+            ("held", Value::obj(vec![(laptop.bbs().as_str(), int(1))])),
+            ("signer", s(laptop.bbs())),
+        ]),
+        "bitbook/v1/self",
+        &laptop.signing,
+        &laptop.bbs(),
+    );
+    let signed_event =
+        jcs::parse(std::str::from_utf8(&event.bytes).expect("UTF-8")).expect("valid");
+    let state = signed_json(
+        "a-self-state-1.json",
+        "state.json",
+        &Value::obj(vec![
+            ("format", int(1)),
+            ("type", s("self-state")),
+            ("seq", int(1)),
+            ("held", Value::obj(vec![(laptop.bbs().as_str(), int(1))])),
+            (
+                "events",
+                Value::Arr(vec![Value::obj(vec![
+                    (
+                        "origin",
+                        Value::obj(vec![("signer", s(laptop.bbs())), ("seq", int(1))]),
+                    ),
+                    ("event", signed_event),
+                ])]),
+            ),
+            ("signer", s(laptop.bbs())),
+        ]),
+        "bitbook/v1/self",
+        &laptop.signing,
+        &laptop.bbs(),
+    );
+    let chat_feed = format!("chat-{}", b.bb());
+    let chat_audience = signed_json(
+        "a-audience-chat-b-1.json",
+        "audience.json",
+        &audience_doc(
+            a,
+            &chat_feed,
+            &bob,
+            false,
+            0,
+            laptop,
+            "2026-09-25T10:07:00Z",
+        ),
+        "bitbook/v1/audience",
         &laptop.signing,
         &laptop.bbs(),
     );
@@ -378,6 +512,15 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         &b_laptop.signing,
         &b_laptop.bbs(),
     );
+    // Bob wrote the comment in his outbox to Alice (chain seq 1); Alice's copy records that origin (SPEC §6.4).
+    let comment_origin = Value::obj(vec![
+        (
+            "feed",
+            s(hex::encode(feed_id(b, &format!("chat-{}", a.bb())))),
+        ),
+        ("signer", s(b_laptop.bbs())),
+        ("seq", int(1)),
+    ]);
     let delete_id = ulid_at("2026-09-25T10:20:00Z", "A/delete-1");
     let delete_path = format!("deletes/2026/09/{delete_id}.md");
     let delete = record(
@@ -417,7 +560,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
             seq: 1,
             prev: None,
             time: "2026-09-25T10:07:00Z",
-            snapshot: true,
+            snapshot: None,
             ops: vec![
                 op_add("devices.json", &a_dev1.bytes, "state"),
                 op_add("audience.json", &audience.bytes, "state"),
@@ -431,7 +574,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     let batch2_ops = vec![
         op_add("devices.json", &a_dev2.bytes, "state"),
         op_add(&format!("authors/{}.json", b.bb()), &b_dev1.bytes, "state"),
-        op_add(&comment_path, &comment.bytes, "comment"),
+        op_add(&comment_path, &comment.bytes, "comment").with("origin", comment_origin.clone()),
         op_add(&delete_path, &delete.bytes, "delete"),
         op_remove(&post_path),
         op_remove(&media_path),
@@ -445,8 +588,87 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
             seq: 2,
             prev: Some(&batch1.bytes),
             time: "2026-09-25T10:21:00Z",
-            snapshot: false,
+            snapshot: None,
             ops: batch2_ops.clone(),
+        },
+    );
+    // Snapshot: the complete file set after batch 2, sorted by path. The post and its media are tombstoned.
+    // Each entry keeps `origin`, the chain and batch that first added it (SPEC §8.1, §3.2).
+    let origin = |seq: i64| Value::obj(vec![("signer", s(laptop.bbs())), ("seq", int(seq))]);
+    let (t1, t2) = (origin(1), origin(2));
+    let mut current: Vec<Value> = [
+        (
+            op_add("audience.json", &audience.bytes, "state"),
+            t1.clone(),
+        ),
+        (
+            op_add(&format!("authors/{}.json", b.bb()), &b_dev1.bytes, "state"),
+            t2.clone(),
+        ),
+        (
+            op_add(&comment_path, &comment.bytes, "comment"),
+            comment_origin.clone(),
+        ),
+        (op_add(&delete_path, &delete.bytes, "delete"), t2.clone()),
+        (op_add("devices.json", &a_dev2.bytes, "state"), t2.clone()),
+        (op_add(&presence_path, &presence.bytes, "state"), t1.clone()),
+        (op_add("profile.md", &profile.bytes, "profile"), t1.clone()),
+    ]
+    .into_iter()
+    .map(|(op, from)| op.with("origin", from))
+    .collect();
+    let path_of = |v: &Value| match v {
+        Value::Obj(m) => match &m[1].1 {
+            Value::Str(p) => p.clone(),
+            _ => unreachable!(),
+        },
+        _ => unreachable!(),
+    };
+    current.sort_by_key(|v| path_of(v).into_bytes());
+    let count = current.len();
+    let mut removed = vec![post_path.clone(), media_path.clone()];
+    removed.sort();
+    let manifest_bytes = jcs::canonical(&Value::obj(vec![
+        ("files", Value::Arr(current)),
+        ("removed", Value::Arr(removed.into_iter().map(s).collect())),
+    ]))
+    .into_bytes();
+    let manifest = Doc {
+        name: "a-main-laptop-snapshot-3.json".into(),
+        meta: Value::obj(vec![
+            ("file", s("files/a-main-laptop-snapshot-3.json")),
+            ("format", s("snapshot-manifest")),
+            (
+                "feed_path",
+                s(format!(".manifest/{}/snapshots/3.json", laptop.bbs())),
+            ),
+            (
+                "size",
+                int(i64::try_from(manifest_bytes.len()).expect("fits")),
+            ),
+            ("blake3", s(hash_str(&manifest_bytes))),
+        ]),
+        bytes: manifest_bytes,
+        sig: String::new(),
+    };
+    let batch3 = batch(
+        "a-main-laptop-batch-3.json",
+        BatchArgs {
+            owner: a,
+            feed: "main",
+            device: laptop,
+            seq: 3,
+            prev: Some(&batch2.bytes),
+            time: "2026-09-25T10:40:00Z",
+            snapshot: Some(Value::obj(vec![
+                ("manifest", s(hash_str(&manifest.bytes))),
+                (
+                    "size",
+                    int(i64::try_from(manifest.bytes.len()).expect("fits")),
+                ),
+                ("count", int(i64::try_from(count).expect("fits"))),
+            ])),
+            ops: vec![],
         },
     );
     let main_head = head(
@@ -454,13 +676,12 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         a,
         "main",
         laptop,
-        2,
-        &batch2.bytes,
-        Some(1),
+        3,
+        &batch3.bytes,
+        Some(3),
         Some(&audience.bytes),
-        "2026-09-25T10:21:00Z",
+        "2026-09-25T10:40:00Z",
     );
-    let chat_feed = format!("chat-{}", b.bb());
     let chat_batch = batch(
         "a-chat-b-laptop-batch-1.json",
         BatchArgs {
@@ -470,8 +691,11 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
             seq: 1,
             prev: None,
             time: "2026-09-25T10:16:00Z",
-            snapshot: false,
-            ops: vec![op_add(&chat_path, &chat.bytes, "chat")],
+            snapshot: None,
+            ops: vec![
+                op_add("audience.json", &chat_audience.bytes, "state"),
+                op_add(&chat_path, &chat.bytes, "chat"),
+            ],
         },
     );
     let chat_head = head(
@@ -482,7 +706,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         1,
         &chat_batch.bytes,
         None,
-        None,
+        Some(&chat_audience.bytes),
         "2026-09-25T10:16:00Z",
     );
     let self_batch = batch(
@@ -494,9 +718,25 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
             seq: 1,
             prev: None,
             time: "2026-09-25T10:07:00Z",
-            snapshot: false,
-            ops: vec![op_add(&event_path, &event.bytes, "event")],
+            snapshot: None,
+            ops: vec![
+                op_add("audience.json", &self_audience.bytes, "state"),
+                op_add(&event_path, &event.bytes, "event"),
+                op_add(&progress_path, &progress.bytes, "state"),
+                op_add("state.json", &state.bytes, "state"),
+            ],
         },
+    );
+    let self_head = head(
+        "a-self-laptop-head.json",
+        a,
+        "self",
+        laptop,
+        1,
+        &self_batch.bytes,
+        None,
+        Some(&self_audience.bytes),
+        "2026-09-25T10:07:00Z",
     );
 
     // Broken copies.
@@ -531,8 +771,8 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
             seq: 2,
             prev: Some(&a_dev1.bytes),
             time: "2026-09-25T10:21:00Z",
-            snapshot: false,
-            ops: batch2_ops,
+            snapshot: None,
+            ops: batch2_ops.clone(),
         },
     );
     bad.push(invalid(
@@ -545,7 +785,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     let by_device = signed_json(
         "unused",
         "devices.json",
-        &devices_doc(a, 3, vec![device_entry(laptop)]),
+        &devices_doc(a, 3, vec![device_entry(a, laptop)]),
         "bitbook/v1/devices",
         &laptop.signing,
         &laptop.bbs(),
@@ -575,7 +815,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     bad.push(invalid(
         "devices-not-canonical.json",
         pretty.into_bytes(),
-        "storage: the signature is valid, but the file isn't stored in JCS canonical form (SPEC §2.4)",
+        "storage: not stored in JCS canonical form (SPEC §2.4). The signature over the canonical payload would verify, but receivers MUST reject the file before that",
         &a.bb(),
         "bitbook/v1/devices",
     ));
@@ -597,6 +837,201 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         &laptop.bbs(),
         "bitbook/v1/record",
     ));
+    let by_pi = presence_obj.with("signer", s(pi.bbs()));
+    bad.push(invalid(
+        "presence-signed-by-other-device.json",
+        signed_json("unused", &presence_path, &by_pi, "bitbook/v1/presence", &pi.signing, &pi.bbs()).bytes,
+        "binding: signed by the Pi node's key for the laptop's endpoint; signer and endpoint MUST be the same devices.json entry (SPEC §10.3)",
+        &pi.bbs(),
+        "bitbook/v1/presence",
+    ));
+    let other_feed = batch(
+        "unused",
+        BatchArgs {
+            owner: a,
+            feed: "aud-close",
+            device: laptop,
+            seq: 1,
+            prev: None,
+            time: "2026-09-25T10:07:00Z",
+            snapshot: None,
+            ops: vec![op_add(&post_path, &post.bytes, "post")],
+        },
+    );
+    bad.push(invalid(
+        "batch-from-other-feed.json",
+        other_feed.bytes,
+        "feed: a valid aud-close batch relayed as part of main; its feed MUST equal the feed being synced (SPEC §8.4)",
+        &laptop.bbs(),
+        "bitbook/v1/batch",
+    ));
+    let dup_front = post_front.replacen(
+        &format!("author: {}\n", a.bb()),
+        &format!("author: {}\nauthor: {}\n", a.bb(), b.bb()),
+        1,
+    );
+    let dup = record(
+        "unused",
+        &post_path,
+        &dup_front,
+        post_body,
+        &laptop.signing,
+        &laptop.bbs(),
+    );
+    bad.push(invalid(
+        "post-duplicate-key.md",
+        dup.bytes,
+        "format: duplicate front-matter key author (SPEC §2.5)",
+        &laptop.bbs(),
+        "bitbook/v1/record",
+    ));
+    let mut bad_sig = audience.sig.clone().into_bytes();
+    let last = bad_sig.len() - 1;
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let idx = alphabet
+        .iter()
+        .position(|c| *c == bad_sig[last])
+        .expect("base64url");
+    bad_sig[last] = alphabet[idx ^ 1]; // flips a padding bit only: lenient decoders get the same 64 bytes
+    let re_encoded = audience_obj.with("sig", s(String::from_utf8(bad_sig).expect("ASCII")));
+    bad.push(invalid(
+        "audience-noncanonical-base64url.json",
+        jcs::canonical(&re_encoded).into_bytes(),
+        "encoding: the signature's base64url has non-zero padding bits, so it isn't the one valid encoding (SPEC §2.2)",
+        &laptop.bbs(),
+        "bitbook/v1/audience",
+    ));
+    // S + L: the same signature with a non-canonical scalar. Lenient verifiers may accept it (SPEC §2.1).
+    let sig_raw = base64::Engine::decode(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        &audience.sig["ed25519:".len()..],
+    )
+    .expect("valid base64url");
+    let mut malleable = sig_raw.clone();
+    let order_l = hex::decode("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010")
+        .expect("hex");
+    let mut carry = 0u16;
+    for i in 0..32 {
+        let sum = u16::from(malleable[32 + i]) + u16::from(order_l[i]) + carry;
+        malleable[32 + i] = u8::try_from(sum & 0xff).expect("byte");
+        carry = sum >> 8;
+    }
+    assert_eq!(carry, 0, "S + L fits in 32 bytes");
+    let s_plus_l = audience_obj.with("sig", s(format!("ed25519:{}", b64(&malleable))));
+    bad.push(invalid(
+        "audience-sig-s-not-canonical.json",
+        jcs::canonical(&s_plus_l).into_bytes(),
+        "strict: the signature's S is replaced by S + L (non-canonical); strict verification MUST reject it (SPEC §2.1)",
+        &laptop.bbs(),
+        "bitbook/v1/audience",
+    ));
+    // A small-order "identity key" (the neutral point) with R = neutral and S = 0 "verifies" any message
+    // under lenient, cofactored checks. Strict verification MUST reject the key.
+    let mut neutral = [0u8; 32];
+    neutral[0] = 1;
+    let fake_id = crate::bech32m::encode("bb", &neutral);
+    let fake_devices = Value::obj(vec![
+        ("format", int(1)),
+        ("type", s("devices")),
+        ("identity", s(fake_id.clone())),
+        ("seq", int(1)),
+        ("devices", Value::Arr(vec![device_entry(a, laptop)])),
+        (
+            "sig",
+            s(format!(
+                "ed25519:{}",
+                b64(&[neutral.as_slice(), &[0u8; 32]].concat())
+            )),
+        ),
+    ]);
+    bad.push(invalid(
+        "devices-small-order-identity.json",
+        jcs::canonical(&fake_devices).into_bytes(),
+        "strict: the identity key is a small-order point, and the signature (R = neutral point, S = 0) is accepted by lenient verifiers for any message; strict verification MUST reject it (SPEC §2.1)",
+        &fake_id,
+        "bitbook/v1/devices",
+    ));
+    // The laptop's endpoint with the Pi's signing key, validly claimed by both keys, so only the
+    // "entries keep their first keys" rule (SPEC §3.2) rejects it.
+    let rekeyed = {
+        let payload = [
+            a.identity.public(),
+            laptop.endpoint.public(),
+            pi.signing.public(),
+            laptop.kem_public(),
+        ]
+        .concat();
+        device_entry(a, laptop).with("signing", s(pi.bbs())).with(
+            "claim",
+            Value::obj(vec![
+                (
+                    "signing",
+                    s(pi.signing.sign("bitbook/v1/device-claim", &payload)),
+                ),
+                (
+                    "endpoint",
+                    s(laptop.endpoint.sign("bitbook/v1/device-claim", &payload)),
+                ),
+            ]),
+        )
+    };
+    let conflicting = signed_json(
+        "unused",
+        "devices.json",
+        &devices_doc(
+            a,
+            3,
+            vec![rekeyed, device_entry(a, pi), device_entry(a, phone)],
+        ),
+        "bitbook/v1/devices",
+        &a.identity,
+        &a.bb(),
+    );
+    bad.push(invalid(
+        "devices-endpoint-rekeyed.json",
+        conflicting.bytes,
+        "entries: validly signed, but gives the laptop's known endpoint a different signing key; entries keep their first keys (SPEC §3.2)",
+        &a.bb(),
+        "bitbook/v1/devices",
+    ));
+    let by_node = audience_obj.with("signer", s(pi.bbs()));
+    bad.push(invalid(
+        "audience-signed-by-non-primary.json",
+        signed_json("unused", "audience.json", &by_node, "bitbook/v1/audience", &pi.signing, &pi.bbs()).bytes,
+        "primary: validly signed by the Pi node, but only the primary (the laptop) may sign shared state (SPEC §3.2.1)",
+        &pi.bbs(),
+        "bitbook/v1/audience",
+    ));
+    let copied = signed_json(
+        "unused",
+        "devices.json",
+        &devices_doc(b, 2, vec![device_entry(b, b_laptop), device_entry(a, pi)]),
+        "bitbook/v1/devices",
+        &b.identity,
+        &b.bb(),
+    );
+    bad.push(invalid(
+        "devices-copied-foreign-device.json",
+        copied.bytes,
+        "claim: Bob's device list copies Alice's Pi node (keys and claim); the claim is for Alice's identity, so it doesn't verify for Bob (SPEC §3.2)",
+        &b.bb(),
+        "bitbook/v1/devices",
+    ));
+    let wrong_aud = record(
+        "unused",
+        &post_path,
+        &post_front.replacen("audience: main\n", "audience: aud-close\n", 1),
+        post_body,
+        &laptop.signing,
+        &laptop.bbs(),
+    );
+    bad.push(invalid(
+        "post-audience-mismatch.md",
+        wrong_aud.bytes,
+        "semantic: audience is aud-close, but the post is carried in main (SPEC §6.7)",
+        &laptop.bbs(),
+        "bitbook/v1/record",
+    ));
 
     let chains = Value::Arr(vec![
         Value::obj(vec![
@@ -609,6 +1044,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
                 strs(&[
                     "files/a-main-laptop-batch-1.json",
                     "files/a-main-laptop-batch-2.json",
+                    "files/a-main-laptop-batch-3.json",
                 ]),
             ),
             ("head", s("files/a-main-laptop-head.json")),
@@ -627,13 +1063,36 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
             ("feed_id", s(hex::encode(feed_id(a, "self")))),
             ("signer", s(laptop.bbs())),
             ("batches", strs(&["files/a-self-laptop-batch-1.json"])),
-            ("head", Value::Null),
+            ("head", s("files/a-self-laptop-head.json")),
         ]),
     ]);
 
     let valid = vec![
-        a_dev1, a_dev2, b_dev1, audience, presence, event, profile, post, note_doc, comment,
-        delete, chat, batch1, batch2, main_head, chat_batch, chat_head, self_batch,
+        a_dev1,
+        a_dev2,
+        b_dev1,
+        audience,
+        self_audience,
+        chat_audience,
+        presence,
+        event,
+        progress,
+        state,
+        profile,
+        post,
+        note_doc,
+        comment,
+        delete,
+        chat,
+        batch1,
+        batch2,
+        manifest,
+        batch3,
+        main_head,
+        chat_batch,
+        chat_head,
+        self_batch,
+        self_head,
     ];
     let index = Value::obj(vec![
         (
@@ -643,7 +1102,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
             ),
         ),
         ("warning", s("TEST ONLY. Every key here is public.")),
-        ("spec", s("SPEC.md draft 0.4, format 1")),
+        ("spec", s("SPEC.md draft 0.5, format 1")),
         (
             "documents",
             Value::Arr(valid.iter().map(|d| d.meta.clone()).collect()),

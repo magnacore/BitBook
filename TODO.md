@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **S0.12**, the pre-freeze review fixes (SPEC draft 0.5): 22 findings plus lower-severity items. Then S0.10 (spec freeze), then Stage 1. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
+**Current focus:** a final review of SPEC draft 0.5 with the primary-device model, then S0.10 (spec freeze), then Stage 1. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
 
 ---
 
@@ -198,38 +198,45 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - 9: review pairing and identity-key transfer against the threat model
   - 11: self-feed merge rules and compaction acknowledgement
 - [x] S0.9 **Test vectors** — [docs/test-vectors/v1/](docs/test-vectors/v1/) (SPEC §17.3): 30 files from test-only seeds. They cover keys and bech32m (valid and invalid), BIP39, ULID, base64url, timestamps, every `derive_key` context (feed and topic IDs, pair and friend codes including zero padding, machine binding, key wraps, HPKE `info`), a hash sequence, JCS, 18 exact-byte signed documents (device lists, audience, presence, self event, records, three chains with heads), and 7 documents that MUST be rejected. They come from an independent Rust generator (`docs/test-vectors/generator`) that checks itself against RFC 8032, RFC 7748, BLAKE3, BIP-350 and BIP39, plus an OpenSSL cross-check (14 key pairs, 17 signatures). `./build.sh` fails if they drift. SPEC clarified: the bech32m rule, raw-byte inputs, canonical storage of signed JSON, the integer range, `last_snapshot: null`. — done 2026-09-25
-- [ ] S0.12 **Pre-freeze spec review fixes (SPEC draft 0.5)**. An independent full read of SPEC 0.4 against the test vectors (2026-09-25) found these problems. S0.10 waits for all of them. Findings 1, 3, 5, 13 and 16 were re-checked against the text.
+- [~] S0.12 **Pre-freeze spec review fixes (SPEC draft 0.5)**: all items fixed in SPEC draft 0.5, the test vectors regenerated (42 files, 12 invalid cases, OpenSSL cross-check of 23 signatures) and THREAT_MODEL 0.3 updated. **A confirming re-review of draft 0.5 is pending.** An independent full read of SPEC 0.4 against the test vectors (2026-09-25) found these problems. S0.10 waits for all of them. Findings 1, 3, 5, 13 and 16 were re-checked against the text.
   - **Security:**
-    - [ ] 1. Role `storage` (own or a friend's) must get only mirror-feed data. §11.2 currently serves any blob to any own device.
-    - [ ] 2. Which roles may sign what: only `full` signs batches, heads, records, `audience.json` and epoch keys. Also define how a `node` device's presence gets into the feed.
-    - [ ] 3. Presence binding: `signer`, `endpoint` and the path must be the same `devices.json` entry of `owner`. The duplicate check applies to one's own identity only. Reject a `devices.json` that lists a key already bound to another identity. Otherwise a malicious friend can stop a victim's device.
-    - [ ] 4. Signature malleability: strict Ed25519 (S < L, no small-order points), reject non-zero base64url padding bits, and define a fork by payload, not by bytes.
-    - [ ] 5. §8.4 and §6.7: a batch's or head's `feed` and `owner` must equal the feed being synced, and a post's `audience` must equal its feed name. That stops `aud-*` content from leaking through mesh.
-    - [ ] 6. Gossip: never accept or forward a topic neighbour whose identity may not read the feed.
-    - [ ] 7. Removals: tombstone removed content paths, apply ops in list order, and define the merge order for paths without a ULID.
-    - [ ] 8. Revocation: a feed missing from `last_seq` means no batches are valid. Define dropping vs revoking, state documents and heads signed by revoked keys, and records carried in snapshots.
-    - [ ] 9. YAML subset: YAML 1.2 JSON schema, reject duplicate keys, single-line scalars only, and the exact `sig:` line form.
-    - [ ] 10. Comment verification: `authors/<id>.json` must bind to the file name and the `author`, plus which `devices.json` wins, and edits, deletes and un-reactions by the commenter.
-    - [ ] 11. A stale device must not re-add a removed friend: `audience.json` records the self-event ULID it was folded from.
+    - [x] 1. Role `storage` (own or a friend's) must get only mirror-feed data. §11.2 currently serves any blob to any own device.
+    - [x] 2. Which roles may sign what: only `full` signs batches, heads, records, `audience.json` and epoch keys. Also define how a `node` device's presence gets into the feed.
+    - [x] 3. Presence binding: `signer`, `endpoint` and the path must be the same `devices.json` entry of `owner`. The duplicate check applies to one's own identity only. Reject a `devices.json` that lists a key already bound to another identity. Otherwise a malicious friend can stop a victim's device.
+    - [x] 4. Signature malleability: strict Ed25519 (S < L, no small-order points), reject non-zero base64url padding bits, and define a fork by payload, not by bytes.
+    - [x] 5. §8.4 and §6.7: a batch's or head's `feed` and `owner` must equal the feed being synced, and a post's `audience` must equal its feed name. That stops `aud-*` content from leaking through mesh.
+    - [x] 6. Gossip: never accept or forward a topic neighbour whose identity may not read the feed.
+    - [x] 7. Removals: tombstone removed content paths, apply ops in list order, and define the merge order for paths without a ULID.
+    - [x] 8. Revocation: a feed missing from `last_seq` means no batches are valid. Define dropping vs revoking, state documents and heads signed by revoked keys, and records carried in snapshots.
+    - [x] 9. YAML subset: YAML 1.2 JSON schema, reject duplicate keys, single-line scalars only, and the exact `sig:` line form.
+    - [x] 10. Comment verification: `authors/<id>.json` must bind to the file name and the `author`, plus which `devices.json` wins, and edits, deletes and un-reactions by the commenter.
+    - [x] 11. A stale device must not re-add a removed friend: `audience.json` records the self-event ULID it was folded from.
   - **Contradictions:**
-    - [ ] 12. Tie-break for `devices.json` (no `signer`, several identity-holding devices) and `profile.md`.
-    - [ ] 13. Snapshots exceed the batch limits (4096 ops, 1 MiB): multi-batch snapshots or a snapshot manifest blob.
-    - [ ] 14. Chats: the recipient's own devices may serve the friend's outbox to each other (§7.4 vs §11.3).
-    - [ ] 15. `setting.set` values vs the array-valued `network.relays`.
-    - [ ] 16. Make the raw/hash-sequence threshold (256 MiB) and the part size (32 MiB) format constants, not settings. Label the 64 MiB hash-sequence vector "construction only".
-    - [ ] 17. Layout: the self feed's `devices.json`, `keys/<epoch>.json`, where mirror feeds live, and `head.audience` for self and mirror feeds.
+    - [x] 12. Tie-break for `devices.json` (no `signer`, several identity-holding devices) and `profile.md`.
+    - [x] 13. Snapshots exceed the batch limits (4096 ops, 1 MiB): multi-batch snapshots or a snapshot manifest blob.
+    - [x] 14. Chats: the recipient's own devices may serve the friend's outbox to each other (§7.4 vs §11.3).
+    - [x] 15. `setting.set` values vs the array-valued `network.relays`.
+    - [x] 16. Make the raw/hash-sequence threshold (256 MiB) and the part size (32 MiB) format constants, not settings. Label the 64 MiB hash-sequence vector "construction only".
+    - [x] 17. Layout: the self feed's `devices.json`, `keys/<epoch>.json`, where mirror feeds live, and `head.audience` for self and mirror feeds.
   - **Missing definitions:**
-    - [ ] 18. `bitbook/1` messages: the `type` discriminator, every response body, how signed documents are embedded, `identity_key` encoding, `HEADS` per chain, and a `DEVICE_PAIR.role` mismatch.
-    - [ ] 19. How friends learn about feeds added later (`aud-*`).
-    - [ ] 20. Friend handshake: the invitee's `relay` and `addrs` in `FRIEND_REQUEST`, answers from the inviter's other devices, and `FRIEND_REJECT` binding.
-    - [ ] 21. Define `state.json` fully. Move `self_upto` out of the friend-visible presence, because it reveals the timing of private actions.
-    - [ ] 22. §17.3 "byte for byte": either define canonical record and batch serialization (front-matter order and quoting, op order, omitted fields), or limit the requirement to verification and hash reproduction.
+    - [x] 18. `bitbook/1` messages: the `type` discriminator, every response body, how signed documents are embedded, `identity_key` encoding, `HEADS` per chain, and a `DEVICE_PAIR.role` mismatch.
+    - [x] 19. How friends learn about feeds added later (`aud-*`).
+    - [x] 20. Friend handshake: the invitee's `relay` and `addrs` in `FRIEND_REQUEST`, answers from the inviter's other devices, and `FRIEND_REJECT` binding.
+    - [x] 21. Define `state.json` fully. Move `self_upto` out of the friend-visible presence, because it reveals the timing of private actions.
+    - [x] 22. §17.3 "byte for byte": either define canonical record and batch serialization (front-matter order and quoting, op order, omitted fields), or limit the requirement to verification and hash reproduction.
   - **Lower severity:**
-    - [ ] §12.3 chunking of empty and exact-multiple plaintexts, and the mirror index encoding.
-    - [ ] Register every label in §2.3: `bitbook/v1/epoch-key` (HPKE info), the AD strings, and `bitbook/v1/lan`.
-    - [ ] Key files: the fields for `kdf.alg` `none` and `identity`, fully pinned Argon2 parameters, and consistent `unlock.mode` and `kdf.alg` names.
-    - [ ] Paths: case-insensitive collisions, Windows reserved names, a kind↔path mapping, protect `.manifest/`, and declare media immutable.
-    - [ ] Examples: full ULIDs in §6.8 and §8.1, and an example attachment within §14's limit.
+    - [x] §12.3 chunking of empty and exact-multiple plaintexts, and the mirror index encoding.
+    - [x] Register every label in §2.3: `bitbook/v1/epoch-key` (HPKE info), the AD strings, and `bitbook/v1/lan`.
+    - [x] Key files: the fields for `kdf.alg` `none` and `identity`, fully pinned Argon2 parameters, and consistent `unlock.mode` and `kdf.alg` names.
+    - [x] Paths: case-insensitive collisions, Windows reserved names, a kind↔path mapping, protect `.manifest/`, and declare media immutable.
+    - [x] Examples: full ULIDs in §6.8 and §8.1, and an example attachment within §14's limit.
+- [x] S0.13 **Multi-writer shared state**: the owner chose a **primary device** (2026-09-25). SPEC §3.2.1: only the primary signs `audience.json`, epoch keys and `state.json`, other devices request changes through self events, and removals apply locally at once. The merged-document model was dropped. In the same pass:
+  - revocation is checked by chain `origin`, not by clocks
+  - device claims stop others listing your device keys
+  - self-event ULIDs are monotonic
+  - pruning uses version vectors (`held`)
+
+  Vectors: 47 files, 17 invalid, 10 device claims verified by OpenSSL. — done 2026-09-25
 - [ ] S0.10 **Freeze SPEC.md** as version 1.0 (`format: 1`, `bitbook/1`). From then on, changes need a version bump (SPEC §17.1).
 - [x] S0.11 Effort re-estimated: **14–22 months solo, or 8–11 months for a team of 2–3** (about +1–2 months: theme and sandboxing added, transfer contingency removed). Analysis §14. — done 2026-09-24
 
@@ -245,7 +252,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [ ] 1.4 Key files (`identity.key.enc`, `device-key.enc` with the `machine` binding), the BIP39 recovery phrase, and unlock modes (SPEC §3.4). The word list is `src/BitBook.Core/Resources/Bip39/english.txt` (SHA-256 `2f5eed53…dbda`, embedded as a resource). Tests against `encodings.json` (BIP39) and `derive.json` (machine binding, device-key wrap). **Add key-file vectors** (fixed salt and nonce) to the generator here.
 - [ ] 1.5 `devices.json` model, validation, revocation logic and `seq` handling (SPEC §3.2).
 - [ ] 1.6 Record models for every kind (post, chat, comment, reaction, profile, edit, delete) and their validation (SPEC §6).
-- [ ] 1.7 State documents: `audience.json` and presence, including `instance` and `self_upto` (SPEC §7, §10.3).
+- [ ] 1.7 State documents: `audience.json`, `devices.json` and `keys/<epoch>.json` as **merged documents** (SPEC §7.1: per-member ULIDs, revocation join, key IDs), presence (with `instance` and the device binding), progress documents and `state.json` (SPEC §7, §10.3).
 - [ ] 1.7a **Self feed:**
   - event model for every event type
   - fold and merge rules
@@ -505,6 +512,12 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **D8: mDNS `"trusted"` by default:** browse everywhere, announce only on networks the user trusts (hashed gateway MAC). Face-to-face flows carry addresses in the QR. | SPEC §10.1, THREAT_MODEL A4b |
 | 2026-09-25 | **Signed JSON is stored in JCS canonical form** (including `sig`, no trailing newline), and receivers reject anything else, so every hash is reproducible. | SPEC §2.4 |
 | 2026-09-25 | **Test vectors come from an independent Rust generator** using iroh's crypto crates (owner-approved direct dependencies). The C# code is tested against them. | SPEC §17.3 |
+| 2026-09-25 | **Gossip topics are keyed by a per-audience `topic_key`** in `audience.json`, rotated when members are removed, because iroh-gossip has no per-topic admission hook. Every feed, including chat outboxes and `self`, now has an `audience.json`. | SPEC §7.3, §9.4 |
+| 2026-09-25 | **`node` and `storage` devices publish their presence through a presence-only chain of their own**, and `self_upto` moved into self-feed progress documents, so friends no longer see the timing of private actions. | SPEC §3.2, §7.5 |
+| 2026-09-25 | **Snapshots reference a manifest blob** instead of listing ops, so they aren't bound by the batch limits. | SPEC §8.1 |
+| 2026-09-25 | ~~Merged documents for multi-writer state~~: **superseded** the same day by the primary device (below), after a review found 4 blocking gaps. | — |
+| 2026-09-25 | **Primary device** (owner decision): one device (`devices.json` `primary`) signs all shared state. The others request changes through self events and apply removals locally at once. A lost primary is replaced by promotion. | SPEC §3.2.1 |
+| 2026-09-25 | **Device claims**: every `devices.json` entry is signed by the device's own signing and endpoint keys over the identity, so a malicious friend can't list someone else's device. | SPEC §3.2 |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
 | 2026-09-24 | **Test-only dependency** `futures-lite =2.6.1`, approved by the owner (already an iroh dependency). | native/bitbook-net/Cargo.toml |
@@ -540,5 +553,9 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **D4:** libmpv confirmed (ADR-0012 Accepted). **D8:** mDNS browses everywhere and announces only on trusted networks (hashed gateway MAC); SPEC §10.1/§15, THREAT_MODEL A4b and DESIGN updated. The spec freeze now waits only on S0.9. |
 | 2026-09-25 | **S0.9 ✅** test vectors (30 files, an independent Rust generator, OpenSSL cross-check, reproducibility check in `./build.sh`). The vectors exposed six spec gaps, now fixed: bech32m had no version-prefix rule, derive inputs weren't specified as raw bytes, signed JSON had no storage form (hash chains depended on formatting), the integer range was missing, `last_snapshot` had no value before the first snapshot, and a stale sealed-box primitive was still listed. The BIP39 word list was downloaded (owner-approved) and verified. |
 | 2026-09-25 | Pre-freeze review of SPEC 0.4 (an independent full read against the test vectors): **not ready to freeze**. 22 findings (11 security, 6 contradictions, 5 missing definitions) plus lower-severity items, tracked as TODO S0.12. Findings 1, 3, 5, 13 and 16 were re-checked against the text. |
+| 2026-09-25 | **SPEC draft 0.5**: all S0.12 findings fixed (role rights, storage isolation, presence binding and key uniqueness, strict signatures, feed binding, per-audience gossip topic keys, tombstones, fail-closed revocation, the exact YAML subset, comment verification, later-wins reconciliation, snapshot manifests, message shapes and feed discovery, `state.json` and progress documents, format constants, kinds and paths, key-file variants, §12.3 edge cases). Test vectors regenerated (42 files, 12 invalid). THREAT_MODEL 0.3. |
+| 2026-09-25 | Two confirming re-reviews of draft 0.5 found that patching "several devices replace one document" kept creating races. **Changed the model:** `devices.json`, `audience.json` and `keys/<epoch>.json` are now **merged documents** (per-entry last-writer-wins by self-event ULIDs, revocation as a join, epoch `key_id`s). Revoked-signer items are valid only with an attestation time ≤ `revoked.at` (`added` in manifests and `state.json`). Vectors: 45 files, 15 invalid. |
+| 2026-09-25 | **S0.13 ✅** primary-device model (owner decision) replaces merged documents. Also chain-`origin` revocation, device claims, monotonic event ULIDs and version-vector pruning. Vectors: 47 files, 17 invalid. |
+| 2026-09-25 | Fifth review (primary model): 8 precise gaps, all fixed. `former_primaries` in `devices.json`, node chains may carry shared-state ops, the `devices.json` convergence duty, claims only after code confirmation, a primary-only mirror feed with `readers.json`, an explicit audience fold, comment revocation by outbox `origin`, and byte-wise member sorting. Vectors: 47 files. |
 
 
