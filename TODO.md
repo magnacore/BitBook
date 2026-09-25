@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** Stage 0 is done except **S0.10 (spec freeze)**, which nothing blocks any more. Then Stage 1. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
+**Current focus:** **S0.12**, the pre-freeze review fixes (SPEC draft 0.5): 22 findings plus lower-severity items. Then S0.10 (spec freeze), then Stage 1. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
 
 ---
 
@@ -198,6 +198,38 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - 9: review pairing and identity-key transfer against the threat model
   - 11: self-feed merge rules and compaction acknowledgement
 - [x] S0.9 **Test vectors** — [docs/test-vectors/v1/](docs/test-vectors/v1/) (SPEC §17.3): 30 files from test-only seeds. They cover keys and bech32m (valid and invalid), BIP39, ULID, base64url, timestamps, every `derive_key` context (feed and topic IDs, pair and friend codes including zero padding, machine binding, key wraps, HPKE `info`), a hash sequence, JCS, 18 exact-byte signed documents (device lists, audience, presence, self event, records, three chains with heads), and 7 documents that MUST be rejected. They come from an independent Rust generator (`docs/test-vectors/generator`) that checks itself against RFC 8032, RFC 7748, BLAKE3, BIP-350 and BIP39, plus an OpenSSL cross-check (14 key pairs, 17 signatures). `./build.sh` fails if they drift. SPEC clarified: the bech32m rule, raw-byte inputs, canonical storage of signed JSON, the integer range, `last_snapshot: null`. — done 2026-09-25
+- [ ] S0.12 **Pre-freeze spec review fixes (SPEC draft 0.5)**. An independent full read of SPEC 0.4 against the test vectors (2026-09-25) found these problems. S0.10 waits for all of them. Findings 1, 3, 5, 13 and 16 were re-checked against the text.
+  - **Security:**
+    - [ ] 1. Role `storage` (own or a friend's) must get only mirror-feed data. §11.2 currently serves any blob to any own device.
+    - [ ] 2. Which roles may sign what: only `full` signs batches, heads, records, `audience.json` and epoch keys. Also define how a `node` device's presence gets into the feed.
+    - [ ] 3. Presence binding: `signer`, `endpoint` and the path must be the same `devices.json` entry of `owner`. The duplicate check applies to one's own identity only. Reject a `devices.json` that lists a key already bound to another identity. Otherwise a malicious friend can stop a victim's device.
+    - [ ] 4. Signature malleability: strict Ed25519 (S < L, no small-order points), reject non-zero base64url padding bits, and define a fork by payload, not by bytes.
+    - [ ] 5. §8.4 and §6.7: a batch's or head's `feed` and `owner` must equal the feed being synced, and a post's `audience` must equal its feed name. That stops `aud-*` content from leaking through mesh.
+    - [ ] 6. Gossip: never accept or forward a topic neighbour whose identity may not read the feed.
+    - [ ] 7. Removals: tombstone removed content paths, apply ops in list order, and define the merge order for paths without a ULID.
+    - [ ] 8. Revocation: a feed missing from `last_seq` means no batches are valid. Define dropping vs revoking, state documents and heads signed by revoked keys, and records carried in snapshots.
+    - [ ] 9. YAML subset: YAML 1.2 JSON schema, reject duplicate keys, single-line scalars only, and the exact `sig:` line form.
+    - [ ] 10. Comment verification: `authors/<id>.json` must bind to the file name and the `author`, plus which `devices.json` wins, and edits, deletes and un-reactions by the commenter.
+    - [ ] 11. A stale device must not re-add a removed friend: `audience.json` records the self-event ULID it was folded from.
+  - **Contradictions:**
+    - [ ] 12. Tie-break for `devices.json` (no `signer`, several identity-holding devices) and `profile.md`.
+    - [ ] 13. Snapshots exceed the batch limits (4096 ops, 1 MiB): multi-batch snapshots or a snapshot manifest blob.
+    - [ ] 14. Chats: the recipient's own devices may serve the friend's outbox to each other (§7.4 vs §11.3).
+    - [ ] 15. `setting.set` values vs the array-valued `network.relays`.
+    - [ ] 16. Make the raw/hash-sequence threshold (256 MiB) and the part size (32 MiB) format constants, not settings. Label the 64 MiB hash-sequence vector "construction only".
+    - [ ] 17. Layout: the self feed's `devices.json`, `keys/<epoch>.json`, where mirror feeds live, and `head.audience` for self and mirror feeds.
+  - **Missing definitions:**
+    - [ ] 18. `bitbook/1` messages: the `type` discriminator, every response body, how signed documents are embedded, `identity_key` encoding, `HEADS` per chain, and a `DEVICE_PAIR.role` mismatch.
+    - [ ] 19. How friends learn about feeds added later (`aud-*`).
+    - [ ] 20. Friend handshake: the invitee's `relay` and `addrs` in `FRIEND_REQUEST`, answers from the inviter's other devices, and `FRIEND_REJECT` binding.
+    - [ ] 21. Define `state.json` fully. Move `self_upto` out of the friend-visible presence, because it reveals the timing of private actions.
+    - [ ] 22. §17.3 "byte for byte": either define canonical record and batch serialization (front-matter order and quoting, op order, omitted fields), or limit the requirement to verification and hash reproduction.
+  - **Lower severity:**
+    - [ ] §12.3 chunking of empty and exact-multiple plaintexts, and the mirror index encoding.
+    - [ ] Register every label in §2.3: `bitbook/v1/epoch-key` (HPKE info), the AD strings, and `bitbook/v1/lan`.
+    - [ ] Key files: the fields for `kdf.alg` `none` and `identity`, fully pinned Argon2 parameters, and consistent `unlock.mode` and `kdf.alg` names.
+    - [ ] Paths: case-insensitive collisions, Windows reserved names, a kind↔path mapping, protect `.manifest/`, and declare media immutable.
+    - [ ] Examples: full ULIDs in §6.8 and §8.1, and an example attachment within §14's limit.
 - [ ] S0.10 **Freeze SPEC.md** as version 1.0 (`format: 1`, `bitbook/1`). From then on, changes need a version bump (SPEC §17.1).
 - [x] S0.11 Effort re-estimated: **14–22 months solo, or 8–11 months for a team of 2–3** (about +1–2 months: theme and sandboxing added, transfer contingency removed). Analysis §14. — done 2026-09-24
 
@@ -507,5 +539,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **V13 ✅**: both engines overlay our controls; **libmpv recommended** (GPU render into Avalonia's surface, about half of LibVLC 3's CPU; LibVLC 3's callbacks force software decoding). Found: synchronous mpv property reads stall rendering, the default scaler saturates integrated GPUs at 4K60 (`profile=fast` fixes it), conda's libmpv lacks EGL (no zero-copy) and clashes with the system fontconfig. New skill `bitbook-media`. D4 awaits owner confirmation. |
 | 2026-09-25 | **D4:** libmpv confirmed (ADR-0012 Accepted). **D8:** mDNS browses everywhere and announces only on trusted networks (hashed gateway MAC); SPEC §10.1/§15, THREAT_MODEL A4b and DESIGN updated. The spec freeze now waits only on S0.9. |
 | 2026-09-25 | **S0.9 ✅** test vectors (30 files, an independent Rust generator, OpenSSL cross-check, reproducibility check in `./build.sh`). The vectors exposed six spec gaps, now fixed: bech32m had no version-prefix rule, derive inputs weren't specified as raw bytes, signed JSON had no storage form (hash chains depended on formatting), the integer range was missing, `last_snapshot` had no value before the first snapshot, and a stale sealed-box primitive was still listed. The BIP39 word list was downloaded (owner-approved) and verified. |
+| 2026-09-25 | Pre-freeze review of SPEC 0.4 (an independent full read against the test vectors): **not ready to freeze**. 22 findings (11 security, 6 contradictions, 5 missing definitions) plus lower-severity items, tracked as TODO S0.12. Findings 1, 3, 5, 13 and 16 were re-checked against the text. |
 
 
