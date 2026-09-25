@@ -1,6 +1,6 @@
 # BitBook Plugin API (`bitbook.plugin.v1`)
 
-- **Status:** draft 0.1 (TODO D3, 2026-09-25). One owner decision is open: **plugin confinement on macOS** (§8).
+- **Status:** draft 0.2 (TODO D3, 2026-09-25). **Complete:** the owner decided macOS confinement (§8).
 - **Background:**
   - analysis §9.1 and ADR-0008: out-of-process plugins, GPL
   - docs/validation/V12.md: OS sandboxing
@@ -166,9 +166,9 @@ Plugins persist data only in their private directory, `.local/plugins-data/<id>/
 |---|---|---|---|
 | **Linux** | `bwrap` (bubblewrap) when available, otherwise Landlock through a small sidecar helper. Inside Flatpak: `flatpak-spawn --sandbox`. | Its own code (read-only), its data directory, the .NET runtime (read-only), and its socket | **none** |
 | **Windows** | AppContainer with no capabilities, and ACLs granting its code, data directory and named pipe | same | **none** |
-| **macOS** | **[OWNER DECISION, D3]**: (a) run unsandboxed with a clear warning; (b) a BitBook-signed, sandboxed plugin-runner process that loads the plugin (weaker isolation between plugins); or (c) disable third-party plugins on macOS until there's a robust solution | depends on the choice | depends on the choice |
+| **macOS** | **Unsandboxed, with a clear warning** (owner decision, 2026-09-25). The API permissions (§4) still apply, but the OS doesn't confine the process. | whatever the user account can reach | **not blocked** |
 
-The consent dialog states the level: **"Sandboxed: can't read your files or use the internet"** or **"Not sandboxed on this system"**.
+The consent dialog states the level: **"Sandboxed: can't read your files or use the internet"** (Linux, Windows) or, on macOS, a prominent warning: **"Not sandboxed on macOS: this plugin could read your BitBook folder and use the internet. Install it only if you trust the author."** The macOS dialog requires an extra confirmation, and shows the author signature status (§2.1) next to the warning.
 
 A future `network` permission (explicit consent, and a list of hostnames) is **out of scope for v1.0**.
 

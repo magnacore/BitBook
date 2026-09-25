@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** Stage 0 is done **except the items that need the owner**: S0.5 (relay VPS and domain), V2 (`tcpdump`), V3 (Raspberry Pi and other OSes), V6 (real networks), V13 (media libraries), and the decisions D3 (macOS plugins), D5, D6 and D7 (dependency approvals). **S0.9 (test vectors) and S0.10 (spec freeze) follow D5 and V2.** Stage 1 can start once D5 is approved.
+**Current focus:** Stage 0 is done except **V13 (media engine spike), D8 (mDNS default, owner), S0.9 (test vectors) and S0.10 (spec freeze)**. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
 
 ---
 
@@ -18,32 +18,33 @@ Agents don't install software (AGENTS.md, Working agreements). Use **conda where
 
 | # | Needed for | Software | How to install | Status |
 |---|---|---|---|---|
-| 1 | **V2** (prove no traffic reaches n0) | `strace` (records every network send at syscall level, replacing `tcpdump`, which isn't on conda-forge) | `conda create -n bitbook-tools -c conda-forge strace=7.2` | ❌ |
-| 2 | **V13** (media engine: mpv) | `mpv` 0.41 (conda-forge builds it with `-Dlibmpv=true`, so it **ships `libmpv`**) | `conda install -n bitbook-tools -c conda-forge mpv=0.41.0` | ❌ |
-| 3 | **V13** (media engine: VLC) | libVLC (**not on conda-forge**) | Debian 13: `sudo apt install libvlc5 libvlccore9 vlc-plugin-base` | ❌ |
-| 4 | V3 Pi builds (*optional*, or build on the Pi) | arm64 Rust std library (matching rustc **1.97.1**) and a cross linker | `conda install -n rustvenv -c conda-forge rust-std-aarch64-unknown-linux-gnu=1.97.1 gcc_linux-aarch64` | ❌ |
-| 5 | Cross builds (*optional*, CI can do it) | `zig` + `cargo-zigbuild` | `conda install -n bitbook-tools -c conda-forge zig cargo-zigbuild` | ❌ |
+| 1 | **V2** (prove no traffic reaches n0) | `strace` (records every network send at syscall level, replacing `tcpdump`, which isn't on conda-forge) | `conda create -n bitbook-tools -c conda-forge strace=7.2` | ✅ installed 2026-09-25 |
+| 2 | **V13** (media engine: mpv) | `mpv` 0.41 (conda-forge builds it with `-Dlibmpv=true`, so it **ships `libmpv`**) | `conda install -n bitbook-tools -c conda-forge mpv=0.41.0` | ✅ installed 2026-09-25 |
+| 3 | **V13** (media engine: VLC) | libVLC (**not on conda-forge**) | Debian 13: `sudo apt install libvlc5 libvlccore9 vlc-plugin-base` | ✅ installed 2026-09-25 |
+| 4 | V3 Pi builds (*optional*, or build on the Pi) | arm64 Rust std library (matching rustc **1.97.1**) and a cross linker | `conda install -n rustvenv -c conda-forge rust-std-aarch64-unknown-linux-gnu=1.97.1 gcc_linux-aarch64` | ✅ installed 2026-09-25 |
+| 5 | Cross builds (*optional*, CI can do it) | `zig` + `cargo-zigbuild` | `conda install -n bitbook-tools -c conda-forge zig cargo-zigbuild` | ✅ installed 2026-09-25 |
 | – | All .NET work | .NET 10 SDK | – | ✅ SDK 10.0.302 at `/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet` |
-| – | All sidecar work | Rust 1.97.1 | – | ✅ at `/opt/anaconda3/envs/rustvenv/bin` (no `rustup`, only the linux-x64 target) |
+| – | All sidecar work | Rust 1.97.1 | – | ✅ at `/opt/anaconda3/envs/rustvenv/bin` (no `rustup`; targets linux-x64 and linux-arm64) |
 | – | Rust gRPC codegen | `protoc` | – | ✅ `/opt/anaconda3/bin/protoc` |
 | – | 3.1–3.2 thumbnails and downscaling | `ffmpeg` | – | ✅ `/usr/bin/ffmpeg` |
 | – | 5.9 relay Docker recipe (later) | Docker or Podman | Debian 13: `sudo apt install podman` | later |
 | – | 5.7 installers (later) | WiX (Windows), Xcode (Mac), `flatpak-builder` (Linux) | per platform | later |
 
-**Not installs, but also needed from the owner:**
-- **approvals** D3 (macOS plugins), D5, D6 and D7
-- **infrastructure:** a VPS with a domain name (S0.5, V6), a 64-bit Raspberry Pi (V3), and ideally Windows and macOS machines (V3, V12)
+**Not installs, but also needed from the owner:** only infrastructure now, deferred to the end (see below): a VPS with a domain name, a 64-bit Raspberry Pi, and ideally Windows and macOS machines. All approvals (D3, D5, D6, D7) were given on 2026-09-25.
 
----|---|---|
-| All .NET work | .NET 10 SDK | ✅ present: SDK 10.0.302, runtime 10.0.10, at `/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet` (not on `PATH`) |
-| P6, S0.6, all sidecar work | Rust (`rustc`, `cargo`, `rustfmt`, `clippy`) | ✅ present: **1.97.1** at `/opt/anaconda3/envs/rustvenv/bin` (not on `PATH`, no `rustup`, only the `x86_64-unknown-linux-gnu` target) |
-| V3 / P7 other targets locally (optional, CI can do it) | Rust standard libraries for `aarch64-unknown-linux-gnu`, macOS and Windows, plus `zig` + `cargo-zigbuild` or Docker/Podman + `cross` | ❌ missing (only needed to build non-Linux-x64 binaries on this machine) |
-| Rust gRPC codegen | `protoc` | ✅ present at `/opt/anaconda3/bin/protoc` (check the version when P6 starts) |
-| 3.1–3.2 video thumbnails and downscaling | `ffmpeg` | ✅ present at `/usr/bin/ffmpeg` |
-| S0.5, 5.9 relay recipe testing | Docker (or Podman) | ❌ missing (needed for the Docker recipe only) |
-| V2 no-n0-traffic capture | `tcpdump` or Wireshark | not checked yet |
-| 5.7 installers | WiX (Windows), Xcode on a Mac (DMG, notarization), `flatpak-builder` (Linux) | later, per platform |
-| V13 media engine spike | Runtime library for each candidate: **`libmpv2`** (Debian) and **`libvlc5` + `vlc-plugin-base`** | ❌ missing (the `mpv` 0.40 player is installed, but not the `libmpv` library). Needed when V13 starts. |
+---
+
+## Deferred to the end (owner decision, 2026-09-25)
+
+The owner doesn't have this infrastructure yet, and getting it will take time, so these move to **just before Stage 6** (pre-release testing). **None of them blocks the spec freeze or Stages 1–5**, because they validate deployment and real-world connectivity, not formats.
+
+| Task | Needs | Planned |
+|---|---|---|
+| S0.5 test `iroh-relay`, and the relay part of S0.6 | a VPS with a domain name | before Stage 6, together with TODO 5.9 (relay recipe) |
+| V6 hole punching across real networks | S0.5 plus several real home and mobile networks | before Stage 6 |
+| V2 **24-hour run** of `tests/v2_trace.sh 86400` on the release build (V2 passed at 600 s) | only time | before Stage 6 |
+| V3 **running** on a Raspberry Pi, Windows and macOS | the hardware or machines (arm64 **cross-building** is done here, see V3) | before Stage 6, together with TODO 5.3 (end-to-end matrix) |
+| Windows AppContainer check (V12) | a Windows machine | with TODO 4.14 or 5.3 |
 
 ---
 
@@ -140,8 +141,8 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - non-friends and `endpoint_id = None` are rejected by `incoming_filter`, blobs `ConnectMode::Intercept` and `RequestMode::Intercept`
   - per-feed ACLs work through the `connection_id → endpoint` map
   - **unknown endpoints can reach `bitbook/1` only** (SPEC §17.2 item 1)
-- [!] V2 **No n0 traffic:** record every network send of the sidecar with **`strace -f -e trace=network`** over 24 h of operation. It must show zero destinations belonging to n0-operated hosts (SPEC §17.2 item 7). **Waiting on install #1.** The harness is ready: `native/bitbook-net/tests/v2_trace.sh`.
-- [ ] V3 **Platforms:** the sidecar builds in CI for all targets, and runs on a real Raspberry Pi (arm64) and on Windows, macOS and Linux desktops.
+- [x] V2 **No n0 traffic** — ✅ PASS, [docs/validation/V2.md](docs/validation/V2.md): 600 s under strace, **0 n0 addresses and 0 n0 DNS names**. The positive control (public DHT bootstrap) and a mutation test (an injected n0 query → FAIL) prove the harness works. Harness DNS-decoding bug fixed. ⚠️ New: mDNS announces the endpoint ID to the LAN about every 0.76 s (THREAT_MODEL A4b, D8). The 24-hour run moves to the pre-release checks. — done 2026-09-25
+- [~] V3 **Platforms:** the sidecar builds in CI for all targets, and runs on a real Raspberry Pi (arm64) and on Windows, macOS and Linux desktops. **Partial (2026-09-25):** the sidecar and the full-stack example (endpoint, DHT, mDNS) cross-compile locally for `aarch64-unknown-linux-gnu` with the conda cross linker. They need glibc ≥ 2.34 (Raspberry Pi OS Bookworm and Ubuntu 22.04+ qualify), and the recipe is in the `bitbook-build` skill. **The runs on real hardware are deferred to the end** (owner decision). CI for all targets comes with P7.
 - [x] V4 **DHT** — ✅ PASS, [docs/validation/V4.md](docs/validation/V4.md): live publish → resolve in 8–9 s, record carries the relay URL only (IP stripped), nothing is published without a relay. ⚠️ **The default bootstrap uses 4 public servers** (D6). — done 2026-09-24. Original plan:
   - inspect a published record: it contains only the relay URL
   - measure lookup time, cold and warm
@@ -168,9 +169,9 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 ### Decisions and spec freeze
 - [x] V12 **Plugin sandboxing** — [docs/validation/V12.md](docs/validation/V12.md): ✅ **Linux proven** (bwrap blocks folder and network, with controls), 🟡 Windows feasible (AppContainer), ⚠️ macOS uncertain (owner decision in D3). — done 2026-09-24. Original plan: can a plugin process be restricted at OS level (Linux bubblewrap or Flatpak, Windows AppContainer, macOS App Sandbox) so it can't read the BitBook folder or open its own network connections? Report what's feasible per OS, and the effort (analysis §9.1).
 - [x] D1 **Keep iroh-blobs 0.103** (ADR-0009). The V5 soak suite (`./build.sh soak`) is the regression gate for every upgrade. — done 2026-09-24
-- [ ] D6 **DHT bootstrap via friends** *(owner)*: approve `n0-mainline =0.6.0` (MIT/Apache-2.0, already an indirect dependency) as a direct dependency, so friends' nodes can bootstrap the DHT, with the public bootstrap servers as an optional fallback (V4).
-- [ ] D7 **Approve the UI dependencies** *(owner)*: Material.Icons.Avalonia 3.0.2 (MIT, runtime, icons), and MaterialColorUtilities 0.3.0 (Apache-2.0, **design-time only**, to regenerate colour tokens) (V14).
-- [ ] D5 **Approve the crypto dependencies** *(owner)*: NSec.Cryptography 26.4.0 (MIT), Geralt 4.4.0 (MIT) and Blake3 3.0.2 (BSD-2-Clause), needed from Stage 1 (V10).
+- [x] D6 **Approved by the owner** 2026-09-25: `n0-mainline =0.6.0` as a direct dependency (added with TODO 2.2). Original request: approve `n0-mainline =0.6.0` (MIT/Apache-2.0, already an indirect dependency) as a direct dependency, so friends' nodes can bootstrap the DHT, with the public bootstrap servers as an optional fallback (V4).
+- [x] D7 **Approved by the owner** 2026-09-25: Material.Icons.Avalonia 3.0.2 (runtime, icons), and MaterialColorUtilities 0.3.0 (design-time only). Original request: Material.Icons.Avalonia 3.0.2 (MIT, runtime, icons), and MaterialColorUtilities 0.3.0 (Apache-2.0, **design-time only**, to regenerate colour tokens) (V14).
+- [x] D5 **Approved by the owner** 2026-09-25: NSec.Cryptography 26.4.0, Geralt 4.4.0 and Blake3 3.0.2 (added when Stage 1 uses them). Original request: NSec.Cryptography 26.4.0 (MIT), Geralt 4.4.0 (MIT) and Blake3 3.0.2 (BSD-2-Clause), needed from Stage 1 (V10).
 - [x] D2 Plugin SDK license: **GPL-3.0-or-later**, so every plugin must be GPL. The manifest has a required `license` field (analysis §9.1). — done 2026-09-24
 - [ ] V13 **Media engine** (DESIGN.md §7.5):
   - build a minimal Avalonia 12 video and audio player with **libmpv** (render API into our surface) and with **LibVLC** (frame callbacks)
@@ -181,8 +182,9 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - does Material.Avalonia 3.20 on Avalonia 12 reach Material 3 fidelity, and can our generated colour roles drive it?
   - generate the light, dark and high-contrast schemes from `#00696B` with MaterialColorUtilities, and check WCAG AA contrast
   - Report in `docs/validation/V14.md`. If it falls short, the fallback is our tokens on a custom theme (ADR-0011).
+- [ ] D8 **mDNS default** *(owner, decide before S0.10)*. V2 found that mDNS announces the stable endpoint ID and local addresses to everyone on the LAN, about every 0.76 s (THREAT_MODEL A4b). **Recommendation:** replace `network.mdns = true` with `network.mdns = "trusted"`, meaning **browse on every network** (a query carries no ID), and **advertise only on networks the user marked as trusted** (home), with `"always"` and `"off"` as alternatives. Friends still find each other when at least one side advertises (for example the host at home). The cadence (τ = 0.7 s, hard-coded in `iroh-mdns-address-lookup` 0.5.0) stays for now: lowering it needs an upstream option or a fork, which is a dependency decision for later.
 - [ ] D4 **Media engine decision** from V13. Update ADR-0012 to *Accepted*, naming the engine.
-- [~] D3 **Plugin API design**: drafted in [docs/design/plugin-api.md](docs/design/plugin-api.md) and ADR-0010 (Proposed). **Waiting on the owner's macOS confinement choice** (plugin-api.md §8: unsandboxed with a warning, a signed runner, or disabled). — 2026-09-25. Original scope:
+- [x] D3 **Plugin API design**: [docs/design/plugin-api.md](docs/design/plugin-api.md), ADR-0010 Accepted. **macOS: unsandboxed, with a clear warning and an extra confirmation** (owner decision). — done 2026-09-25. Original scope:
   - `plugin.proto` (versioned `bitbook.plugin.v1`)
   - the `plugin.toml` manifest format
   - the permission scopes
@@ -240,7 +242,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - blobs with connect and request interception plus ACLs
   - `AddChunked`, `Drop`
   - gossip join, broadcast and subscribe
-  - DHT and mDNS
+  - DHT and mDNS (mDNS mode from D8; rerun `tests/v2_trace.sh` against the production sidecar with friend relays configured)
   - an event stream
   - clean shutdown
 - [ ] 2.3 `BitBook.Net`: `INetworkTransport`, `SidecarTransport` (gRPC client), a **process supervisor** (start, health check, restart with backoff, version handshake), and an in-memory fake transport for tests.
@@ -463,6 +465,9 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | **Storage-node encryption:** HPKE to per-device KEM keys, `secretstream` blobs, mirror feeds. Devices get a third key (KEM). | SPEC §3.3, §12 |
 | 2026-09-24 | **Anti-entropy is mandatory** (`HEADS_QUERY` every 5 min ± 60 s, and on reconnect), because gossip is best effort (V8). | SPEC §9.4 |
 | 2026-09-24 | **Friend confirmation code**, and a corrected 6-digit pairing code. | SPEC §2.3, §3.5, §9.3 |
+| 2026-09-25 | **macOS plugins:** unsandboxed, with a clear warning and extra confirmation. | ADR-0010, plugin-api.md §8 |
+| 2026-09-25 | **Dependencies approved:** D5 (NSec, Geralt, Blake3), D6 (`n0-mainline`), D7 (Material.Icons.Avalonia, MaterialColorUtilities). | TODO D5–D7 |
+| 2026-09-25 | **Relay, real-network and hardware tests deferred to the end** (before Stage 6). They don't block the spec freeze or Stages 1–5. | TODO "Deferred to the end" |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
 | 2026-09-24 | **Test-only dependency** `futures-lite =2.6.1`, approved by the owner (already an iroh dependency). | native/bitbook-net/Cargo.toml |
@@ -492,5 +497,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | S0.7 and S0.8 done: **SPEC draft 0.4** (§12 final encryption, KEM keys, friend code, anti-entropy, DHT bootstrap through friends, local API access, tie-breaks, compaction). THREAT_MODEL draft 0.2. Spec freeze blocked only by V2 (capture) and S0.9 (test vectors, which needs D5). |
 | 2026-09-24 | S0.11: effort re-estimated at 14–22 months solo, or 8–11 months for a team of 2–3. **Stage 0 status:** everything that can be done on this machine is done. The rest waits on the owner (infrastructure, installs, dependency approvals). |
 | 2026-09-25 | Install list rewritten for conda (Debian 13 apt only for libVLC). **V2 switched to `strace`** (on conda-forge; `tcpdump` isn't), and its harness is ready (`tests/v2_trace.sh`, with a positive control). **D3 drafted** (docs/design/plugin-api.md, ADR-0010), pending the macOS decision. SPEC §6.1 gains `generator`. |
+| 2026-09-25 | Owner decisions recorded (D3 macOS, D5, D6, D7). All installs done and verified (strace 7.2, libmpv 2.5, libvlc 5, the aarch64 target, zig 0.16, cargo-zigbuild). S0.5, V6 and hardware runs deferred to the end. V2 running. |
+| 2026-09-25 | **V2 ✅ PASS** (no n0 traffic in 600 s; harness DNS bug fixed; mutation test). SPEC §17.2 item 7 resolved. New THREAT_MODEL A4b (mDNS announces the endpoint ID) and owner decision D8. **V3 partial:** the sidecar and the full-stack example cross-compile for `aarch64-unknown-linux-gnu` (glibc ≥ 2.34). |
 
 

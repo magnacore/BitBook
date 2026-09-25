@@ -1,6 +1,6 @@
 # ADR-0010: Plugin API design (`bitbook.plugin.v1`)
 
-- **Status:** Proposed. It's accepted once the owner decides macOS confinement (docs/design/plugin-api.md §8).
+- **Status:** Accepted (2026-09-25). macOS: unsandboxed with a clear warning (owner decision).
 - **Date:** 2026-09-25
 - **TODO:** D3
 
@@ -18,7 +18,7 @@ As specified in [docs/design/plugin-api.md](../design/plugin-api.md):
 - **Transport:** gRPC over a per-plugin local socket or pipe, with a one-time token on an inherited descriptor. The package is versioned `bitbook.plugin.v1`.
 - **Declarative UI** limited to the DESIGN.md §6 components.
 - **Lifecycle:** verify, consent, confine, supervise (auto-disable after 3 crashes in 10 minutes), and re-consent when new permissions are requested.
-- **Confinement:** bubblewrap or Landlock on Linux, AppContainer on Windows, **macOS pending the owner**.
+- **Confinement:** bubblewrap or Landlock on Linux, AppContainer on Windows. **macOS plugins run unsandboxed, with a prominent warning and an extra confirmation at install** (owner decision).
 
 ## Alternatives considered
 
@@ -30,7 +30,7 @@ As specified in [docs/design/plugin-api.md](../design/plugin-api.md):
 
 - Plugins are safe by construction, as far as the OS allows, and visibly attributed.
 - There's more host work: packaging, consent, the sandbox launcher per OS and supervision (TODO 4.13–4.19, about 1–2 months, plus 3–5 weeks for sandboxing).
-- macOS plugin support depends on the owner's decision.
+- On macOS, a malicious plugin could read the plaintext folder and use the network. The warning, the signature display and the author's reputation are the only protections there (THREAT_MODEL A10).
 
 ## References
 

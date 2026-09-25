@@ -207,7 +207,7 @@ Checked against the docs, the API reference (docs.rs) and the source code. It mu
 
 **3. Platforms:** the Rust core and the official relay binaries cover everything BitBook ships on, including 64-bit Raspberry Pi. The sidecar is cross-compiled in CI for every target.
 
-**4. No n0 services:** `RelayMode` is one of `Disabled`, `Default` (n0), `Staging` (n0) or `Custom(RelayMap)`. The default builder uses "N0 DNS and N0 relays". **`Builder::empty()`** "creates an empty builder with no address lookup services, and `RelayMode::Disabled`".
+**4. No n0 services:** `RelayMode` is one of `Disabled`, `Default` (n0), `Staging` (n0) or `Custom(RelayMap)`. The default builder uses "N0 DNS and N0 relays". **`Builder::empty()`** "creates an empty builder with no address lookup services, and `RelayMode::Disabled`". **Verified on the wire (2026-09-25, docs/validation/V2.md):** 600 s under strace showed no n0 address and no n0 DNS name.
 
 ```rust
 Endpoint::builder(presets::Minimal)                // Builder::empty() + TLS provider: no n0 DNS, no relays (V1)
@@ -430,7 +430,7 @@ Face to face solves **introductions**. Afterwards, friends must **find each othe
 | DNS address lookup (n0 servers) | **Off** (`presets::Minimal`, i.e. `Builder::empty()` plus the TLS provider) |
 | Relays (n0) | **Replaced** by friend-run relays (`RelayMode::Custom`) |
 | DHT lookup | **On**, relay URL only. The user can choose `no_publish` or off. |
-| mDNS | **On** |
+| mDNS | **On** (default under review: it announces the endpoint ID to the whole LAN about every 0.76 s, V2 on 2026-09-25, TODO D8) |
 
 **How a friend's current address is found:**
 1. **Local network (mDNS).** Instant at home, in the office, or when you meet.
