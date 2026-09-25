@@ -87,7 +87,7 @@ public sealed class SignedFormatVectorTests
             bool signatureValid = d.GetProperty("signature_valid").GetBoolean();
             if (reason.StartsWith("claim:", StringComparison.Ordinal))
             {
-                continue; // device claims are checked with the devices.json model (TODO 1.5)
+                continue; // claims are a devices.json rule: DeviceListTests.InvalidListsAreRejected covers this file
             }
 
             bool verified = Verify(file, d.Str("tag"), d.Str("verify_with"));
