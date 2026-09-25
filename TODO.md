@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** Stage 0 is done except **S0.9 (test vectors) and S0.10 (spec freeze)**, and two owner decisions: **D4** (confirm libmpv, V13) and **D8** (mDNS default). Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
+**Current focus:** Stage 0 is done except **S0.9 (test vectors) and S0.10 (spec freeze)**. All owner decisions for Stage 0 are made. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
 
 ---
 
@@ -182,8 +182,8 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - does Material.Avalonia 3.20 on Avalonia 12 reach Material 3 fidelity, and can our generated colour roles drive it?
   - generate the light, dark and high-contrast schemes from `#00696B` with MaterialColorUtilities, and check WCAG AA contrast
   - Report in `docs/validation/V14.md`. If it falls short, the fallback is our tokens on a custom theme (ADR-0011).
-- [ ] D8 **mDNS default** *(owner, decide before S0.10)*. V2 found that mDNS announces the stable endpoint ID and local addresses to everyone on the LAN, about every 0.76 s (THREAT_MODEL A4b). **Recommendation:** replace `network.mdns = true` with `network.mdns = "trusted"`, meaning **browse on every network** (a query carries no ID), and **advertise only on networks the user marked as trusted** (home), with `"always"` and `"off"` as alternatives. Friends still find each other when at least one side advertises (for example the host at home). The cadence (τ = 0.7 s, hard-coded in `iroh-mdns-address-lookup` 0.5.0) stays for now: lowering it needs an upstream option or a fork, which is a dependency decision for later.
-- [ ] D4 **Media engine decision** *(owner confirms)*: V13 recommends **libmpv** (docs/validation/V13.md, Recommendation). Its cost is building and shipping libmpv ourselves on Windows and macOS (no official binaries). On confirmation, ADR-0012 becomes *Accepted*.
+- [x] D8 **mDNS default** (the owner delegated the choice, 2026-09-25): `network.mdns = "trusted"`, meaning **browse on every network, and announce only on networks the user marked as trusted** (a hashed gateway MAC), with `"always"` and `"off"` as alternatives. Invites and pairing carry addresses, so face-to-face flows don't need mDNS. SPEC §10.1 and §15, THREAT_MODEL A4b, DESIGN onboarding and settings. The cadence (τ = 0.7 s, hard-coded in `iroh-mdns-address-lookup` 0.5.0) stays for now. — done 2026-09-25
+- [x] D4 **Media engine: libmpv** (owner confirmed 2026-09-25, following V13). ADR-0012 Accepted. — done 2026-09-25
 - [x] D3 **Plugin API design**: [docs/design/plugin-api.md](docs/design/plugin-api.md), ADR-0010 Accepted. **macOS: unsandboxed, with a clear warning and an extra confirmation** (owner decision). — done 2026-09-25. Original scope:
   - `plugin.proto` (versioned `bitbook.plugin.v1`)
   - the `plugin.toml` manifest format
@@ -242,7 +242,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - blobs with connect and request interception plus ACLs
   - `AddChunked`, `Drop`
   - gossip join, broadcast and subscribe
-  - DHT and mDNS (mDNS mode from D8; rerun `tests/v2_trace.sh` against the production sidecar with friend relays configured)
+  - DHT and mDNS: the `network.mdns` modes (SPEC §10.1). Announcing switches on network change via `address_lookup().clear()` and re-adding the services, because iroh 1.2 has no single remove. Rerun `tests/v2_trace.sh` against the production sidecar with friend relays configured, and check that nothing announces the endpoint ID on an untrusted network.
   - an event stream
   - clean shutdown
 - [ ] 2.3 `BitBook.Net`: `INetworkTransport`, `SidecarTransport` (gRPC client), a **process supervisor** (start, health check, restart with backoff, version handshake), and an in-memory fake transport for tests.
@@ -359,7 +359,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - one player at a time, no autoplay, keyboard shortcuts
   - [ ] 4.6b **Media engine integration** (per D4; follow the `bitbook-media` skill):
     - `IMediaEngine` / `IMediaPlayer` in `BitBook.App`
-    - a `BitBook.Media.Mpv` or `BitBook.Media.Vlc` project, registered by the desktop head
+    - the `BitBook.Media.Mpv` project (D4), registered by the desktop head
     - native libraries bundled per platform (feeds into 5.7). For libmpv: a **CI build per platform** with EGL (Linux) or ANGLE (Windows) and a minimal, self-consistent dependency set, then verify **zero-copy** hardware decoding (V13 could only test `vaapi-copy`)
     - adaptive render profile (`profile=fast` on integrated GPUs and for 4K60), and property observation on an event thread, never synchronous reads on the UI thread
 - [ ] 4.7 GUI chats: the conversation list and conversation view, with attachments.
@@ -469,6 +469,8 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **macOS plugins:** unsandboxed, with a clear warning and extra confirmation. | ADR-0010, plugin-api.md §8 |
 | 2026-09-25 | **Dependencies approved:** D5 (NSec, Geralt, Blake3), D6 (`n0-mainline`), D7 (Material.Icons.Avalonia, MaterialColorUtilities). | TODO D5–D7 |
 | 2026-09-25 | **Relay, real-network and hardware tests deferred to the end** (before Stage 6). They don't block the spec freeze or Stages 1–5. | TODO "Deferred to the end" |
+| 2026-09-25 | **D4: media engine libmpv** (V13: GPU rendering into our surface, about half of LibVLC 3's CPU). We build and ship libmpv ourselves. | ADR-0012 |
+| 2026-09-25 | **D8: mDNS `"trusted"` by default:** browse everywhere, announce only on networks the user trusts (hashed gateway MAC). Face-to-face flows carry addresses in the QR. | SPEC §10.1, THREAT_MODEL A4b |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
 | 2026-09-24 | **Test-only dependency** `futures-lite =2.6.1`, approved by the owner (already an iroh dependency). | native/bitbook-net/Cargo.toml |
@@ -501,5 +503,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | Owner decisions recorded (D3 macOS, D5, D6, D7). All installs done and verified (strace 7.2, libmpv 2.5, libvlc 5, the aarch64 target, zig 0.16, cargo-zigbuild). S0.5, V6 and hardware runs deferred to the end. V2 running. |
 | 2026-09-25 | **V2 ✅ PASS** (no n0 traffic in 600 s; harness DNS bug fixed; mutation test). SPEC §17.2 item 7 resolved. New THREAT_MODEL A4b (mDNS announces the endpoint ID) and owner decision D8. **V3 partial:** the sidecar and the full-stack example cross-compile for `aarch64-unknown-linux-gnu` (glibc ≥ 2.34). |
 | 2026-09-25 | **V13 ✅**: both engines overlay our controls; **libmpv recommended** (GPU render into Avalonia's surface, about half of LibVLC 3's CPU; LibVLC 3's callbacks force software decoding). Found: synchronous mpv property reads stall rendering, the default scaler saturates integrated GPUs at 4K60 (`profile=fast` fixes it), conda's libmpv lacks EGL (no zero-copy) and clashes with the system fontconfig. New skill `bitbook-media`. D4 awaits owner confirmation. |
+| 2026-09-25 | **D4:** libmpv confirmed (ADR-0012 Accepted). **D8:** mDNS browses everywhere and announces only on trusted networks (hashed gateway MAC); SPEC §10.1/§15, THREAT_MODEL A4b and DESIGN updated. The spec freeze now waits only on S0.9. |
 
 

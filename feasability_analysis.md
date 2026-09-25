@@ -430,7 +430,7 @@ Face to face solves **introductions**. Afterwards, friends must **find each othe
 | DNS address lookup (n0 servers) | **Off** (`presets::Minimal`, i.e. `Builder::empty()` plus the TLS provider) |
 | Relays (n0) | **Replaced** by friend-run relays (`RelayMode::Custom`) |
 | DHT lookup | **On**, relay URL only. The user can choose `no_publish` or off. |
-| mDNS | **On** (default under review: it announces the endpoint ID to the whole LAN about every 0.76 s, V2 on 2026-09-25, TODO D8) |
+| mDNS | **Browse everywhere, announce only on trusted networks** (`network.mdns = "trusted"`). V2 (2026-09-25) showed that announcements carry the endpoint ID to the whole LAN. |
 
 **How a friend's current address is found:**
 1. **Local network (mDNS).** Instant at home, in the office, or when you meet.

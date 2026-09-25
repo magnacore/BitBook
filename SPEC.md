@@ -11,6 +11,7 @@
   - machine binding with an installation ID (§3.4)
   - local API access control (§11.5)
   - deterministic tie-breaks (§7.1) and self-feed compaction (§7.5)
+  - later in 0.4: the `generator` field for plugin-created records (§6.1), and mDNS that announces only on trusted networks (§10.1, from V2)
 - Draft 0.2 added multi-device pairing, the self feed, recovery and duplicate-device detection.
 - Draft 0.3 fixes the friend-acceptance path for invitees (§9.3), binds connections to the device lists in messages, and adds the plugin scope note.
 **Status:** DRAFT. It's frozen at the end of Stage 0 (see [TODO.md](TODO.md)). Until then, anything here may change.
@@ -723,12 +724,17 @@ topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id_bytes)
 - **Address lookup:**
   - Mainline DHT with the default `relay_only` address filter. This never publishes IP addresses, and publishes nothing at all without a relay (V4). Publishing can be turned off (`dht_publish = false`).
   - **DHT bootstrap:** nodes SHOULD bootstrap the DHT from reachable friends' nodes (addresses from presence), and MAY fall back to the public Mainline bootstrap servers (`network.dht_public_bootstrap`, default `true`). Those servers learn the node's IP address (THREAT_MODEL A5, TODO D6).
-  - mDNS.
+  - **mDNS** (`network.mdns`, device-local, THREAT_MODEL A4b). Queries carry no endpoint ID, but announcements carry the endpoint ID and local addresses to the whole LAN, so:
+    - `"trusted"` (**default**): **browse on every network**, and **announce only while the device's current network is trusted**
+    - `"always"`: browse and announce on every network
+    - `"off"`: neither
+  - **Trusted networks** are identified by a *network fingerprint*: `hex(BLAKE3("bitbook/v1/lan" || gateway_mac)[0..16])`, where `gateway_mac` is the 6-byte link-layer address of the default gateway on the interface that holds the default route. The user marks the current network as trusted, and the fingerprints are stored device-locally in `network.mdns_trusted`. If the gateway's address can't be determined (no default route, some VPNs), the network is untrusted.
+  - When the network changes, the node re-evaluates and switches announcing on or off (rebuilding its address-lookup services). Invites and pairing codes carry direct addresses (§9.2, §3.5), so meeting face to face never depends on mDNS announcing.
 - Nodes MUST NOT contact any n0-operated service.
 
 ### 10.2 Lookup order
 
-1. mDNS
+1. mDNS (only finds peers that announce, see §10.1)
 2. last known direct addresses
 3. addresses from friends' presence documents
 4. DHT (which yields the home relay)
@@ -897,7 +903,8 @@ relays = ["https://relay.example.org"]
 dht = true
 dht_publish = true
 dht_public_bootstrap = true   # fall back to public Mainline bootstrap servers (§10.1)
-mdns = true
+mdns = "trusted"              # trusted | always | off (§10.1)
+mdns_trusted = []              # network fingerprints marked as trusted on this device (§10.1)
 
 [unlock]
 mode = "passphrase"   # passphrase | keyring | plaintext (headless nodes only)
@@ -905,7 +912,7 @@ mode = "passphrase"   # passphrase | keyring | plaintext (headless nodes only)
 
 **Shared vs device-local settings.**
 - **Shared** (synced through the self feed as `setting.set`): `retention.months`, `media.max_attachment_mb`, `media.chunk_threshold_mb`, `media.part_size_mb`, `media.downscale_video_1080p` and `network.relays`.
-- **Device-local** (never synced): `storage.*`, `media.auto_download_mb`, `media.close_friends_auto_download_mb`, `media.seeding_window_days`, `network.dht*`, `network.mdns` and `unlock.*`.
+- **Device-local** (never synced): `storage.*`, `media.auto_download_mb`, `media.close_friends_auto_download_mb`, `media.seeding_window_days`, `network.dht*`, `network.mdns*` and `unlock.*`.
 
 A shared value in the self feed overrides `bitbook.toml`. The daemon writes the effective value back to `bitbook.toml` for readability.
 
@@ -955,4 +962,3 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 
 **Freeze (TODO S0.10) is blocked by:**
 - the test vectors (TODO S0.9). The crypto libraries they need were approved on 2026-09-25 (TODO D5).
-- the `network.mdns` setting (§15), pending owner decision TODO D8 (THREAT_MODEL A4b)

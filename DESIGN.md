@@ -197,7 +197,7 @@ A post's **text always appears first** (SPEC §8.4). Media never blocks reading.
 - It keeps playing while the user scrolls. A slim **mini player** stays at the bottom (compact) or in the supporting pane (large) until playback stops.
 - The same keyboard shortcuts as video.
 
-### 7.5 Media engine: **libmpv recommended** (V13, pending owner confirmation D4)
+### 7.5 Media engine: **libmpv** (V13, decided 2026-09-25, ADR-0012)
 
 Avalonia has no built-in media playback. V13 ([docs/validation/V13.md](docs/validation/V13.md)) measured both candidates in Avalonia 12 (ADR-0012):
 
@@ -238,13 +238,13 @@ Avalonia has no built-in media playback. V13 ([docs/validation/V13.md](docs/vali
 
 | Screen | Key content | Notes |
 |---|---|---|
-| **Onboarding** | Three paths: **Create identity** · **Add this device** (show pairing QR + 6-digit code) · **Restore** (24-word phrase) → passphrase → **relay setup (required)** → first invite | Show the recovery phrase once, then confirm three random words |
+| **Onboarding** | Three paths: **Create identity** · **Add this device** (show pairing QR + 6-digit code) · **Restore** (24-word phrase) → passphrase → **relay setup (required)** → "**Are you at home?** Trust this network so your devices and visiting friends can find each other" (optional, SPEC §10.1) → first invite | Show the recovery phrase once, then confirm three random words |
 | **Timeline** | Chronological post cards, "new posts" pill, pull or refresh | No algorithmic ordering, and no "suggested" content |
 | **Post detail** | Post, all media, comments and reactions | Detail pane on expanded layouts |
 | **Compose** | §6 Composer | Draft autosave (local) |
 | **Chats** | Conversation list, then the conversation | List and detail on expanded layouts |
 | **Friends** | Friends list, pending requests (approve or reject), **Add friend** (show my QR, or scan with the webcam / paste a link / open a QR image), audiences | Face to face first, and the copy says so |
-| **Me** | Profile (edit), **Devices** (list, roles, last seen, pair, revoke, re-key), **Settings** (theme mode, retention, disk cap, media policy, network and relays, plugins, export) | |
+| **Me** | Profile (edit), **Devices** (list, roles, last seen, pair, revoke, re-key), **Settings** (theme mode, retention, disk cap, media policy, network and relays, plugins, export). **Network → Local discovery:** "On trusted networks (recommended)" · "Always" · "Off", plus "This network: trusted / not trusted — [Trust this network]" and the list of trusted networks (remove). | |
 | **Plugins** | Installed list, details, **consent dialog** (requested permissions, author and signature, hash, GPL license, **confinement level**), grant or revoke. On macOS, a prominent "not sandboxed" warning with an extra confirmation (docs/design/plugin-api.md §8). | Contributions appear where plugins declare them (§11) |
 
 Each screen gets a short spec (states, empty state, errors, compact and expanded wireframes) as it's implemented (TODO 4.4–4.9, 4.17). Those specs are added here, as sub-sections of §9.
@@ -282,6 +282,6 @@ Plugins describe UI as data, and BitBook renders it with **§6 components only**
 
 | ID | Question | Resolved by |
 |---|---|---|
-| ~~V13~~ | ✅ Measured: both engines overlay our controls, and **libmpv is recommended** (GPU rendering into our surface, about half the CPU). Windows and macOS runs are deferred to the end (docs/validation/V13.md). | Owner confirms (TODO D4) → ADR-0012 |
+| ~~V13~~ | ✅ **libmpv** (owner confirmed, 2026-09-25): both engines overlay our controls, and libmpv renders on the GPU into our surface with about half the CPU. Windows and macOS runs are deferred to the end (docs/validation/V13.md). | done (ADR-0012 Accepted) |
 | ~~V14~~ | ✅ Resolved: the colours pass AA/AAA, and Material.Avalonia is Material 2, so we build a custom Material 3 theme (docs/validation/V14.md, ADR-0013) | done |
 | D-UI-1 | Final seed colour. `#00696B` is proposed by the maintainer's request and changeable at any time. | Owner |

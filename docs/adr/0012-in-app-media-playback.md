@@ -1,6 +1,6 @@
 # ADR-0012: In-app audio and video playback (engine: libmpv or LibVLC)
 
-- **Status:** Proposed. **V13 recommends libmpv** (docs/validation/V13.md), pending the owner's confirmation (TODO D4). The rest of the decision is agreed.
+- **Status:** Accepted (2026-09-25). **Engine: libmpv**, as recommended by V13 (docs/validation/V13.md) and confirmed by the owner (TODO D4).
 - **Date:** 2026-09-24
 - **TODO:** V13, D4, 4.6a–4.6b
 
@@ -15,7 +15,7 @@ Media must play inside the BitBook interface, audio and video alike, with clean 
 - **Engine candidates:**
   - **libmpv**, via its render API, drawing into our surface
   - **LibVLC**, via LibVLCSharp, with frame callbacks into an Avalonia surface because its Avalonia control targets Avalonia 11.3 and doesn't allow overlays
-- **V13 decides.** When V13 is done, this ADR is updated to *Accepted*, naming the engine.
+- **Engine: libmpv** via its render API into an `OpenGlControlBase` surface, in `BitBook.Media.Mpv`, with our own thin P/Invoke wrapper. V13 showed about half of LibVLC 3's CPU, because LibVLC 3's frame callbacks force software decoding and CPU copies. **BitBook builds and ships libmpv itself** on Windows and macOS (no official binaries), with EGL or ANGLE for zero-copy decoding. LibVLC stays the fallback behind `IMediaEngine`, and can be revisited once LibVLC 4 is released.
 
 ## Alternatives considered
 
