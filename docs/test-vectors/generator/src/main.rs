@@ -183,6 +183,13 @@ mod tests {
             if front.lines().filter(|l| l.starts_with("sig: ")).count() != 1 {
                 return Err("more than one sig line");
             }
+            let mut keys = std::collections::HashSet::new();
+            for l in front.lines().filter(|l| !l.starts_with(' ')) {
+                let k = l.split(':').next().unwrap_or_default();
+                if !keys.insert(k) {
+                    return Err("duplicate front-matter key");
+                }
+            }
             (text.replacen(&format!("{last}\n"), "", 1), sig.to_owned())
         } else {
             let v = jcs::parse(text).map_err(|_| "invalid JSON")?;
@@ -229,19 +236,32 @@ mod tests {
                     &field(&d.meta, "verify_with"),
                 );
                 let reason = field(&d.meta, "must_reject_because");
-                if reason.starts_with("chain:") {
-                    // Signed correctly; the chain check (prev) is what fails.
+                let jcs::Value::Obj(m) = &d.meta else {
+                    unreachable!()
+                };
+                let signed_ok = m
+                    .iter()
+                    .any(|(k, v)| k == "signature_valid" && *v == jcs::Value::Bool(true));
+                if signed_ok {
+                    // Signed correctly: a later rule is what fails. Check that the rule really is broken.
                     assert!(result.is_ok(), "{}: {result:?}", d.name);
+                    let text = String::from_utf8_lossy(&d.bytes);
                     let batch1 = docs
                         .iter()
                         .find(|x| x.name == "a-main-laptop-batch-1.json")
                         .unwrap();
-                    assert!(
-                        !String::from_utf8_lossy(&d.bytes)
-                            .contains(&model::hash_str(&batch1.bytes)),
-                        "{}",
-                        d.name
-                    );
+                    let main_id = hex::encode(model::feed_id(&a, "main"));
+                    let broken = if reason.starts_with("chain:") {
+                        !text.contains(&model::hash_str(&batch1.bytes))
+                    } else if reason.starts_with("binding:") {
+                        text.contains(&a.device("laptop").bbe())
+                            && text.contains(&a.device("pi").bbs())
+                    } else if reason.starts_with("feed:") {
+                        !text.contains(&main_id)
+                    } else {
+                        text.contains("audience: aud-close\n")
+                    };
+                    assert!(broken, "{}: the stated rule isn't actually broken", d.name);
                 } else {
                     assert!(result.is_err(), "{} should be rejected ({reason})", d.name);
                 }

@@ -171,9 +171,17 @@ pub fn feed_id(owner: &User, feed_name: &str) -> [u8; 32] {
     blake3::derive_key("bitbook/v1/feed-id", &input)
 }
 
-/// `topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id)` (SPEC §9.4).
-pub fn topic_id(feed_id: &[u8; 32]) -> [u8; 32] {
-    blake3::derive_key("bitbook/v1/gossip-topic", feed_id)
+/// `topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id || topic_key)` (SPEC §9.4).
+pub fn topic_id(feed_id: &[u8; 32], topic_key: &[u8; 32]) -> [u8; 32] {
+    blake3::derive_key(
+        "bitbook/v1/gossip-topic",
+        &[feed_id.as_slice(), topic_key].concat(),
+    )
+}
+
+/// The `topic_key` of a feed's first `audience.json` (SPEC §7.3).
+pub fn topic_key(owner: &User, feed_name: &str) -> [u8; 32] {
+    seed(&format!("{}/{feed_name}/topic-key-1", owner.label))
 }
 
 /// The 6-digit code of a `derive_key` output (SPEC §2.3): `uint32_be(first 4 bytes) mod 1 000 000`.

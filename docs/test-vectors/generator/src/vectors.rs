@@ -2,7 +2,9 @@
 //! `keys.json`, `encodings.json`, `derive.json` and `jcs.json`.
 
 use crate::jcs::{self, Value, int, s};
-use crate::model::{Device, Key, User, b64, feed_id, hash_str, seed, seed_n, six_digits, topic_id};
+use crate::model::{
+    Device, Key, User, b64, feed_id, hash_str, seed, seed_n, six_digits, topic_id, topic_key,
+};
 use crate::{bech32m, bip39, ulid};
 
 /// Common header of every index file.
@@ -13,7 +15,7 @@ fn header(description: &str) -> Vec<(&'static str, Value)> {
             "warning",
             s("TEST ONLY. Every key here is public. Never use these seeds for real identities."),
         ),
-        ("spec", s("SPEC.md draft 0.4, format 1, protocol bitbook/1")),
+        ("spec", s("SPEC.md draft 0.5, format 1, protocol bitbook/1")),
         (
             "generator",
             s("docs/test-vectors/generator (cargo run -- generate docs/test-vectors/v1)"),
@@ -310,7 +312,7 @@ fn hash_sequence() -> Value {
         (
             "rule",
             s(
-                "SPEC §6.8: parts of part_size bytes (the last shorter); the hash-sequence blob is the concatenation of the 32-byte part hashes",
+                "CONSTRUCTION ONLY: shows how SPEC §6.8 builds a hash sequence (32 MiB parts, the last shorter; the blob is the concatenation of the 32-byte part hashes). This 64 MiB file is below the 256 MiB threshold, so a real record MUST store it as blob: raw.",
             ),
         ),
         ("content", s("byte i of the file is i mod 251")),
@@ -353,12 +355,23 @@ pub fn derive(a: &User, b: &User) -> Value {
         );
         assert_eq!(id, feed_id(owner, name));
         feed_cases.push(case);
+        if name.starts_with("mirror-") {
+            continue; // mirror feeds have no audience.json and no gossip (SPEC §12.4)
+        }
+        let key = topic_key(owner, name);
         let (t, tid) = derive_case(
             "bitbook/v1/gossip-topic",
-            &id,
-            vec![("feed_id", s(hex::encode(id)))],
+            &[id.as_slice(), &key].concat(),
+            vec![
+                ("feed_id", s(hex::encode(id))),
+                ("topic_key_b64u", s(b64(&key))),
+                (
+                    "input_layout",
+                    s("feed_id (32) || topic_key (32); topic_key from the feed's audience.json"),
+                ),
+            ],
         );
-        assert_eq!(tid, topic_id(&id));
+        assert_eq!(tid, topic_id(&id, &key));
         topic_cases.push(t);
     }
 
@@ -500,6 +513,19 @@ pub fn derive(a: &User, b: &User) -> Value {
             ("epoch", int(1)),
             ("info_hex", s(hex::encode(info))),
         ]),
+    ));
+    let gateway_mac: [u8; 6] = [0x02, 0x00, 0x5e, 0x10, 0x20, 0x30];
+    let (lan, lan_out) = derive_case(
+        "bitbook/v1/lan-fingerprint",
+        &gateway_mac,
+        vec![(
+            "input_layout",
+            s("the default gateway's 6-byte MAC address (SPEC §10.1)"),
+        )],
+    );
+    m.push((
+        "lan_fingerprint",
+        lan.with("fingerprint", s(hex::encode(&lan_out[..16]))),
     ));
     m.push(("hash_sequence", hash_sequence()));
     Value::obj(m)
