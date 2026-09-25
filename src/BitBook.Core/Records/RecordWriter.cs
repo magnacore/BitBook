@@ -59,15 +59,15 @@ public static class RecordWriter
         return Write("profile", header, fields, bio, signer);
     }
 
-    /// <summary>An edit of an own record. <paramref name="attachments"/> replaces the target's when not <see langword="null"/>.</summary>
-    public static byte[] Edit(RecordHeader header, RecordTarget target, IReadOnlyList<Attachment>? attachments, string body, Ed25519KeyPair signer)
+    /// <summary>
+    /// An edit of an own record. <paramref name="attachments"/> are the record's attachments after the edit: list the
+    /// ones it keeps, or none to remove them all (SPEC §6.6, E5).
+    /// </summary>
+    public static byte[] Edit(RecordHeader header, RecordTarget target, IReadOnlyList<Attachment> attachments, string body, Ed25519KeyPair signer)
     {
+        ArgumentNullException.ThrowIfNull(attachments);
         List<KeyValuePair<string, JsonValue>> fields = [Target(target)];
-        if (attachments is not null)
-        {
-            AddAttachments(fields, attachments);
-        }
-
+        AddAttachments(fields, attachments);
         return Write("edit", header, fields, body, signer);
     }
 
