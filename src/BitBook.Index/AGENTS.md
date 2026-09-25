@@ -10,8 +10,8 @@ Everything under `src/BitBook.Index/`. Repo-wide and `src/` rules stay in the pa
 
 ## Local Contracts
 
-- **Never the truth.** Every row derives from the folder through Core (`FeedRecords`, `SelfState`). The index never reads the folder itself: the daemon materializes a feed and passes a `FeedSnapshot`. The only local-only state is what the folder can't tell (a download in progress or failed, a local prune), and losing it is harmless.
-- **Never migrated.** A schema change bumps `IndexSchema.Version`; an index at another version, or one failing `PRAGMA quick_check`, is deleted and recreated, and `WasRebuilt` makes the daemon index every feed again. `OpenAsync` only deletes files named `*.db`.
+- **Never the truth.** Every row derives from the folder through Core (`FeedRecords`, `SelfState`). The index never reads the folder itself: the daemon loads a feed with Core's `FeedLoader` and passes `FeedSnapshot.From(loaded)`. The only local-only state is what the folder can't tell (a download in progress or failed, a local prune), and losing it is harmless.
+- **Never migrated.** A schema change bumps `IndexSchema.Version`; an index at another version, or one failing `PRAGMA quick_check`, is deleted and recreated, and `WasRebuilt` makes the daemon index every feed again. `OpenAsync` only deletes files named `*.db`, and recreates `.local/` if it was deleted (SPEC §4.2).
 - **One writer.** `IIndexWriter` belongs to the daemon's single writer queue (invariant 1). A feed is replaced in one transaction, so readers (their own read-only connections, WAL) see a whole feed or the previous one, never half.
 - **One copy per record.** A comment or reaction may sit in two feeds (the commenter's outbox and the post author's copy). Readers pick one row per (author, id), the copy with the latest edit, and hide a record that any feed deletes (the delete is the author's own, SPEC §6.6).
 - **Search input is words, not syntax.** `ToFtsQuery` quotes every term, so user input can't use FTS5 operators or cause syntax errors. SQL fragments in queries are constants; values are always parameters.

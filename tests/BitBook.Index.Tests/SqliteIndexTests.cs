@@ -152,7 +152,7 @@ public sealed class SqliteIndexTests : IAsyncLifetime
         Attachment photo = new($"media/2026/09/{id}/a.jpg", null, "image/jpeg", 3, Hashing.Blake3("jpg"u8), BlobKind.Raw, Hashing.Blake3("jpg"u8), null);
         Attachment video = new($"media/2026/09/{id}/b.mp4", null, "video/mp4", 5, Hashing.Blake3("mp4"u8), BlobKind.Raw, Hashing.Blake3("mp4"u8), null);
         Record post = Read(RecordWriter.Post(new RecordHeader(id, Alice, Time), "main", [photo, video], "trip", _alice));
-        IndexedFile photoFile = new(photo.Path, photo.FileHash, 3, Time);
+        FeedFile photoFile = new(photo.Path, photo.FileHash, 3, Time);
 
         await _index.ReplaceFeedAsync(Snapshot(Alice, FeedName.Main, [photoFile], post), ct);
         Assert.Equal([MediaState.Present, MediaState.Missing], (await States()).ToArray());
@@ -161,11 +161,11 @@ public sealed class SqliteIndexTests : IAsyncLifetime
         await _index.ReplaceFeedAsync(Snapshot(Alice, FeedName.Main, [photoFile], post), ct);
         Assert.Equal([MediaState.Present, MediaState.Downloading], (await States()).ToArray());
 
-        IndexedFile wrongHash = new(video.Path, Hashing.Blake3("other"u8), 5, Time);
+        FeedFile wrongHash = new(video.Path, Hashing.Blake3("other"u8), 5, Time);
         await _index.ReplaceFeedAsync(Snapshot(Alice, FeedName.Main, [photoFile, wrongHash], post), ct);
         Assert.Equal(MediaState.Downloading, (await States())[1]); // a file with another hash isn't this attachment
 
-        IndexedFile videoFile = new(video.Path, video.FileHash, 5, Time);
+        FeedFile videoFile = new(video.Path, video.FileHash, 5, Time);
         await _index.ReplaceFeedAsync(Snapshot(Alice, FeedName.Main, [photoFile, videoFile], post), ct);
         Assert.Equal([MediaState.Present, MediaState.Present], (await States()).ToArray());
         Assert.Equal(2, (await _index.FilesAsync(Alice, FeedName.Main, ct)).Count);
@@ -251,7 +251,7 @@ public sealed class SqliteIndexTests : IAsyncLifetime
         Assert.Empty(FolderReconciler.Scan(Path.Combine(_directory, "missing")));
 
         FolderFile post = disk[0];
-        List<IndexedFile> indexed =
+        List<FeedFile> indexed =
         [
             new(post.Path, Hashing.Blake3("aaaa"u8), post.Size, post.Modified),
             new("posts/2026/09/gone.md", Hashing.Blake3("g"u8), 1, Time),
@@ -270,7 +270,7 @@ public sealed class SqliteIndexTests : IAsyncLifetime
         return Snapshot(owner, feed, [], records);
     }
 
-    private static FeedSnapshot Snapshot(IdentityKey owner, FeedName feed, IReadOnlyList<IndexedFile> files, params Record[] records)
+    private static FeedSnapshot Snapshot(IdentityKey owner, FeedName feed, IReadOnlyList<FeedFile> files, params Record[] records)
     {
         return new FeedSnapshot(owner, feed, FeedRecords.Build(records), files);
     }

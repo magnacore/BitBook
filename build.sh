@@ -17,6 +17,7 @@ readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly DOTNET="${DOTNET:-/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet}"
 readonly RUST_BIN="${RUST_BIN:-/opt/anaconda3/envs/rustvenv/bin}"
 readonly SIDECAR_MANIFEST="${REPO_ROOT}/native/bitbook-net/Cargo.toml"
+readonly CORE_COVERAGE_MIN=90
 readonly VECTORS_MANIFEST="${REPO_ROOT}/docs/test-vectors/generator/Cargo.toml"
 readonly TARGET="${1:-all}"
 
@@ -47,6 +48,20 @@ build_dotnet() {
     "${DOTNET}" format BitBook.slnx --verify-no-changes --no-restore
     step ".NET tests"
     "${DOTNET}" test --solution BitBook.slnx --no-build
+    step ".NET Core line coverage (coverlet, at least ${CORE_COVERAGE_MIN}%)"
+    local coverage_dir="${REPO_ROOT}/tests/BitBook.Core.Tests/bin/coverage"
+    rm -rf "${coverage_dir}"
+    "${DOTNET}" test --project tests/BitBook.Core.Tests --no-build --coverlet \
+        --coverlet-include "[BitBook.Core]*" --coverlet-output-format cobertura --results-directory "${coverage_dir}" > /dev/null
+    local report rate
+    report="$(find "${coverage_dir}" -name 'coverage.cobertura*.xml' | head -n 1)"
+    [[ -n "${report}" ]] || { echo "no coverage report in ${coverage_dir}" >&2; exit 1; }
+    rate="$(sed -n 's/^<coverage line-rate="\([0-9.]*\)".*/\1/p' "${report}" | head -n 1)"
+    # coverlet.MTP can't enforce a threshold yet, so the report is checked here (TODO Stage 1 exit criterion).
+    awk -v rate="${rate}" -v min="${CORE_COVERAGE_MIN}" 'BEGIN {
+        printf "BitBook.Core line coverage: %.1f%%\n", rate * 100
+        if (rate * 100 < min) { printf "below the %d%% minimum\n", min; exit 1 }
+    }'
 }
 
 build_rust() {
