@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** S0.12 is fixed in SPEC draft 0.5 and a confirming re-review is running. Then S0.10 (spec freeze), then Stage 1. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
+**Current focus:** **S0.13**, the owner's decision on multi-writer shared state, then its fixes, then S0.10 (spec freeze), then Stage 1. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
 
 ---
 
@@ -230,6 +230,13 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - [x] Key files: the fields for `kdf.alg` `none` and `identity`, fully pinned Argon2 parameters, and consistent `unlock.mode` and `kdf.alg` names.
     - [x] Paths: case-insensitive collisions, Windows reserved names, a kind↔path mapping, protect `.manifest/`, and declare media immutable.
     - [x] Examples: full ULIDs in §6.8 and §8.1, and an example attachment within §14's limit.
+- [ ] S0.13 **Multi-writer shared state** (from the fourth review, 2026-09-25). The merged-document model (SPEC 0.5, §7.1) still has 4 blocking gaps. All come from several devices writing the device list, audiences and epoch keys concurrently:
+  1. the folder stores one version per path, so a merge of "every version seen" isn't reproducible after a rebuild or snapshot
+  2. a stale device's concurrent epoch or `topic_key` rotation can hand the new key to a removed member
+  3. `added` attestation times can be copied from a thief's backdated batch
+  4. a stolen device's audience changes survive its revocation once honest devices re-sign the merge
+
+  **Owner decision:** keep merged documents and fix these (more protocol complexity), or have one **primary device** write the shared state while other devices request changes through self events (simpler, but a change made on another device takes effect once the primary is online).
 - [ ] S0.10 **Freeze SPEC.md** as version 1.0 (`format: 1`, `bitbook/1`). From then on, changes need a version bump (SPEC §17.1).
 - [x] S0.11 Effort re-estimated: **14–22 months solo, or 8–11 months for a team of 2–3** (about +1–2 months: theme and sandboxing added, transfer contingency removed). Analysis §14. — done 2026-09-24
 
