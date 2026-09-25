@@ -125,8 +125,9 @@ fn devices_doc(u: &User, seq: i64, entries: Vec<Value>) -> Value {
         ("type", s("devices")),
         ("identity", s(u.bb())),
         ("seq", int(seq)),
-        // The first device is the primary (SPEC §3.2.1).
+        // The first device is the primary (SPEC §3.2.1); nobody was primary before it.
         ("primary", s(u.devices[0].bbe())),
+        ("former_primaries", Value::Arr(vec![])),
         ("devices", Value::Arr(entries)),
     ])
 }
@@ -511,6 +512,15 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         &b_laptop.signing,
         &b_laptop.bbs(),
     );
+    // Bob wrote the comment in his outbox to Alice (chain seq 1); Alice's copy records that origin (SPEC §6.4).
+    let comment_origin = Value::obj(vec![
+        (
+            "feed",
+            s(hex::encode(feed_id(b, &format!("chat-{}", a.bb())))),
+        ),
+        ("signer", s(b_laptop.bbs())),
+        ("seq", int(1)),
+    ]);
     let delete_id = ulid_at("2026-09-25T10:20:00Z", "A/delete-1");
     let delete_path = format!("deletes/2026/09/{delete_id}.md");
     let delete = record(
@@ -564,7 +574,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     let batch2_ops = vec![
         op_add("devices.json", &a_dev2.bytes, "state"),
         op_add(&format!("authors/{}.json", b.bb()), &b_dev1.bytes, "state"),
-        op_add(&comment_path, &comment.bytes, "comment"),
+        op_add(&comment_path, &comment.bytes, "comment").with("origin", comment_origin.clone()),
         op_add(&delete_path, &delete.bytes, "delete"),
         op_remove(&post_path),
         op_remove(&media_path),
@@ -595,7 +605,10 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
             op_add(&format!("authors/{}.json", b.bb()), &b_dev1.bytes, "state"),
             t2.clone(),
         ),
-        (op_add(&comment_path, &comment.bytes, "comment"), t2.clone()),
+        (
+            op_add(&comment_path, &comment.bytes, "comment"),
+            comment_origin.clone(),
+        ),
         (op_add(&delete_path, &delete.bytes, "delete"), t2.clone()),
         (op_add("devices.json", &a_dev2.bytes, "state"), t2.clone()),
         (op_add(&presence_path, &presence.bytes, "state"), t1.clone()),

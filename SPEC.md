@@ -225,6 +225,7 @@ This is a state document at `feeds/main/devices.json`, signed by the **identity 
   "identity": "bb1q…",
   "seq": 7,
   "primary": "bbe1q…",
+  "former_primaries": ["bbe1q…"],
   "devices": [
     {
       "name": "Laptop",
@@ -262,13 +263,15 @@ This is a state document at `feeds/main/devices.json`, signed by the **identity 
   | Role | Purpose | May sign |
   |---|---|---|
   | `full` | the user's normal devices | records, batches and heads of any of the owner's feeds, self events (§7.5), its own presence and progress documents, and, **only while it's the primary**, the shared state documents (§3.2.1) |
-  | `node` | an always-on node that stores and serves the owner's feeds, and never authors content | **while it's the primary**, the shared state documents (§3.2.1) and the batches and heads that carry them. Otherwise only its **own presence document** (§10.3), carried in its own chain in `main` whose ops only add or replace `presence/<its endpoint>.json`, and its **own progress document** (§7.5), in its own chain in `self` whose ops only add or replace `progress/<its endpoint>.json`. Plus the heads of those two chains. |
+  | `node` | an always-on node that stores and serves the owner's feeds, and never authors content | while it's the primary, the shared state documents (§3.2.1). Its batches MAY carry shared-state and `devices.json` ops **whether or not it's primary**: the documents themselves are accepted only per §3.2.1 and §3.2. Besides that, only its **own presence document** (§10.3), carried in its own chain in `main` whose ops only add or replace `presence/<its endpoint>.json`, and its **own progress document** (§7.5), in its own chain in `self` whose ops only add or replace `progress/<its endpoint>.json`. Plus the heads of those two chains. |
   | `storage` | a semi-trusted node that holds ciphertext only (§12) | only its own presence document, in its own `main` chain as for `node`, and that chain's head |
 - **`seq`** MUST increase with every change. Receivers keep the highest valid `seq`.
 - **Tie-break:** if two different valid versions have the same `seq`, the one whose payload (§2.4) has the **higher BLAKE3 hash** (compared byte-wise) wins.
-- **Entries are never dropped or un-revoked.** A version MUST contain every entry of the previous version with the same `endpoint`, `signing`, `kem` and `role`. A revocation may only tighten: `at` may only move earlier, `last_seq` values may only decrease, and no feed may be added to an existing revocation. Receivers check this against the **tie-break winner** of the previous `seq` they hold, and re-check versions they rejected when a new version of the previous `seq` arrives.
-- **Writers:** only identity-key holders sign `devices.json` (pairing, revocation, promotion), which is a deliberate user action. Before signing, a device MUST fetch the latest version from its reachable own devices and merge every version it knows at the previous `seq` (union of entries, tightest revocation). **If its change isn't in the winning version afterwards** (it lost a same-`seq` race), it MUST re-apply the change at a higher `seq`.
+- **Entries are never dropped or un-revoked.** A version MUST contain every entry of the previous version with the same `endpoint`, `signing`, `kem` and `role`. A revocation may only tighten: `at` may only move earlier, `last_seq` values may only decrease, and no feed may be added to an existing revocation. Receivers check this against the **previous version**: the tie-break winner at the highest `seq` they hold below the new one. They re-check versions they rejected when a version with a lower `seq` arrives.
+- **Writers:** only identity-key holders sign `devices.json` (pairing, revocation, promotion), which is a deliberate user action. Before signing, a device MUST fetch the latest version from its reachable own devices and merge every version it knows at the previous `seq` (union of entries, tightest revocation). **Convergence:** an identity-key holder that learns of a version with entries, revocations or `former_primaries` missing from its own latest version MUST sign a merged version at a higher `seq`. That covers losing a same-`seq` race, and signing on top of a version that later lost one.
 - **`primary`** is the endpoint of the owner's **primary device** (§3.2.1): a non-revoked `full` or `node` device in this document. A version that revokes the primary MUST name a new one.
+- **`former_primaries`** lists every earlier primary's endpoint, oldest first. It's append-only like the entries: a version that changes `primary` MUST append the previous primary.
+- **Merging `primary`:** a merged version keeps the `primary` of the highest-`seq` version it merges (on a tie, of the tie-break winner), and the union of `former_primaries` in first-seen order.
 - **Device claims (normative):** every entry carries `claim`, two signatures with tag `bitbook/v1/device-claim` over `identity (32) || endpoint (32) || signing (32) || kem (32)` (raw public keys): one by the entry's **signing** key and one by its **endpoint** key (the sidecar signs this one, V9). Receivers MUST verify both, and reject a `devices.json` with a missing or invalid claim. So nobody can list another identity's device keys, because only the device itself can claim them. (The example shows it on the first entry only.)
 - **Key uniqueness:** a device key (endpoint, signing or KEM) MUST appear in only one entry of one identity's `devices.json`. Because of the claims, a collision means the device itself claimed two identities. A receiver MUST then quarantine the later `devices.json` and warn the user.
 - **Revocation (fail closed):**
@@ -280,11 +283,11 @@ This is a state document at `feeds/main/devices.json`, signed by the **identity 
 #### 3.2.1 The primary device
 
 Shared state is written by **one device at a time**, so it never has to be merged:
-- The **primary** (named in `devices.json`, §3.2) is the only device that signs the **shared state documents**: every feed's `audience.json` (§7.3), the epoch keys `keys/<epoch>.json` (§12.2), and `state.json` (§7.5).
+- The **primary** (named in `devices.json`, §3.2) is the only device that signs the **shared state documents**: every feed's `audience.json` (§7.3), the epoch keys `keys/<epoch>.json` (§12.2), `state.json` (§7.5), and mirror feeds' `readers.json` (§12.4). It also writes the mirror feeds.
 - **Other own devices request changes** by writing self events (§7.5), as they already do for friends, audiences and settings. The primary folds the self feed and publishes the resulting documents. So a change made on another device reaches friends when the primary is next online.
 - Until then, every own device **applies a removal locally at once**: it stops serving the removed friend and drops them from its allowlist.
-- **Which document is current:** receivers use the highest-`seq` document signed by the **current** primary. Until the current primary has published one, they use the highest-`seq` document signed by a former primary. Documents from any other device MUST be rejected.
-- **Changing the primary** ("make primary" in the GUI, or promoting a device after the primary is lost): an identity-key holder signs a new `devices.json`. The new primary MUST fetch the latest shared state and self feed from reachable own devices before it writes, and it continues their `seq`. A former primary that learns it's no longer primary MUST stop writing shared state, and re-submits any of its unpublished changes as self events.
+- **Which document is current, per path:** receivers use the highest-`seq` version signed by the **current** primary. Until the current primary has published that path, they use the highest-`seq` version signed by the **most recent former primary** (from `former_primaries`, §3.2) that published it. Versions from any other device MUST be rejected.
+- **Changing the primary** ("make primary" in the GUI, or promoting a device after the primary is lost): an identity-key holder signs a new `devices.json`. The new primary MUST fetch the latest shared state and self feed from reachable own devices before it writes, continues their `seq`, and **starts a new epoch** for every audience feed, so it never reuses an epoch number with a different key. A former primary that learns it's no longer primary MUST stop writing shared state, and re-submits any of its unpublished changes as self events.
 - The first device of an identity (§3.1) is its primary. A recovered device (§3.6) makes itself primary.
 
 ### 3.3 Device keys
@@ -354,12 +357,12 @@ A user can have any number of devices in use **at the same time**: desktops, lap
      "token": "<16 random bytes b64u>", "expires": "…" }
    ```
    The token expires after 10 minutes.
-2. E scans it, connects to N, and sends `DEVICE_CLAIM_REQUEST` with the token and its `identity` (§9.3). N answers `DEVICE_CLAIM` with its `claim` for that identity (§3.2).
+2. E scans it, connects to N, and sends `DEVICE_CLAIM_REQUEST` with the token and its `identity` (§9.3).
 3. **Both screens show a 6-digit confirmation code**:
    ```
    code = 6-digit code (§2.3) of BLAKE3.derive_key("bitbook/v1/pair-code", identity_pub || N.endpoint || N.signing || N.kem || token)
    ```
-   The user confirms that the codes match on both devices. This stops the wrong device from being paired.
+   The user confirms that the codes match on both devices. This stops the wrong device from being paired. **Only after the user confirms on N** does N answer `DEVICE_CLAIM` with its `claim` for that identity (§3.2), and N answers for **at most one identity per token**. So a photographed pairing QR can't harvest N's claim for someone else's identity.
 4. E signs a new `devices.json` (`seq + 1`) that adds N with that claim, and may make N the primary. E then sends it in `DEVICE_PAIR`. The role is chosen by the user: `full`, `node` or `storage`. `DEVICE_PAIR.role` MUST equal N's role in that document, or N MUST refuse with `bad_request`.
 5. **The identity key is transferred only if the user explicitly chooses "this device can add devices".** It's sent inside `DEVICE_PAIR` over the authenticated connection. N MUST then store it encrypted with a passphrase set on N (§3.4). By default N does **not** receive the identity key.
 6. E publishes the new `devices.json` in `feeds/main`. Friends and the user's other devices apply it automatically, because it arrives through the user's feed from a trusted device (§3.2).
@@ -370,7 +373,7 @@ A user can have any number of devices in use **at the same time**: desktops, lap
 When no existing device is available (for example, all devices were lost):
 
 1. N runs `bitbook init --restore` and enters the 24-word recovery phrase. N now holds the identity key, and generates new device keys.
-2. **If the BitBook folder was restored from a backup**, N reads `feeds/main/devices.json`, signs `seq + 1` adding itself (and SHOULD revoke the lost devices), and proceeds as a moved device (§3.7).
+2. **If the BitBook folder was restored from a backup**, N reads `feeds/main/devices.json`, signs `seq + 1` adding itself (and SHOULD revoke the lost devices, with each `last_seq` taken from the heads it holds or fetches from friends first, so their valid history stays valid), and proceeds as a moved device (§3.7).
 3. **If there is no folder backup**, N has no friend addresses. The user re-meets at least one friend and scans that friend's invite QR. N then sends `DEVICE_ANNOUNCE` (§9.3) with a `devices.json` signed by the identity key.
    - The friend's node answers `DEVICES_CURRENT` if it holds a higher `seq`. N merges the device list, re-signs at a higher `seq`, and announces again.
    - The friend's user approves the new device manually.
@@ -456,7 +459,7 @@ BitBook/
   | `chat` | `messages/YYYY/MM/<ULID>.md` (chat outboxes only) |
   | `profile` | `profile.md` (`main` only) |
   | `media` · `thumb` | `media/YYYY/MM/<post-ULID>/<filename>` |
-  | `state` | `devices.json` (`main` and mirror feeds), `authors/<identity>.json` (`main` only, and used to verify comments in every feed, §6.4), `audience.json` (every feed except mirror feeds), `presence/<endpoint>.json` (`main` only), `keys/<epoch>.json`, `progress/<endpoint>.json` and `state.json` (`self` only) |
+  | `state` | `devices.json` (`main` and mirror feeds), `authors/<identity>.json` (`main` only, and used to verify comments in every feed, §6.4), `audience.json` (every feed except mirror feeds), `presence/<endpoint>.json` (`main` only), `keys/<epoch>.json` (`main` and `aud-*`), `progress/<endpoint>.json` and `state.json` (`self` only), `readers.json` (mirror feeds only) |
   | `event` | `events/YYYY/MM/<ULID>.json` (`self` only) |
   | `cipher` | `c/<hash>` and `index/<seq>` (mirror feeds only, §12.4) |
   | any other kind | `x/<kind>/…` only. Unknown kinds are stored opaquely and not displayed (§17.1). A new kind under `format: 1` MUST use this prefix. |
@@ -558,7 +561,7 @@ It lives in a chat outbox at `messages/YYYY/MM/<ULID>.md`.
 
 **Verification of copied comments and reactions:**
 - `authors/<identity>.json` lives in the post author's **`main` feed**, even for comments copied into an `aud-*` feed. It MUST be a valid `devices.json` whose `identity` equals `<identity>` in its file name. A comment's `author` MUST have such a file (or be a friend of the receiver).
-- A receiver verifies with the **highest-`seq` valid `devices.json`** of the author it holds: its own friend copy or the copied file, whichever is newer. Revocation applies as in §3.2, with one addition: if the signer is revoked, the comment stays valid only if the batch of the post author that copied it has a `time` ≤ `revoked.at`.
+- A receiver verifies with the **highest-`seq` valid `devices.json`** of the author it holds: its own friend copy or the copied file, whichever is newer. Revocation applies as in §3.2, by **origin**: the post author's `add` op for a copied record (and its snapshot entry) carries `origin: { "feed": <outbox feed ID>, "signer": …, "seq": n }`, the commenter's outbox chain and batch that carried it. If the signer is revoked, the record stays valid only if that `seq` is within its `last_seq` for that outbox feed.
 - **The commenter changes their comment** with an `edit` or `delete` record (`target` = their own comment), written to their outbox under `edits/` or `deletes/`. The post author copies it into the same feed exactly like the comment. **Un-reacting** is a `delete` of the reaction.
 
 ### 6.5 `profile`
@@ -624,7 +627,7 @@ State documents are signed JSON (§2.4), signed by a device signing key except `
   - presence and progress documents: their own device
   - `profile.md`: any `full` device (the user's last edit wins)
   - `devices.json`: identity-key holders (§3.2)
-  - the **shared state documents** `audience.json`, `keys/<epoch>.json` and `state.json`: the primary device (§3.2.1, which also defines which one is current).
+  - the **shared state documents** `audience.json`, `keys/<epoch>.json`, `state.json` and mirror feeds' `readers.json`: the primary device (§3.2.1, which also defines which one is current).
 - **Tie-break (deterministic):** with equal `seq`, the document whose `signer` string (bech32m, compared byte-wise) sorts **higher** wins. `devices.json` has its own rule (§3.2).
 - Two documents with the same `seq` **and** the same `signer` whose **payloads** (§2.4) differ are a fork by one device. Both are quarantined, the previously held document stays in effect, and the user is warned (§3.7). Different bytes with the same payload aren't a fork: keep the first seen.
 
@@ -649,7 +652,7 @@ Every feed has one, at its root. It's visible only to the feed's audience.
 ```
 
 - It's a shared state document: **only the primary signs it** (§3.2.1), from its folded self state (§7.5).
-- `members` MUST contain every identity allowed to read the feed, sorted. For a chat outbox it's exactly the recipient. For `self` it's `[]`, because the audience is the owner's own `full` and `node` devices. Both have `mesh: false` and `epoch` `0`, and aren't mirrored.
+- `members` MUST contain every identity allowed to read the feed, **sorted byte-wise by the bech32m string**, with no duplicates. For a chat outbox it's exactly the recipient. For `self` it's `[]`, because the audience is the owner's own `full` and `node` devices. Both have `mesh: false` and `epoch` `0`, and aren't mirrored.
 - `mesh: false` forbids mesh serving of this feed (§11.3).
 - `epoch` is used by encryption (§12).
 - **`topic_key`** keys the feed's gossip topic (§9.4), so only members can compute it. **Removing a member MUST set a new random `topic_key` and a new `epoch`.** A new `topic_key` SHOULD also come with every other new `epoch`.
@@ -683,13 +686,16 @@ The self feed synchronizes the user's **private state** between their own device
 | `friend.rejected` · `friend.removed` · `friend.blocked` · `friend.unblocked` | `identity` | same, latest by ULID wins |
 | `audience.created` · `audience.deleted` | `name` | latest by ULID wins, per audience name |
 | `audience.member_added` · `audience.member_removed` | `name`, `identity` | latest by ULID wins, per (audience, identity) |
+
+**Audience membership (normative):** `friend.accepted` counts as an `audience.member_added` (with its own ULID) for every audience it lists. `friend.removed` and `friend.blocked` count as an `audience.member_removed` for every audience. `main`'s members are exactly the accepted friends. An `aud-*` feed's members are the accepted friends whose latest (audience, identity) event is an add, provided the audience's latest `audience.created`/`deleted` event is a create.
 | `read.marker` | `feed` (feed_id), `upto` (ULID) | **maximum** `upto` wins (monotonic) |
 | `setting.set` | `key`, `value` (a string, integer, boolean, or array of strings) | latest by ULID wins, per key. Only keys marked *shared* in §15 are synced. |
 
 - **State** is the fold of all events in ULID order (ties broken by `signer`), using the rules above. Unknown events MUST be preserved and ignored.
 - **Monotonic ULIDs:** a device writing an event MUST give it a ULID greater than that of every event it holds with the same merge key, raising the time part above its clock if needed. Receivers MUST keep an event whose ULID time is more than 24 h ahead of their clock pending (not folded) until that time. So a device with a fast clock can't lock a friend's status.
 - **Compaction:**
-  - Progress and completeness use **version vectors**: `held` maps each own device's self-feed chain (its `signer`) to the highest batch `seq` of that chain the device holds with no gaps.
+  - Progress and completeness use **version vectors**: `held` maps each own device's self-feed chain (its `signer`) to the highest batch `seq` of that chain the device holds with no gaps, counting from the chain's start or from a snapshot the device started from.
+  - Pending events (more than 24 h in the future) are never folded into `state.json` and never pruned. Pruned events are removed with `remove` ops, so they're tombstoned (§8.3).
   - The primary MAY write `state.json`, a shared state document (§3.2.1):
     ```json
     { "format": 1, "type": "self-state", "seq": 4, "held": { "bbs1q…": 17, "bbs1q…": 3 },
@@ -710,7 +716,7 @@ The self feed synchronizes the user's **private state** between their own device
     `endpoint` and `signer` MUST be the same `devices.json` entry, and the path MUST match `endpoint`.
   - **Pruning:** an event that chain `c` added at `seq` `k` MAY be pruned only when `k ≤ held[c]` both in the latest progress document of **every** non-revoked own `full` and `node` device and in the current `state.json`. A device whose progress document is unknown, or that doesn't list a chain, blocks pruning of that chain. Every device can check this exactly from what it holds.
 - **Relationship to feeds:** accepting a friend writes `friend.accepted` **and** updates `audience.json` of the affected feeds. `audience.json` stays the authority for access control (§11), and the self feed is the authority for the user's *intent*.
-- **Reconciliation:** only the primary turns intent into access control. It folds the self feed and writes every `audience.json` (and epoch keys) to match. Other devices never write them, so there's nothing to reconcile between devices: a stale device can't undo a removal, because it can't publish audience state at all. When the primary learns of a revoked device, it re-folds without that device's invalid events (§3.2), so a thief's requests are undone.
+- **Reconciliation:** only the primary turns intent into access control. It folds the self feed and writes every `audience.json` (and epoch keys) to match. Other devices never write them, so there's nothing to reconcile between devices: a stale device can't undo a removal, because it can't publish audience state at all. When the primary learns of a revoked device, it re-folds without that device's invalid events (§3.2), which undoes a thief's requests as far as the retained events allow. Because pruned events can't be restored, the primary SHOULD NOT prune events younger than 30 days.
 
 ---
 
@@ -743,7 +749,7 @@ It's stored at `.manifest/<signer>/batches/<seq>.json` and is itself a raw blob.
 ```
 
 - **`kind`** is one of `post`, `comment`, `reaction`, `edit`, `delete`, `chat`, `profile`, `media`, `thumb`, `state`, `event` (self-feed events, §7.5) and `cipher` (mirror feeds, §12.4), or any other kind under `x/<kind>/` (§4.1, §17.1). It MUST match the path.
-- **Op fields:** `add` has `path`, `hash`, `size` and `kind`, plus `blob: "hashseq"` and `part_size` for hash sequences only (a raw blob has neither). `remove` has `path`, plus `seq` when the path is a state document (it removes the versions with that `seq` or lower). **Ops apply in list order.**
+- **Op fields:** `add` has `path`, `hash`, `size` and `kind`, plus `blob: "hashseq"` and `part_size` for hash sequences only (a raw blob has neither), and `origin` for records copied from a friend's outbox (§6.4). `remove` has `path`, plus `seq` when the path is a state document (it removes the versions with that `seq` or lower). **Ops apply in list order.**
 - **Chains:** `seq` starts at 1 per (feed, signer), and `prev` is `null` for seq 1. Each subsequent batch MUST have `seq = prev.seq + 1`, and `prev` MUST be the BLAKE3 hash of the previous batch's bytes.
 - **`add`** creates a path, or replaces it for state documents and `profile.md`. Content records MUST NOT be replaced.
 - **`remove`** deletes a path.
@@ -775,7 +781,7 @@ A feed's state is the **merge of all its chains**: one per device allowed to wri
 - **Content paths** (§4.1) form a set. A path is present if some valid batch or snapshot added it and it isn't tombstoned.
   - A `remove` op, or a snapshot's `removed` entry, **tombstones** a content path permanently for that feed. A later `add` of that path (from any chain, including snapshots) MUST be ignored. Receivers keep tombstones in their derived state. A receiver's own retention prunes (§13) act like tombstones **locally only**: it doesn't re-fetch them, and it never lists them in `removed`.
   - Two valid `add`s of the same content path with **different hashes** are a conflict. The receiver keeps neither, quarantines both, and warns.
-- **State documents and `profile.md`** are resolved as §7.1 and §3.2.1 say, whichever chain carried them: by `seq` and the tie-break, and for shared state documents only from the current primary. A `remove` of a state document path with `seq: n` (as an op, or as a snapshot `removed` entry) removes every version with `seq ≤ n`, from any chain. A later version with a higher `seq` is valid again.
+- **State documents and `profile.md`** are resolved as §7.1 and §3.2.1 say, whichever chain carried them: by `seq` and the tie-break, and for shared state documents as §3.2.1 says. A `remove` of a state document path with `seq: n` (as an op, or as a snapshot `removed` entry) removes every version with `seq ≤ n`, from any chain. A later version with a higher `seq` is valid again.
 
 ### 8.4 Receiver rules
 
@@ -941,7 +947,7 @@ A node MUST serve a blob only if:
 - the blob belongs to a feed (own, or received with mesh allowed) whose current audience includes the requester's identity, and the requester's role isn't `storage`, **or**
 - the requester has role `storage`, belongs to the same owner as the feed, and the blob belongs to one of that owner's **mirror feeds** (§12.4).
 
-**A device with role `storage`, whether it's the owner's or a friend's, MUST NOT be served anything except its own owner's mirror feeds.** Each mirror feed carries the owner's current `devices.json` as its only plaintext file (§4.1), so the storage node can check signers and keep its allowlist current. That covers heads, batches and blobs over every protocol (§9.3, §9.4, §11.2).
+**A device with role `storage`, whether it's the owner's or a friend's, MUST NOT be served anything except its own owner's mirror feeds.** Each mirror feed carries the owner's current `devices.json` as its only plaintext file (§4.1), so the storage node can check signers, and `readers.json` (§12.4) is its allowlist. That covers heads, batches and blobs over every protocol (§9.3, §9.4, §11.2).
 
 It MUST reject other requests with `AbortReason::Permission`. The sidecar maps `connection_id → endpoint → identity` (analysis §5.4). **Push requests MUST be disabled.**
 
@@ -1007,11 +1013,15 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
 
 ### 12.4 Mirror feeds (what storage nodes hold)
 
-- For each audience feed and epoch, the owner's `full` devices maintain a **mirror feed**, named `mirror-<feed>-<epoch>`, with feed ID per §5.1. It's an ordinary single-writer feed (§8) whose files are **only ciphertext**:
+- For each audience feed and epoch, **the primary** (§3.2.1) maintains a **mirror feed**, named `mirror-<feed>-<epoch>`, with feed ID per §5.1. It's an ordinary feed (§8), written only by the primary, whose files are **only ciphertext** apart from two plaintext state documents:
+  - `devices.json`: a copy of the owner's
+  - `readers.json`: a shared state document signed by the primary, `{ "format": 1, "type": "readers", "feed": <mirror feed name>, "seq": n, "endpoints": ["bbe1q…", …], "signer": …, "sig": … }`. It lists, sorted, the endpoint keys allowed to fetch this mirror feed: the non-revoked devices of the audience's members and the owner's own devices.
+
+  Its ciphertext files are:
   - `c/<ciphertext-hash>`: each encrypted blob. This covers encrypted **batches** and **records** as well as media, so paths, kinds and text never appear in plaintext.
   - `index/<seq>`: an encrypted **mirror index** (same ciphertext format, with key `BLAKE3.derive_key("bitbook/v1/mirror-index", EK)`). Its plaintext is the JCS canonical form of `{ "format": 1, "type": "mirror-index", "feed": <plaintext feed_id>, "epoch": n, "seq": n, "entries": [ { "plain": "blake3:…", "cipher": "blake3:…", "size": <plaintext bytes> }, … ] }`, sorted by `plain`. `seq` increases with every index. It's unsigned inside, because the mirror feed's batches (signed by a `full` device) carry it.
-- Mirror feeds carry the owner's current `devices.json` in plaintext (a copy of `main`'s, kind `state`), and nothing else in plaintext. They have no `audience.json` and **don't use gossip**: storage nodes and readers learn their heads with `HEADS_QUERY` (§9.3).
-- **Storage nodes MUST receive only mirror feeds**: never plaintext feeds, chats or the self feed (§11.4). They serve mirror-feed blobs to the owner's devices and to audience members' devices (the audience comes from `keys/<epoch>.json` recipients, as endpoint allowlist hints from the owner).
+- Mirror feeds carry only `devices.json` and `readers.json` in plaintext (kind `state`). They have no `audience.json` and **don't use gossip**: storage nodes and readers learn their heads with `HEADS_QUERY` (§9.3).
+- **Storage nodes MUST receive only mirror feeds**: never plaintext feeds, chats or the self feed (§11.4). They serve a mirror feed only to the endpoints in its current `readers.json`, which is also their §11.1 allowlist for it.
 - A member reading through a storage node:
   1. fetches the mirror head and index
   2. decrypts it with `EK`

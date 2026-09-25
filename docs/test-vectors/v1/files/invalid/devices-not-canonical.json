@@ -14,9 +14,10 @@
     }
   ],
   "format": 1,
+  "former_primaries": [],
   "identity": "bb1yczn0lgzf9xdtnaud35n5zxruky80acte5sxzzfze7aa5278prvq6ex8l2",
   "primary": "bbe1zu00ktnwwe65mkp0dtycfen8a8geq8wjlde0fk8wpfgycu683lqqt84q9m",
   "seq": 1,
-  "sig": "ed25519:3akDApObg3csqDoC3dLrYxNYHcwuYV0UYJsu83gPdrwG5qn3bHGzNjHVoKMSK_B03NFrZajy4TzEHqr0Dx_kAA",
+  "sig": "ed25519:UFiImqdGvR5RHgV9l_7N91IlkAc2bbd3NmSlttCVwl1XkobvsET00zkfP2rqaMVR3ZXBOkW2OCcwEjq6Y_e7DA",
   "type": "devices"
 }
