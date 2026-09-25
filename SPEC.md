@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.0-rc4** (2026-09-25; errata E1–E3, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
+**Version:** **1.0-rc5** (2026-09-25; errata E1–E4, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
   - role signing rights and a presence-only chain for `node` and `storage` devices (§3.2)
   - storage devices get mirror feeds only (§11.2)
@@ -263,9 +263,11 @@ This is a state document at `feeds/main/devices.json`, signed by the **identity 
 
   | Role | Purpose | May sign |
   |---|---|---|
-  | `full` | the user's normal devices | records, batches and heads of any of the owner's feeds, self events (§7.5), its own presence and progress documents, and, **only while it's the primary**, the shared state documents (§3.2.1) |
-  | `node` | an always-on node that stores and serves the owner's feeds, and never authors content | while it's the primary, the shared state documents (§3.2.1). Its batches MAY carry shared-state and `devices.json` ops **whether or not it's primary**: the documents themselves are accepted only per §3.2.1 and §3.2. Besides that, only its **own presence document** (§10.3), carried in its own chain in `main` whose ops only add or replace `presence/<its endpoint>.json`, and its **own progress document** (§7.5), in its own chain in `self` whose ops only add or replace `progress/<its endpoint>.json`. Plus the heads of those two chains. |
+  | `full` | the user's normal devices | records, batches and heads of any of the owner's feeds except mirror feeds, self events (§7.5), its own presence and progress documents, and, **only while it's the primary**, the shared state documents and the mirror feeds (§3.2.1) |
+  | `node` | an always-on node that stores and serves the owner's feeds, and never authors content | while it's the primary, the shared state documents and the mirror feeds (§3.2.1). Its batches MAY carry shared-state and `devices.json` ops **whether or not it's primary**: the documents themselves are accepted only per §3.2.1 and §3.2. Besides that, only its **own presence document** (§10.3), carried in its own chain in `main` whose ops only add or replace `presence/<its endpoint>.json`, and its **own progress document** (§7.5), in its own chain in `self` whose ops only add or replace `progress/<its endpoint>.json`. Plus the heads of those two chains. |
   | `storage` | a semi-trusted node that holds ciphertext only (§12) | only its own presence document, in its own `main` chain as for `node`, and that chain's head |
+
+  **Mirror feeds** (§12.4) are accepted only from a device that is the current primary or listed in `former_primaries`, so a mirror feed written before a primary change stays valid. **Snapshots** are held to the same rights: every `files` entry of a snapshot manifest (§8.1) MUST be an op its signer's role may carry in that chain, so a `node` or `storage` chain's snapshot lists only its own presence, progress, shared-state and `devices.json` files (E4).
 - **`seq`** MUST increase with every change. Receivers keep the highest valid `seq`.
 - **Tie-break:** if two different valid versions have the same `seq`, the one whose payload (§2.4) has the **higher BLAKE3 hash** (compared byte-wise) wins.
 - **Entries are never dropped or un-revoked.** A version MUST contain every entry of the previous version with the same `endpoint`, `signing`, `kem` and `role`. A revocation may only tighten: `at` may only move earlier, `last_seq` values may only decrease, and no feed may be added to an existing revocation. Receivers check this against the **previous version**: the tie-break winner at the highest `seq` they hold below the new one. They re-check versions they rejected when a version with a lower `seq` arrives.
@@ -1022,7 +1024,7 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
 
   Its ciphertext files are:
   - `c/<hex>` (the ciphertext hash as 64 lowercase hex, E3): each encrypted blob. This covers encrypted **batches** and **records** as well as media, so paths, kinds and text never appear in plaintext.
-  - `index/<seq>`: an encrypted **mirror index** (same ciphertext format, with key `BLAKE3.derive_key("bitbook/v1/mirror-index", EK)`). Its plaintext is the JCS canonical form of `{ "format": 1, "type": "mirror-index", "feed": <plaintext feed_id>, "epoch": n, "seq": n, "entries": [ { "plain": "blake3:…", "cipher": "blake3:…", "size": <plaintext bytes> }, … ] }`, sorted by `plain`. `seq` increases with every index. It's unsigned inside, because the mirror feed's batches (signed by a `full` device) carry it.
+  - `index/<seq>`: an encrypted **mirror index** (same ciphertext format, with key `BLAKE3.derive_key("bitbook/v1/mirror-index", EK)`). Its plaintext is the JCS canonical form of `{ "format": 1, "type": "mirror-index", "feed": <plaintext feed_id>, "epoch": n, "seq": n, "entries": [ { "plain": "blake3:…", "cipher": "blake3:…", "size": <plaintext bytes> }, … ] }`, sorted by `plain`. `seq` increases with every index. It's unsigned inside, because the mirror feed's batches (signed by the primary) carry it.
 - Mirror feeds carry only `devices.json` and `readers.json` in plaintext (kind `state`). They have no `audience.json` and **don't use gossip**: storage nodes and readers learn their heads with `HEADS_QUERY` (§9.3).
 - **Storage nodes MUST receive only mirror feeds**: never plaintext feeds, chats or the self feed (§11.4). They serve a mirror feed only to the endpoints in its current `readers.json`, which is also their §11.1 allowlist for it.
 - A member reading through a storage node:
@@ -1171,5 +1173,6 @@ A defect that implementation exposes is fixed here, not by a version bump, until
 | # | Date | Section | Fix | Changes bytes? |
 |---|---|---|---|---|
 | E1 | 2026-09-25 | §2.3, §12.4 | `readers.json` had no signing tag. It's now `bitbook/v1/readers`. Found while writing the tag registry in `BitBook.Core` (TODO 1.2). | no (there's no `readers.json` vector yet) |
-| E3 | 2026-09-25 | §4.1, §12.4 | Mirror ciphertext paths are `c/<64 lowercase hex>`; the `blake3:` form would put a colon in a Windows path. Numbers in paths are plain decimal. Found while writing the folder layout (TODO 1.8). | no |
 | E2 | 2026-09-25 | §3.4 | Passphrases are NFC-normalized before Argon2id, so a folder moved between systems still unlocks. The `installation-id` file is 32 lowercase hex characters. Found while writing the key files (TODO 1.4). | no (derive vectors use raw bytes) |
+| E3 | 2026-09-25 | §4.1, §12.4 | Mirror ciphertext paths are `c/<64 lowercase hex>`; the `blake3:` form would put a colon in a Windows path. Numbers in paths are plain decimal. Found while writing the folder layout (TODO 1.8). | no |
+| E4 | 2026-09-25 | §3.2, §12.4 | §3.2.1 said the primary (which may be a `node`) writes the mirror feeds, but the role table gave no one that right and §12.4 said "a `full` device". Mirror feeds are now written by the primary, and accepted from the current or a former primary. Snapshot manifests are held to their signer's role rights, which the table left open. Found while writing the batch rules (TODO 1.9). | no |
