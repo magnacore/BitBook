@@ -1,7 +1,7 @@
 # BitBook Specification
 
-**Version:** draft 0.5 (targets `format: 1` and protocol `bitbook/1`).
-- Draft 0.5 fixes the pre-freeze review (TODO S0.12):
+**Version:** **1.0-rc1** (2026-09-25), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
+- Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
   - role signing rights and a presence-only chain for `node` and `storage` devices (§3.2)
   - storage devices get mirror feeds only (§11.2)
   - presence binding and key uniqueness (§10.3, §3.2)
@@ -37,7 +37,7 @@
   - from the test vectors (S0.9): the exact bech32m rule (§2.2), raw-byte inputs (§2.3), canonical storage of signed JSON and the integer range (§2.4), `last_snapshot: null` (§8.2), and the normative vectors (§17.3)
 - Draft 0.2 added multi-device pairing, the self feed, recovery and duplicate-device detection.
 - Draft 0.3 fixes the friend-acceptance path for invitees (§9.3), binds connections to the device lists in messages, and adds the plugin scope note.
-**Status:** DRAFT. It's frozen at the end of Stage 0 (see [TODO.md](TODO.md)). Until then, anything here may change.
+**Status:** RELEASE CANDIDATE (owner decision, 2026-09-25). Formats and messages are fixed. Until the final **1.0** freeze after the Stage 2 integration tests (TODO 2.18), a change is allowed **only to fix a defect that implementing it exposes**, as an erratum under §17.4, together with its test vectors. Nothing is released before 1.0.
 **Companion documents:**
 - [feasability_analysis.md](feasability_analysis.md): the reasons behind these decisions
 - [TODO.md](TODO.md): the execution plan
@@ -49,7 +49,7 @@ This document defines what two BitBook nodes must agree on to interoperate: keys
 
 The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are used as in RFC 2119.
 
-Open items, with their resolution status, are listed in §17.2. The spec is frozen once they're all resolved.
+Open items, with their resolution status, are listed in §17.2. All are resolved. Errata since 1.0-rc1 are listed in §17.4.
 
 ---
 
@@ -1140,7 +1140,7 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 - A change to a format changes the vectors in the same commit, and `./build.sh` fails if the committed files differ from a fresh run.
 - Not yet covered: the key-file encryption (§3.4, with TODO 1.4) and the storage-node encryption (§12, with TODO 5.1). Those add vectors with fixed salts and nonces when they're implemented, and §12.2 already requires the RFC 9180 test vectors.
 
-### 17.2 Open items (resolve in Stage 0, then freeze)
+### 17.2 Open items (all resolved for 1.0-rc1)
 
 | # | Item | Status |
 |---|---|---|
@@ -1156,4 +1156,13 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | 10 | §3.7 machine ID | ✅ resolved (V11): binding includes an installation ID |
 | 11 | §7.5 self-feed merge and compaction | ✅ rules defined (§7.5). Property tests in TODO 1.7a. |
 
-**Freeze (TODO S0.10)** is blocked by TODO S0.12: the review findings are fixed in draft 0.5, and the test vectors are being regenerated to match. The test vectors (TODO S0.9) are in `docs/test-vectors/v1/` (§17.3).
+**Freeze:** 1.0-rc1 on 2026-09-25 (TODO S0.10), after five independent review rounds (TODO S0.12, S0.13). The test vectors are in `docs/test-vectors/v1/` (§17.3). The final 1.0 comes after TODO 2.18.
+
+### 17.4 Errata (1.0-rc1 → 1.0)
+
+A defect that implementation exposes is fixed here, not by a version bump, until 1.0:
+- Each erratum gets a numbered entry: date, the section changed, why, and whether it changes bytes (and so the test vectors).
+- The spec text, the generator and `docs/test-vectors/v1/` change in the same commit, which bumps the version to `1.0-rcN`.
+- Anything that isn't a defect, such as new features or style, waits for a later format.
+
+None yet.

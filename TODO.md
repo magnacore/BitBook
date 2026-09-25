@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** a final review of SPEC draft 0.5 with the primary-device model, then S0.10 (spec freeze), then Stage 1. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
+**Current focus:** **Stage 1** (the C# core), tested against `docs/test-vectors/v1`. SPEC is at 1.0-rc1: implementation-found defects become errata (SPEC §17.4). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -237,10 +237,10 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - pruning uses version vectors (`held`)
 
   Vectors: 47 files, 17 invalid, 10 device claims verified by OpenSSL. — done 2026-09-25
-- [ ] S0.10 **Freeze SPEC.md** as version 1.0 (`format: 1`, `bitbook/1`). From then on, changes need a version bump (SPEC §17.1).
+- [x] S0.10 **SPEC frozen as 1.0-rc1** (owner decision): a release candidate. Formats are fixed, and implementation-found defects become errata (SPEC §17.4) with test vectors. The final 1.0 comes after TODO 2.18. — done 2026-09-25. Original plan: freeze as 1.0, with later changes needing a version bump.
 - [x] S0.11 Effort re-estimated: **14–22 months solo, or 8–11 months for a team of 2–3** (about +1–2 months: theme and sandboxing added, transfer contingency removed). Analysis §14. — done 2026-09-24
 
-**Exit criterion:** V1–V10 all pass or are resolved, D1 is decided, SPEC 1.0 is frozen with test vectors, and the threat model draft exists.
+**Exit criterion:** V1–V10 all pass or are resolved, D1 is decided, SPEC 1.0-rc1 is frozen with test vectors (the final 1.0 comes after 2.18), and the threat model draft exists.
 
 ---
 
@@ -328,9 +328,11 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - **anti-entropy completeness**: with gossip deliberately dropping messages, every node still learns every head (V8)
   - recovery without any own device
   - the copied-folder duplicate case
-  - revocation
-  - unfriending
+  - revocation, including undoing a stolen device's requests (SPEC §3.2)
+  - unfriending, including a removal made on a non-primary device while the primary is offline (§3.2.1)
+  - a primary handover (make primary, and promotion after the primary is lost)
   - fork detection
+- [ ] 2.18 **Final SPEC 1.0 freeze** (after 2.17 passes): review the errata (SPEC §17.4), re-run the review against the implementation, freeze 1.0, and from then on require a version bump for changes (SPEC §17.1).
 
 **Exit criterion:** a scripted scenario with 5 nodes passes in CI, including an offline author with mesh delivery.
 
@@ -518,6 +520,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | ~~Merged documents for multi-writer state~~: **superseded** the same day by the primary device (below), after a review found 4 blocking gaps. | — |
 | 2026-09-25 | **Primary device** (owner decision): one device (`devices.json` `primary`) signs all shared state. The others request changes through self events and apply removals locally at once. A lost primary is replaced by promotion. | SPEC §3.2.1 |
 | 2026-09-25 | **Device claims**: every `devices.json` entry is signed by the device's own signing and endpoint keys over the identity, so a malicious friend can't list someone else's device. | SPEC §3.2 |
+| 2026-09-25 | **Freeze as 1.0-rc1, final 1.0 after the Stage 2 integration tests** (owner decision): until then, formats change only to fix implementation-found defects, as errata with test vectors. | SPEC §17.4, TODO 2.18 |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
 | 2026-09-24 | **Test-only dependency** `futures-lite =2.6.1`, approved by the owner (already an iroh dependency). | native/bitbook-net/Cargo.toml |
@@ -557,5 +560,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | Two confirming re-reviews of draft 0.5 found that patching "several devices replace one document" kept creating races. **Changed the model:** `devices.json`, `audience.json` and `keys/<epoch>.json` are now **merged documents** (per-entry last-writer-wins by self-event ULIDs, revocation as a join, epoch `key_id`s). Revoked-signer items are valid only with an attestation time ≤ `revoked.at` (`added` in manifests and `state.json`). Vectors: 45 files, 15 invalid. |
 | 2026-09-25 | **S0.13 ✅** primary-device model (owner decision) replaces merged documents. Also chain-`origin` revocation, device claims, monotonic event ULIDs and version-vector pruning. Vectors: 47 files, 17 invalid. |
 | 2026-09-25 | Fifth review (primary model): 8 precise gaps, all fixed. `former_primaries` in `devices.json`, node chains may carry shared-state ops, the `devices.json` convergence duty, claims only after code confirmation, a primary-only mirror feed with `readers.json`, an explicit audience fold, comment revocation by outbox `origin`, and byte-wise member sorting. Vectors: 47 files. |
+| 2026-09-25 | **S0.10 ✅ SPEC 1.0-rc1** (owner decision): frozen as a release candidate after five review rounds. Errata process in SPEC §17.4, and the final 1.0 is TODO 2.18. **Stage 0 is complete** (the relay, real-network and hardware runs are deferred to before Stage 6). |
 
 

@@ -1,7 +1,7 @@
 {
   "description": "Text encodings (SPEC §2.2): bech32m keys, BIP39, ULID, base64url, hash strings, timestamps.",
   "warning": "TEST ONLY. Every key here is public. Never use these seeds for real identities.",
-  "spec": "SPEC.md draft 0.5, format 1, protocol bitbook/1",
+  "spec": "SPEC.md 1.0-rc1, format 1, protocol bitbook/1",
   "generator": "docs/test-vectors/generator (cargo run -- generate docs/test-vectors/v1)",
   "bech32m": {
     "rule": "data = the 32 key bytes regrouped into 5-bit values (big-endian, zero-padded, no version prefix); lowercase only",

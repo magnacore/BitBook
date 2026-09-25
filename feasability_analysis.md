@@ -872,7 +872,7 @@ Stage 0 researches it (TODO V12). Until then, plugins are installed only on expl
 BitBook is released **once, as a complete v1.0**. Development is staged so the riskiest assumptions are proven first, but no stage ships to the public on its own.
 
 **Stage 0: Foundation and validation**
-- Complete **[SPEC.md](SPEC.md)** (draft 0.3 exists): resolve its open items (SPEC §17.2), produce test vectors, and freeze it at `format: 1`. Draft `THREAT_MODEL.md`.
+- Complete **[SPEC.md](SPEC.md)**: resolve its open items (SPEC §17.2), produce test vectors, and freeze it at `format: 1`. Draft `THREAT_MODEL.md`. **Done 2026-09-25:** 1.0-rc1 after five review rounds, and the final 1.0 comes after the Stage 2 integration tests (SPEC §17.4).
 - Prototype `bitbook-net` on iroh 1.2.0 from `presets::Minimal` (V1: `Builder::empty()` alone can't bind), with `RelayMode::Custom` pointing at one self-hosted `iroh-relay`, plus DHT (relay-only) and mDNS.
 - **Confirm in running code:**
   1. non-friends and `endpoint_id = None` are rejected at all three levels, and per-feed access lists work through the `connection_id` map
@@ -1003,6 +1003,7 @@ Yes. It's split into 32 MB parts, downloaded in parallel from several friends, r
 | 3.2 | SQLite, hops and large files explained; parallel download verified in source; iroh 1.2.0 pinned |
 | **Final** | **No MVP: full v1.0 scope, staged build plan, all features decided. Syncthing dropped.** |
 | Final, update 1 | Corrected iroh-blobs and iroh-gossip release dates (15 June 2026). Added iroh-blobs stability evidence and a release gate. Added p2panda, Meli and Bailiwick (§12.1). |
+| Final, update 10 | SPEC **1.0-rc1** (2026-09-25): test vectors (S0.9), five pre-freeze reviews (S0.12), the **primary device** for shared state (S0.13, owner decision), device claims, chain-`origin` revocation, per-audience gossip topic keys, mDNS announcing only on trusted networks (D8), and libmpv (D4). |
 | Final, update 9 | SPEC draft 0.4 (S0.7/S0.8): HPKE storage-node encryption with device KEM keys, friend confirmation code, mandatory anti-entropy, DHT bootstrap through friends, local API access control. `presets::Minimal` corrections. |
 | Final, update 8 | Stage 0 results: V1, V4, V5, V7–V12 and V14 done (see docs/validation). D1: keep iroh-blobs (ADR-0009). V14: custom Material 3 theme (ADR-0013). |
 | Final, update 7 | Added DESIGN.md (Material 3 GUI design), ADR-0011 and ADR-0012 (media engine pending V13), and the design-system and media rows in the technology stack. |
