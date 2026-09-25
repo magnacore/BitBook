@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "bitbook-testvec"
+version = "0.1.0"
+edition = "2024"
+# There's no rustup: this pins the minimum toolchain (AGENTS.md → Environment).
+rust-version = "1.97"
+license = "GPL-3.0-or-later"
+description = "Generates BitBook's golden test vectors (docs/test-vectors/v1) from fixed, test-only seeds."
+publish = false
+
+# Exact pins, the same versions the sidecar already builds through iroh (owner approval 2026-09-25).
+# These are iroh's own crypto crates, so the vectors come from an implementation independent of the C# code.
+[dependencies]
+base64 = "=0.22.1"
+blake3 = "=1.8.7"
+curve25519-dalek = "=5.0.0"
+ed25519-dalek = "=3.0.0"
+hex = "=0.4.3"
+sha2 = "=0.11.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

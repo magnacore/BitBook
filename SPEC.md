@@ -12,6 +12,7 @@
   - local API access control (§11.5)
   - deterministic tie-breaks (§7.1) and self-feed compaction (§7.5)
   - later in 0.4: the `generator` field for plugin-created records (§6.1), and mDNS that announces only on trusted networks (§10.1, from V2)
+  - from the test vectors (S0.9): the exact bech32m rule (§2.2), raw-byte inputs (§2.3), canonical storage of signed JSON and the integer range (§2.4), `last_snapshot: null` (§8.2), and the normative vectors (§17.3)
 - Draft 0.2 added multi-device pairing, the self feed, recovery and duplicate-device detection.
 - Draft 0.3 fixes the friend-acceptance path for invitees (§9.3), binds connections to the device lists in messages, and adds the plugin scope note.
 **Status:** DRAFT. It's frozen at the end of Stage 0 (see [TODO.md](TODO.md)). Until then, anything here may change.
@@ -67,7 +68,8 @@ Open items, with their resolution status, are listed in §17.2. The spec is froz
 | Hashing, content addressing, key derivation | BLAKE3 (`hash` and `derive_key` modes) |
 | Passphrase key derivation | Argon2id (libsodium `crypto_pwhash`) |
 | Symmetric encryption | XChaCha20-Poly1305 (IETF AEAD) |
-| Key wrapping | X25519 sealed box (libsodium `crypto_box_seal`) |
+| Key wrapping (epoch keys) | HPKE (RFC 9180) base mode: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20-Poly1305 (§12.2) |
+| Streaming encryption (storage-node blobs) | libsodium `secretstream` XChaCha20-Poly1305 (§12.3) |
 | Recovery phrase | BIP39 English word list, 24 words (256-bit entropy) |
 | IDs | ULID (26 characters, Crockford base32) |
 
@@ -86,6 +88,16 @@ Implementations MUST use NSec/libsodium (C#) or the Rust crates used by iroh. Ha
 | Binary values (salts, nonces, tokens, ciphertext) | base64url without padding | |
 | Timestamp | RFC 3339, UTC, `Z` suffix, second precision | `2026-09-24T14:32:00Z` |
 | Record ID | ULID | `01J8Z3X9QKXW7N5TQ4V8R2M6PA` |
+
+**bech32m keys (normative):**
+- The data part is the 32 key bytes regrouped into 5-bit values, most significant bit first, with the last group zero-padded (52 characters). There's **no version prefix**, so the character after `1` depends on the key, and the `bb1q…` style of the examples is only a placeholder.
+- Encoders MUST emit lowercase. Decoders MUST reject:
+  - uppercase or mixed case
+  - a different HRP
+  - an invalid bech32m checksum (including a bech32 checksum)
+  - non-zero padding bits
+  - any length other than 32 bytes
+- `docs/test-vectors/v1/encodings.json` has valid and invalid cases.
 
 ### 2.3 Domain separation
 
@@ -120,12 +132,15 @@ signing_input = UTF-8(tag) || 0x00 || payload
 | `bitbook/v1/blob-key` | per-blob keys for storage-node encryption (§12.3) |
 | `bitbook/v1/mirror-index` | the mirror index key (§12.4) |
 
+**Inputs are raw bytes.** Wherever a `derive_key` input or a signed payload concatenates values, public keys enter as their **32 raw bytes** (not bech32m), tokens and installation IDs as their **16 raw bytes** (not base64url), hashes as their **32 raw bytes**, and text as UTF-8. `docs/test-vectors/v1/derive.json` covers every context.
+
 **6-digit codes** (§3.5, §9.3) are computed as `uint32_be(first 4 bytes of the derive_key output) mod 1 000 000`, shown zero-padded to 6 digits (about 19.9 bits).
 
 ### 2.4 Signed JSON
 
 - The payload is the **RFC 8785 (JCS) canonical form** of the object with the `sig` member removed.
-- Signed JSON MUST NOT contain floating-point numbers. Only integers, strings, booleans, `null`, arrays and objects are allowed.
+- Signed JSON MUST NOT contain floating-point numbers. Only integers, strings, booleans, `null`, arrays and objects are allowed. Integers MUST be within ±(2^53 − 1), the range JCS represents exactly. Duplicate member names MUST be rejected.
+- **Storage (normative):** a signed JSON document is stored and transmitted as the **JCS canonical form of the complete object, including `sig`**: UTF-8, with no BOM, no whitespace and no trailing newline. Its hash (a batch's `prev`, a head's `batch` and `audience`, a blob hash) is the BLAKE3 of exactly those bytes. Receivers MUST reject a document whose bytes differ from its canonical form. That keeps every hash reproducible by any implementation.
 - Receivers MUST verify against the canonical form they compute, not against the bytes received.
 
 ### 2.5 Signed Markdown records
@@ -615,7 +630,8 @@ It's stored at `.manifest/<signer>/head.json`.
   "sig": "ed25519:…" }
 ```
 
-`audience` is the hash of the current `audience.json`, and it's `null` for chat outboxes.
+- `audience` is the hash of the current `audience.json`, and it's `null` for chat outboxes.
+- `last_snapshot` is the `seq` of this chain's most recent snapshot batch, or `null` if the chain has none yet.
 
 ### 8.3 Feed state
 
@@ -944,6 +960,20 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 - Receivers MUST ignore unknown fields (keeping them in signed data) and MUST store but not display unknown `kind`s.
 - An incompatible change requires `format: 2` **and** the ALPN `bitbook/2`. Nodes SHOULD support the previous version for at least one major release.
 
+### 17.3 Test vectors
+
+- `docs/test-vectors/v1/` holds golden vectors for `format: 1`, from fixed, public, **test-only** seeds:
+  - keys and every bech32m form
+  - encodings
+  - every `derive_key` context and the 6-digit codes
+  - JCS canonicalization
+  - exact-byte signed documents and chains
+  - broken documents that MUST be rejected
+- They're computed by an independent generator (`docs/test-vectors/generator`, using iroh's Rust crypto crates) and cross-checked with OpenSSL.
+- **Conforming implementations MUST reproduce every valid vector byte for byte, and reject every invalid one.**
+- A change to a format changes the vectors in the same commit, and `./build.sh` fails if the committed files differ from a fresh run.
+- Not yet covered: the key-file encryption (§3.4, with TODO 1.4) and the storage-node encryption (§12, with TODO 5.1). Those add vectors with fixed salts and nonces when they're implemented, and §12.2 already requires the RFC 9180 test vectors.
+
 ### 17.2 Open items (resolve in Stage 0, then freeze)
 
 | # | Item | Status |
@@ -960,5 +990,4 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | 10 | §3.7 machine ID | ✅ resolved (V11): binding includes an installation ID |
 | 11 | §7.5 self-feed merge and compaction | ✅ rules defined (§7.5). Property tests in TODO 1.7a. |
 
-**Freeze (TODO S0.10) is blocked by:**
-- the test vectors (TODO S0.9). The crypto libraries they need were approved on 2026-09-25 (TODO D5).
+**Freeze (TODO S0.10):** nothing blocks it any more. The test vectors (TODO S0.9) are in `docs/test-vectors/v1/` (§17.3).

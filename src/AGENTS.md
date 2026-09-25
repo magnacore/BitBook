@@ -51,6 +51,6 @@ Every project under `src/`, except where a child AGENTS.md below takes over. Rep
 | [BitBook.App/AGENTS.md](BitBook.App/AGENTS.md) | Shared UI: platform-neutral rules, platform services, adaptive layouts |
 
 Planned children, created when their rules become concrete:
-- `BitBook.Core/` (formats, crypto, test vectors)
+- `BitBook.Core/` (formats, crypto, test vectors). `Resources/Bip39/english.txt` is the official BIP39 word list (verified SHA-256 `2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda`), shared with the test-vector generator. Never edit it.
 - `BitBook.Daemon/` (single writer, API versioning)
 - `BitBook.Plugins.Host/` (plugin security)

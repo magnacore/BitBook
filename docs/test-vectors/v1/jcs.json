@@ -1,0 +1,73 @@
+{
+  "description": "RFC 8785 canonicalization for BitBook's subset (SPEC §2.4): parse `input`, then canonicalize; the result MUST equal `canonical` byte for byte. `reject` inputs MUST fail.",
+  "warning": "TEST ONLY. Every key here is public. Never use these seeds for real identities.",
+  "spec": "SPEC.md draft 0.4, format 1, protocol bitbook/1",
+  "generator": "docs/test-vectors/generator (cargo run -- generate docs/test-vectors/v1)",
+  "cases": [
+    {
+      "name": "member order and whitespace",
+      "input": "{ \"seq\": 7,\n  \"format\": 1, \"type\": \"devices\" }",
+      "canonical": "{\"format\":1,\"seq\":7,\"type\":\"devices\"}"
+    },
+    {
+      "name": "nested objects and arrays",
+      "input": "{\"b\":[{\"z\":1,\"y\":[3,2,1]},{}],\"a\":{\"d\":null,\"c\":false}}",
+      "canonical": "{\"a\":{\"c\":false,\"d\":null},\"b\":[{\"y\":[3,2,1],\"z\":1},{}]}"
+    },
+    {
+      "name": "escapes are normalized",
+      "input": "{\"s\":\"\\u0041\\u00e9\\/\\ud83d\\ude00\\u2028\"}",
+      "canonical": "{\"s\":\"Aé/😀 \"}"
+    },
+    {
+      "name": "control characters",
+      "input": "{\"c\":\"\\u0000\\u0008\\u0009\\u000a\\u000c\\u000d\\u001f\\u007f\\\"\\\\\"}",
+      "canonical": "{\"c\":\"\\u0000\\b\\t\\n\\f\\r\\u001f\\\"\\\\\"}"
+    },
+    {
+      "name": "non-ASCII keys sort by UTF-16 code units",
+      "input": "{\"\\ufffd\":1,\"\\ud83d\\ude00\":2,\"\\u00e9\":3,\"z\":4,\"Z\":5,\"\":6}",
+      "canonical": "{\"\":6,\"Z\":5,\"z\":4,\"é\":3,\"😀\":2,\"�\":1}"
+    },
+    {
+      "name": "integers",
+      "input": "{\"n\":[0,-0,1,-1,9007199254740991,-9007199254740991]}",
+      "canonical": "{\"n\":[0,0,1,-1,9007199254740991,-9007199254740991]}"
+    },
+    {
+      "name": "unicode text is kept as UTF-8",
+      "input": "{\"name\":\"Zoë 😀 日本\"}",
+      "canonical": "{\"name\":\"Zoë 😀 日本\"}"
+    }
+  ],
+  "reject": [
+    {
+      "name": "fraction",
+      "input": "{\"n\":1.5}"
+    },
+    {
+      "name": "exponent",
+      "input": "{\"n\":1e3}"
+    },
+    {
+      "name": "leading zero",
+      "input": "{\"n\":01}"
+    },
+    {
+      "name": "integer above 2^53 - 1",
+      "input": "{\"n\":9007199254740992}"
+    },
+    {
+      "name": "duplicate key",
+      "input": "{\"a\":1,\"a\":2}"
+    },
+    {
+      "name": "unpaired surrogate",
+      "input": "{\"s\":\"\\ud800\"}"
+    },
+    {
+      "name": "trailing comma",
+      "input": "{\"a\":[1,]}"
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "description": "Keys of the test users (SPEC §3). Seeds are BLAKE3(\"BitBook TEST VECTOR ONLY: \" || label). The identity seed is also the BIP39 entropy (§3.1). KEM keys are X25519 (clamped).",
+  "warning": "TEST ONLY. Every key here is public. Never use these seeds for real identities.",
+  "spec": "SPEC.md draft 0.4, format 1, protocol bitbook/1",
+  "generator": "docs/test-vectors/generator (cargo run -- generate docs/test-vectors/v1)",
+  "users": [
+    {
+      "label": "A",
+      "name": "Alice",
+      "identity": {
+        "seed_hex": "845a51d743bbdbcf7132d10ecd8e619652152cdb14cbbf8b073546451c22e351",
+        "mnemonic": "lounge spoon into manual sad tray shadow focus attract hockey observe coach candy nose hobby offer sauce flag snap milk fade badge minute column",
+        "public_hex": "260537fd02494cd5cfbc6c693a08c3e58877f70bcd20610922cfbbda2bc708d8",
+        "bech32m": "bb1yczn0lgzf9xdtnaud35n5zxruky80acte5sxzzfze7aa5278prvq6ex8l2"
+      },
+      "devices": [
+        {
+          "label": "laptop",
+          "name": "Laptop",
+          "endpoint": {
+            "seed_hex": "00930eb24d6662b5d46a6d261b78b384b54566651cb61e3042ac66cfaa5f630a",
+            "public_hex": "171efb2e6e76754dd82f6ac984e667e9d1901dd2fb72f4d8ee0a504c73478fc0",
+            "bech32m": "bbe1zu00ktnwwe65mkp0dtycfen8a8geq8wjlde0fk8wpfgycu683lqqt84q9m"
+          },
+          "signing": {
+            "seed_hex": "cbbbef45a31cb9428a9fe7cb71ecd18cb83d21eed3ef7dfb106c5f29bd4f59fb",
+            "public_hex": "433eb7b21fa4530c18f95dc17c4c60129fc183dd73099a54bf5e4d0b0e7a5da9",
+            "bech32m": "bbs1gvlt0vsl53fscx8ethqhcnrqz20urq7awvye549ltexskrn6tk5s5ru50v"
+          },
+          "kem": {
+            "secret_hex": "473017259f8eee3c5c353d25828c89182da73a182114b9460b5f71c00d4bfe8f",
+            "public_hex": "09e86be32e6bbcec9f2864bea600a4aab66c276efcd51856cbd8793e7c69d708",
+            "bech32m": "bbk1p85xhcewdw7we8egvjl2vq9y42mxcfmwln23s4ktmpunulrf6uyqucgkc8"
+          }
+        },
+        {
+          "label": "pi",
+          "name": "Pi node",
+          "endpoint": {
+            "seed_hex": "8a116bba0fa05d8c600c9d5562b1581c92fde9f52658c6173c64025554f50015",
+            "public_hex": "9eb1605669d8bb59efc30790dfdf7c8fb2198705b92a54360b3e6c756ec5e88c",
+            "bech32m": "bbe1n6ckq4nfmza4nm7rq7gdlhmu37epnpc9hy49gdst8ek82mk9azxqr579d2"
+          },
+          "signing": {
+            "seed_hex": "6c2f415f7e378b91fef0e0f44b34e191c9ce02347e3189b2de587227245e881c",
+            "public_hex": "e5add59f4877a83ae6fb73b9dbfbe0e7c622876875242219153884afd66f77ac",
+            "bech32m": "bbs1ukkat86gw75r4ehmwwuah7lqulrz9pmgw5jzyxg48zz2l4n0w7kqm6spne"
+          },
+          "kem": {
+            "secret_hex": "821e26dd85cf6720361cee580b506f901a2050a147c9960beba6e712db647959",
+            "public_hex": "32f395d535f7a11c0314d3b05f1ab7b9335b22b04fe10006e82e64fca955c051",
+            "bech32m": "bbk1xteet4f477s3cqc56wc97x4hhye4kg4sflssqphg9ej0e224cpgs2dug9s"
+          }
+        },
+        {
+          "label": "phone",
+          "name": "Old phone",
+          "endpoint": {
+            "seed_hex": "29a2f9fdecb1bd0da880deb4c8710e1ea3dfe7d68e03eea1651251ccd6b46f18",
+            "public_hex": "e61cb6940a2d7fb796781ccf5fdb4a3fc8bba179036e564bbe38a3c249b208df",
+            "bech32m": "bbe1ucwtd9q294lm09ncrn84lk628lythgteqdh9vja78z3uyjdjpr0slraacc"
+          },
+          "signing": {
+            "seed_hex": "0ab18806eeacc4cadc53569d23611a7216be8603a18a19b1e412c44d6892171d",
+            "public_hex": "d7753dbec55ad71db932e81321d30239befba50ad7d4c01d6416eb819554ff24",
+            "bech32m": "bbs16a6nm0k9ttt3mwfjaqfjr5cz8xl0hfg26l2vq8tyzm4cr925lujqmxpkct"
+          },
+          "kem": {
+            "secret_hex": "34655746372958e4a772c37460c4b54a3efea3699c969011fa1ccaaebe3f8ccf",
+            "public_hex": "f2c6be7440a94d3b8a373594a5867d40e4629b59a1e2ec1a72c1f0650a7b5570",
+            "bech32m": "bbk17trtuazq49xnhz3hxk22tpnagrjx9x6e583wcxnjc8cx2znm24cqen5hd8"
+          }
+        }
+      ]
+    },
+    {
+      "label": "B",
+      "name": "Bob",
+      "identity": {
+        "seed_hex": "a8c11fd06b78421b7c3a8d74d69a5401bf178023c38280cafa68a235fb441b38",
+        "mnemonic": "potato angry village street loud asset valley faculty inquiry regular never address vapor scale monitor icon liar fit olive dutch garden pear hollow bar",
+        "public_hex": "7ee26d3bbf5dcd2c99726883abdca7771f6ff9371c2325cdcf00a1cc0dba7aab",
+        "bech32m": "bb10m3x6walthxjextjdzp6hh98wu0kl7fhrs3jtnw0qzsucrd6024se63uf4"
+      },
+      "devices": [
+        {
+          "label": "laptop",
+          "name": "Laptop",
+          "endpoint": {
+            "seed_hex": "1f204fecbb7ddaa992c89faa5ce4d6b96ce29e96edf7c357c94517f877449753",
+            "public_hex": "2bc6532e8cf64744bd184b61cafc6bd5cbd6bea9cbf3470fa4fbd22c7340c035",
+            "bech32m": "bbe190r9xt5v7er5f0gcfdsu4lrt6h9ad04fe0e5wrayl0fzcu6qcq6s67z0f0"
+          },
+          "signing": {
+            "seed_hex": "0c028addfa989dcb8243eebd38eed81630c15150323b7ea1c860768986303e17",
+            "public_hex": "3dd353b079778e0858d0b66cfa5035903c65761ad84df4d40c2c06bab4b5f51d",
+            "bech32m": "bbs18hf48vrew78qskxskek055p4jq7x2as6mpxlf4qv9srt4d9475wscvruut"
+          },
+          "kem": {
+            "secret_hex": "3bc188e395f57476a5286a5c705209691fd7ab07ef6a200b20a84d0e695cad1e",
+            "public_hex": "286259313592ee63b4e9976a878e88073e99080cded8efc5ed5ecf5a4626221e",
+            "bech32m": "bbk19p39jvf4jthx8d8fja4g0r5gqulfjzqvmmvwl30dtm84533xyg0qw5lfle"
+          }
+        }
+      ]
+    }
+  ],
+  "primitive_checks": {
+    "ed25519_rfc8032_test1": {
+      "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+      "public_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+      "message_hex": "",
+      "signature_hex": "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+    },
+    "x25519_rfc7748_alice": {
+      "secret_hex": "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+      "public_hex": "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
+    },
+    "blake3_empty_hex": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+  }
+}

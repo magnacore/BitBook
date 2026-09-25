@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Durable project documentation that isn't one of the root documents: architecture decision records now, and later research notes, validation reports and golden test vectors.
+Durable project documentation that isn't one of the root documents: architecture decision records, research notes, design specs, validation reports and the golden test vectors.
 
 ## Ownership
 
@@ -17,7 +17,7 @@ Everything under `docs/`. The root documents (`feasability_analysis.md`, `SPEC.m
   - `plugin-api.md` is **authored**: the plugin contract (`bitbook.plugin.v1`), changed together with `BitBook.Plugins.*` and `plugin.proto`.
 - **`validation/`** (Stage 0, V1–V14): one report per experiment (`Vn.md`), covering the goal, setup, results, verdict and follow-ups. Negative results need a control that shows the same setup succeeding.
   - Spike code that isn't a test of an existing project goes in `Vn-spike/` next to its report, with SPDX headers and its raw results. It's **not** part of `BitBook.slnx` or `./build.sh`: its own empty `Directory.Build.props` and `Directory.Packages.props` shield it from the repository build settings. Currently `V13-spike/` (media engines).
-- **`test-vectors/`** (Stage 0, S0.9): gets its own child AGENTS.md when created, because its files are **byte-exact** (`.gitattributes` marks them `-text -eol`).
+- **`test-vectors/`**: golden vectors and their generator, with byte-exact rules. See its own AGENTS.md.
 
 ## Work Guidance
 
@@ -29,4 +29,6 @@ None yet.
 
 ## Child DOX Index
 
-None yet. `test-vectors/AGENTS.md` is planned (TODO S0.9).
+| Path | Contents |
+|---|---|
+| [test-vectors/AGENTS.md](test-vectors/AGENTS.md) | Golden vectors for `format: 1` (`v1/`, generated and byte-exact) and the independent Rust generator (`generator/`) |

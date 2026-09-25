@@ -57,7 +57,7 @@ BitBook.slnx, global.json, Directory.Build.props, Directory.Packages.props, nuge
 src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .Cli (bitbook),
             .App (shared UI), .Desktop (desktop head), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host
 native/     bitbook-net (Rust sidecar)
-docs/       adr/, research/  (later: validation/, test-vectors/)
+docs/       adr/, research/, design/, validation/ (reports and spikes), test-vectors/ (v1/ vectors, Rust generator)
 tests/      BitBook.Core.Tests, BitBook.Architecture.Tests  (later: .Sync.Tests, .Integration.Tests, soak/)
 .claude/    skills/ (project skills, see User Preferences)
 planned:    plugins/ (sample plugins), deploy/ (relay and node recipes)
@@ -266,12 +266,12 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 | [src/BitBook.App/AGENTS.md](src/BitBook.App/AGENTS.md) | grandchild (via `src/`) | Shared UI rules |
 | [tests/AGENTS.md](tests/AGENTS.md) | child | Test framework, conventions, architecture tests |
 | [native/bitbook-net/AGENTS.md](native/bitbook-net/AGENTS.md) | child | Rust sidecar: thin, pinned, lints, toolchain |
-| [docs/AGENTS.md](docs/AGENTS.md) | child | ADRs, and the planned research, validation and test-vector folders |
+| [docs/AGENTS.md](docs/AGENTS.md) | child | ADRs, research, design specs, validation reports and spikes |
+| [docs/test-vectors/AGENTS.md](docs/test-vectors/AGENTS.md) | grandchild (via `docs/`) | Golden test vectors (byte-exact, generated) and their independent generator |
 
 **When a subfolder gets its own AGENTS.md** (DOX "Child Doc Shape"): only when the folder is a **durable boundary** with its own purpose, rules, workflow or quality standards. Folders that just hold files under the parent's rules don't get one, because duplicating rules is against DOX style. Every child `AGENTS.md` uses the DOX section order (Purpose, Ownership, Local Contracts, Work Guidance, Verification, Child DOX Index) and is listed in its parent's index.
 
 **Planned children**, created with their folders or when their rules become concrete:
 - `deploy/`: relay and node recipes
 - `plugins/`: sample plugins and packaging
-- `docs/test-vectors/`: byte-exact rules
 - `src/BitBook.Core/`, `src/BitBook.Daemon/`, `src/BitBook.Plugins.Host/`: indexed from `src/AGENTS.md`
