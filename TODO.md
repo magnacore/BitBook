@@ -246,13 +246,13 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 ## Stage 1: Core (C#)
 
-- [ ] 1.1 `BitBook.Core/Encoding`: bech32m (bb, bbs, bbe, bbk; SPEC §2.2 rule), base64url, `blake3:` hash strings, `ed25519:` signature strings, ULID, RFC 3339 timestamps. Tests against `docs/test-vectors/v1/encodings.json`, valid and invalid cases.
-- [ ] 1.2 `BitBook.Core/Crypto`: wrappers for Ed25519, X25519, BLAKE3 (hash and derive_key), Argon2id and XChaCha20-Poly1305, with the domain-separation helper (SPEC §2.3). Test against `docs/test-vectors/v1` (keys, derive). HPKE and `secretstream` come with TODO 5.1 (SPEC §12).
+- [x] 1.1 `BitBook.Core.Encodings`: `Key32`, bech32m with typed keys (`IdentityKey` `bb`, `SigningKey` `bbs`, `EndpointKey` `bbe`, `KemKey` `bbk`), strict base64url, `HashValue`, `SignatureValue`, canonical `Ulid`, `Rfc3339`. Tested against `encodings.json` and `keys.json`, valid and invalid cases. — done 2026-09-25
+- [x] 1.2 `BitBook.Core.Crypto`: `DomainTags` (every tag and context, and signing or deriving refuses unregistered ones), `SigningInput`, `Hashing` (BLAKE3 and derive_key), `Ed25519KeyPair` and strict `Ed25519Verifier` (libsodium), `X25519`, `ConfirmationCode`, `PassphraseKdf` (Argon2id pinned) and `XChaCha20Poly1305`. Every key, all 20 derive cases, the codes, every document signature and both strict-signature traps match the vectors, plus the RFC 8032, RFC 7748 and IETF XChaCha vectors. Found erratum **E1** (a missing `readers.json` tag). HPKE and `secretstream` come with TODO 5.1. — done 2026-09-25
 - [ ] 1.3 Signed JSON (JCS canonicalizer with integers only, canonical storage) and a signed Markdown record reader and writer (SPEC §2.4–2.5). Tests against `jcs.json` and `documents.json`: every valid file verifies and re-serializes byte for byte, and every file under `files/invalid/` is rejected.
 - [ ] 1.4 Key files (`identity.key.enc`, `device-key.enc` with the `machine` binding), the BIP39 recovery phrase, and unlock modes (SPEC §3.4). The word list is `src/BitBook.Core/Resources/Bip39/english.txt` (SHA-256 `2f5eed53…dbda`, embedded as a resource). Tests against `encodings.json` (BIP39) and `derive.json` (machine binding, device-key wrap). **Add key-file vectors** (fixed salt and nonce) to the generator here.
 - [ ] 1.5 `devices.json` model, validation, revocation logic and `seq` handling (SPEC §3.2).
 - [ ] 1.6 Record models for every kind (post, chat, comment, reaction, profile, edit, delete) and their validation (SPEC §6).
-- [ ] 1.7 State documents: `audience.json`, `devices.json` and `keys/<epoch>.json` as **merged documents** (SPEC §7.1: per-member ULIDs, revocation join, key IDs), presence (with `instance` and the device binding), progress documents and `state.json` (SPEC §7, §10.3).
+- [ ] 1.7 State documents: the single-writer rules of SPEC §7.1 and §3.2.1 (shared state only from the primary, per path, with `former_primaries`), `audience.json`, `keys/<epoch>.json`, `readers.json`, presence (with `instance` and the device binding), progress documents and `state.json` with `held` version vectors (SPEC §7, §10.3, §12).
 - [ ] 1.7a **Self feed:**
   - event model for every event type
   - fold and merge rules
@@ -561,5 +561,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **S0.13 ✅** primary-device model (owner decision) replaces merged documents. Also chain-`origin` revocation, device claims, monotonic event ULIDs and version-vector pruning. Vectors: 47 files, 17 invalid. |
 | 2026-09-25 | Fifth review (primary model): 8 precise gaps, all fixed. `former_primaries` in `devices.json`, node chains may carry shared-state ops, the `devices.json` convergence duty, claims only after code confirmation, a primary-only mirror feed with `readers.json`, an explicit audience fold, comment revocation by outbox `origin`, and byte-wise member sorting. Vectors: 47 files. |
 | 2026-09-25 | **S0.10 ✅ SPEC 1.0-rc1** (owner decision): frozen as a release candidate after five review rounds. Errata process in SPEC §17.4, and the final 1.0 is TODO 2.18. **Stage 0 is complete** (the relay, real-network and hardware runs are deferred to before Stage 6). |
+| 2026-09-25 | **Stage 1 started.** 1.1 and 1.2 ✅ (NSec 26.4.0 and Blake3 3.0.2 added, D5). 40 Core tests match the Rust-generated vectors byte for byte, and libsodium's strict verification rejects both signature traps. Erratum E1 (SPEC 1.0-rc2): `readers.json` gets the tag `bitbook/v1/readers`. |
 
 

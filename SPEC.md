@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.0-rc1** (2026-09-25), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
+**Version:** **1.0-rc2** (2026-09-25; erratum E1, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
   - role signing rights and a presence-only chain for `node` and `storage` devices (§3.2)
   - storage devices get mirror feeds only (§11.2)
@@ -143,6 +143,7 @@ signing_input = UTF-8(tag) || 0x00 || payload
 | `bitbook/v1/epoch-keys` | epoch-key documents (§12.2) |
 | `bitbook/v1/plugin` | plugin package signatures (docs/design/plugin-api.md §2.1) |
 | `bitbook/v1/device-claim` | a device's claim to belong to an identity (§3.2) |
+| `bitbook/v1/readers` | mirror feeds' `readers.json` (§12.4, erratum E1) |
 
 `derive_key` contexts:
 
@@ -1015,7 +1016,7 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
 
 - For each audience feed and epoch, **the primary** (§3.2.1) maintains a **mirror feed**, named `mirror-<feed>-<epoch>`, with feed ID per §5.1. It's an ordinary feed (§8), written only by the primary, whose files are **only ciphertext** apart from two plaintext state documents:
   - `devices.json`: a copy of the owner's
-  - `readers.json`: a shared state document signed by the primary, `{ "format": 1, "type": "readers", "feed": <mirror feed name>, "seq": n, "endpoints": ["bbe1q…", …], "signer": …, "sig": … }`. It lists, sorted, the endpoint keys allowed to fetch this mirror feed: the non-revoked devices of the audience's members and the owner's own devices.
+  - `readers.json`: a shared state document signed by the primary with tag `bitbook/v1/readers`, `{ "format": 1, "type": "readers", "feed": <mirror feed name>, "seq": n, "endpoints": ["bbe1q…", …], "signer": …, "sig": … }`. It lists, sorted, the endpoint keys allowed to fetch this mirror feed: the non-revoked devices of the audience's members and the owner's own devices.
 
   Its ciphertext files are:
   - `c/<ciphertext-hash>`: each encrypted blob. This covers encrypted **batches** and **records** as well as media, so paths, kinds and text never appear in plaintext.
@@ -1165,4 +1166,6 @@ A defect that implementation exposes is fixed here, not by a version bump, until
 - The spec text, the generator and `docs/test-vectors/v1/` change in the same commit, which bumps the version to `1.0-rcN`.
 - Anything that isn't a defect, such as new features or style, waits for a later format.
 
-None yet.
+| # | Date | Section | Fix | Changes bytes? |
+|---|---|---|---|---|
+| E1 | 2026-09-25 | §2.3, §12.4 | `readers.json` had no signing tag. It's now `bitbook/v1/readers`. Found while writing the tag registry in `BitBook.Core` (TODO 1.2). | no (there's no `readers.json` vector yet) |
