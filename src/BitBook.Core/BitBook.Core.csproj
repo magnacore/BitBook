@@ -1,6 +1,17 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Identity, signing, encryption, file formats, folder layout and manifests (no dependencies).</Description>
+    <Description>Identity, signing, encryption, file formats, folder layout and manifests. No project references; crypto only through vetted libraries (AGENTS.md invariant 10).</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NSec.Cryptography" />
+    <PackageReference Include="Blake3" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The official BIP39 English word list (SPEC §3.1). Never edit it (src/AGENTS.md). -->
+    <EmbeddedResource Include="Resources/Bip39/english.txt" LogicalName="BitBook.Core.Bip39.english.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BitBook.Core.Tests" />
+  </ItemGroup>
 </Project>

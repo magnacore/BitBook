@@ -15,6 +15,12 @@
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
     <PackageVersion Include="System.CommandLine" Version="2.0.12" />
   </ItemGroup>
+  <ItemGroup Label="Cryptography (owner approval D5, 2026-09-25)">
+    <!-- NSec: MIT, over libsodium (ISC). Ed25519, X25519, Argon2id, XChaCha20-Poly1305. -->
+    <PackageVersion Include="NSec.Cryptography" Version="26.4.0" />
+    <!-- Blake3: BSD-2-Clause, fully managed since 3.0. hash and derive_key. -->
+    <PackageVersion Include="Blake3" Version="3.0.2" />
+  </ItemGroup>
   <ItemGroup Label="Testing (Apache-2.0), on Microsoft.Testing.Platform">
     <PackageVersion Include="xunit.v3" Version="4.0.1" />
   </ItemGroup>
