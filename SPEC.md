@@ -104,6 +104,7 @@ signing_input = UTF-8(tag) || 0x00 || payload
 | `bitbook/v1/head` | heads (§8.2) |
 | `bitbook/v1/self` | self-feed events and `state.json` (§7.5) |
 | `bitbook/v1/epoch-keys` | epoch-key documents (§12.2) |
+| `bitbook/v1/plugin` | plugin package signatures (docs/design/plugin-api.md §2.1) |
 
 `derive_key` contexts:
 
@@ -411,6 +412,7 @@ It's shown as 64 lowercase hex characters.
 | `id` | yes | ULID. It MUST equal the file name stem, except for `profile`. |
 | `author` | yes | identity key (`bb1…`) |
 | `signer` | yes | the device signing key (`bbs1…`). It MUST be a non-revoked `full` device in the author's `devices.json`. |
+| `generator` | no | `<plugin id>/<version>` when the record was created by a plugin (docs/design/plugin-api.md §4). It's informational, and the GUI shows "via <plugin>". |
 | `created` | yes | timestamp (claimed by the author) |
 | `sig` | yes | last line (§2.5) |
 

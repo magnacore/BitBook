@@ -263,7 +263,7 @@ Each screen gets a short spec (states, empty state, errors, compact and expanded
 
 ## 11. Plugin UI contributions
 
-Plugins describe UI as data, and BitBook renders it with **§6 components only** (analysis §9.1). The declarative schema (TODO D3) is limited to:
+Plugins describe UI as data, and BitBook renders it with **§6 components only** (analysis §9.1). The full schema, placements and limits are in [docs/design/plugin-api.md](docs/design/plugin-api.md) §6. It's limited to:
 - text and Markdown
 - list items
 - buttons (text or tonal)

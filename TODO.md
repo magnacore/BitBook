@@ -14,10 +14,27 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 
 ## Software the owner needs to install
 
-Agents don't install software (AGENTS.md, Working agreements). Tick each item when it's installed and give its path or version.
+Agents don't install software (AGENTS.md, Working agreements). Use **conda where possible**, and Debian 13 apt otherwise. Tick each item when it's installed. Checked against conda-forge on 2026-09-25.
 
-| Needed for | Software | Status |
-|---|---|---|
+| # | Needed for | Software | How to install | Status |
+|---|---|---|---|---|
+| 1 | **V2** (prove no traffic reaches n0) | `strace` (records every network send at syscall level, replacing `tcpdump`, which isn't on conda-forge) | `conda create -n bitbook-tools -c conda-forge strace=7.2` | ❌ |
+| 2 | **V13** (media engine: mpv) | `mpv` 0.41 (conda-forge builds it with `-Dlibmpv=true`, so it **ships `libmpv`**) | `conda install -n bitbook-tools -c conda-forge mpv=0.41.0` | ❌ |
+| 3 | **V13** (media engine: VLC) | libVLC (**not on conda-forge**) | Debian 13: `sudo apt install libvlc5 libvlccore9 vlc-plugin-base` | ❌ |
+| 4 | V3 Pi builds (*optional*, or build on the Pi) | arm64 Rust std library (matching rustc **1.97.1**) and a cross linker | `conda install -n rustvenv -c conda-forge rust-std-aarch64-unknown-linux-gnu=1.97.1 gcc_linux-aarch64` | ❌ |
+| 5 | Cross builds (*optional*, CI can do it) | `zig` + `cargo-zigbuild` | `conda install -n bitbook-tools -c conda-forge zig cargo-zigbuild` | ❌ |
+| – | All .NET work | .NET 10 SDK | – | ✅ SDK 10.0.302 at `/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet` |
+| – | All sidecar work | Rust 1.97.1 | – | ✅ at `/opt/anaconda3/envs/rustvenv/bin` (no `rustup`, only the linux-x64 target) |
+| – | Rust gRPC codegen | `protoc` | – | ✅ `/opt/anaconda3/bin/protoc` |
+| – | 3.1–3.2 thumbnails and downscaling | `ffmpeg` | – | ✅ `/usr/bin/ffmpeg` |
+| – | 5.9 relay Docker recipe (later) | Docker or Podman | Debian 13: `sudo apt install podman` | later |
+| – | 5.7 installers (later) | WiX (Windows), Xcode (Mac), `flatpak-builder` (Linux) | per platform | later |
+
+**Not installs, but also needed from the owner:**
+- **approvals** D3 (macOS plugins), D5, D6 and D7
+- **infrastructure:** a VPS with a domain name (S0.5, V6), a 64-bit Raspberry Pi (V3), and ideally Windows and macOS machines (V3, V12)
+
+---|---|---|
 | All .NET work | .NET 10 SDK | ✅ present: SDK 10.0.302, runtime 10.0.10, at `/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet` (not on `PATH`) |
 | P6, S0.6, all sidecar work | Rust (`rustc`, `cargo`, `rustfmt`, `clippy`) | ✅ present: **1.97.1** at `/opt/anaconda3/envs/rustvenv/bin` (not on `PATH`, no `rustup`, only the `x86_64-unknown-linux-gnu` target) |
 | V3 / P7 other targets locally (optional, CI can do it) | Rust standard libraries for `aarch64-unknown-linux-gnu`, macOS and Windows, plus `zig` + `cargo-zigbuild` or Docker/Podman + `cross` | ❌ missing (only needed to build non-Linux-x64 binaries on this machine) |
@@ -123,7 +140,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - non-friends and `endpoint_id = None` are rejected by `incoming_filter`, blobs `ConnectMode::Intercept` and `RequestMode::Intercept`
   - per-feed ACLs work through the `connection_id → endpoint` map
   - **unknown endpoints can reach `bitbook/1` only** (SPEC §17.2 item 1)
-- [ ] V2 **No n0 traffic:** a network capture over 24 h of operation shows zero connections to n0-operated hosts (SPEC §17.2 item 7).
+- [!] V2 **No n0 traffic:** record every network send of the sidecar with **`strace -f -e trace=network`** over 24 h of operation. It must show zero destinations belonging to n0-operated hosts (SPEC §17.2 item 7). **Waiting on install #1.** The harness is ready: `native/bitbook-net/tests/v2_trace.sh`.
 - [ ] V3 **Platforms:** the sidecar builds in CI for all targets, and runs on a real Raspberry Pi (arm64) and on Windows, macOS and Linux desktops.
 - [x] V4 **DHT** — ✅ PASS, [docs/validation/V4.md](docs/validation/V4.md): live publish → resolve in 8–9 s, record carries the relay URL only (IP stripped), nothing is published without a relay. ⚠️ **The default bootstrap uses 4 public servers** (D6). — done 2026-09-24. Original plan:
   - inspect a published record: it contains only the relay URL
@@ -165,7 +182,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - generate the light, dark and high-contrast schemes from `#00696B` with MaterialColorUtilities, and check WCAG AA contrast
   - Report in `docs/validation/V14.md`. If it falls short, the fallback is our tokens on a custom theme (ADR-0011).
 - [ ] D4 **Media engine decision** from V13. Update ADR-0012 to *Accepted*, naming the engine.
-- [ ] D3 **Plugin API design:**
+- [~] D3 **Plugin API design**: drafted in [docs/design/plugin-api.md](docs/design/plugin-api.md) and ADR-0010 (Proposed). **Waiting on the owner's macOS confinement choice** (plugin-api.md §8: unsandboxed with a warning, a signed runner, or disabled). — 2026-09-25. Original scope:
   - `plugin.proto` (versioned `bitbook.plugin.v1`)
   - the `plugin.toml` manifest format
   - the permission scopes
@@ -474,5 +491,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-24 | V14: colours from `#00696B` pass WCAG AA (26/26), derived high contrast passes AAA. **Material.Avalonia is Material 2**, so there'll be a custom Material 3 theme (ADR-0013, +3–4 weeks in Stage 4). docs/design/color-tokens.md committed. D7 (UI dependency approval) opened. |
 | 2026-09-24 | S0.7 and S0.8 done: **SPEC draft 0.4** (§12 final encryption, KEM keys, friend code, anti-entropy, DHT bootstrap through friends, local API access, tie-breaks, compaction). THREAT_MODEL draft 0.2. Spec freeze blocked only by V2 (capture) and S0.9 (test vectors, which needs D5). |
 | 2026-09-24 | S0.11: effort re-estimated at 14–22 months solo, or 8–11 months for a team of 2–3. **Stage 0 status:** everything that can be done on this machine is done. The rest waits on the owner (infrastructure, installs, dependency approvals). |
+| 2026-09-25 | Install list rewritten for conda (Debian 13 apt only for libVLC). **V2 switched to `strace`** (on conda-forge; `tcpdump` isn't), and its harness is ready (`tests/v2_trace.sh`, with a positive control). **D3 drafted** (docs/design/plugin-api.md, ADR-0010), pending the macOS decision. SPEC §6.1 gains `generator`. |
 
 
