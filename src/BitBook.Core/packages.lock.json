@@ -17,6 +17,12 @@
           "libsodium": "[1.0.22, 1.0.23)"
         }
       },
+      "Tomlyn": {
+        "type": "Direct",
+        "requested": "[2.10.1, )",
+        "resolved": "2.10.1",
+        "contentHash": "ykjOY3IpYmC4SpPcAZRTl/w2jTmhPMDydHq8xcV7tTBAQ22nKBsOkPqauIrZlMjHm03cmKfV23UOPscKp+J4Og=="
+      },
       "libsodium": {
         "type": "Transitive",
         "resolved": "1.0.22",

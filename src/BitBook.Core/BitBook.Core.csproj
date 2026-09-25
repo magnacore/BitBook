@@ -6,6 +6,7 @@
   <ItemGroup>
     <PackageReference Include="NSec.Cryptography" />
     <PackageReference Include="Blake3" />
+    <PackageReference Include="Tomlyn" />
   </ItemGroup>
   <ItemGroup>
     <!-- The official BIP39 English word list (SPEC §3.1). Never edit it (src/AGENTS.md). -->

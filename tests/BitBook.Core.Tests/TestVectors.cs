@@ -19,6 +19,12 @@ internal static class TestVectors
         return Path.Combine(Root.Value, "docs", "test-vectors", "v1", relativePath);
     }
 
+    /// <summary>The full path of a file relative to the repository root (for example <c>SPEC.md</c>).</summary>
+    public static string RepoPath(string relativePath)
+    {
+        return Path.Combine(Root.Value, relativePath);
+    }
+
     /// <summary>The exact bytes of a vector file.</summary>
     public static byte[] Bytes(string relativePath)
     {

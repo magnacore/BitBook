@@ -14,7 +14,7 @@ Every project under `src/`, except where a child AGENTS.md below takes over. Rep
 
 | Project | Role | May reference |
 |---|---|---|
-| `BitBook.Core` | Identity, signing, encryption, file formats, folder layout, manifests | nothing |
+| `BitBook.Core` | Identity, signing, encryption, file formats, folder layout, manifests, feed state, settings | nothing |
 | `BitBook.Index` | SQLite cache of the folder | Core |
 | `BitBook.Net` | `INetworkTransport`, sidecar transport and supervisor | Core |
 | `BitBook.Sync` | Feed sync engine | Core, Net, Index |
