@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 1** (the C# core), tested against `docs/test-vectors/v1`. SPEC is at 1.0-rc1: implementation-found defects become errata (SPEC §17.4). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 1** (the C# core), tested against `docs/test-vectors/v1`. SPEC is at 1.0-rc5 (errata E1–E4): implementation-found defects become errata (SPEC §17.4). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -255,7 +255,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [x] 1.7 `BitBook.Core.State`: `SignedState` (device-signed, verified), `AudienceDocument` (sorted members, self and chat rules, `topic_key`), `PresenceDocument` and `ProgressDocument` (device binding), `SelfStateDocument` (`held` and events with their origins), `EpochKeysDocument` and `ReadersDocument`. `StateRules`: single-writer compare (`seq`, then signer, then fork), shared-state selection from the current or most recent former primary per path, and device binding. The vectors and invalid cases pass, including a real primary handover. 129 Core tests. — done 2026-09-25
 - [x] 1.7a **Self feed** (`BitBook.Core.SelfFeed`, SPEC §7.5): `SelfEvent` (every event type's data checked, unknown ones kept, embedded-event verification), `SelfFold` (last-writer-wins per merge key over one total order, the audience-membership rule with virtual adds and removes, the maximum read marker, far-future events held back) and `Compact` for `state.json`, plus `FriendsView` (canonical `.local/friends.json`). **Property tests:** 200 rounds of order and duplicate independence, and 300 rounds of "compact, then later events (including earlier ULIDs from offline devices) = fold everything". Two compaction traps were found in design and pinned by tests that mutation testing proved necessary: a block covers audiences created later, and an older accept still adds its audiences. 139 Core tests. — done 2026-09-25
 - [x] 1.8 `BitBook.Core.Layout`: `FeedName` (strict names for main, self, `aud-*`, `chat-<id>` and `mirror-<feed>-<epoch>`, plus feed IDs), `FeedPaths` (path syntax, the full kind↔path↔feed table, file-name sanitizing, media paths, case-insensitive uniqueness key, `YYYY/MM`), `FileNames` and `FolderLayout` (own, peer and chat in/out folders; nothing can escape the root). Every op in the vector batches passes. Erratum **E3**: `c/<hex>` instead of a colon-bearing hash in a path. 171 Core tests. — done 2026-09-25
-- [ ] 1.9 Manifests: batch creation, heads, snapshots, chain verification, fork detection and quarantine (SPEC §8).
+- [x] 1.9 `BitBook.Core.Manifests`: `Batch` (strict parse, sign, feed binding, payload hash), `Head`, `SnapshotManifest` (canonical, sorted, unique, disjoint), `ChainState` (links batches in any order through either neighbour, may start at a snapshot, reports duplicates, gaps and forks by payload, checks heads) and `BatchRules` (owner's device, fail-closed revocation, role rights for ops and snapshot files, primary-only mirror feeds). Every vector batch, head and the manifest re-sign byte for byte, and both invalid batches are caught. Eight mutations of the rules each fail a test. Quarantine reasons are returned; the daemon writes them. Erratum **E4**. 183 Core tests. — done 2026-09-25
 - [ ] 1.10 Feed state materialization: the union of chains, the state-document resolution, and edit and delete application.
 - [ ] 1.11 `bitbook.toml` loader with defaults and validation (SPEC §15).
 - [ ] 1.12 `BitBook.Index`: SQLite schema (posts, comments, reactions, chats, friends, media state, sync state), FTS5, **reconciliation against the folder and full rebuild** (analysis §7.11).
@@ -516,6 +516,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **Device claims**: every `devices.json` entry is signed by the device's own signing and endpoint keys over the identity, so a malicious friend can't list someone else's device. | SPEC §3.2 |
 | 2026-09-25 | **D9: Microsoft.Data.Sqlite** (MIT) with SQLitePCLRaw (Apache-2.0) for the index, and **D10: Tomlyn** (BSD-2-Clause) for `bitbook.toml`. Owner approved. | TODO 1.11, 1.12 |
 | 2026-09-25 | **Freeze as 1.0-rc1, final 1.0 after the Stage 2 integration tests** (owner decision): until then, formats change only to fix implementation-found defects, as errata with test vectors. | SPEC §17.4, TODO 2.18 |
+| 2026-09-25 | **Erratum E4:** the primary writes mirror feeds whatever its role (`full` or `node`), and they're accepted from the current or a former primary. Snapshot manifests are held to their signer's role rights, so `node` and `storage` chains can still be snapshotted and pruned. Chains accept batches in any order, linked through either neighbour; the same payload with other bytes is a duplicate, not a fork. | SPEC §3.2, §12.4, §17.4; `BitBook.Core.Manifests` |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
 | 2026-09-24 | **Test-only dependency** `futures-lite =2.6.1`, approved by the owner (already an iroh dependency). | native/bitbook-net/Cargo.toml |
@@ -564,5 +565,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | 1.7 ✅ state documents and resolution rules (single writer, fork, primary selection with former primaries). |
 | 2026-09-25 | 1.7a ✅ self-feed fold and compaction. Property tests plus mutation checks: each compaction safeguard has a test that fails without it. |
 | 2026-09-25 | 1.8 ✅ folder layout and path rules. Erratum E3 (SPEC 1.0-rc4): mirror ciphertext paths are hex, because `blake3:` would put a colon in Windows paths. |
+| 2026-09-25 | 1.9 ✅ batches, heads, snapshots, chains and role rights. Erratum E4 (SPEC 1.0-rc5): the primary writes mirror feeds whatever its role, and snapshots are held to their signer's rights. |
 
 

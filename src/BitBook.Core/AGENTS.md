@@ -15,10 +15,17 @@ The protocol core: encodings, cryptography, signed formats, keys, and (from TODO
   - `Crypto`: `DomainTags`, hashing, Ed25519, X25519, codes, Argon2id, XChaCha20-Poly1305
   - `Formats`: the JSON model, `StrictJson`, `Jcs`, `SignedJson`, `FrontMatter`, `SignedRecord`
   - `Keys`: the recovery phrase, machine binding, key files
+  - `Devices`: `devices.json`, claims, succession and merge rules, the key-uniqueness registry
+  - `Records`: record models, the reader, contextual validation and the writer
+  - `State`: state documents and their resolution (single writer, forks, primary selection)
+  - `SelfFeed`: self events, the fold, compaction and `.local/friends.json`
+  - `Layout`: feed names and IDs, the path and kind rules, the folder layout
+  - `Manifests`: batches, heads, snapshot manifests, `ChainState` (linking and forks) and `BatchRules` (role rights, revocation, feed binding)
 
   (The folder isn't called `Encoding`, because a `BitBook.Core.Encoding` namespace would shadow `System.Text.Encoding`.)
 - **Crypto only through NSec (libsodium) and the Blake3 package** (invariant 10). Every signing tag and `derive_key` context comes from `DomainTags`: `SigningInput.Build` and `Hashing.DeriveKey` refuse unregistered ones, so adding a label means adding it to SPEC §2.3 and `DomainTags` together.
 - **Strict by default.** Parsers accept only the canonical form: bech32m lowercase with zero padding, base64url without padding or trailing bits, uppercase ULIDs, second-precision `Z` timestamps, canonical stored JSON, and the exact YAML subset. Parsing returns `TryX(…, out error)`. Parsers never throw on hostile input, and the randomized tests check that.
+- **Verification results, not side effects.** Core returns outcomes and reasons (`ChainResult`, `string? error`) and never writes the folder or quarantine; the daemon's single writer queue does (invariants 1 and 5).
 - **Secrets:** key material stays in NSec `Key` objects or in `DeviceSecrets`, which zeroes itself on dispose. Passphrase bytes are zeroed after use, and passphrases are NFC-normalized UTF-8 (SPEC §3.4).
 - **Test vectors first:** every format type is tested against `docs/test-vectors/v1` (through `tests/BitBook.Core.Tests/TestVectors.cs`), or, where the Rust generator has no crate (Argon2id, XChaCha20-Poly1305), against an independent reference value computed outside .NET and recorded in the test with its source.
 - **A defect in SPEC found here becomes an erratum** (SPEC §17.4), fixed in SPEC, the code and the vectors together.
