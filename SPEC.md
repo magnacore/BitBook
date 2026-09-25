@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.0-rc3** (2026-09-25; errata E1–E2, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
+**Version:** **1.0-rc4** (2026-09-25; errata E1–E3, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
   - role signing rights and a presence-only chain for `node` and `storage` devices (§3.2)
   - storage devices get mirror feeds only (§11.2)
@@ -463,9 +463,10 @@ BitBook/
   | `media` · `thumb` | `media/YYYY/MM/<post-ULID>/<filename>` |
   | `state` | `devices.json` (`main` and mirror feeds), `authors/<identity>.json` (`main` only, and used to verify comments in every feed, §6.4), `audience.json` (every feed except mirror feeds), `presence/<endpoint>.json` (`main` only), `keys/<epoch>.json` (`main` and `aud-*`), `progress/<endpoint>.json` and `state.json` (`self` only), `readers.json` (mirror feeds only) |
   | `event` | `events/YYYY/MM/<ULID>.json` (`self` only) |
-  | `cipher` | `c/<hash>` and `index/<seq>` (mirror feeds only, §12.4) |
+  | `cipher` | `c/<hex>` (the ciphertext's BLAKE3 as 64 lowercase hex characters, never `blake3:`, whose colon Windows paths don't allow) and `index/<seq>` (mirror feeds only, §12.4; erratum E3) |
   | any other kind | `x/<kind>/…` only. Unknown kinds are stored opaquely and not displayed (§17.1). A new kind under `format: 1` MUST use this prefix. |
 
+- **Numbers in paths** (`<seq>`, `<epoch>`) are decimal without leading zeros (erratum E3). Keys in paths (`<identity>`, `<endpoint>`) are their bech32m strings.
 - **Content paths** (every kind except `state` and `profile`) are **immutable**: once added, the file never changes, and once removed it's **tombstoned** (§8.3).
 
 ### 4.2 Source of truth
@@ -1020,7 +1021,7 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
   - `readers.json`: a shared state document signed by the primary with tag `bitbook/v1/readers`, `{ "format": 1, "type": "readers", "feed": <mirror feed name>, "seq": n, "endpoints": ["bbe1q…", …], "signer": …, "sig": … }`. It lists, sorted, the endpoint keys allowed to fetch this mirror feed: the non-revoked devices of the audience's members and the owner's own devices.
 
   Its ciphertext files are:
-  - `c/<ciphertext-hash>`: each encrypted blob. This covers encrypted **batches** and **records** as well as media, so paths, kinds and text never appear in plaintext.
+  - `c/<hex>` (the ciphertext hash as 64 lowercase hex, E3): each encrypted blob. This covers encrypted **batches** and **records** as well as media, so paths, kinds and text never appear in plaintext.
   - `index/<seq>`: an encrypted **mirror index** (same ciphertext format, with key `BLAKE3.derive_key("bitbook/v1/mirror-index", EK)`). Its plaintext is the JCS canonical form of `{ "format": 1, "type": "mirror-index", "feed": <plaintext feed_id>, "epoch": n, "seq": n, "entries": [ { "plain": "blake3:…", "cipher": "blake3:…", "size": <plaintext bytes> }, … ] }`, sorted by `plain`. `seq` increases with every index. It's unsigned inside, because the mirror feed's batches (signed by a `full` device) carry it.
 - Mirror feeds carry only `devices.json` and `readers.json` in plaintext (kind `state`). They have no `audience.json` and **don't use gossip**: storage nodes and readers learn their heads with `HEADS_QUERY` (§9.3).
 - **Storage nodes MUST receive only mirror feeds**: never plaintext feeds, chats or the self feed (§11.4). They serve a mirror feed only to the endpoints in its current `readers.json`, which is also their §11.1 allowlist for it.
@@ -1170,4 +1171,5 @@ A defect that implementation exposes is fixed here, not by a version bump, until
 | # | Date | Section | Fix | Changes bytes? |
 |---|---|---|---|---|
 | E1 | 2026-09-25 | §2.3, §12.4 | `readers.json` had no signing tag. It's now `bitbook/v1/readers`. Found while writing the tag registry in `BitBook.Core` (TODO 1.2). | no (there's no `readers.json` vector yet) |
+| E3 | 2026-09-25 | §4.1, §12.4 | Mirror ciphertext paths are `c/<64 lowercase hex>`; the `blake3:` form would put a colon in a Windows path. Numbers in paths are plain decimal. Found while writing the folder layout (TODO 1.8). | no |
 | E2 | 2026-09-25 | §3.4 | Passphrases are NFC-normalized before Argon2id, so a folder moved between systems still unlocks. The `installation-id` file is 32 lowercase hex characters. Found while writing the key files (TODO 1.4). | no (derive vectors use raw bytes) |

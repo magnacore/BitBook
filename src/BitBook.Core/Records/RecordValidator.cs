@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-using System.Globalization;
 using BitBook.Core.Encodings;
+using BitBook.Core.Layout;
 
 namespace BitBook.Core.Records;
 
@@ -46,7 +46,7 @@ public static class RecordValidator
     /// <summary><c>YYYY/MM</c>: the UTC year and month of a ULID's time (SPEC §4.1).</summary>
     public static string YearMonth(Ulid id)
     {
-        return id.Time.UtcDateTime.ToString("yyyy'/'MM", CultureInfo.InvariantCulture);
+        return FeedPaths.YearMonth(id);
     }
 
     private static string? CheckPath(Record record, string path)
@@ -146,35 +146,5 @@ public static class RecordValidator
         string[] parts = path.Split('/');
         return parts.Length == 5 && parts[0] == "media" && Ulid.TryParse(parts[3], out Ulid id) && folders.Contains(id)
             && $"{parts[1]}/{parts[2]}" == YearMonth(id) && FileNames.IsSafe(parts[4]);
-    }
-}
-
-/// <summary>File-name rules of SPEC §4.1.</summary>
-public static class FileNames
-{
-    private static readonly HashSet<string> WindowsReserved = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-    };
-
-    /// <summary>
-    /// Whether a path segment is allowed: <c>[A-Za-z0-9._-]</c>, not empty, not <c>.</c> or <c>..</c>, not a Windows
-    /// reserved name (with or without an extension), and not ending in <c>.</c>.
-    /// </summary>
-    public static bool IsSafe(string segment)
-    {
-        if (string.IsNullOrEmpty(segment) || segment is "." or ".." || segment.EndsWith('.'))
-        {
-            return false;
-        }
-
-        if (!segment.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-'))
-        {
-            return false;
-        }
-
-        string stem = segment.Split('.')[0];
-        return !WindowsReserved.Contains(stem);
     }
 }
