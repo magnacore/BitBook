@@ -1,0 +1,3 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Shields the spike from central package management (it pins its own Avalonia 12.1.3 references). -->
+<Project></Project>

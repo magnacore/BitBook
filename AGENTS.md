@@ -261,7 +261,7 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 | `feasability_analysis.md`, `SPEC.md`, `DESIGN.md`, `THREAT_MODEL.md`, `TODO.md`, `README.md` | root | Analysis, normative protocol spec, GUI design, threat model, plan, public front page |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
 | `BitBook.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `.editorconfig`, `build.sh` | root | Build configuration and the local build (see Commands) |
-| `.claude/skills/` | root | Project skills. Currently `bitbook-build` (toolchains and gotchas). |
+| `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas) and `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13). |
 | [src/AGENTS.md](src/AGENTS.md) | child | C# production code: project roles and allowed references |
 | [src/BitBook.App/AGENTS.md](src/BitBook.App/AGENTS.md) | grandchild (via `src/`) | Shared UI rules |
 | [tests/AGENTS.md](tests/AGENTS.md) | child | Test framework, conventions, architecture tests |

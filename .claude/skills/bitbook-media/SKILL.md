@@ -1,0 +1,36 @@
+---
+name: bitbook-media
+description: How to embed video and audio playback in BitBook's Avalonia 12 UI (libmpv render API or LibVLC), with the pitfalls found in V13 (thread rules, frame pacing, native library trees, measuring). Use when working on IMediaEngine, BitBook.Media.*, the video player (TODO 4.6a/4.6b), or when rerunning the V13 spike.
+---
+
+# Media playback in Avalonia 12
+
+Evidence and numbers: [docs/validation/V13.md](../../../docs/validation/V13.md). Spike code: `docs/validation/V13-spike/` (not in the solution).
+
+## libmpv render API in an `OpenGlControlBase`
+
+1. **Create everything in `OnOpenGlInit`**, where Avalonia's GL context is current: `mpv_create`, the options (`vo=libmpv`, `hwdec`, `config=no`, `terminal=no`), `mpv_initialize`, then `mpv_render_context_create` with `API_TYPE="opengl"` and `OPENGL_INIT_PARAMS { get_proc_address → gl.GetProcAddress(name) }`. Keep the delegates in fields, because native code holds the pointers.
+2. **Render** in `OnOpenGlRender(gl, fb)`: `mpv_render_context_update`, then `mpv_render_context_render` with `OPENGL_FBO { fb, w, h }` (pixel size = `Bounds × TopLevel.GetTopLevel(this).RenderScaling`), `FLIP_Y = 1` and **`BLOCK_FOR_TARGET_TIME = 0`** (never let mpv block Avalonia's thread), then `mpv_render_context_report_swap`.
+3. **Update callback** (on an mpv thread): only `Dispatcher.UIThread.Post(RequestNextFrameRendering)`. Never call mpv from it. Rendering on every vsync instead costs more CPU and brings no gain.
+4. **Never call `mpv_get_property` (or synchronous `mpv_command`) on the UI or render thread.** They wait for mpv's core thread, which cut delivery to about 20 fps in V13. Use `mpv_observe_property` plus an event thread (`mpv_wait_event`), and `mpv_command_async`.
+5. **Quality profile:** the default scaler saturates integrated GPUs at 4K60. Use `profile=fast` there (adaptive by GPU and video size).
+6. **Zero-copy hwdec** needs a libmpv **built with EGL** (Linux) or ANGLE (Windows, Avalonia's default GL there). conda-forge's libmpv has no EGL, so it only offers `vaapi-copy`. Check with `strings libmpv.so.2 | grep eglGetCurrentContext`.
+7. Tear down in `OnOpenGlDeinit`: clear the update callback, `mpv_render_context_free`, then `mpv_terminate_destroy`.
+
+## LibVLC 3 (fallback)
+
+- The only way to overlay our controls is `libvlc_video_set_callbacks` plus `set_format("RV32", w, h, pitch)`, copying into a `WriteableBitmap`. **That forces software decoding**: VAAPI surfaces can't be converted to RV32 ("Failed to create video converter").
+- `Image.Render` is sealed in Avalonia 12, so draw the bitmap from a custom `Control.Render` with `DrawImage`.
+- GPU embedding needs LibVLC 4 output callbacks (unreleased as of 2026-09).
+
+## Native libraries
+
+- **Never mix library trees in one process.** Skia loads the system fontconfig first, so a conda or bundled libmpv whose pango needs a newer one fails with `undefined symbol: FcConfigSetDefaultSubstitute`. Ship libmpv with a consistent, minimal dependency set, and load it with `NativeLibrary.SetDllImportResolver`.
+- libmpv needs `LC_NUMERIC=C` (.NET leaves the C locale alone, so it's fine unless something calls `setlocale`).
+
+## Measuring
+
+- Count a frame when it reaches **Avalonia's render** (vsync-aligned), not when the engine delivers it, or the engines aren't comparable.
+- Stop recording at the end of the window (pausing afterwards looks like a 1 s stall), and don't take `import`/`xwd` screenshots during a measured run (they stall X11 for about 1 s).
+- `gpu_busy_percent` includes the desktop compositor. Subtract the idle-window baseline (about 22% here).
+- Mute with `volume=0` (mpv) or `--gain=0` (VLC). The audio clock keeps running, so A/V sync is still measured.
