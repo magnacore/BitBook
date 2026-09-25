@@ -1102,7 +1102,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
             ),
         ),
         ("warning", s("TEST ONLY. Every key here is public.")),
-        ("spec", s("SPEC.md draft 0.5, format 1")),
+        ("spec", s("SPEC.md 1.0-rc1, format 1")),
         (
             "documents",
             Value::Arr(valid.iter().map(|d| d.meta.clone()).collect()),

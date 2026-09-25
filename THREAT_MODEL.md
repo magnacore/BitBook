@@ -1,6 +1,6 @@
 # BitBook Threat Model
 
-**Status:** draft 0.3 (2026-09-25, updated for SPEC draft 0.5 after the pre-freeze review, and for V2's mDNS finding). It's finalized in TODO 5.5, reviewed externally in 5.6, and updated whenever SPEC.md or the architecture changes.
+**Status:** draft 0.3 (2026-09-25, updated for SPEC 1.0-rc1 after the pre-freeze reviews, and for V2's mDNS finding). It's finalized in TODO 5.5, reviewed externally in 5.6, and updated whenever SPEC.md or the architecture changes.
 
 **Companion documents:**
 - [SPEC.md](SPEC.md): the protocol, and the authority on mechanisms

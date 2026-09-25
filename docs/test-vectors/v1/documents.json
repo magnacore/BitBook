@@ -1,7 +1,7 @@
 {
   "description": "Signed documents as exact bytes. JSON: payload = JCS without sig, stored bytes = JCS with sig. Markdown: payload = file without the sig line. Signatures are over tag || 0x00 || payload.",
   "warning": "TEST ONLY. Every key here is public.",
-  "spec": "SPEC.md draft 0.5, format 1",
+  "spec": "SPEC.md 1.0-rc1, format 1",
   "documents": [
     {
       "file": "files/a-devices-1.json",

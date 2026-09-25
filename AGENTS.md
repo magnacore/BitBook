@@ -8,7 +8,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 - v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
 - The UI is structured so a later Android phone and tablet app can reuse it.
 
-**Status:** Stage P is done. Stage 0 is done except the owner-dependent items (see TODO current focus). The spec is at **draft 0.5** (not frozen yet). Work follows [TODO.md](TODO.md).
+**Status:** Stages P and 0 are done (the infrastructure tests are deferred to before Stage 6). Stage 1 is next. The spec is at **1.0-rc1** (a release candidate: frozen except for implementation-found defects, as errata under SPEC §17.4; the final 1.0 comes after TODO 2.18). Work follows [TODO.md](TODO.md).
 
 ## Documents: read before changing anything
 
@@ -129,7 +129,7 @@ cargo build  --manifest-path native/bitbook-net/Cargo.toml --locked
 ## How to work here
 
 1. **Check TODO.md first.** Work on the current focus, in order. If you want to do something not in TODO.md, add it there first.
-2. **Spec first.** If a change affects formats, messages, access rules or the folder layout, update SPEC.md (and the test vectors) before or together with the code. Once the spec is frozen (TODO S0.10), such changes need a version bump (SPEC §17.1).
+2. **Spec first.** If a change affects formats, messages, access rules or the folder layout, update SPEC.md (and the test vectors) before or together with the code. Since **1.0-rc1** (TODO S0.10), a format or protocol change is allowed only to fix a defect found while implementing, as an erratum (SPEC §17.4) with its test vectors. After the final 1.0 (TODO 2.18), changes need a version bump (SPEC §17.1).
 3. **Record decisions.** Non-trivial decisions go in the TODO.md Decisions log, and an ADR in `docs/adr/` once that folder exists.
 4. **Track progress.** When a task is done, tick it in TODO.md with the date, and add a line to the Progress log.
 5. **Keep the analysis honest.** If you verify or disprove a fact in `feasability_analysis.md` (for example about Iroh's behaviour), correct it there with the date and source.

@@ -15,7 +15,7 @@ fn header(description: &str) -> Vec<(&'static str, Value)> {
             "warning",
             s("TEST ONLY. Every key here is public. Never use these seeds for real identities."),
         ),
-        ("spec", s("SPEC.md draft 0.5, format 1, protocol bitbook/1")),
+        ("spec", s("SPEC.md 1.0-rc1, format 1, protocol bitbook/1")),
         (
             "generator",
             s("docs/test-vectors/generator (cargo run -- generate docs/test-vectors/v1)"),
