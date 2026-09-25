@@ -51,6 +51,7 @@ Always set `DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1`. BitBook allows no te
 13. **Lock files**: restore is `--locked-mode` in `build.sh`. After changing packages, run a normal `dotnet restore` once to update `packages.lock.json`, then commit the lock files.
 14. **`.gitignore` negations re-include everything below them**: `!docs/test-vectors/**` (so key-file vectors can be committed) also re-included the generator's 168 MB `target/`. A later rule, `docs/test-vectors/generator/target/`, excludes it again. Check new build folders with `git check-ignore -v <path>`.
 15. **Test-vector generator**: `docs/test-vectors/generator` (Rust, `--offline` works because every crate is already in `~/.cargo`). `./build.sh rust` runs its `check`. After a format change, regenerate with `cargo run --manifest-path docs/test-vectors/generator/Cargo.toml --locked -- generate docs/test-vectors/v1`, and never hand-edit `v1/`.
+16. **xUnit v3 defines `Xunit.Record`**, which clashes with `BitBook.Core.Records.Record` in tests (global `using Xunit`). Add `using Record = BitBook.Core.Records.Record;`. Also, inside `BitBook.Core.Tests.Formats`, a `Formats.X` prefix resolves to the test namespace: add `using BitBook.Core.Formats;` instead.
 
 ## Proving a rule works
 
