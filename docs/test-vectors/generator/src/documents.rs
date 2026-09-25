@@ -4,7 +4,7 @@
 //! copies under `files/invalid/` that verifiers MUST reject.
 
 use crate::jcs::{self, Value, int, s, strs};
-use crate::model::{Device, Key, User, b64, feed_id, hash_str, seed_n, topic_key};
+use crate::model::{Device, Key, User, b64, feed_id, hash_str, seed_n, self_ref, topic_key};
 use crate::ulid;
 
 /// The attachment used by the post (and by the blob-key vector).
@@ -23,7 +23,9 @@ pub struct Doc {
 }
 
 fn ulid_at(ts: &str, label: &str) -> String {
-    ulid::encode(ulid::unix_ms(ts), seed_n(label))
+    let id = ulid::encode(ulid::unix_ms(ts), seed_n(label));
+    assert!(ulid::is_canonical(&id));
+    id
 }
 
 /// Signs a JSON document: the payload is JCS without `sig`; the stored bytes are JCS with `sig`.
@@ -187,6 +189,7 @@ fn head(
 }
 
 /// An `audience.json` (SPEC §7.3) with the feed's first `topic_key`.
+#[allow(clippy::too_many_arguments)] // one argument per audience.json field
 fn audience_doc(
     owner: &User,
     feed: &str,
@@ -194,6 +197,8 @@ fn audience_doc(
     mesh: bool,
     epoch: i64,
     signer: &Device,
+    time: &str,
+    self_ref: Value,
 ) -> Value {
     Value::obj(vec![
         ("format", int(1)),
@@ -201,11 +206,12 @@ fn audience_doc(
         ("feed", s(feed)),
         ("owner", s(owner.bb())),
         ("seq", int(1)),
-        ("time", s("2026-09-25T10:00:00Z")),
+        ("time", s(time)),
         ("members", strs(members)),
         ("mesh", Value::Bool(mesh)),
         ("epoch", int(epoch)),
         ("topic_key", s(b64(&topic_key(owner, feed)))),
+        ("self_ref", self_ref),
         ("signer", s(signer.bbs())),
     ])
 }
@@ -237,6 +243,9 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     let (pi, phone) = (a.device("pi"), a.device("phone"));
     let b_laptop = b.device("laptop");
     let main_id = hex::encode(feed_id(a, "main"));
+    // The self event exists before the audiences are written, so they commit to it (self_ref, SPEC §7.3).
+    let event_id = ulid_at("2026-09-25T10:06:00Z", "A/self/event-1");
+    let fold_ref = s(b64(&self_ref(a, &event_id)));
 
     // State documents.
     let a_dev1 = signed_json(
@@ -270,7 +279,16 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         &b.identity,
         &b.bb(),
     );
-    let audience_obj = audience_doc(a, "main", &[&b.bb()], true, 1, laptop);
+    let audience_obj = audience_doc(
+        a,
+        "main",
+        &[&b.bb()],
+        true,
+        1,
+        laptop,
+        "2026-09-25T10:07:00Z",
+        fold_ref.clone(),
+    );
     let audience = signed_json(
         "a-audience-main-1.json",
         "audience.json",
@@ -280,7 +298,6 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         &laptop.bbs(),
     );
 
-    let event_id = ulid_at("2026-09-25T10:06:00Z", "A/self/event-1");
     let event_obj = Value::obj(vec![
         ("format", int(1)),
         ("type", s("self-event")),
@@ -333,7 +350,16 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     let self_audience = signed_json(
         "a-audience-self-1.json",
         "audience.json",
-        &audience_doc(a, "self", &[], false, 0, laptop),
+        &audience_doc(
+            a,
+            "self",
+            &[],
+            false,
+            0,
+            laptop,
+            "2026-09-25T10:00:00Z",
+            Value::Null,
+        ),
         "bitbook/v1/audience",
         &laptop.signing,
         &laptop.bbs(),
@@ -376,7 +402,16 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     let chat_audience = signed_json(
         "a-audience-chat-b-1.json",
         "audience.json",
-        &audience_doc(a, &chat_feed, &[&b.bb()], false, 0, laptop),
+        &audience_doc(
+            a,
+            &chat_feed,
+            &[&b.bb()],
+            false,
+            0,
+            laptop,
+            "2026-09-25T10:07:00Z",
+            fold_ref,
+        ),
         "bitbook/v1/audience",
         &laptop.signing,
         &laptop.bbs(),
@@ -538,7 +573,13 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     };
     current.sort_by_key(|v| path_of(v).into_bytes());
     let count = current.len();
-    let manifest_bytes = jcs::canonical(&Value::Arr(current)).into_bytes();
+    let mut removed = vec![post_path.clone(), media_path.clone()];
+    removed.sort();
+    let manifest_bytes = jcs::canonical(&Value::obj(vec![
+        ("files", Value::Arr(current)),
+        ("removed", Value::Arr(removed.into_iter().map(s).collect())),
+    ]))
+    .into_bytes();
     let manifest = Doc {
         name: "a-main-laptop-snapshot-3.json".into(),
         meta: Value::obj(vec![
@@ -721,7 +762,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     bad.push(invalid(
         "devices-not-canonical.json",
         pretty.into_bytes(),
-        "storage: the signature is valid, but the file isn't stored in JCS canonical form (SPEC §2.4)",
+        "storage: not stored in JCS canonical form (SPEC §2.4). The signature over the canonical payload would verify, but receivers MUST reject the file before that",
         &a.bb(),
         "bitbook/v1/devices",
     ));
@@ -806,6 +847,56 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         "encoding: the signature's base64url has non-zero padding bits, so it isn't the one valid encoding (SPEC §2.2)",
         &laptop.bbs(),
         "bitbook/v1/audience",
+    ));
+    // S + L: the same signature with a non-canonical scalar. Lenient verifiers may accept it (SPEC §2.1).
+    let sig_raw = base64::Engine::decode(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        &audience.sig["ed25519:".len()..],
+    )
+    .expect("valid base64url");
+    let mut malleable = sig_raw.clone();
+    let order_l = hex::decode("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010")
+        .expect("hex");
+    let mut carry = 0u16;
+    for i in 0..32 {
+        let sum = u16::from(malleable[32 + i]) + u16::from(order_l[i]) + carry;
+        malleable[32 + i] = u8::try_from(sum & 0xff).expect("byte");
+        carry = sum >> 8;
+    }
+    assert_eq!(carry, 0, "S + L fits in 32 bytes");
+    let s_plus_l = audience_obj.with("sig", s(format!("ed25519:{}", b64(&malleable))));
+    bad.push(invalid(
+        "audience-sig-s-not-canonical.json",
+        jcs::canonical(&s_plus_l).into_bytes(),
+        "strict: the signature's S is replaced by S + L (non-canonical); strict verification MUST reject it (SPEC §2.1)",
+        &laptop.bbs(),
+        "bitbook/v1/audience",
+    ));
+    // A small-order "identity key" (the neutral point) with R = neutral and S = 0 "verifies" any message
+    // under lenient, cofactored checks. Strict verification MUST reject the key.
+    let mut neutral = [0u8; 32];
+    neutral[0] = 1;
+    let fake_id = crate::bech32m::encode("bb", &neutral);
+    let fake_devices = Value::obj(vec![
+        ("format", int(1)),
+        ("type", s("devices")),
+        ("identity", s(fake_id.clone())),
+        ("seq", int(1)),
+        ("devices", Value::Arr(vec![device_entry(laptop)])),
+        (
+            "sig",
+            s(format!(
+                "ed25519:{}",
+                b64(&[neutral.as_slice(), &[0u8; 32]].concat())
+            )),
+        ),
+    ]);
+    bad.push(invalid(
+        "devices-small-order-identity.json",
+        jcs::canonical(&fake_devices).into_bytes(),
+        "strict: the identity key is a small-order point, and the signature (R = neutral point, S = 0) is accepted by lenient verifiers for any message; strict verification MUST reject it (SPEC §2.1)",
+        &fake_id,
+        "bitbook/v1/devices",
     ));
     let wrong_aud = record(
         "unused",

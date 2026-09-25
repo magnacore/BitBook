@@ -132,7 +132,7 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ed25519_dalek::{Signature, Verifier as _, VerifyingKey};
+    use ed25519_dalek::{Signature, VerifyingKey};
 
     #[test]
     fn primitives_match_published_vectors() {
@@ -210,7 +210,7 @@ mod tests {
         )
         .map_err(|_| "bad base64url")?;
         let sig = Signature::from_slice(&raw).map_err(|_| "bad signature length")?;
-        key.verify(&model::signing_input(tag, payload.as_bytes()), &sig)
+        key.verify_strict(&model::signing_input(tag, payload.as_bytes()), &sig)
             .map_err(|_| "signature does not verify")
     }
 

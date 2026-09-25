@@ -250,6 +250,42 @@ pub fn encodings(a: &User) -> Value {
     ));
     m.push(("bip39", Value::Arr(bip39_cases)));
     m.push(("ulid", Value::Arr(ulids)));
+    m.push((
+        "ulid_invalid",
+        Value::Arr(
+            [
+                (
+                    "01m3c0d070gdc03v0xydpw9hea",
+                    "lowercase (the canonical form is uppercase)",
+                ),
+                (
+                    "01M3C0D07OGDC03V0XYDPW9HEA",
+                    "contains O (a Crockford alias)",
+                ),
+                (
+                    "01M3C0D07IGDC03V0XYDPW9HEA",
+                    "contains I (a Crockford alias)",
+                ),
+                (
+                    "01M3C0D07LGDC03V0XYDPW9HEA",
+                    "contains L (a Crockford alias)",
+                ),
+                (
+                    "01M3C0D07UGDC03V0XYDPW9HEA",
+                    "contains U (not in the alphabet)",
+                ),
+                ("01M3C0D070GDC03V0XYDPW9HE", "25 characters"),
+                (
+                    "81M3C0D070GDC03V0XYDPW9HEA",
+                    "first character above 7 (overflows 128 bits)",
+                ),
+            ]
+            .iter()
+            .inspect(|(u, _)| assert!(!ulid::is_canonical(u), "{u} must be invalid"))
+            .map(|(u, why)| Value::obj(vec![("string", s(*u)), ("reason", s(*why))]))
+            .collect(),
+        ),
+    ));
     m.push(("base64url", Value::Arr(b64_cases)));
     m.push((
         "hash_string",
@@ -527,6 +563,26 @@ pub fn derive(a: &User, b: &User) -> Value {
         "lan_fingerprint",
         lan.with("fingerprint", s(hex::encode(&lan_out[..16]))),
     ));
+    let upto = crate::ulid::encode(
+        crate::ulid::unix_ms("2026-09-25T10:06:00Z"),
+        seed_n("A/self/event-1"),
+    );
+    let (sr, sr_out) = derive_case(
+        "bitbook/v1/self-ref",
+        &[topic_key(a, "self").as_slice(), upto.as_bytes()].concat(),
+        vec![
+            ("self_topic_key_b64u", s(b64(&topic_key(a, "self")))),
+            ("upto", s(upto.clone())),
+            (
+                "input_layout",
+                s(
+                    "self topic_key (32) || UTF-8(upto ULID); self_ref = first 16 bytes, base64url (SPEC §7.3)",
+                ),
+            ),
+        ],
+    );
+    assert_eq!(&sr_out[..16], &crate::model::self_ref(a, &upto));
+    m.push(("self_ref", sr.with("self_ref", s(b64(&sr_out[..16])))));
     m.push(("hash_sequence", hash_sequence()));
     Value::obj(m)
 }

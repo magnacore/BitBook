@@ -245,7 +245,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [ ] 1.4 Key files (`identity.key.enc`, `device-key.enc` with the `machine` binding), the BIP39 recovery phrase, and unlock modes (SPEC §3.4). The word list is `src/BitBook.Core/Resources/Bip39/english.txt` (SHA-256 `2f5eed53…dbda`, embedded as a resource). Tests against `encodings.json` (BIP39) and `derive.json` (machine binding, device-key wrap). **Add key-file vectors** (fixed salt and nonce) to the generator here.
 - [ ] 1.5 `devices.json` model, validation, revocation logic and `seq` handling (SPEC §3.2).
 - [ ] 1.6 Record models for every kind (post, chat, comment, reaction, profile, edit, delete) and their validation (SPEC §6).
-- [ ] 1.7 State documents: `audience.json` and presence, including `instance` and `self_upto` (SPEC §7, §10.3).
+- [ ] 1.7 State documents: `audience.json` (with `topic_key` and `self_ref`), presence (with `instance` and the device binding), progress documents and `state.json` (SPEC §7, §10.3).
 - [ ] 1.7a **Self feed:**
   - event model for every event type
   - fold and merge rules

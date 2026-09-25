@@ -18,6 +18,11 @@ pub fn encode(ms: u64, random: [u8; 10]) -> String {
         .collect()
 }
 
+/// Whether a string is a ULID in canonical form (SPEC §2.2): 26 uppercase Crockford characters, first `0`–`7`.
+pub fn is_canonical(text: &str) -> bool {
+    text.len() == 26 && text.bytes().all(|c| CROCKFORD.contains(&c)) && text.as_bytes()[0] <= b'7'
+}
+
 /// Unix milliseconds of an RFC 3339 `YYYY-MM-DDTHH:MM:SSZ` timestamp (the only form BitBook allows).
 pub fn unix_ms(ts: &str) -> u64 {
     let b = ts.as_bytes();
@@ -50,5 +55,6 @@ mod tests {
         assert_eq!(unix_ms("1970-01-01T00:00:00Z"), 0);
         assert_eq!(unix_ms("2000-03-01T00:00:00Z"), 951_868_800_000);
         assert_eq!(encode(0, [0xff; 10]), "0000000000ZZZZZZZZZZZZZZZZ");
+        assert!(is_canonical(&encode(u64::MAX >> 16, [0xff; 10])));
     }
 }

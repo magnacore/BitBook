@@ -166,6 +166,15 @@
     "output_hex": "fe81c669cb0dd2c756069980a9b8343e0c66bc14e4c3f4538dd6a865e9a274fa",
     "fingerprint": "fe81c669cb0dd2c756069980a9b8343e"
   },
+  "self_ref": {
+    "context": "bitbook/v1/self-ref",
+    "input_hex": "fdf7b2bc62321b80f82dbdd6a5cc77b3fe69e1b85eaf150afe077f355308d87c30314d3343304554543048543639524435425035433851575a47",
+    "self_topic_key_b64u": "_feyvGIyG4D4Lb3Wpcx3s_5p4bherxUK_gd_NVMI2Hw",
+    "upto": "01M3C0ETT0HT69RD5BP5C8QWZG",
+    "input_layout": "self topic_key (32) || UTF-8(upto ULID); self_ref = first 16 bytes, base64url (SPEC §7.3)",
+    "output_hex": "630c3c5fe5acb9d3e43015e85141769e4939df6fb1f4518ed9e3245d805d9078",
+    "self_ref": "Yww8X-WsudPkMBXoUUF2ng"
+  },
   "hash_sequence": {
     "rule": "CONSTRUCTION ONLY: shows how SPEC §6.8 builds a hash sequence (32 MiB parts, the last shorter; the blob is the concatenation of the 32-byte part hashes). This 64 MiB file is below the 256 MiB threshold, so a real record MUST store it as blob: raw.",
     "content": "byte i of the file is i mod 251",
