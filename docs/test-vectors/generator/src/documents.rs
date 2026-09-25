@@ -4,7 +4,7 @@
 //! copies under `files/invalid/` that verifiers MUST reject.
 
 use crate::jcs::{self, Value, int, s, strs};
-use crate::model::{Device, Key, User, b64, feed_id, hash_str, seed_n, self_ref, topic_key};
+use crate::model::{Device, Key, User, b64, feed_id, hash_str, seed_n, topic_key};
 use crate::ulid;
 
 /// The attachment used by the post (and by the blob-key vector).
@@ -193,13 +193,20 @@ fn head(
 fn audience_doc(
     owner: &User,
     feed: &str,
-    members: &[&str],
+    members: &[(&str, &str)],
     mesh: bool,
     epoch: i64,
     signer: &Device,
     time: &str,
-    self_ref: Value,
+    settings_at: &str,
 ) -> Value {
+    // Merged document (SPEC §7.3): each member carries the ULID of the self event that decided it.
+    let mut entries: Vec<(&str, &str)> = members.to_vec();
+    entries.sort_by_key(|(id, _)| id.as_bytes().to_vec());
+    let entries = entries
+        .into_iter()
+        .map(|(id, at)| Value::obj(vec![("identity", s(id)), ("at", s(at))]))
+        .collect();
     Value::obj(vec![
         ("format", int(1)),
         ("type", s("audience")),
@@ -207,18 +214,20 @@ fn audience_doc(
         ("owner", s(owner.bb())),
         ("seq", int(1)),
         ("time", s(time)),
-        ("members", strs(members)),
+        ("members", Value::Arr(entries)),
+        ("removed", Value::Arr(vec![])),
         ("mesh", Value::Bool(mesh)),
+        ("mesh_at", s(settings_at)),
         ("epoch", int(epoch)),
         ("topic_key", s(b64(&topic_key(owner, feed)))),
-        ("self_ref", self_ref),
+        ("topic_key_at", s(settings_at)),
         ("signer", s(signer.bbs())),
     ])
 }
 
 fn invalid(name: &str, bytes: Vec<u8>, rule: &str, verify_with: &str, tag: &str) -> Doc {
     // These rules are checked after a signature that verifies; the others fail at parsing or verification.
-    let signed_ok = ["chain:", "binding:", "feed:", "semantic:"]
+    let signed_ok = ["chain:", "binding:", "feed:", "semantic:", "merge:"]
         .iter()
         .any(|p| rule.starts_with(p));
     let meta = Value::obj(vec![
@@ -243,9 +252,10 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     let (pi, phone) = (a.device("pi"), a.device("phone"));
     let b_laptop = b.device("laptop");
     let main_id = hex::encode(feed_id(a, "main"));
-    // The self event exists before the audiences are written, so they commit to it (self_ref, SPEC §7.3).
+    // The friend.accepted self event decides Bob's membership, so its ULID is his `at` (SPEC §7.3, §7.5).
     let event_id = ulid_at("2026-09-25T10:06:00Z", "A/self/event-1");
-    let fold_ref = s(b64(&self_ref(a, &event_id)));
+    let bob = [(b.bb(), event_id.clone())];
+    let bob: Vec<(&str, &str)> = bob.iter().map(|(i, a)| (i.as_str(), a.as_str())).collect();
 
     // State documents.
     let a_dev1 = signed_json(
@@ -282,12 +292,12 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     let audience_obj = audience_doc(
         a,
         "main",
-        &[&b.bb()],
+        &bob,
         true,
         1,
         laptop,
         "2026-09-25T10:07:00Z",
-        fold_ref.clone(),
+        &ulid_at("2026-09-25T10:07:00Z", "A/main/audience-settings"),
     );
     let audience = signed_json(
         "a-audience-main-1.json",
@@ -358,7 +368,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
             0,
             laptop,
             "2026-09-25T10:00:00Z",
-            Value::Null,
+            &ulid_at("2026-09-25T10:00:00Z", "A/self/audience-settings"),
         ),
         "bitbook/v1/audience",
         &laptop.signing,
@@ -391,7 +401,13 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
             ("type", s("self-state")),
             ("seq", int(1)),
             ("upto", s(event_id.clone())),
-            ("events", Value::Arr(vec![signed_event])),
+            (
+                "events",
+                Value::Arr(vec![Value::obj(vec![
+                    ("added", s("2026-09-25T10:07:00Z")),
+                    ("event", signed_event),
+                ])]),
+            ),
             ("signer", s(laptop.bbs())),
         ]),
         "bitbook/v1/self",
@@ -405,12 +421,12 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         &audience_doc(
             a,
             &chat_feed,
-            &[&b.bb()],
+            &bob,
             false,
             0,
             laptop,
             "2026-09-25T10:07:00Z",
-            fold_ref,
+            &ulid_at("2026-09-25T10:07:00Z", "A/chat-b/audience-settings"),
         ),
         "bitbook/v1/audience",
         &laptop.signing,
@@ -555,15 +571,23 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         },
     );
     // Snapshot: the complete file set after batch 2, sorted by path. The post and its media are tombstoned.
-    let mut current = vec![
-        op_add("audience.json", &audience.bytes, "state"),
-        op_add(&format!("authors/{}.json", b.bb()), &b_dev1.bytes, "state"),
-        op_add(&comment_path, &comment.bytes, "comment"),
-        op_add(&delete_path, &delete.bytes, "delete"),
-        op_add("devices.json", &a_dev2.bytes, "state"),
-        op_add(&presence_path, &presence.bytes, "state"),
-        op_add("profile.md", &profile.bytes, "profile"),
-    ];
+    // Each entry keeps `added`, the time of the batch that first added it (SPEC §8.1, §3.2).
+    let (t1, t2) = ("2026-09-25T10:07:00Z", "2026-09-25T10:21:00Z");
+    let mut current: Vec<Value> = [
+        (op_add("audience.json", &audience.bytes, "state"), t1),
+        (
+            op_add(&format!("authors/{}.json", b.bb()), &b_dev1.bytes, "state"),
+            t2,
+        ),
+        (op_add(&comment_path, &comment.bytes, "comment"), t2),
+        (op_add(&delete_path, &delete.bytes, "delete"), t2),
+        (op_add("devices.json", &a_dev2.bytes, "state"), t2),
+        (op_add(&presence_path, &presence.bytes, "state"), t1),
+        (op_add("profile.md", &profile.bytes, "profile"), t1),
+    ]
+    .into_iter()
+    .map(|(op, added)| op.with("added", s(added)))
+    .collect();
     let path_of = |v: &Value| match v {
         Value::Obj(m) => match &m[1].1 {
             Value::Str(p) => p.clone(),
@@ -700,7 +724,18 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
     ));
     let carol = crate::bech32m::encode("bb", &Key::new("C/identity").public());
     let widened = audience_obj
-        .with("members", strs(&[&b.bb(), &carol]))
+        .with(
+            "members",
+            Value::Arr(
+                [
+                    (b.bb(), event_id.clone()),
+                    (carol.clone(), event_id.clone()),
+                ]
+                .into_iter()
+                .map(|(i, at)| Value::obj(vec![("identity", s(i)), ("at", s(at))]))
+                .collect(),
+            ),
+        )
         .with("sig", s(audience.sig.clone()));
     bad.push(invalid(
         "audience-member-added.json",
@@ -896,6 +931,22 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         jcs::canonical(&fake_devices).into_bytes(),
         "strict: the identity key is a small-order point, and the signature (R = neutral point, S = 0) is accepted by lenient verifiers for any message; strict verification MUST reject it (SPEC §2.1)",
         &fake_id,
+        "bitbook/v1/devices",
+    ));
+    let rekeyed = device_entry(laptop).with("signing", s(pi.bbs()));
+    let conflicting = signed_json(
+        "unused",
+        "devices.json",
+        &devices_doc(a, 3, vec![rekeyed, device_entry(pi), device_entry(phone)]),
+        "bitbook/v1/devices",
+        &a.identity,
+        &a.bb(),
+    );
+    bad.push(invalid(
+        "devices-endpoint-rekeyed.json",
+        conflicting.bytes,
+        "merge: validly signed, but gives the laptop's known endpoint a different signing key; entries keep their first keys (SPEC §3.2)",
+        &a.bb(),
         "bitbook/v1/devices",
     ));
     let wrong_aud = record(

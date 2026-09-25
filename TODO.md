@@ -245,7 +245,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [ ] 1.4 Key files (`identity.key.enc`, `device-key.enc` with the `machine` binding), the BIP39 recovery phrase, and unlock modes (SPEC §3.4). The word list is `src/BitBook.Core/Resources/Bip39/english.txt` (SHA-256 `2f5eed53…dbda`, embedded as a resource). Tests against `encodings.json` (BIP39) and `derive.json` (machine binding, device-key wrap). **Add key-file vectors** (fixed salt and nonce) to the generator here.
 - [ ] 1.5 `devices.json` model, validation, revocation logic and `seq` handling (SPEC §3.2).
 - [ ] 1.6 Record models for every kind (post, chat, comment, reaction, profile, edit, delete) and their validation (SPEC §6).
-- [ ] 1.7 State documents: `audience.json` (with `topic_key` and `self_ref`), presence (with `instance` and the device binding), progress documents and `state.json` (SPEC §7, §10.3).
+- [ ] 1.7 State documents: `audience.json`, `devices.json` and `keys/<epoch>.json` as **merged documents** (SPEC §7.1: per-member ULIDs, revocation join, key IDs), presence (with `instance` and the device binding), progress documents and `state.json` (SPEC §7, §10.3).
 - [ ] 1.7a **Self feed:**
   - event model for every event type
   - fold and merge rules
@@ -508,6 +508,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **Gossip topics are keyed by a per-audience `topic_key`** in `audience.json`, rotated when members are removed, because iroh-gossip has no per-topic admission hook. Every feed, including chat outboxes and `self`, now has an `audience.json`. | SPEC §7.3, §9.4 |
 | 2026-09-25 | **`node` and `storage` devices publish their presence through a presence-only chain of their own**, and `self_upto` moved into self-feed progress documents, so friends no longer see the timing of private actions. | SPEC §3.2, §7.5 |
 | 2026-09-25 | **Snapshots reference a manifest blob** instead of listing ops, so they aren't bound by the batch limits. | SPEC §8.1 |
+| 2026-09-25 | **Merged documents** for state that several own devices write (`devices.json`, `audience.json`, epoch keys), instead of replace-by-`seq`. Convergence doesn't depend on who saw what first. | SPEC §7.1 |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
 | 2026-09-24 | **Test-only dependency** `futures-lite =2.6.1`, approved by the owner (already an iroh dependency). | native/bitbook-net/Cargo.toml |
@@ -544,5 +545,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **S0.9 ✅** test vectors (30 files, an independent Rust generator, OpenSSL cross-check, reproducibility check in `./build.sh`). The vectors exposed six spec gaps, now fixed: bech32m had no version-prefix rule, derive inputs weren't specified as raw bytes, signed JSON had no storage form (hash chains depended on formatting), the integer range was missing, `last_snapshot` had no value before the first snapshot, and a stale sealed-box primitive was still listed. The BIP39 word list was downloaded (owner-approved) and verified. |
 | 2026-09-25 | Pre-freeze review of SPEC 0.4 (an independent full read against the test vectors): **not ready to freeze**. 22 findings (11 security, 6 contradictions, 5 missing definitions) plus lower-severity items, tracked as TODO S0.12. Findings 1, 3, 5, 13 and 16 were re-checked against the text. |
 | 2026-09-25 | **SPEC draft 0.5**: all S0.12 findings fixed (role rights, storage isolation, presence binding and key uniqueness, strict signatures, feed binding, per-audience gossip topic keys, tombstones, fail-closed revocation, the exact YAML subset, comment verification, later-wins reconciliation, snapshot manifests, message shapes and feed discovery, `state.json` and progress documents, format constants, kinds and paths, key-file variants, §12.3 edge cases). Test vectors regenerated (42 files, 12 invalid). THREAT_MODEL 0.3. |
+| 2026-09-25 | Two confirming re-reviews of draft 0.5 found that patching "several devices replace one document" kept creating races. **Changed the model:** `devices.json`, `audience.json` and `keys/<epoch>.json` are now **merged documents** (per-entry last-writer-wins by self-event ULIDs, revocation as a join, epoch `key_id`s). Revoked-signer items are valid only with an attestation time ≤ `revoked.at` (`added` in manifests and `state.json`). Vectors: 45 files, 15 invalid. |
 
 

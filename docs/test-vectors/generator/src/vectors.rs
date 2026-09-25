@@ -563,26 +563,18 @@ pub fn derive(a: &User, b: &User) -> Value {
         "lan_fingerprint",
         lan.with("fingerprint", s(hex::encode(&lan_out[..16]))),
     ));
-    let upto = crate::ulid::encode(
-        crate::ulid::unix_ms("2026-09-25T10:06:00Z"),
-        seed_n("A/self/event-1"),
+    let (key_id, key_id_out) = derive_case(
+        "bitbook/v1/epoch-key-id",
+        &ek,
+        vec![(
+            "input_layout",
+            s("EK (32); key_id = first 8 bytes, base64url (SPEC §12.2)"),
+        )],
     );
-    let (sr, sr_out) = derive_case(
-        "bitbook/v1/self-ref",
-        &[topic_key(a, "self").as_slice(), upto.as_bytes()].concat(),
-        vec![
-            ("self_topic_key_b64u", s(b64(&topic_key(a, "self")))),
-            ("upto", s(upto.clone())),
-            (
-                "input_layout",
-                s(
-                    "self topic_key (32) || UTF-8(upto ULID); self_ref = first 16 bytes, base64url (SPEC §7.3)",
-                ),
-            ),
-        ],
-    );
-    assert_eq!(&sr_out[..16], &crate::model::self_ref(a, &upto));
-    m.push(("self_ref", sr.with("self_ref", s(b64(&sr_out[..16])))));
+    m.push((
+        "epoch_key_id",
+        key_id.with("key_id", s(b64(&key_id_out[..8]))),
+    ));
     m.push(("hash_sequence", hash_sequence()));
     Value::obj(m)
 }

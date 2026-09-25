@@ -179,14 +179,6 @@ pub fn topic_id(feed_id: &[u8; 32], topic_key: &[u8; 32]) -> [u8; 32] {
     )
 }
 
-/// `self_ref`: the first 16 bytes of `derive_key("bitbook/v1/self-ref", self topic_key || UTF-8(upto))` (SPEC §7.3).
-pub fn self_ref(owner: &User, upto: &str) -> [u8; 16] {
-    let input = [topic_key(owner, "self").as_slice(), upto.as_bytes()].concat();
-    blake3::derive_key("bitbook/v1/self-ref", &input)[..16]
-        .try_into()
-        .expect("16 bytes")
-}
-
 /// The `topic_key` of a feed's first `audience.json` (SPEC §7.3).
 pub fn topic_key(owner: &User, feed_name: &str) -> [u8; 32] {
     seed(&format!("{}/{feed_name}/topic-key-1", owner.label))

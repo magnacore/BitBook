@@ -12,7 +12,8 @@
   - fail-closed revocation (§3.2)
   - an exact YAML subset (§2.5)
   - comment verification (§6.4)
-  - later-wins reconciliation (§7.5)
+  - **merged documents** for everything several own devices write (`devices.json`, `audience.json`, epoch keys): per-entry last-writer-wins, and revocation as a join (§7.1, §7.3, §3.2, §12.2). This replaces replace-by-`seq` for those three.
+  - revocation attestation by time (`added` in manifests and `state.json`)
   - snapshot manifests (§8.1)
   - message shapes and feed discovery (§9.1, §9.3)
   - `state.json` and progress documents (§7.5)
@@ -152,8 +153,8 @@ signing_input = UTF-8(tag) || 0x00 || payload
 | `bitbook/v1/friend-code` | the friend confirmation code (§9.3) |
 | `bitbook/v1/blob-key` | per-blob keys for storage-node encryption (§12.3) |
 | `bitbook/v1/mirror-index` | the mirror index key (§12.4) |
+| `bitbook/v1/epoch-key-id` | the `key_id` of an epoch key (§12.2) |
 | `bitbook/v1/lan-fingerprint` | trusted-network fingerprints (§10.1) |
-| `bitbook/v1/self-ref` | the `self_ref` commitment in `audience.json` (§7.3) |
 
 Other fixed labels (not signing tags or `derive_key` contexts, listed so none is reused):
 
@@ -260,19 +261,22 @@ This is a state document at `feeds/main/devices.json`, signed by the **identity 
   | `node` | an always-on node that stores and serves the owner's feeds, and never authors content | only its **own presence document** (§10.3), carried in its own chain in `main` whose ops only add or replace `presence/<its endpoint>.json`, and its **own progress document** (§7.5), in its own chain in `self` whose ops only add or replace `progress/<its endpoint>.json`. Plus the heads of those two chains. |
   | `storage` | a semi-trusted node that holds ciphertext only (§12) | only its own presence document, in its own `main` chain as for `node`, and that chain's head |
 - **`seq`** MUST increase with every change. Receivers keep the highest valid `seq`.
-- **Tie-break:** `devices.json` has no `signer` (several devices may hold the identity key, §3.5). If two different valid documents have the same `seq`, the one whose payload (§2.4) has the **higher BLAKE3 hash** (compared byte-wise) wins.
-- **Merging before signing:** a device holding the identity key MUST fetch the latest `devices.json` from its other own devices before signing a new one, and MUST merge **every** valid document it knows at the previous `seq`: the union of their entries. For an entry revoked in several of them, the earliest `at` and, per feed, the smallest `last_seq` win. The result passes the append-only check below against any of them.
-- **Entries are never dropped or un-revoked.** A new `devices.json` MUST contain every entry of the previous one the receiver holds, with the same keys. A `revoked` entry MUST stay revoked, and its revocation may only tighten: `at` may only move earlier, `last_seq` values may only decrease, and feeds may only be added to `last_seq` if they weren't listed before. Receivers MUST reject a `devices.json` that breaks this.
+- **Merge (normative).** Several devices may hold the identity key (§3.5), so `devices.json` is a **merged document** (§7.1). A node's effective device list for an identity is the merge of **every valid version** it has seen:
+  - Entries are keyed by `endpoint`. An entry, once seen, stays forever, with the `signing`, `kem` and `role` of its first appearance. A version that gives a known endpoint different keys or a different role MUST be rejected (quarantined).
+  - `name` and `added` come from the highest-`seq` version (for equal `seq`, the higher payload hash, §2.4, wins).
+  - **Revocation is a join:**
+    - An entry is revoked if **any** version revokes it.
+    - `revoked.at` is the earliest over those versions.
+    - `last_seq` holds, per feed, the **minimum** over the versions that revoke it. A feed missing from any of them is missing, which means no valid batch.
+  - A writer MUST sign a version whose content equals the merge of every version it knows, with a `seq` higher than any it has seen. Receivers never reject a version for omitting entries or revocations. They merge it.
 - **Key uniqueness:** a device key (endpoint, signing or KEM) MUST appear in only one entry of one identity's `devices.json`. A receiver MUST reject (quarantine) a `devices.json` that lists a key it already holds bound to another identity, and warn the user. That stops a malicious friend from claiming someone else's device.
 - **Revocation (fail closed):**
-  - `revoked.last_seq` lists, per feed ID, the last batch `seq` of that device's chain that stays valid. Batches from a revoked device with a higher `seq` MUST be rejected. **For a feed not listed, no batch of that device is valid.**
-  - Heads signed by a revoked device are valid only up to `last_seq`. State documents it signed stay valid only if a valid batch of its own chain added them.
-  - A record **or self event** signed by a revoked device stays valid only if it was added by that device's own chain within `last_seq`, **or** by any batch of a non-revoked `full` device of the same owner (for example a snapshot, which vouches for it). Events embedded in a `state.json` are vouched for by the valid `full` device that signed that `state.json`.
-  - A receiver that learns of a revocation MUST re-check what it already accepted from that device, and remove files that are no longer valid.
-- **Updating device lists:**
-  - Receivers MUST accept a new `devices.json` only if it's signed by the identity key they already hold for that user.
-  - A new `devices.json` that arrives through the user's feed (§8), from an already trusted device, is applied automatically.
-  - One presented by an unknown endpoint (§9.3 `DEVICE_ANNOUNCE`) requires manual approval.
+  - `revoked.last_seq` lists, per feed ID, the last batch `seq` of that device's chain that stays valid. Batches from a revoked device with a higher `seq` MUST be rejected. **For a feed not listed, no batch of that device is valid.** Its heads are valid only up to `last_seq`.
+  - Anything else signed by a revoked device (a record, a state document or a self event) stays valid only if:
+    - that device's own chain added it within `last_seq`, **or**
+    - a non-revoked `full` device of the same owner **attests** that it existed no later than `revoked.at`. That's a batch with `time ≤ at` that adds it, a snapshot manifest entry with `added ≤ at` (§8.1), or a `state.json` entry with `added ≤ at` (§7.5).
+  - A later snapshot or `state.json` that re-lists such an item keeps its original `added` time, so valid old items survive compaction, and nothing the device signed after `at` can be vouched for.
+  - A receiver that learns of a revocation MUST re-check what it already accepted from that device, and remove what's no longer valid. The UI asks the user for `at` as "the last time you had this device".
 
 ### 3.3 Device keys
 
@@ -361,7 +365,7 @@ When no existing device is available (for example, all devices were lost):
 3. **If there is no folder backup**, N has no friend addresses. The user re-meets at least one friend and scans that friend's invite QR. N then sends `DEVICE_ANNOUNCE` (§9.3) with a `devices.json` signed by the identity key.
    - The friend's node answers `DEVICES_CURRENT` if it holds a higher `seq`. N merges the device list, re-signs at a higher `seq`, and announces again.
    - The friend's user approves the new device manually.
-4. Once one friend accepts, N fetches its own `main` feed **from that friend's copy**, which restores the history and `audience.json` (the list of friend identities). The **self feed** can only come from the user's own node (§11.4), if they have one. Without a node, N rebuilds the friend list from `audience.json`. It then contacts friends found through presence documents and mutual friends, and each of them approves the new device (step 3).
+4. Once one friend accepts, N fetches its own `main` feed **from that friend's copy**, which restores the history and `audience.json` (the list of friend identities). The **self feed** can only come from the user's own node (§11.4), if they have one. Without a node, N rebuilds the friend list from `audience.json`: it starts a **new self feed** (a new self `topic_key`), writes a `friend.accepted` event for every current member, and from then on writes `audience.json` as usual (§7.3). Older `at` values in the merged audience stay valid. It then contacts friends found through presence documents and mutual friends, and each of them approves the new device (step 3).
 
 Because friends only hold `self` if it was served to them, and it never is (§11.4), full friend-list recovery without any backup and without any other own device relies on the **user's own nodes** (role `node`). Users SHOULD run a node or keep a folder backup.
 
@@ -606,8 +610,13 @@ attachments:
 
 ### 7.1 General
 
-State documents are signed JSON (§2.4), signed by a device signing key except `devices.json` (§3.2). They're replaced wholesale by a higher `seq`.
-- **Tie-break (deterministic):** with equal `seq`, the document whose `signer` string (bech32m, compared byte-wise) sorts **higher** wins. The same rule applies to `profile.md` (by its `seq` and `signer`). `devices.json` has its own rule (§3.2).
+State documents are signed JSON (§2.4), signed by a device signing key except `devices.json` (§3.2).
+- **Single-writer documents** are replaced wholesale by a higher `seq`: presence and progress documents (written only by their own device), `profile.md`, and `state.json` (§7.5 orders it by `upto`).
+- **Merged documents** are written by several own devices at once, so they're **never simply replaced**: `devices.json` (§3.2), `audience.json` (§7.3) and `keys/<epoch>.json` (§12.2).
+  - Their effective content is a deterministic merge of **every valid version** a node has seen, from any chain, as each section defines. `seq` only orders the stored file.
+  - A writer MUST write the merge of every version it knows. So a device that missed a change can't undo it, and every node converges.
+  - The fork rule below doesn't apply to merged documents.
+- **Tie-break (deterministic)** for single-writer documents and `profile.md`: with equal `seq`, the document whose `signer` string (bech32m, compared byte-wise) sorts **higher** wins.
 - Two documents with the same `seq` **and** the same `signer` whose **payloads** (§2.4) differ are a fork by one device. Both are quarantined, the previously held document stays in effect, and the user is warned (§3.7). Different bytes with the same payload aren't a fork: keep the first seen.
 
 ### 7.2 `devices.json`
@@ -622,21 +631,27 @@ Every feed has one, at its root. It's visible only to the feed's audience.
 {
   "format": 1, "type": "audience", "feed": "main", "owner": "bb1q…", "seq": 12,
   "time": "2026-09-25T10:00:00Z",
-  "members": ["bb1q…", "bb1q…"],
-  "mesh": true,
+  "members": [ { "identity": "bb1q…", "at": "<ULID>" } ],
+  "removed": [ { "identity": "bb1q…", "at": "<ULID>" } ],
+  "mesh": true, "mesh_at": "<ULID>",
   "epoch": 3,
-  "topic_key": "<32 random bytes b64u>",
-  "self_ref": "<16 bytes b64u>",
+  "topic_key": "<32 random bytes b64u>", "topic_key_at": "<ULID>",
   "signer": "bbs1q…", "sig": "ed25519:…"
 }
 ```
 
-- `members` MUST contain every identity allowed to read the feed. For a chat outbox it's exactly the recipient. For `self` it's `[]`, because the audience is the owner's own `full` and `node` devices.
-- `mesh: false` forbids mesh serving of this feed (§11.3). It MUST be `false` for chat outboxes and `self`.
-- `epoch` is used by encryption (§12). It's `0` for chat outboxes and `self`, which aren't mirrored.
-- **`topic_key`** keys the feed's gossip topic (§9.4), so only current members can compute it. A new random `topic_key` MUST be chosen whenever a member is removed, and SHOULD be chosen with every new `epoch`.
-- `time` is when this version was written.
-- **`self_ref`** records, without revealing it to friends, how far its writer's self feed was folded: `self_ref = first 16 bytes of BLAKE3.derive_key("bitbook/v1/self-ref", self_topic_key || UTF-8(U))`. Here `self_topic_key` is the `topic_key` of the owner's `self` feed, known only to own devices, and `U` is the writer's `self_upto` (§7.5), the highest event ULID up to which it held every own-device event, or the zero ULID `00000000000000000000000000` if it held none. The self feed's own `audience.json` has `self_ref` `null`. Devices keep every past self `topic_key`, so they can still check older `self_ref` values. Reconciliation uses it (§7.5).
+- It's a **merged document** (§7.1). Every `at` is a ULID: the ULID of the self event that decided the change (§7.5), or a fresh ULID for a change with no self event.
+- **Merge (normative):**
+  - Per identity, the entry with the **highest `at`** across `members` and `removed` of all valid versions decides whether it's a member. On a tie, `removed` wins.
+  - `mesh` and `topic_key` come from the version with the highest `mesh_at` and `topic_key_at` respectively. On a tie, the higher payload hash (§2.4) wins.
+  - `epoch` is the maximum.
+- A writer lists every identity it knows of in exactly one of the two lists, with its merged `at`, sorted by `identity`. `removed` entries are kept forever, so a removal is never undone by an older addition.
+- The **merged** audience is what access control (§11), mesh serving and the gossip topic (§9.4) use.
+- For a chat outbox, `members` is exactly the recipient. For `self`, it's `[]`, because the audience is the owner's own `full` and `node` devices. Both have `mesh: false` and `epoch` `0`, and aren't mirrored.
+- `mesh: false` forbids mesh serving of this feed (§11.3).
+- `epoch` is used by encryption (§12).
+- **`topic_key`** keys the feed's gossip topic (§9.4), so only members can compute it. **Removing a member MUST set a new random `topic_key`** (with a new `topic_key_at`) and a new `epoch`. A new `topic_key` SHOULD also come with every other new `epoch`.
+- `time` is informational: when this version was written.
 - Every feed has an `audience.json` except mirror feeds (§12.4).
 
 ### 7.4 Chat outboxes
@@ -662,7 +677,7 @@ The self feed synchronizes the user's **private state** between their own device
 |---|---|---|
 | `friend.request_received` | `identity`, `request` (the `FRIEND_REQUEST` body) | per identity, the latest by ULID. It's **pending** while no deciding event (`friend.accepted`, `rejected`, `removed` or `blocked`) for that identity has a later ULID. |
 | `friend.request_sent` | `identity` | per identity, the latest by ULID. It's **pending_out** under the same rule as above. |
-| `friend.accepted` | `identity`, `name`, `relay`, `audiences` | per identity: the **latest event by ULID wins** among `accepted` / `rejected` / `removed` / `blocked` |
+| `friend.accepted` | `identity`, `name`, `relay`, `audiences` | per identity: the **latest event by ULID wins** among `accepted` / `rejected` / `removed` / `blocked` / `unblocked` (`unblocked` leaves the identity neither friend nor blocked) |
 | `friend.rejected` · `friend.removed` · `friend.blocked` · `friend.unblocked` | `identity` | same, latest by ULID wins |
 | `audience.created` · `audience.deleted` | `name` | latest by ULID wins, per audience name |
 | `audience.member_added` · `audience.member_removed` | `name`, `identity` | latest by ULID wins, per (audience, identity) |
@@ -673,10 +688,11 @@ The self feed synchronizes the user's **private state** between their own device
 - **Compaction:**
   - A `full` device MAY write `state.json`, a signed JSON state document (§7.1):
     ```json
-    { "format": 1, "type": "self-state", "seq": 4, "upto": "<ULID>", "events": [ <event>, … ],
+    { "format": 1, "type": "self-state", "seq": 4, "upto": "<ULID>",
+      "events": [ { "added": "<time>", "event": <event> }, … ],
       "signer": "bbs1q…", "sig": "ed25519:…" }
     ```
-    `events` holds, as complete signed event objects in ULID order, **the winning event for every merge key** of the table above among all events with `id ≤ upto`, plus **every** unknown event with `id ≤ upto`. A request event is kept only while it's still pending. Folding `state.json`'s events and then the later events gives exactly the state of folding all events. Receivers verify each embedded event's signature.
+    `upto` MUST NOT exceed the writer's own `self_upto`. Each `added` is when a valid batch first added that event, carried over unchanged from earlier `state.json` versions (it's what §3.2 revocation checks). `events` holds, as complete signed event objects in ULID order, **the winning event for every merge key** of the table above among all events with `id ≤ upto`, plus **every** unknown event with `id ≤ upto`. A request event is kept only while it's still pending. Folding `state.json`'s events and then the later events gives exactly the state of folding all events. Receivers verify each embedded event's signature.
   - **Ordering:** unlike other state documents, the `state.json` with the **highest `upto`** wins, then `seq` and the §7.1 tie-break. A device MUST NOT write a `state.json` with a lower `upto` than the one it holds. Pruning is checked only against the current winner.
   - Each own `full` and `node` device keeps a **progress document** at `progress/<its endpoint>.json` in the self feed, never in a friend-visible feed:
     ```json
@@ -687,10 +703,10 @@ The self feed synchronizes the user's **private state** between their own device
   - Events with `id ≤ U`, where `U` is the **minimum** `self_upto` over all non-revoked own devices with role `full` or `node`, MAY be pruned, but only if a valid `state.json` with `upto ≥ U` exists.
   - A device whose progress document is unknown blocks pruning.
 - **Relationship to feeds:** accepting a friend writes `friend.accepted` **and** updates `audience.json` of the affected feeds. `audience.json` stays the authority for access control (§11), and the self feed is the authority for the user's *intent*.
-- **`audience.json` is always derived from the folded self state**, and never the other way round.
-  - Before a device writes an `audience.json`, for any reason, it MUST hold every own-device event up to the fold point of the current one. It checks this by finding an event ULID `U` it holds, with complete history up to `U`, whose `self_ref` (§7.3) equals the current document's `self_ref`.
-  - If it can't find one, its self feed is behind, and it MUST first sync the self feed from its other own devices.
-  - A removal is always part of the fold that wrote it, so a device that hasn't yet seen a removal can never re-add the removed friend.
+- **Reconciliation:** a device writes `audience.json` from its folded self state. Each member's `at` is the ULID of the self event that decided it (`friend.accepted`, `friend.removed`, `audience.member_added` and so on).
+  - The self fold and the audience merge are both last-writer-wins by the **same ULIDs**, so every device converges.
+  - A device that hasn't yet seen a removal can't undo it: its older `at` loses in the merge.
+  - A device that sees a merged `audience.json` entry newer than its own fold is just behind. It MUST NOT write an entry that contradicts the newer one.
 
 ---
 
@@ -722,15 +738,15 @@ It's stored at `.manifest/<signer>/batches/<seq>.json` and is itself a raw blob.
 }
 ```
 
-- **`kind`** is one of `post`, `comment`, `reaction`, `edit`, `delete`, `chat`, `profile`, `media`, `thumb`, `state`, `event` (self-feed events, §7.5) and `cipher` (mirror feeds, §12.4), and MUST match the path (§4.1).
+- **`kind`** is one of `post`, `comment`, `reaction`, `edit`, `delete`, `chat`, `profile`, `media`, `thumb`, `state`, `event` (self-feed events, §7.5) and `cipher` (mirror feeds, §12.4), or any other kind under `x/<kind>/` (§4.1, §17.1). It MUST match the path.
 - **Op fields:** `add` has `path`, `hash`, `size` and `kind`, plus `blob: "hashseq"` and `part_size` for hash sequences only (a raw blob has neither). `remove` has `path`, plus `seq` when the path is a state document (it removes the versions with that `seq` or lower). **Ops apply in list order.**
 - **Chains:** `seq` starts at 1 per (feed, signer), and `prev` is `null` for seq 1. Each subsequent batch MUST have `seq = prev.seq + 1`, and `prev` MUST be the BLAKE3 hash of the previous batch's bytes.
 - **`add`** creates a path, or replaces it for state documents and `profile.md`. Content records MUST NOT be replaced.
 - **`remove`** deletes a path.
-- **Snapshots:** `snapshot` is `null` for a normal batch. A snapshot batch has `"snapshot": { "manifest": "blake3:…", "size": <bytes>, "count": <entries> }` and **empty `ops`**.
+- **Snapshots:** `snapshot` is `null` for a normal batch. A snapshot batch has `"snapshot": { "manifest": "blake3:…", "size": <bytes>, "count": <number of files entries> }` and **empty `ops`**.
   - The **manifest** is a raw blob at `.manifest/<signer>/snapshots/<seq>.json`: the JCS canonical form (§2.4) of `{ "files": [<add op>, …], "removed": [<path>, …] }`.
-    - `files` lists the **complete current file set** of the feed as this signer knows it (merged over all the owner's chains), sorted by `path` (byte-wise), with no duplicates.
-    - `removed` lists, sorted, **every content path the signer knows to be tombstoned** (§8.3), so tombstones survive when old batches are pruned.
+    - `files` lists the **complete current file set** of the feed as this signer knows it (merged over all the owner's chains), sorted by `path` (byte-wise), with no duplicates. Each entry is an `add` op plus **`added`**: the `time` of the batch that first added that version. It's carried over unchanged by later snapshots, and it's what §3.2 revocation checks.
+    - `removed` lists, sorted by path, every **explicit removal** the signer knows (§8.3): a content path as a string, or `{ "path": …, "seq": n }` for a state document. That way tombstones survive when old batches are pruned. Local retention prunes (§13) are never listed.
     - A path MUST NOT appear in both.
     - It's at most 256 MiB and 1,000,000 entries in total, so snapshots aren't bound by the batch limits (§16).
   - Authors SHOULD write a snapshot every `snapshot_interval_days` (default 30), and after retention prunes their own history.
@@ -753,9 +769,9 @@ It's stored at `.manifest/<signer>/head.json`.
 
 A feed's state is the **merge of all its chains**: one per device allowed to write that feed (§3.2). The merge is order-independent:
 - **Content paths** (§4.1) form a set. A path is present if some valid batch or snapshot added it and it isn't tombstoned.
-  - A `remove` op, or a snapshot's `removed` entry, **tombstones** a content path permanently for that feed. A later `add` of that path (from any chain, including snapshots) MUST be ignored. Receivers keep tombstones in their derived state, and retention-pruned paths are treated like tombstones (§13).
+  - A `remove` op, or a snapshot's `removed` entry, **tombstones** a content path permanently for that feed. A later `add` of that path (from any chain, including snapshots) MUST be ignored. Receivers keep tombstones in their derived state. A receiver's own retention prunes (§13) act like tombstones **locally only**: it doesn't re-fetch them, and it never lists them in `removed`.
   - Two valid `add`s of the same content path with **different hashes** are a conflict. The receiver keeps neither, quarantines both, and warns.
-- **State documents and `profile.md`** are resolved by `seq` and the tie-breaks of §7.1 and §3.2 (`upto` first for `state.json`), whichever chain carried them. A `remove` of a state document path with `seq: n` removes every version with `seq ≤ n`. A later version with a higher `seq` is valid again.
+- **State documents and `profile.md`** are resolved as §7.1 says, whichever chain carried them: single-writer documents by `seq` and the tie-break (`upto` first for `state.json`), and merged documents by their merge. A `remove` of a state document path with `seq: n` (as an op, or as a snapshot `removed` entry) removes every version with `seq ≤ n`, from any chain. A later version with a higher `seq` is valid again. Merged documents (§7.1) aren't removed this way, only replaced by newer merged versions.
 
 ### 8.4 Receiver rules
 
@@ -957,15 +973,17 @@ Encryption at rest is used **only for replicas held by devices with role `storag
 
 ### 12.2 Distributing epoch keys: HPKE
 
-- Stored at `keys/<epoch>.json` in the feed. It's signed JSON (tag `bitbook/v1/epoch-keys`), replaceable by `seq` (§7.1), and **served to audience members and own devices only**:
+- Stored at `keys/<epoch>.json` in the feed. It's signed JSON (tag `bitbook/v1/epoch-keys`), a **merged document** (§7.1), and **served to audience members and own devices only**:
 
 ```json
 { "format": 1, "type": "epoch-keys", "feed": "main", "owner": "bb1q…", "epoch": 3, "seq": 5,
-  "recipients": [ { "kem": "bbk1q…", "enc": "<32 bytes b64u>", "ct": "<48 bytes b64u>" } ],
+  "recipients": [ { "kem": "bbk1q…", "key_id": "<8 bytes b64u>", "enc": "<32 bytes b64u>", "ct": "<48 bytes b64u>" } ],
   "signer": "bbs1q…", "sig": "ed25519:…" }
 ```
 
-- **Recipients** are the KEM keys of every non-revoked device of every member, plus the owner's own `full` and `node` devices. When a member adds a device (a newer `devices.json`), an owner device adds a recipient entry (`seq + 1`).
+- **Recipients** are the KEM keys of every non-revoked device of every member, plus the owner's own `full` and `node` devices. When a member adds a device (a newer `devices.json`), an owner device adds a recipient entry.
+- **Merge:** the recipients of all valid versions are united, keyed by (`kem`, `key_id`). Entries for devices that are revoked, or no longer members, are dropped in new versions. The receiver-side union still holds the old ones, which is harmless because content from after the change uses a new epoch.
+- **`key_id`** = the first 8 bytes of `BLAKE3.derive_key("bitbook/v1/epoch-key-id", EK)`. Two devices that start the same epoch concurrently produce two keys, and both stay usable, because ciphertexts name their key (§12.3). Writers SHOULD encrypt with the key whose `key_id` sorts lowest.
 - Each entry is **HPKE (RFC 9180) base mode**, `mode_base`, with suite **DHKEM(X25519, HKDF-SHA256) / HKDF-SHA256 / ChaCha20-Poly1305** (KEM `0x0020`, KDF `0x0001`, AEAD `0x0003`):
   - `info = "bitbook/v1/epoch-key" || feed_id (32 bytes) || uint64_be(epoch)`
   - `aad` is empty
@@ -977,7 +995,7 @@ Encryption at rest is used **only for replicas held by devices with role `storag
 
 ```
 blob_key   = BLAKE3.derive_key("bitbook/v1/blob-key", EK || plaintext_blake3_hash)
-ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 || … || chunk_n
+ciphertext = "BBE1" || uint64_be(epoch) || key_id (8) || secretstream_header (24) || chunk_1 || … || chunk_n
 ```
 
 - **Chunks:** libsodium `secretstream` XChaCha20-Poly1305 (Geralt `IncrementalXChaCha20Poly1305`, V10). The plaintext is split into **64 KiB** chunks. Only the last chunk is tagged `FINAL` (all others `MESSAGE`): an empty plaintext is one empty `FINAL` chunk, and a plaintext that's an exact multiple of 64 KiB ends with a full `FINAL` chunk (no empty extra chunk). Each chunk grows by 17 bytes, and the per-chunk AD is empty.

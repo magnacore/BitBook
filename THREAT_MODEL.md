@@ -64,7 +64,7 @@
 | **A11** | **Another local user or process** calls the daemon API | Normative in **SPEC §11.5**: local APIs only for the same OS user (a Unix socket at 0600 in a 0700 directory, or a named-pipe ACL), with per-plugin tokens | Malware running as the same user is out of scope (A12) |
 | **A12** | **Malware with the user's privileges** | Out of scope. Keys are decrypted only in daemon memory. | Full compromise |
 | **A13** | **Supply chain** (dependencies, build) | Exact pins, lock files, locked restores, NuGet source mapping, `cargo --locked`, GPL-compatible dependencies only, owner approval for new dependencies | Compromised upstream releases. Mitigated by deliberate upgrades, and later by signed releases and reproducible-build checks (TODO 5.7–5.8). |
-| **A14** | **Replay** of messages or batches | Batches are idempotent and hash-chained. Invite and pairing tokens are single-use. A stale own device can't re-add a removed friend, because reconciliation is later-wins against `audience.json`'s `time` (SPEC §7.5). | none identified |
+| **A14** | **Replay** of messages or batches | Batches are idempotent and hash-chained. Invite and pairing tokens are single-use. A stale own device can't re-add a removed friend or drop a revocation: `devices.json`, `audience.json` and epoch keys are **merged documents**, with per-member last-writer-wins by self-event ULIDs, and revocation as a join (SPEC §7.1, §7.3, §3.2). | none identified |
 | **A15** | **Future quantum adversary** (harvest now, decrypt later) | none in v1.0 (classical X25519 and Ed25519) | Recorded traffic could be decrypted later. Revisit when Iroh or rustls offer post-quantum hybrid key exchange. |
 
 ## 5. Security invariants (enforced by design and tests)

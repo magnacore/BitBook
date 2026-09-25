@@ -256,6 +256,9 @@ mod tests {
                     } else if reason.starts_with("binding:") {
                         text.contains(&a.device("laptop").bbe())
                             && text.contains(&a.device("pi").bbs())
+                    } else if reason.starts_with("merge:") {
+                        text.contains(&a.device("laptop").bbe())
+                            && !text.contains(&a.device("laptop").bbs())
                     } else if reason.starts_with("feed:") {
                         !text.contains(&main_id)
                     } else {
