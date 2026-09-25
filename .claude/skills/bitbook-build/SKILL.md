@@ -44,6 +44,9 @@ Always set `DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1`. BitBook allows no te
 9. **Clippy pedantic in tests:** avoid `u64 as usize` and `as f64` (use `usize` constants and `u32::try_from`), don't `collect()` from `format!`, and keep functions at 100 lines or fewer (extract helpers).
 10. **iroh endpoint:** `Builder::empty()` can't bind without a crypto provider, so use `Endpoint::builder(presets::Minimal)`. Friends-only enforcement belongs in `EndpointHooks::after_handshake` (it sees the endpoint ID and ALPN).
 11. **NSec 26** has no `RandomGenerator`, so use `System.Security.Cryptography.RandomNumberGenerator`. Geralt's `IncrementalXChaCha20Poly1305(header, key, encryption)` means `true` = encrypt.
+    - **`PasswordBasedKeyDerivationAlgorithm.DeriveBytes(string, …)` hashes the UTF-16 code units**, not UTF-8. Always pass `Encoding.UTF8.GetBytes(passphrase.Normalize(FormC))` to the byte overload (SPEC §3.4). Caught by the argon2-cffi vector in `KeyTests`.
+    - `AeadAlgorithm.Decrypt(key, nonce, ad, ciphertext)` returns `byte[]?` (`null` on failure): there's no `out` overload.
+    - libsodium's `crypto_sign_verify_detached` (NSec's `Verify`) is already strict: it rejects S ≥ L and small-order keys (checked by the vector traps).
 12. **Big test files** go under `env!("CARGO_TARGET_TMPDIR")` (inside the repo, ignored), never `/tmp` (a RAM-backed tmpfs here).
 13. **Lock files**: restore is `--locked-mode` in `build.sh`. After changing packages, run a normal `dotnet restore` once to update `packages.lock.json`, then commit the lock files.
 14. **`.gitignore` negations re-include everything below them**: `!docs/test-vectors/**` (so key-file vectors can be committed) also re-included the generator's 168 MB `target/`. A later rule, `docs/test-vectors/generator/target/`, excludes it again. Check new build folders with `git check-ignore -v <path>`.

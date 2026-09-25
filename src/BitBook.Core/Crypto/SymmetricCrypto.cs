@@ -25,6 +25,8 @@ public static class PassphraseKdf
 
     /// <summary>
     /// Derives a 32-byte wrapping key with Argon2id version 0x13, parallelism 1, from a passphrase and a 16-byte salt.
+    /// The passphrase is NFC-normalized first (SPEC §3.4, erratum E2), so the same visible passphrase always gives
+    /// the same key on every system.
     /// </summary>
     /// <exception cref="ArgumentException">The salt isn't 16 bytes, or the parameters are below the SPEC minimums.</exception>
     public static Key32 Derive(string passphrase, ReadOnlySpan<byte> salt, int ops, int memKib)
@@ -45,7 +47,17 @@ public static class PassphraseKdf
             NumberOfPasses = ops,
         };
         PasswordBasedKeyDerivationAlgorithm argon = PasswordBasedKeyDerivationAlgorithm.Argon2id(parameters);
-        return new Key32(argon.DeriveBytes(passphrase, salt, Key32.Length));
+        // Pass explicit UTF-8 bytes: NSec's string overload hashes the UTF-16 code units, which no other
+        // implementation would reproduce (found by the argon2-cffi vector in KeyTests).
+        byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(passphrase.Normalize(System.Text.NormalizationForm.FormC));
+        try
+        {
+            return new Key32(argon.DeriveBytes(utf8, salt, Key32.Length));
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(utf8);
+        }
     }
 }
 

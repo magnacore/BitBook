@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.0-rc2** (2026-09-25; erratum E1, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
+**Version:** **1.0-rc3** (2026-09-25; errata E1–E2, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
   - role signing rights and a presence-only chain for `node` and `storage` devices (§3.2)
   - storage devices get mirror feeds only (§11.2)
@@ -316,6 +316,7 @@ They're separate so no key is ever reused across protocols. The sidecar only eve
 
 - The plaintext is the 32-byte Ed25519 seed. The AEAD associated data is `bitbook/v1/identity-key`.
 - **Argon2id is fully pinned:** version 0x13, parallelism 1, a 32-byte output (libsodium `crypto_pwhash` with `ALG_ARGON2ID13`), with `ops` and `mem_kib` from the file (defaults 3 and 262144, minimums 2 and 65536).
+- **The passphrase is Unicode NFC-normalized, then UTF-8 encoded** (erratum E2). Different keyboards and systems can produce the same visible passphrase in different code-point forms (for example macOS's decomposed "é"), and a folder moved between machines must still unlock.
 
 `identity/device-key.enc` holds this device's endpoint and signing seeds:
 - Same structure, with `"type": "device-key"`.
@@ -339,7 +340,7 @@ machine = "blake3:" + hex(BLAKE3.derive_key("bitbook/v1/machine-binding", os_mac
 ```
 
 - **`os_machine_id`** (UTF-8, empty if unavailable): `/etc/machine-id` (falling back to `/var/lib/dbus/machine-id`) on Linux, `IOPlatformUUID` on macOS, `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` on Windows.
-- **`installation_id`**: 16 random bytes created at first run and stored **outside the BitBook folder**, in the OS user profile:
+- **`installation_id`**: 16 random bytes created at first run and stored **outside the BitBook folder**, in the OS user profile, as a file of **32 lowercase hex characters** (erratum E2; a single trailing LF is tolerated on read):
   - Linux: `~/.config/bitbook/installation-id`
   - macOS: `~/Library/Application Support/BitBook/installation-id`
   - Windows: `%APPDATA%\BitBook\installation-id`
@@ -1139,7 +1140,7 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
   - produce the canonical JSON bytes of every JSON document
   - Records and batches may be serialized in any way the rules allow, such as another front-matter order or op order, so an implementation's *own* output needn't match these particular files byte for byte.
 - A change to a format changes the vectors in the same commit, and `./build.sh` fails if the committed files differ from a fresh run.
-- Not yet covered: the key-file encryption (§3.4, with TODO 1.4) and the storage-node encryption (§12, with TODO 5.1). Those add vectors with fixed salts and nonces when they're implemented, and §12.2 already requires the RFC 9180 test vectors.
+- Key files (§3.4) are covered by golden values in `tests/BitBook.Core.Tests/Keys/KeyTests.cs`, with fixed salts and nonces, computed independently with argon2-cffi (the reference Argon2 C code) and PyNaCl, because the Rust generator has no Argon2 or XChaCha crate. Not yet covered: the storage-node encryption (§12, with TODO 5.1). §12.2 already requires the RFC 9180 test vectors.
 
 ### 17.2 Open items (all resolved for 1.0-rc1)
 
@@ -1169,3 +1170,4 @@ A defect that implementation exposes is fixed here, not by a version bump, until
 | # | Date | Section | Fix | Changes bytes? |
 |---|---|---|---|---|
 | E1 | 2026-09-25 | §2.3, §12.4 | `readers.json` had no signing tag. It's now `bitbook/v1/readers`. Found while writing the tag registry in `BitBook.Core` (TODO 1.2). | no (there's no `readers.json` vector yet) |
+| E2 | 2026-09-25 | §3.4 | Passphrases are NFC-normalized before Argon2id, so a folder moved between systems still unlocks. The `installation-id` file is 32 lowercase hex characters. Found while writing the key files (TODO 1.4). | no (derive vectors use raw bytes) |
