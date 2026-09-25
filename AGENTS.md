@@ -8,7 +8,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 - v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
 - The UI is structured so a later Android phone and tablet app can reuse it.
 
-**Status:** Stages P and 0 are done (the infrastructure tests are deferred to before Stage 6). Stage 1 is next. The spec is at **1.0-rc1** (a release candidate: frozen except for implementation-found defects, as errata under SPEC §17.4; the final 1.0 comes after TODO 2.18). Work follows [TODO.md](TODO.md).
+**Status:** Stages P, 0 and 1 are done (the infrastructure tests are deferred to before Stage 6). Stage 2 is next. The spec is at **1.0-rc7** (a release candidate: frozen except for implementation-found defects, as errata E1–E6 under SPEC §17.4; the final 1.0 comes after TODO 2.18). Work follows [TODO.md](TODO.md).
 
 ## Documents: read before changing anything
 
@@ -73,7 +73,7 @@ planned:    plugins/ (sample plugins), deploy/ (relay and node recipes)
 
 ## Commands
 
-**Run everything CI runs:** `./build.sh` (or `./build.sh dotnet` / `./build.sh rust`). It must be green before any merge into `develop`. The `bitbook-build` skill (`.claude/skills/bitbook-build/`) lists the toolchain gotchas.
+**Run everything CI runs:** `./build.sh` (or `./build.sh dotnet` / `./build.sh rust`). It must be green before any merge into `develop`, and it includes the **Core line-coverage gate (at least 90%, coverlet)**. The `bitbook-build` skill (`.claude/skills/bitbook-build/`) lists the toolchain gotchas.
 
 Individual commands:
 

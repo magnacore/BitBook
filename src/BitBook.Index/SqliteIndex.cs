@@ -73,6 +73,8 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
             throw new ArgumentException("The index file must be named *.db.", nameof(path));
         }
 
+        // .local/ is safe to delete (SPEC §4.2), so it may have to be recreated.
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
         bool rebuilt = !File.Exists(full);
         if (!rebuilt && !await IsUsableAsync(full, cancellationToken).ConfigureAwait(false))
         {
@@ -121,8 +123,8 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
             await ExecuteAsync(tx, "DELETE FROM records WHERE feed_key = $key; DELETE FROM files WHERE feed_key = $key; DELETE FROM deletions WHERE feed_key = $key;", cancellationToken, ("$key", key)).ConfigureAwait(false);
             await UpsertFeedAsync(tx, snapshot.Owner, snapshot.Feed, DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
 
-            Dictionary<string, IndexedFile> files = snapshot.Files.ToDictionary(f => f.Path, StringComparer.Ordinal);
-            foreach (IndexedFile file in snapshot.Files)
+            Dictionary<string, FeedFile> files = snapshot.Files.ToDictionary(f => f.Path, StringComparer.Ordinal);
+            foreach (FeedFile file in snapshot.Files)
             {
                 await ExecuteAsync(tx, "INSERT INTO files (feed_key, path, hash, size, modified_ms) VALUES ($key, $path, $hash, $size, $modified)", cancellationToken,
                     ("$key", key), ("$path", file.Path), ("$hash", file.Hash.ToString()), ("$size", file.Size), ("$modified", file.Modified.ToUnixTimeMilliseconds())).ConfigureAwait(false);
@@ -136,7 +138,7 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
                 for (int i = 0; i < view.Attachments.Count; i++)
                 {
                     Attachment a = view.Attachments[i];
-                    string state = files.TryGetValue(a.Path, out IndexedFile? onDisk) && onDisk.Hash == a.FileHash
+                    string state = files.TryGetValue(a.Path, out FeedFile? onDisk) && onDisk.Hash == a.FileHash
                         ? nameof(MediaState.Present)
                         : kept.GetValueOrDefault((a.Path, a.FileHash.ToString()), nameof(MediaState.Missing));
                     await ExecuteAsync(tx, """
@@ -323,16 +325,16 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<IndexedFile>> FilesAsync(IdentityKey owner, FeedName feed, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<FeedFile>> FilesAsync(IdentityKey owner, FeedName feed, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(feed);
-        List<IndexedFile> files = [];
+        List<FeedFile> files = [];
         await using SqliteConnection connection = await OpenReaderAsync(cancellationToken).ConfigureAwait(false);
         await using SqliteCommand command = Command(connection, "SELECT path, hash, size, modified_ms FROM files WHERE feed_key = $key ORDER BY path", ("$key", FeedKey(owner, feed)));
         await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            files.Add(new IndexedFile(reader.GetString(0), HashValue.Parse(reader.GetString(1)), reader.GetInt64(2), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3))));
+            files.Add(new FeedFile(reader.GetString(0), HashValue.Parse(reader.GetString(1)), reader.GetInt64(2), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3))));
         }
 
         return files;

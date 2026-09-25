@@ -7,19 +7,6 @@ using BitBook.Core.SelfFeed;
 
 namespace BitBook.Index;
 
-/// <summary>A verified file of a feed as it is in the folder: what reconciliation compares against.</summary>
-/// <param name="Path">The feed path.</param>
-/// <param name="Hash">Its verified BLAKE3 hash.</param>
-/// <param name="Size">Its size in bytes.</param>
-/// <param name="Modified">Its last-write time when it was indexed.</param>
-public sealed record IndexedFile(string Path, HashValue Hash, long Size, DateTimeOffset Modified);
-
-/// <summary>A file as it is on disk now (no hash: hashing is only needed when it changed).</summary>
-/// <param name="Path">The feed path.</param>
-/// <param name="Size">Its size in bytes.</param>
-/// <param name="Modified">Its last-write time.</param>
-public sealed record FolderFile(string Path, long Size, DateTimeOffset Modified);
-
 /// <summary>
 /// One materialized feed, ready to index: the records view (edits and deletes applied), the resolved profile for
 /// <c>main</c>, and every verified file. The daemon builds it from the folder; the index never reads the folder itself.
@@ -29,7 +16,15 @@ public sealed record FolderFile(string Path, long Size, DateTimeOffset Modified)
 /// <param name="Records">The records view.</param>
 /// <param name="Files">Every file of the feed in the folder, verified.</param>
 /// <param name="Profile">The current <c>profile.md</c> (main feeds only).</param>
-public sealed record FeedSnapshot(IdentityKey Owner, FeedName Feed, FeedRecords Records, IReadOnlyList<IndexedFile> Files, ProfileRecord? Profile = null);
+public sealed record FeedSnapshot(IdentityKey Owner, FeedName Feed, FeedRecords Records, IReadOnlyList<FeedFile> Files, ProfileRecord? Profile = null)
+{
+    /// <summary>The snapshot of a feed rebuilt from the folder by <see cref="FeedLoader"/>.</summary>
+    public static FeedSnapshot From(LoadedFeed loaded)
+    {
+        ArgumentNullException.ThrowIfNull(loaded);
+        return new FeedSnapshot(loaded.Owner, loaded.Feed, loaded.Records, loaded.Files, loaded.Profile);
+    }
+}
 
 /// <summary>Where an attachment's file stands on this device.</summary>
 public enum MediaState
@@ -84,7 +79,7 @@ public sealed record ReactionCount(string Reaction, int Count, IReadOnlyList<Ide
 /// <param name="Added">Files on disk that aren't indexed.</param>
 /// <param name="Removed">Indexed files missing from disk.</param>
 /// <param name="Changed">Files whose size or time changed: hash them before trusting them.</param>
-public sealed record FeedDrift(IReadOnlyList<FolderFile> Added, IReadOnlyList<IndexedFile> Removed, IReadOnlyList<FolderFile> Changed)
+public sealed record FeedDrift(IReadOnlyList<FolderFile> Added, IReadOnlyList<FeedFile> Removed, IReadOnlyList<FolderFile> Changed)
 {
     /// <summary>Whether the feed must be materialized again.</summary>
     public bool IsDirty => Added.Count + Removed.Count + Changed.Count != 0;
@@ -134,7 +129,7 @@ public interface IIndexReader
     public Task<IReadOnlyList<FriendView>> FriendsAsync(CancellationToken cancellationToken);
 
     /// <summary>The files indexed for a feed, for reconciliation.</summary>
-    public Task<IReadOnlyList<IndexedFile>> FilesAsync(IdentityKey owner, FeedName feed, CancellationToken cancellationToken);
+    public Task<IReadOnlyList<FeedFile>> FilesAsync(IdentityKey owner, FeedName feed, CancellationToken cancellationToken);
 
     /// <summary>Every feed the index holds.</summary>
     public Task<IReadOnlyList<(IdentityKey Owner, FeedName Feed)>> FeedsAsync(CancellationToken cancellationToken);

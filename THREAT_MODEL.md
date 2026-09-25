@@ -1,6 +1,6 @@
 # BitBook Threat Model
 
-**Status:** draft 0.3 (2026-09-25, updated for SPEC 1.0-rc1 after the pre-freeze reviews, and for V2's mDNS finding). It's finalized in TODO 5.5, reviewed externally in 5.6, and updated whenever SPEC.md or the architecture changes.
+**Status:** draft 0.4 (2026-09-25, updated for SPEC 1.0-rc7: errata E1–E6, mirror feeds written by the primary only, and re-verification on rebuild). It's finalized in TODO 5.5, reviewed externally in 5.6, and updated whenever SPEC.md or the architecture changes.
 
 **Companion documents:**
 - [SPEC.md](SPEC.md): the protocol, and the authority on mechanisms
@@ -72,6 +72,7 @@
 These restate the AGENTS.md invariants 4–12 and SPEC §11 from the security angle:
 - **Fail closed:** unknown means rejected.
 - **Verify before writing:** nothing unverified reaches the folder.
+- **Verify again when reading back:** a rebuild or reconciliation re-verifies every chain, hash and signature from disk (`FeedLoader`), and never follows symbolic links, so a file planted in the folder (by hand, another program, or a synced copy) isn't trusted because it's local.
 - **No n0 services and no telemetry:** nothing leaves the machine outside the protocol.
 - **IP addresses only to friends.**
 - **Keys never leave the daemon**, and no plugin ever sees them.

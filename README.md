@@ -4,7 +4,7 @@
 
 BitBook is free and open-source software (GPL-3.0-or-later). You meet friends **face to face**, scan each other's QR codes, and from then on your posts, photos, videos and chats sync **directly between your devices and theirs**, peer to peer. There's **no central server**, **no ads**, **no tracking** and **no telemetry**.
 
-> **Status: pre-release, in development.** There's nothing to install yet. The design is complete, and the protocol spec is a release candidate (1.0-rc1). See the [plan](TODO.md) for progress.
+> **Status: pre-release, in development.** There's nothing to install yet. The design is complete, and the protocol spec is a release candidate (1.0-rc7). See the [plan](TODO.md) for progress.
 
 ## How it works
 

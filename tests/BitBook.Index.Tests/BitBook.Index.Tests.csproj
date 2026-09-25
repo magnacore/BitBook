@@ -6,5 +6,6 @@
   <ItemGroup>
     <!-- The golden vectors are read through the one shared loader, never copied (tests/AGENTS.md). -->
     <Compile Include="../BitBook.Core.Tests/TestVectors.cs" Link="TestVectors.cs" />
+    <Compile Include="../BitBook.Core.Tests/VectorFolder.cs" Link="VectorFolder.cs" />
   </ItemGroup>
 </Project>

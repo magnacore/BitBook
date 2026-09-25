@@ -31,5 +31,7 @@
   </ItemGroup>
   <ItemGroup Label="Testing (Apache-2.0), on Microsoft.Testing.Platform">
     <PackageVersion Include="xunit.v3" Version="4.0.1" />
+    <!-- coverlet.MTP: MIT, line coverage on Microsoft.Testing.Platform (owner approval D11, 2026-09-25). Test-only. -->
+    <PackageVersion Include="coverlet.MTP" Version="10.0.1" />
   </ItemGroup>
 </Project>
