@@ -58,7 +58,7 @@ src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .
             .App (shared UI), .Desktop (desktop head), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host
 native/     bitbook-net (Rust sidecar)
 docs/       adr/, research/, design/, validation/ (reports and spikes), test-vectors/ (v1/ vectors, Rust generator)
-tests/      BitBook.Core.Tests, BitBook.Architecture.Tests  (later: .Sync.Tests, .Integration.Tests, soak/)
+tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Architecture.Tests  (later: .Sync.Tests, .Integration.Tests, soak/)
 .claude/    skills/ (project skills, see User Preferences)
 planned:    plugins/ (sample plugins), deploy/ (relay and node recipes)
 ```
@@ -264,6 +264,7 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 | `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas) and `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13). |
 | [src/AGENTS.md](src/AGENTS.md) | child | C# production code: project roles and allowed references |
 | [src/BitBook.Core/AGENTS.md](src/BitBook.Core/AGENTS.md) | grandchild (via `src/`) | Protocol core rules: crypto registry, strict parsers, vector-first tests |
+| [src/BitBook.Index/AGENTS.md](src/BitBook.Index/AGENTS.md) | grandchild (via `src/`) | SQLite index rules |
 | [src/BitBook.App/AGENTS.md](src/BitBook.App/AGENTS.md) | grandchild (via `src/`) | Shared UI rules |
 | [tests/AGENTS.md](tests/AGENTS.md) | child | Test framework, conventions, architecture tests |
 | [native/bitbook-net/AGENTS.md](native/bitbook-net/AGENTS.md) | child | Rust sidecar: thin, pinned, lints, toolchain |

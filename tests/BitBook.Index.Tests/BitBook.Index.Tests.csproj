@@ -1,0 +1,10 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/BitBook.Index/BitBook.Index.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The golden vectors are read through the one shared loader, never copied (tests/AGENTS.md). -->
+    <Compile Include="../BitBook.Core.Tests/TestVectors.cs" Link="TestVectors.cs" />
+  </ItemGroup>
+</Project>
