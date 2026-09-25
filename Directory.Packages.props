@@ -21,6 +21,10 @@
     <!-- Blake3: BSD-2-Clause, fully managed since 3.0. hash and derive_key. -->
     <PackageVersion Include="Blake3" Version="3.0.2" />
   </ItemGroup>
+  <ItemGroup Label="Settings (owner approval D10, 2026-09-25)">
+    <!-- Tomlyn: BSD-2-Clause, TOML 1.1 with a round-trippable syntax tree (comments survive write-back). -->
+    <PackageVersion Include="Tomlyn" Version="2.10.1" />
+  </ItemGroup>
   <ItemGroup Label="Testing (Apache-2.0), on Microsoft.Testing.Platform">
     <PackageVersion Include="xunit.v3" Version="4.0.1" />
   </ItemGroup>

@@ -299,7 +299,8 @@
         "type": "Project",
         "dependencies": {
           "Blake3": "[3.0.2, )",
-          "NSec.Cryptography": "[26.4.0, )"
+          "NSec.Cryptography": "[26.4.0, )",
+          "Tomlyn": "[2.10.1, )"
         }
       },
       "bitbook.index": {
@@ -347,6 +348,12 @@
         "dependencies": {
           "libsodium": "[1.0.22, 1.0.23)"
         }
+      },
+      "Tomlyn": {
+        "type": "CentralTransitive",
+        "requested": "[2.10.1, )",
+        "resolved": "2.10.1",
+        "contentHash": "ykjOY3IpYmC4SpPcAZRTl/w2jTmhPMDydHq8xcV7tTBAQ22nKBsOkPqauIrZlMjHm03cmKfV23UOPscKp+J4Og=="
       }
     }
   }

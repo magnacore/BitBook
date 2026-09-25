@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.0-rc6** (2026-09-25; errata E1–E5, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
+**Version:** **1.0-rc7** (2026-09-25; errata E1–E6, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
   - role signing rights and a presence-only chain for `node` and `storage` devices (§3.2)
   - storage devices get mirror feeds only (§11.2)
@@ -1095,7 +1095,27 @@ mode = "passphrase"   # passphrase | keyring | plaintext (headless nodes only)
 
 **Shared vs device-local settings.**
 - **Shared** (synced through the self feed as `setting.set`): `retention.months`, `media.max_attachment_mb`, `media.downscale_video_1080p` and `network.relays`.
-- **Device-local** (never synced): `storage.*`, `media.auto_download_mb`, `media.close_friends_auto_download_mb`, `media.seeding_window_days`, `network.dht*`, `network.mdns*` and `unlock.*`.
+- **Device-local** (never synced): `retention.snapshot_interval_days`, `storage.*`, `media.auto_download_mb`, `media.close_friends_auto_download_mb`, `media.seeding_window_days`, `network.dht*`, `network.mdns*` and `unlock.*`.
+
+**Values (normative, E6).** Every key is optional, and a missing key takes the default shown above, except `network.relays`, which defaults to `[]` (the example's relay is a placeholder, and BitBook never defaults to a third-party relay, invariant 7).
+
+| Key | Valid values |
+|---|---|
+| `retention.months` | integer 1–1200 |
+| `retention.snapshot_interval_days` | integer 1–3650 |
+| `storage.disk_cap_gb` | integer 1–1000000 |
+| `media.auto_download_mb`, `media.close_friends_auto_download_mb` | integer 0–1048576 |
+| `media.max_attachment_mb` | integer 1–1048576 |
+| `media.seeding_window_days` | integer 0–3650 |
+| `media.downscale_video_1080p`, `network.dht`, `network.dht_publish`, `network.dht_public_bootstrap` | boolean |
+| `network.relays` | at most 16 distinct absolute `https://` URLs without user info, query or fragment |
+| `network.mdns` | `"trusted"`, `"always"` or `"off"` |
+| `network.mdns_trusted` | distinct fingerprints, each 32 lowercase hex characters (§10.1) |
+| `unlock.mode` | `"passphrase"`, `"keyring"` or `"plaintext"` |
+
+- A file with a TOML syntax error, a wrong type or an out-of-range value MUST NOT be used: the daemon refuses to start and names the key, rather than guessing (a wrong retention value would delete data).
+- Unknown keys and tables are kept and ignored with a warning, so a newer version's settings survive an older daemon.
+- A `setting.set` event (§7.5) for a key that isn't shared, or with an invalid value, is ignored, and the previous value stays.
 
 A shared value in the self feed overrides `bitbook.toml`. The daemon writes the effective value back to `bitbook.toml` for readability.
 
@@ -1177,3 +1197,4 @@ A defect that implementation exposes is fixed here, not by a version bump, until
 | E3 | 2026-09-25 | §4.1, §12.4 | Mirror ciphertext paths are `c/<64 lowercase hex>`; the `blake3:` form would put a colon in a Windows path. Numbers in paths are plain decimal. Found while writing the folder layout (TODO 1.8). | no |
 | E4 | 2026-09-25 | §3.2, §12.4 | §3.2.1 said the primary (which may be a `node`) writes the mirror feeds, but the role table gave no one that right and §12.4 said "a `full` device". Mirror feeds are now written by the primary, and accepted from the current or a former primary. Snapshot manifests are held to their signer's role rights, which the table left open. Found while writing the batch rules (TODO 1.9). | no |
 | E5 | 2026-09-25 | §6.6 | An edit's `attachments` replaced the target's only "if present", but the front-matter subset has no empty list (§2.5), so no edit could remove the last attachment. An edit's `attachments` are now always the record's attachments after it, and an absent field means none, as for posts. Found while applying edits (TODO 1.10). | no (there's no edit vector) |
+| E6 | 2026-09-25 | §15 | `bitbook.toml` had no valid ranges, no rule for bad or unknown keys, and didn't classify `retention.snapshot_interval_days`. Added the value table (device-local for the snapshot interval; `relays` defaults to none), refuse-to-start on invalid files, keep-and-warn for unknown keys, and ignore invalid `setting.set` values. Found while writing the settings loader (TODO 1.11). | no |
