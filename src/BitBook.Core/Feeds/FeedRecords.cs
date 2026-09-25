@@ -43,6 +43,8 @@ public sealed class FeedRecords
         Other = other;
         Posts = [.. views.Values.Where(v => v.Record is PostRecord).OrderBy(v => v.Record.Id)];
         Chats = [.. views.Values.Where(v => v.Record is ChatRecord).OrderBy(v => v.Record.Id)];
+        Comments = [.. views.Values.Where(v => v.Record is CommentRecord).OrderBy(v => v.Record.Id)];
+        Reactions = [.. reactions.Values.SelectMany(r => r).OrderBy(r => r.Id)];
     }
 
     /// <summary>The live posts, oldest first.</summary>
@@ -50,6 +52,12 @@ public sealed class FeedRecords
 
     /// <summary>The live chat messages, oldest first.</summary>
     public IReadOnlyList<RecordView> Chats { get; }
+
+    /// <summary>Every live comment in the feed, oldest first.</summary>
+    public IReadOnlyList<RecordView> Comments { get; }
+
+    /// <summary>Every live reaction in the feed, oldest first.</summary>
+    public IReadOnlyList<ReactionRecord> Reactions { get; }
 
     /// <summary>Every record a delete targets, whether or not it's here (SPEC §6.6).</summary>
     public IReadOnlySet<RecordTarget> Deleted { get; }

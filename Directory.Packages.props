@@ -25,6 +25,10 @@
     <!-- Tomlyn: BSD-2-Clause, TOML 1.1 with a round-trippable syntax tree (comments survive write-back). -->
     <PackageVersion Include="Tomlyn" Version="2.10.1" />
   </ItemGroup>
+  <ItemGroup Label="Index (owner approval D9, 2026-09-25)">
+    <!-- Microsoft.Data.Sqlite: MIT, over SQLitePCLRaw's bundled e_sqlite3 (Apache-2.0; SQLite is public domain), with FTS5. -->
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.12" />
+  </ItemGroup>
   <ItemGroup Label="Testing (Apache-2.0), on Microsoft.Testing.Platform">
     <PackageVersion Include="xunit.v3" Version="4.0.1" />
   </ItemGroup>

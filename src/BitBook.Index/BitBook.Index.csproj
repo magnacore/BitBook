@@ -6,4 +6,10 @@
   <ItemGroup>
     <ProjectReference Include="../BitBook.Core/BitBook.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BitBook.Index.Tests" />
+  </ItemGroup>
 </Project>
