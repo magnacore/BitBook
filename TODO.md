@@ -253,13 +253,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [x] 1.5 `BitBook.Core.Devices`: `DeviceList` (identity signature, both device claims per entry, key uniqueness in the list, primary and `former_primaries` rules, fail-closed `IsChainSeqValid`), `DeviceListRules` (successor checks: nothing dropped or re-keyed, revocations only tighten, append-only primaries; the payload-hash tie-break; the signer's tightest merge) and `DeviceKeyRegistry` (cross-identity uniqueness). All device vectors and their invalid cases pass, including the copied foreign device. 104 Core tests. — done 2026-09-25
 - [x] 1.6 `BitBook.Core.Records`: typed records for every kind, plus `UnknownRecord` (kept, only under `x/<kind>/`), `Attachment` and `RecordTarget`. `RecordReader` checks structure and the §16 limits (body, bio, name, reaction, attachment count, raw vs hashseq rules). `RecordValidator` checks the kind↔path and `YYYY/MM` rules, the feed context (author = owner, `audience` = feed, chat in `chat-<to>`, copied comments and their edits and deletes) and the attachment media folders. `RecordWriter` writes every kind, and `Limits` holds the format-1 constants. 116 Core tests. — done 2026-09-25
 - [x] 1.7 `BitBook.Core.State`: `SignedState` (device-signed, verified), `AudienceDocument` (sorted members, self and chat rules, `topic_key`), `PresenceDocument` and `ProgressDocument` (device binding), `SelfStateDocument` (`held` and events with their origins), `EpochKeysDocument` and `ReadersDocument`. `StateRules`: single-writer compare (`seq`, then signer, then fork), shared-state selection from the current or most recent former primary per path, and device binding. The vectors and invalid cases pass, including a real primary handover. 129 Core tests. — done 2026-09-25
-- [ ] 1.7a **Self feed:**
-  - event model for every event type
-  - fold and merge rules
-  - `state.json` compaction
-  - materializing `.local/friends.json`
-  - **property tests with concurrent events from several devices**
-  - (SPEC §7.5)
+- [x] 1.7a **Self feed** (`BitBook.Core.SelfFeed`, SPEC §7.5): `SelfEvent` (every event type's data checked, unknown ones kept, embedded-event verification), `SelfFold` (last-writer-wins per merge key over one total order, the audience-membership rule with virtual adds and removes, the maximum read marker, far-future events held back) and `Compact` for `state.json`, plus `FriendsView` (canonical `.local/friends.json`). **Property tests:** 200 rounds of order and duplicate independence, and 300 rounds of "compact, then later events (including earlier ULIDs from offline devices) = fold everything". Two compaction traps were found in design and pinned by tests that mutation testing proved necessary: a block covers audiences created later, and an older accept still adds its audiences. 139 Core tests. — done 2026-09-25
 - [ ] 1.8 Folder layout service: path rules, sanitization, and `YYYY/MM` placement (SPEC §4).
 - [ ] 1.9 Manifests: batch creation, heads, snapshots, chain verification, fork detection and quarantine (SPEC §8).
 - [ ] 1.10 Feed state materialization: the union of chains, the state-document resolution, and edit and delete application.
@@ -568,5 +562,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | 1.5 ✅ device lists: claims, revocation, successor, tie-break and merge rules. The last deferred invalid vector (a copied foreign device) is now rejected. |
 | 2026-09-25 | 1.6 ✅ record models, contextual validation and the writer. |
 | 2026-09-25 | 1.7 ✅ state documents and resolution rules (single writer, fork, primary selection with former primaries). |
+| 2026-09-25 | 1.7a ✅ self-feed fold and compaction. Property tests plus mutation checks: each compaction safeguard has a test that fails without it. |
 
 
