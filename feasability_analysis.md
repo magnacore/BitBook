@@ -744,6 +744,8 @@ Stage 0 researches it (TODO V12). Until then, plugins are installed only on expl
 
 **Effort:** the plugin API, host, permission UI, SDK and samples add roughly **1–2 months**.
 
+**Detailed contract:** [docs/design/plugin-api.md](docs/design/plugin-api.md) (TODO D3, ADR-0010). It covers package and signature, manifest, permission scopes and rate limits, gRPC services, declarative UI schema, lifecycle and per-OS confinement.
+
 ---
 
 ## 10. Technology stack
