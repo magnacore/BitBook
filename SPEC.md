@@ -990,4 +990,4 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | 10 | §3.7 machine ID | ✅ resolved (V11): binding includes an installation ID |
 | 11 | §7.5 self-feed merge and compaction | ✅ rules defined (§7.5). Property tests in TODO 1.7a. |
 
-**Freeze (TODO S0.10):** nothing blocks it any more. The test vectors (TODO S0.9) are in `docs/test-vectors/v1/` (§17.3).
+**Freeze (TODO S0.10)** is blocked by the pre-freeze review findings (TODO S0.12). The test vectors (TODO S0.9) are in `docs/test-vectors/v1/` (§17.3).
