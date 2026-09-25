@@ -19,7 +19,7 @@ Every test project under `tests/`. Rust tests live next to the Rust code in `nat
 ## Work Guidance
 
 - Test names describe behaviour, for example `AlpnMatchesSpecSection9`.
-- Formats and protocol tests use the golden files in `docs/test-vectors/` once they exist (TODO S0.9).
+- Formats and protocol tests read the golden files in place, through `tests/BitBook.Core.Tests/TestVectors.cs` (never copies). Values the Rust generator can't produce come from an independent tool, recorded in the test with its source.
 - Sync logic is tested against the in-memory fake transport. Multi-daemon scenarios go in `BitBook.Integration.Tests`.
 
 ## Verification
