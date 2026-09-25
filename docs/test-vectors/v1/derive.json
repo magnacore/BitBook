@@ -166,13 +166,6 @@
     "output_hex": "fe81c669cb0dd2c756069980a9b8343e0c66bc14e4c3f4538dd6a865e9a274fa",
     "fingerprint": "fe81c669cb0dd2c756069980a9b8343e"
   },
-  "epoch_key_id": {
-    "context": "bitbook/v1/epoch-key-id",
-    "input_hex": "76d7ef797be52af70d262130b10dda4121a9ac6c2e7446f647ecfa70150fc2a6",
-    "input_layout": "EK (32); key_id = first 8 bytes, base64url (SPEC §12.2)",
-    "output_hex": "3a9788f8665b91f64cf62aedeff51340783485345ace174b6850ad17f6461dd2",
-    "key_id": "OpeI-GZbkfY"
-  },
   "hash_sequence": {
     "rule": "CONSTRUCTION ONLY: shows how SPEC §6.8 builds a hash sequence (32 MiB parts, the last shorter; the blob is the concatenation of the 32-byte part hashes). This 64 MiB file is below the 256 MiB threshold, so a real record MUST store it as blob: raw.",
     "content": "byte i of the file is i mod 251",

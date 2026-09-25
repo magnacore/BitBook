@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **S0.13**, the owner's decision on multi-writer shared state, then its fixes, then S0.10 (spec freeze), then Stage 1. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
+**Current focus:** a final review of SPEC draft 0.5 with the primary-device model, then S0.10 (spec freeze), then Stage 1. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
 
 ---
 
@@ -230,13 +230,13 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - [x] Key files: the fields for `kdf.alg` `none` and `identity`, fully pinned Argon2 parameters, and consistent `unlock.mode` and `kdf.alg` names.
     - [x] Paths: case-insensitive collisions, Windows reserved names, a kind↔path mapping, protect `.manifest/`, and declare media immutable.
     - [x] Examples: full ULIDs in §6.8 and §8.1, and an example attachment within §14's limit.
-- [ ] S0.13 **Multi-writer shared state** (from the fourth review, 2026-09-25). The merged-document model (SPEC 0.5, §7.1) still has 4 blocking gaps. All come from several devices writing the device list, audiences and epoch keys concurrently:
-  1. the folder stores one version per path, so a merge of "every version seen" isn't reproducible after a rebuild or snapshot
-  2. a stale device's concurrent epoch or `topic_key` rotation can hand the new key to a removed member
-  3. `added` attestation times can be copied from a thief's backdated batch
-  4. a stolen device's audience changes survive its revocation once honest devices re-sign the merge
+- [x] S0.13 **Multi-writer shared state**: the owner chose a **primary device** (2026-09-25). SPEC §3.2.1: only the primary signs `audience.json`, epoch keys and `state.json`, other devices request changes through self events, and removals apply locally at once. The merged-document model was dropped. In the same pass:
+  - revocation is checked by chain `origin`, not by clocks
+  - device claims stop others listing your device keys
+  - self-event ULIDs are monotonic
+  - pruning uses version vectors (`held`)
 
-  **Owner decision:** keep merged documents and fix these (more protocol complexity), or have one **primary device** write the shared state while other devices request changes through self events (simpler, but a change made on another device takes effect once the primary is online).
+  Vectors: 47 files, 17 invalid, 10 device claims verified by OpenSSL. — done 2026-09-25
 - [ ] S0.10 **Freeze SPEC.md** as version 1.0 (`format: 1`, `bitbook/1`). From then on, changes need a version bump (SPEC §17.1).
 - [x] S0.11 Effort re-estimated: **14–22 months solo, or 8–11 months for a team of 2–3** (about +1–2 months: theme and sandboxing added, transfer contingency removed). Analysis §14. — done 2026-09-24
 
@@ -515,7 +515,9 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **Gossip topics are keyed by a per-audience `topic_key`** in `audience.json`, rotated when members are removed, because iroh-gossip has no per-topic admission hook. Every feed, including chat outboxes and `self`, now has an `audience.json`. | SPEC §7.3, §9.4 |
 | 2026-09-25 | **`node` and `storage` devices publish their presence through a presence-only chain of their own**, and `self_upto` moved into self-feed progress documents, so friends no longer see the timing of private actions. | SPEC §3.2, §7.5 |
 | 2026-09-25 | **Snapshots reference a manifest blob** instead of listing ops, so they aren't bound by the batch limits. | SPEC §8.1 |
-| 2026-09-25 | **Merged documents** for state that several own devices write (`devices.json`, `audience.json`, epoch keys), instead of replace-by-`seq`. Convergence doesn't depend on who saw what first. | SPEC §7.1 |
+| 2026-09-25 | ~~Merged documents for multi-writer state~~: **superseded** the same day by the primary device (below), after a review found 4 blocking gaps. | — |
+| 2026-09-25 | **Primary device** (owner decision): one device (`devices.json` `primary`) signs all shared state. The others request changes through self events and apply removals locally at once. A lost primary is replaced by promotion. | SPEC §3.2.1 |
+| 2026-09-25 | **Device claims**: every `devices.json` entry is signed by the device's own signing and endpoint keys over the identity, so a malicious friend can't list someone else's device. | SPEC §3.2 |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
 | 2026-09-24 | **Test-only dependency** `futures-lite =2.6.1`, approved by the owner (already an iroh dependency). | native/bitbook-net/Cargo.toml |
@@ -553,5 +555,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | Pre-freeze review of SPEC 0.4 (an independent full read against the test vectors): **not ready to freeze**. 22 findings (11 security, 6 contradictions, 5 missing definitions) plus lower-severity items, tracked as TODO S0.12. Findings 1, 3, 5, 13 and 16 were re-checked against the text. |
 | 2026-09-25 | **SPEC draft 0.5**: all S0.12 findings fixed (role rights, storage isolation, presence binding and key uniqueness, strict signatures, feed binding, per-audience gossip topic keys, tombstones, fail-closed revocation, the exact YAML subset, comment verification, later-wins reconciliation, snapshot manifests, message shapes and feed discovery, `state.json` and progress documents, format constants, kinds and paths, key-file variants, §12.3 edge cases). Test vectors regenerated (42 files, 12 invalid). THREAT_MODEL 0.3. |
 | 2026-09-25 | Two confirming re-reviews of draft 0.5 found that patching "several devices replace one document" kept creating races. **Changed the model:** `devices.json`, `audience.json` and `keys/<epoch>.json` are now **merged documents** (per-entry last-writer-wins by self-event ULIDs, revocation as a join, epoch `key_id`s). Revoked-signer items are valid only with an attestation time ≤ `revoked.at` (`added` in manifests and `state.json`). Vectors: 45 files, 15 invalid. |
+| 2026-09-25 | **S0.13 ✅** primary-device model (owner decision) replaces merged documents. Also chain-`origin` revocation, device claims, monotonic event ULIDs and version-vector pruning. Vectors: 47 files, 17 invalid. |
 
 

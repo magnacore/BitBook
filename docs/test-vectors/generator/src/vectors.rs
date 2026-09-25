@@ -563,18 +563,6 @@ pub fn derive(a: &User, b: &User) -> Value {
         "lan_fingerprint",
         lan.with("fingerprint", s(hex::encode(&lan_out[..16]))),
     ));
-    let (key_id, key_id_out) = derive_case(
-        "bitbook/v1/epoch-key-id",
-        &ek,
-        vec![(
-            "input_layout",
-            s("EK (32); key_id = first 8 bytes, base64url (SPEC §12.2)"),
-        )],
-    );
-    m.push((
-        "epoch_key_id",
-        key_id.with("key_id", s(b64(&key_id_out[..8]))),
-    ));
     m.push(("hash_sequence", hash_sequence()));
     Value::obj(m)
 }

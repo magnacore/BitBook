@@ -202,6 +202,7 @@ mod tests {
             let Some((_, jcs::Value::Str(sig))) = m.iter().find(|(k, _)| k == "sig") else {
                 return Err("no sig");
             };
+            check_claims(&v)?;
             (jcs::canonical(&v.without("sig")), sig.clone())
         };
         let raw = base64::Engine::decode(
@@ -212,6 +213,55 @@ mod tests {
         let sig = Signature::from_slice(&raw).map_err(|_| "bad signature length")?;
         key.verify_strict(&model::signing_input(tag, payload.as_bytes()), &sig)
             .map_err(|_| "signature does not verify")
+    }
+
+    /// Every `devices.json` entry must carry valid claims by its signing and endpoint keys (SPEC §3.2).
+    fn check_claims(v: &jcs::Value) -> Result<(), &'static str> {
+        let jcs::Value::Obj(m) = v else { return Ok(()) };
+        let get = |m: &Vec<(String, jcs::Value)>, k: &str| match m.iter().find(|(key, _)| key == k)
+        {
+            Some((_, jcs::Value::Str(x))) => Some(x.clone()),
+            _ => None,
+        };
+        if get(m, "type").as_deref() != Some("devices") {
+            return Ok(());
+        }
+        let identity = bech32m::decode(&get(m, "identity").ok_or("no identity")?, "bb")?;
+        let Some((_, jcs::Value::Arr(entries))) = m.iter().find(|(k, _)| k == "devices") else {
+            return Err("no devices");
+        };
+        for e in entries {
+            let jcs::Value::Obj(em) = e else {
+                return Err("bad entry");
+            };
+            let key = |k: &str, hrp: &str| bech32m::decode(&get(em, k).ok_or("missing key")?, hrp);
+            let (endpoint, signing, kem) = (
+                key("endpoint", "bbe")?,
+                key("signing", "bbs")?,
+                key("kem", "bbk")?,
+            );
+            let payload = [identity, endpoint, signing, kem].concat();
+            let Some((_, jcs::Value::Obj(claim))) = em.iter().find(|(k, _)| k == "claim") else {
+                return Err("missing claim");
+            };
+            for (who, pk) in [("signing", signing), ("endpoint", endpoint)] {
+                let sig = get(claim, who).ok_or("missing claim signature")?;
+                let raw = base64::Engine::decode(
+                    &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+                    sig.strip_prefix("ed25519:").ok_or("bad claim prefix")?,
+                )
+                .map_err(|_| "bad claim base64url")?;
+                let sig = Signature::from_slice(&raw).map_err(|_| "bad claim length")?;
+                VerifyingKey::from_bytes(&pk)
+                    .map_err(|_| "bad device key")?
+                    .verify_strict(
+                        &model::signing_input("bitbook/v1/device-claim", &payload),
+                        &sig,
+                    )
+                    .map_err(|_| "claim does not verify")?;
+            }
+        }
+        Ok(())
     }
 
     fn field(meta: &jcs::Value, k: &str) -> String {
@@ -256,9 +306,11 @@ mod tests {
                     } else if reason.starts_with("binding:") {
                         text.contains(&a.device("laptop").bbe())
                             && text.contains(&a.device("pi").bbs())
-                    } else if reason.starts_with("merge:") {
+                    } else if reason.starts_with("entries:") {
                         text.contains(&a.device("laptop").bbe())
                             && !text.contains(&a.device("laptop").bbs())
+                    } else if reason.starts_with("primary:") {
+                        text.contains(&a.device("pi").bbs())
                     } else if reason.starts_with("feed:") {
                         !text.contains(&main_id)
                     } else {
