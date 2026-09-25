@@ -29,14 +29,23 @@ Always set `DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1`. BitBook allows no te
 2. **`EnableGenerateDocumentationFile` error in test projects**: IDE0005 (unnecessary usings) only runs on build when `GenerateDocumentationFile` is true. Keep it on and suppress `CS1591` in tests instead.
 3. **Naming violations pass the build but fail `dotnet format`**: IDE1006 needs `dotnet_diagnostic.IDE1006.severity = error` to be enforced during builds (already in `.editorconfig`). Instance fields are `_camelCase`. Constants and `private static readonly` fields are PascalCase.
 4. **Clippy `doc_markdown` flags "BitBook"**: it's the product name. It's allowed in `native/bitbook-net/clippy.toml` (`doc-valid-idents = ["BitBook", ".."]`). Put real code names in backticks.
-5. **No `rustup`**: `rust-toolchain.toml` has no effect. The minimum version is `rust-version` in `Cargo.toml`. Only the `x86_64-unknown-linux-gnu` target is installed.
-6. **`using BitBook.Core;` inside `namespace BitBook.Core.Tests` is IDE0005**: parent namespaces are already in scope.
+5. **No `rustup`**: `rust-toolchain.toml` has no effect. The minimum version is `rust-version` in `Cargo.toml`. Installed targets: `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`.
+6. **arm64 cross-build** (Raspberry Pi, V3). Cargo needs the conda cross linker and C compiler (for `ring`), and a separate target dir so it doesn't clobber host builds:
+   ```bash
+   export PATH=/opt/anaconda3/envs/rustvenv/bin:$PATH
+   export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-conda-linux-gnu-gcc \
+          CC_aarch64_unknown_linux_gnu=aarch64-conda-linux-gnu-gcc AR_aarch64_unknown_linux_gnu=aarch64-conda-linux-gnu-ar
+   cargo build --manifest-path native/bitbook-net/Cargo.toml --locked --release \
+          --target aarch64-unknown-linux-gnu --target-dir native/bitbook-net/target/cross
+   ```
+   The result needs **glibc ≥ 2.34** (check with `aarch64-conda-linux-gnu-readelf -V`). That's fine for Raspberry Pi OS Bookworm and Ubuntu 22.04+. For older systems, `cargo zigbuild --target aarch64-unknown-linux-gnu.2.28` (zig in `bitbook-tools`) pins a lower glibc.
+7. **`using BitBook.Core;` inside `namespace BitBook.Core.Tests` is IDE0005**: parent namespaces are already in scope.
 8. **iroh-blobs `Router::shutdown()` already shuts down the store**: calling `store.shutdown()` afterwards fails with "Oneshot recv error / Sender closed". Shut down through the router only.
 9. **Clippy pedantic in tests:** avoid `u64 as usize` and `as f64` (use `usize` constants and `u32::try_from`), don't `collect()` from `format!`, and keep functions at 100 lines or fewer (extract helpers).
 10. **iroh endpoint:** `Builder::empty()` can't bind without a crypto provider, so use `Endpoint::builder(presets::Minimal)`. Friends-only enforcement belongs in `EndpointHooks::after_handshake` (it sees the endpoint ID and ALPN).
 11. **NSec 26** has no `RandomGenerator`, so use `System.Security.Cryptography.RandomNumberGenerator`. Geralt's `IncrementalXChaCha20Poly1305(header, key, encryption)` means `true` = encrypt.
 12. **Big test files** go under `env!("CARGO_TARGET_TMPDIR")` (inside the repo, ignored), never `/tmp` (a RAM-backed tmpfs here).
-7. **Lock files**: restore is `--locked-mode` in `build.sh`. After changing packages, run a normal `dotnet restore` once to update `packages.lock.json`, then commit the lock files.
+13. **Lock files**: restore is `--locked-mode` in `build.sh`. After changing packages, run a normal `dotnet restore` once to update `packages.lock.json`, then commit the lock files.
 
 ## Proving a rule works
 

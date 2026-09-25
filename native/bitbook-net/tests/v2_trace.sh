@@ -12,7 +12,9 @@
 # invalid. That traffic is part of the protocol (SPEC §10.1), so no n0 service is contacted on purpose.
 #
 # Usage:   native/bitbook-net/tests/v2_trace.sh [seconds]      (default 600; the TODO plan is 86400)
-# Needs:   strace (TODO software table #1). Override its path with STRACE=/path/to/strace.
+#          ANALYZE_ONLY=1 native/bitbook-net/tests/v2_trace.sh  re-analyses the last target/v2/trace.log
+# Needs:   strace (TODO software table #1) and python3 (decodes DNS names). Override the strace path
+#          with STRACE=/path/to/strace.
 set -euo pipefail
 
 readonly SECS="${1:-600}"
@@ -25,30 +27,69 @@ export PATH="${RUST_BIN}:${PATH}"
 readonly N0_DOMAINS='iroh\.link|iroh\.network|iroh\.computer|n0\.computer'
 readonly BOOTSTRAP_HOSTS="router.bittorrent.com dht.transmissionbt.com dht.libtorrent.org relay.pkarr.org"
 
-if [[ ! -x "${STRACE}" ]]; then
-    printf 'error: strace not found at %s (TODO software table #1).\n' "${STRACE}" >&2
+if [[ "${ANALYZE_ONLY:-0}" != "1" ]]; then
+    if [[ ! -x "${STRACE}" ]]; then
+        printf 'error: strace not found at %s (TODO software table #1).\n' "${STRACE}" >&2
+        exit 1
+    fi
+    mkdir -p "${OUT}"
+    cargo build --manifest-path "${HERE}/Cargo.toml" --release --locked --example v2_idle_node
+    readonly NODE="${HERE}/target/release/examples/v2_idle_node"
+
+    printf '==> Tracing the idle node for %s s\n' "${SECS}"
+    BITBOOK_V2_SECS="${SECS}" "${STRACE}" -f -tt -s 512 \
+        -e trace=connect,sendto,sendmsg,sendmmsg \
+        -o "${OUT}/trace.log" "${NODE}" || true
+elif [[ ! -s "${OUT}/trace.log" ]]; then
+    printf 'error: ANALYZE_ONLY=1 but %s/trace.log is missing.\n' "${OUT}" >&2
     exit 1
 fi
-
-mkdir -p "${OUT}"
-cargo build --manifest-path "${HERE}/Cargo.toml" --release --locked --example v2_idle_node
-readonly NODE="${HERE}/target/release/examples/v2_idle_node"
-
-printf '==> Tracing the idle node for %s s\n' "${SECS}"
-BITBOOK_V2_SECS="${SECS}" "${STRACE}" -f -tt -s 512 \
-    -e trace=connect,sendto,sendmsg,sendmmsg \
-    -o "${OUT}/trace.log" "${NODE}" || true
 
 # Every destination IP seen in socket calls.
 grep -o -E 'inet_addr\("[0-9.]+"\)|inet_pton\(AF_INET6, "[0-9a-f:.]+"' "${OUT}/trace.log" \
     | sed -E 's/inet_addr\("([0-9.]+)"\)/\1/; s/inet_pton\(AF_INET6, "([^"]+)"/\1/' \
     | sort -u > "${OUT}/destinations.txt"
 
-# Every DNS query name: labels appear in sendto payloads to port 53 as \NNlabel sequences.
-grep -E 'htons\(53\)' "${OUT}/trace.log" \
-    | grep -o -E '(\\[0-9]{1,3}[a-z0-9-]+)+' \
-    | sed -E 's/\\[0-9]{1,3}/./g; s/^\.//' \
-    | sort -u > "${OUT}/dns-queries.txt" || true
+# Every DNS query name (unicast DNS and mDNS), decoded from ALL send payloads. glibc sends queries
+# with sendmmsg on a socket already connect()ed to port 53, so the port isn't on the send line, and
+# strace escapes label-length bytes in several forms (\6, \n, \33, or a printable character).
+python3 - "${OUT}/trace.log" > "${OUT}/dns-queries.txt" <<'PY'
+import re, sys
+ESC = {"n": 10, "t": 9, "v": 11, "f": 12, "r": 13, "\\": 92, '"': 34}
+def unescape(s):
+    out, i = bytearray(), 0
+    while i < len(s):
+        if s[i] == "\\" and i + 1 < len(s):
+            m = re.match(r"[0-7]{1,3}", s[i + 1:])
+            if m:
+                out.append(int(m.group(), 8)); i += 1 + len(m.group()); continue
+            if s[i + 1] == "x" and re.match(r"[0-9a-fA-F]{2}", s[i + 2:i + 4]):
+                out.append(int(s[i + 2:i + 4], 16)); i += 4; continue
+            out.append(ESC.get(s[i + 1], ord(s[i + 1]))); i += 2; continue
+        out.append(ord(s[i]) & 0xFF); i += 1
+    return bytes(out)
+def qname(b):
+    if len(b) < 17: return None
+    qd = int.from_bytes(b[4:6], "big")
+    if qd == 0 or qd > 8 or b[2] & 0x80: return None   # not a query
+    labels, i = [], 12
+    while i < len(b) and b[i] != 0:
+        n = b[i]
+        if n > 63 or i + 1 + n > len(b): return None
+        label = b[i + 1:i + 1 + n]
+        if not re.fullmatch(rb"[A-Za-z0-9_-]+", label): return None
+        labels.append(label.decode()); i += 1 + n
+    return ".".join(labels).lower() if labels else None
+names = set()
+for line in open(sys.argv[1], errors="replace"):
+    if not re.search(r"\b(sendto|sendmsg|sendmmsg)\(", line): continue
+    for payload in re.findall(r'iov_base="((?:[^"\\]|\\.)*)"', line) + re.findall(r'^\S+ \S+ sendto\(\d+, "((?:[^"\\]|\\.)*)"', line):
+        name = qname(unescape(payload))
+        if name: names.add(name)
+print("\n".join(sorted(names)))
+PY
+# Belt and braces: any n0 domain spelled with any label escaping anywhere in the raw trace.
+raw_n0_hits="$(grep -c -E 'iroh(\\[0-9]{1,3}|\\[ntvfr]|[^a-z0-9])(link|network|computer)|n0(\\[0-9]{1,3}|\\[ntvfr]|[^a-z0-9])computer' "${OUT}/trace.log" || true)"
 
 # Resolve the n0 hosts and the bootstrap hosts to IPs for comparison.
 : > "${OUT}/n0-ips.txt"
@@ -64,7 +105,7 @@ done
 sort -u -o "${OUT}/bootstrap-ips.txt" "${OUT}/bootstrap-ips.txt"
 
 n0_ip_hits="$(comm -12 "${OUT}/destinations.txt" "${OUT}/n0-ips.txt" | wc -l)"
-n0_dns_hits="$(grep -c -E "${N0_DOMAINS}" "${OUT}/dns-queries.txt" || true)"
+n0_dns_hits="$(( $(grep -c -E "${N0_DOMAINS}" "${OUT}/dns-queries.txt" || true) + raw_n0_hits ))"
 control_hits="$(comm -12 "${OUT}/destinations.txt" "${OUT}/bootstrap-ips.txt" | wc -l)"
 control_dns="$(grep -c -E 'bittorrent|transmissionbt|libtorrent|pkarr' "${OUT}/dns-queries.txt" || true)"
 

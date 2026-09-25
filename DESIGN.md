@@ -209,7 +209,7 @@ Avalonia has no built-in media playback. There are two candidates, and **V13 dec
 | License | GPL-2.0-or-later (compatible with GPL-3.0-or-later) | LGPL-2.1+ (compatible) |
 | Android later | ✅ (mpv-android builds) | ✅ (LibVLCSharp supports Android) |
 | Packaging for Windows and macOS | Community or self-built binaries | ✅ Official VideoLAN NuGet packages |
-| On the dev machine | the `mpv` 0.40 player ✅, but the `libmpv2` runtime ❌ (the owner installs it for V13) | ❌ (`libvlc5` and `vlc-plugin-base` for V13) |
+| On the dev machine | ✅ `libmpv.so.2` (mpv 0.41, conda env `bitbook-tools`) | ✅ system libVLC 3.0.23 (`libvlc.so.5`) |
 
 **Architecture, whichever engine wins:**
 - `BitBook.App` defines **`IMediaPlayer`** and **`IMediaEngine`**: load, play, pause, seek, volume, a state stream and a frame surface. It never references an engine.
@@ -244,7 +244,7 @@ Avalonia has no built-in media playback. There are two candidates, and **V13 dec
 | **Chats** | Conversation list, then the conversation | List and detail on expanded layouts |
 | **Friends** | Friends list, pending requests (approve or reject), **Add friend** (show my QR, or scan with the webcam / paste a link / open a QR image), audiences | Face to face first, and the copy says so |
 | **Me** | Profile (edit), **Devices** (list, roles, last seen, pair, revoke, re-key), **Settings** (theme mode, retention, disk cap, media policy, network and relays, plugins, export) | |
-| **Plugins** | Installed list, details, **consent dialog** (requested permissions, author, hash, GPL license), grant or revoke | Contributions appear where plugins declare them (§11) |
+| **Plugins** | Installed list, details, **consent dialog** (requested permissions, author and signature, hash, GPL license, **confinement level**), grant or revoke. On macOS, a prominent "not sandboxed" warning with an extra confirmation (docs/design/plugin-api.md §8). | Contributions appear where plugins declare them (§11) |
 
 Each screen gets a short spec (states, empty state, errors, compact and expanded wireframes) as it's implemented (TODO 4.4–4.9, 4.17). Those specs are added here, as sub-sections of §9.
 

@@ -67,8 +67,8 @@ planned:    plugins/ (sample plugins), deploy/ (relay and node recipes)
 
 - **.NET 10 SDK 10.0.302** (runtime 10.0.10, ASP.NET Core 10.0.10) at `/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet`. It's **not on `PATH`**, so use the full path. There are no workloads installed, and none are needed for v1.0.
 - **Always set** `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` when running `dotnet` (invariant 7).
-- **Rust 1.97.1** (`rustc`, `cargo`, `rustfmt`, `clippy`, `rust-analyzer`) is in the conda environment `/opt/anaconda3/envs/rustvenv/bin`. It's **not on `PATH`**. There's **no `rustup`**, so `rust-toolchain.toml` has no effect: the minimum toolchain is pinned with `rust-version` in `Cargo.toml` instead. The only installed target is `x86_64-unknown-linux-gnu`, so other targets (arm64, macOS, Windows) are built in CI or after the owner adds their standard libraries.
-- Available: `git`, `protoc` (`/opt/anaconda3/bin/protoc`) and `ffmpeg`. Not available: Docker, `cross` and `cargo-zigbuild`.
+- **Rust 1.97.1** (`rustc`, `cargo`, `rustfmt`, `clippy`, `rust-analyzer`) is in the conda environment `/opt/anaconda3/envs/rustvenv/bin`. It's **not on `PATH`**. There's **no `rustup`**, so `rust-toolchain.toml` has no effect: the minimum toolchain is pinned with `rust-version` in `Cargo.toml` instead. Installed targets: `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` (cross linker `aarch64-conda-linux-gnu-gcc`, see the `bitbook-build` skill). macOS and Windows are built in CI.
+- Available: `git`, `protoc` (`/opt/anaconda3/bin/protoc`) and `ffmpeg`. In the conda environment `/opt/anaconda3/envs/bitbook-tools`: `strace` 7.2, `mpv` (with `lib/libmpv.so.2`), `zig` and `cargo-zigbuild`. System libVLC (`libvlc.so.5`). Not available: Docker and `cross`.
 - Package caches in their default home locations (`~/.nuget/packages`, `~/.dotnet`, `~/.cargo`) are permitted (User Preferences).
 
 ## Commands

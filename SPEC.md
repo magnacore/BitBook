@@ -947,12 +947,12 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | 4 | §2.2 bech32m libraries | ✅ resolved (V10: implemented in-house against the BIP-350 vectors) |
 | 5 | §3.3 separate device keys | ✅ resolved (V9), plus a third KEM key (§3.3) |
 | 6 | §8.3 / §7.1 tie-break for state documents | ✅ resolved (§7.1) |
-| 7 | §10.1 no traffic to n0 services | 🟡 configuration verified in code (V1, V4). **The network-capture check (V2) is pending** the owner's `tcpdump` or Wireshark. |
+| 7 | §10.1 no traffic to n0 services | ✅ resolved: verified in code (V1, V4) and on the wire (V2: no n0 address or name in 600 s under strace) |
 | 8 | §16 limits | ✅ resolved: kept as the fixed limits of format 1, plus per-friend quotas |
 | 9 | §3.5 pairing code and identity-key transfer | ✅ resolved: correct 6-digit encoding (§2.3), transfer acceptable after code confirmation. Friend code added (§9.3). |
 | 10 | §3.7 machine ID | ✅ resolved (V11): binding includes an installation ID |
 | 11 | §7.5 self-feed merge and compaction | ✅ rules defined (§7.5). Property tests in TODO 1.7a. |
 
 **Freeze (TODO S0.10) is blocked by:**
-- item 7 (V2 capture)
-- the test vectors (TODO S0.9), which need the approved crypto libraries (TODO D5)
+- the test vectors (TODO S0.9). The crypto libraries they need were approved on 2026-09-25 (TODO D5).
+- the `network.mdns` setting (§15), pending owner decision TODO D8 (THREAT_MODEL A4b)
