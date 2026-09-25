@@ -229,7 +229,7 @@ public sealed class ManifestTests
         Assert.Null(Check(pi, FeedName.AudienceOf("close"), State("keys/2.json"), new RemoveOp("audience.json", 3)));
         Assert.Contains("own presence", Check(pi, FeedName.Main, Post()), StringComparison.Ordinal);
         Assert.Contains("own presence", Check(pi, FeedName.Main, State($"presence/{laptopEndpoint}.json")), StringComparison.Ordinal);
-        Assert.Contains("own presence", Check(pi, FeedName.Main, new RemoveOp($"presence/{piEndpoint}.json")), StringComparison.Ordinal);
+        Assert.Contains("own presence", Check(pi, FeedName.Main, new RemoveOp($"presence/{piEndpoint}.json", 1)), StringComparison.Ordinal);
         Assert.Contains("own presence", Check(pi, FeedName.Self, Event()), StringComparison.Ordinal);
 
         // Snapshots are held to the same rights (E4).

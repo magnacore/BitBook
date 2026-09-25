@@ -234,7 +234,12 @@ public sealed class Batch
 
         foreach (BatchOp op in Ops)
         {
-            string? error = op is AddOp add ? FeedPaths.CheckKind(add.Kind, add.Path, feed) : FeedPaths.CheckSyntax(op.Path);
+            string? error = op switch
+            {
+                AddOp add => FeedPaths.CheckKind(add.Kind, add.Path, feed),
+                RemoveOp remove => BatchParsing.CheckRemoval(remove.Path, remove.Seq, feed),
+                _ => "unknown op",
+            };
             if (error is not null)
             {
                 return error;
@@ -324,6 +329,20 @@ public sealed class Batch
 /// <summary>Parsing shared by batches and snapshot manifests.</summary>
 internal static class BatchParsing
 {
+    /// <summary>A removal carries <c>seq</c> exactly when its path is a state document or <c>profile.md</c> (SPEC §8.1).</summary>
+    public static string? CheckRemoval(string path, long? seq, FeedName feed)
+    {
+        string? syntax = FeedPaths.CheckSyntax(path);
+        if (syntax is not null)
+        {
+            return syntax;
+        }
+
+        bool replaceable = FeedPaths.IsReplaceable(path, feed);
+        return replaceable == seq.HasValue ? null
+            : replaceable ? $"removing the state document '{path}' needs a seq (SPEC §8.1)" : $"removing the content path '{path}' takes no seq (SPEC §8.1)";
+    }
+
     public static bool TryHex32(string? text, out Key32 value)
     {
         value = default;

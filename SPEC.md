@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.0-rc5** (2026-09-25; errata E1–E4, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
+**Version:** **1.0-rc6** (2026-09-25; errata E1–E5, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
   - role signing rights and a presence-only chain for `node` and `storage` devices (§3.2)
   - storage devices get mirror feeds only (§11.2)
@@ -586,7 +586,7 @@ The body is the bio, at most 4 KiB.
 | Field | Kind | Meaning |
 |---|---|---|
 | `target` | both | `{ author, id }` as a block mapping. It MUST be the record author's own record (`target.author` = `author`). |
-| `attachments` | edit | replaces the target's attachments if present |
+| `attachments` | edit | the target's attachments after the edit: an edit that keeps some lists them again, and one without `attachments` removes them all (E5) |
 
 - **Edit:** the body replaces the target's body. The latest edit (by ULID) wins. The original file is never modified.
 - **Delete:** the body is empty. The batch that adds a `delete` record SHOULD also contain `remove` ops for the target and its media.
@@ -1176,3 +1176,4 @@ A defect that implementation exposes is fixed here, not by a version bump, until
 | E2 | 2026-09-25 | §3.4 | Passphrases are NFC-normalized before Argon2id, so a folder moved between systems still unlocks. The `installation-id` file is 32 lowercase hex characters. Found while writing the key files (TODO 1.4). | no (derive vectors use raw bytes) |
 | E3 | 2026-09-25 | §4.1, §12.4 | Mirror ciphertext paths are `c/<64 lowercase hex>`; the `blake3:` form would put a colon in a Windows path. Numbers in paths are plain decimal. Found while writing the folder layout (TODO 1.8). | no |
 | E4 | 2026-09-25 | §3.2, §12.4 | §3.2.1 said the primary (which may be a `node`) writes the mirror feeds, but the role table gave no one that right and §12.4 said "a `full` device". Mirror feeds are now written by the primary, and accepted from the current or a former primary. Snapshot manifests are held to their signer's role rights, which the table left open. Found while writing the batch rules (TODO 1.9). | no |
+| E5 | 2026-09-25 | §6.6 | An edit's `attachments` replaced the target's only "if present", but the front-matter subset has no empty list (§2.5), so no edit could remove the last attachment. An edit's `attachments` are now always the record's attachments after it, and an absent field means none, as for posts. Found while applying edits (TODO 1.10). | no (there's no edit vector) |

@@ -82,6 +82,15 @@ public static partial class FeedPaths
     }
 
     /// <summary>
+    /// Whether a path in this feed is replaceable (a state document or <c>profile.md</c>, SPEC §7.1) rather than an
+    /// immutable content path. Replaceable paths are removed with a <c>seq</c>; content paths are tombstoned.
+    /// </summary>
+    public static bool IsReplaceable(string path, FeedName feed)
+    {
+        return CheckKind("state", path, feed) is null || CheckKind("profile", path, feed) is null;
+    }
+
+    /// <summary>
     /// Sanitizes an original file name to <c>[A-Za-z0-9._-]</c> (SPEC §4.1): other characters become <c>_</c>, runs
     /// collapse, and the result is never empty, never reserved, and at most 100 bytes.
     /// </summary>

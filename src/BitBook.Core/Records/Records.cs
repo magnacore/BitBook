@@ -113,7 +113,7 @@ public sealed record ProfileRecord(RecordCommon Common, long Seq, string Name, s
 /// <param name="Common">The common fields.</param>
 /// <param name="Target">The record edited.</param>
 /// <param name="Attachments">Replacement attachments, or <see langword="null"/> to keep the target's.</param>
-public sealed record EditRecord(RecordCommon Common, RecordTarget Target, IReadOnlyList<Attachment>? Attachments)
+public sealed record EditRecord(RecordCommon Common, RecordTarget Target, IReadOnlyList<Attachment> Attachments)
     : Record(RecordKind.Edit, "edit", Common.Id, Common.Author, Common.Signer, Common.Generator, Common.Created, Common.Body, Common.Source);
 
 /// <summary>A delete of an own record (SPEC §6.6). The body is empty.</summary>

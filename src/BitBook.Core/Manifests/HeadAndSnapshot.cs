@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using BitBook.Core.Crypto;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
+using BitBook.Core.Layout;
 
 namespace BitBook.Core.Manifests;
 
@@ -179,6 +180,31 @@ public sealed record SnapshotManifest(IReadOnlyList<AddOp> Files, IReadOnlyList<
 
         manifest = new SnapshotManifest(fileOps, removals, stored.ToArray());
         return true;
+    }
+
+    /// <summary>Checks every file's kind and every removal against the feed (SPEC §4.1, §8.1).</summary>
+    public string? CheckFeed(FeedName feed)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        foreach (AddOp file in Files)
+        {
+            string? error = FeedPaths.CheckKind(file.Kind, file.Path, feed);
+            if (error is not null)
+            {
+                return $"snapshot file {file.Path}: {error}";
+            }
+        }
+
+        foreach (Removal removal in Removed)
+        {
+            string? error = BatchParsing.CheckRemoval(removal.Path, removal.Seq, feed);
+            if (error is not null)
+            {
+                return $"snapshot removal: {error}";
+            }
+        }
+
+        return null;
     }
 
     private static bool StrictlySorted(IEnumerable<string> paths)

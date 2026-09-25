@@ -21,10 +21,12 @@ The protocol core: encodings, cryptography, signed formats, keys, and (from TODO
   - `SelfFeed`: self events, the fold, compaction and `.local/friends.json`
   - `Layout`: feed names and IDs, the path and kind rules, the folder layout
   - `Manifests`: batches, heads, snapshot manifests, `ChainState` (linking and forks) and `BatchRules` (role rights, revocation, feed binding)
+  - `Feeds`: `FeedMerge` (the union of chains: content, tombstones, conflicts, origin revocation), `StateResolver` (current state versions) and `FeedRecords` (edits and deletes applied)
 
   (The folder isn't called `Encoding`, because a `BitBook.Core.Encoding` namespace would shadow `System.Text.Encoding`.)
 - **Crypto only through NSec (libsodium) and the Blake3 package** (invariant 10). Every signing tag and `derive_key` context comes from `DomainTags`: `SigningInput.Build` and `Hashing.DeriveKey` refuse unregistered ones, so adding a label means adding it to SPEC §2.3 and `DomainTags` together.
 - **Strict by default.** Parsers accept only the canonical form: bech32m lowercase with zero padding, base64url without padding or trailing bits, uppercase ULIDs, second-precision `Z` timestamps, canonical stored JSON, and the exact YAML subset. Parsing returns `TryX(…, out error)`. Parsers never throw on hostile input, and the randomized tests check that.
+- **Materialization is order-independent.** `FeedMerge`, `StateResolver` and `FeedRecords` depend only on the set of inputs, never on arrival order, so every node derives the same feed. Where the spec says "keep the first seen", pick a deterministic winner instead (the lowest hash), and pin it with a shuffled-order property test.
 - **Verification results, not side effects.** Core returns outcomes and reasons (`ChainResult`, `string? error`) and never writes the folder or quarantine; the daemon's single writer queue does (invariants 1 and 5).
 - **Secrets:** key material stays in NSec `Key` objects or in `DeviceSecrets`, which zeroes itself on dispose. Passphrase bytes are zeroed after use, and passphrases are NFC-normalized UTF-8 (SPEC §3.4).
 - **Test vectors first:** every format type is tested against `docs/test-vectors/v1` (through `tests/BitBook.Core.Tests/TestVectors.cs`), or, where the Rust generator has no crate (Argon2id, XChaCha20-Poly1305), against an independent reference value computed outside .NET and recorded in the test with its source.

@@ -63,7 +63,7 @@ public static class RecordReader
             "comment" => new CommentRecord(common, Target(f)),
             "reaction" => BuildReaction(f, common),
             "profile" => BuildProfile(f, common),
-            "edit" => new EditRecord(common, Target(f), Attachments(f, required: false)),
+            "edit" => new EditRecord(common, Target(f), Attachments(f, required: false) ?? []),
             "delete" => common.Body.Length == 0 ? new DeleteRecord(common, Target(f)) : throw new FormatException("a delete record's body must be empty (SPEC §6.6)"),
             _ => new UnknownRecord(common, kind),
         };

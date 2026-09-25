@@ -62,6 +62,12 @@ public static class BatchRules
             {
                 return "the manifest doesn't match the snapshot batch's reference (SPEC §8.1)";
             }
+
+            error = manifest.CheckFeed(feed);
+            if (error is not null)
+            {
+                return error;
+            }
         }
 
         if (feed.Kind == FeedKind.Mirror)
@@ -81,7 +87,7 @@ public static class BatchRules
         {
             foreach (AddOp file in manifest.Files)
             {
-                string? error = FeedPaths.CheckKind(file.Kind, file.Path, feed) ?? CheckOp(device, feed, file);
+                string? error = CheckOp(device, feed, file);
                 if (error is not null)
                 {
                     return $"snapshot file {file.Path}: {error}";
