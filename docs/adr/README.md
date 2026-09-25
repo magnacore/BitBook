@@ -15,5 +15,5 @@ Each ADR records one significant decision: its context, the alternatives and the
 | [0009](0009-keep-iroh-blobs.md) | Keep iroh-blobs 0.103 for blob transfer (the V5 soak suite is the regression gate) | Accepted |
 | [0010](0010-plugin-api-design.md) | Plugin API design (`bitbook.plugin.v1`); macOS plugins unsandboxed with a warning | Accepted |
 | [0011](0011-material-3-design-system.md) | Material 3 design language with BitBook design tokens | Accepted (implementation superseded by 0013) |
-| [0012](0012-in-app-media-playback.md) | In-app audio and video playback (engine: libmpv or LibVLC) | Proposed (engine pending V13) |
+| [0012](0012-in-app-media-playback.md) | In-app audio and video playback (engine: libmpv or LibVLC) | Proposed (V13 recommends libmpv; owner confirms, TODO D4) |
 | [0013](0013-custom-material-3-theme.md) | A custom Material 3 theme instead of Material.Avalonia (V14) | Accepted |

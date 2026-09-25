@@ -926,8 +926,9 @@ BitBook is released **once, as a complete v1.0**. Development is staged so the r
 | Plugin OS sandboxing on Linux and Windows (V12) | about +3–5 weeks |
 | Device KEM keys and HPKE storage-node encryption (SPEC §12) | contained in Stage 5 (no change) |
 | Mandatory anti-entropy (V8) | small, inside Stage 2 |
+| Own libmpv builds for Windows and macOS, with EGL or ANGLE, if libmpv is confirmed (V13, 2026-09-25) | about +2–4 weeks, plus upkeep per release; pushes Stage 4 toward the upper end of its range |
 
-**Net:** about +1–2 months over the earlier 13–20 months. Remaining uncertainty is mostly in V6 (real-network hole punching) and V13 (the media engine), which need the owner's infrastructure and installs.
+**Net:** about +1–2 months over the earlier 13–20 months. Remaining uncertainty is mostly in V6 (real-network hole punching), which needs the owner's infrastructure, and in the media engine's Windows and macOS paths (V13 measured Linux only, 2026-09-25).
 
 ---
 

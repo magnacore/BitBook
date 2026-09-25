@@ -1,6 +1,6 @@
 # ADR-0012: In-app audio and video playback (engine: libmpv or LibVLC)
 
-- **Status:** Proposed. The engine choice is pending V13 evidence. The rest of the decision is agreed.
+- **Status:** Proposed. **V13 recommends libmpv** (docs/validation/V13.md), pending the owner's confirmation (TODO D4). The rest of the decision is agreed.
 - **Date:** 2026-09-24
 - **TODO:** V13, D4, 4.6a–4.6b
 

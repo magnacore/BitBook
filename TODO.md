@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** Stage 0 is done except **V13 (media engine spike), D8 (mDNS default, owner), S0.9 (test vectors) and S0.10 (spec freeze)**. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
+**Current focus:** Stage 0 is done except **S0.9 (test vectors) and S0.10 (spec freeze)**, and two owner decisions: **D4** (confirm libmpv, V13) and **D8** (mDNS default). Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
 
 ---
 
@@ -45,6 +45,7 @@ The owner doesn't have this infrastructure yet, and getting it will take time, s
 | V2 **24-hour run** of `tests/v2_trace.sh 86400` on the release build (V2 passed at 600 s) | only time | before Stage 6 |
 | V3 **running** on a Raspberry Pi, Windows and macOS | the hardware or machines (arm64 **cross-building** is done here, see V3) | before Stage 6, together with TODO 5.3 (end-to-end matrix) |
 | Windows AppContainer check (V12) | a Windows machine | with TODO 4.14 or 5.3 |
+| V13 media spike on Windows (ANGLE) and macOS (OpenGL) | Windows and macOS machines | with TODO 4.6b |
 
 ---
 
@@ -173,17 +174,16 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [x] D7 **Approved by the owner** 2026-09-25: Material.Icons.Avalonia 3.0.2 (runtime, icons), and MaterialColorUtilities 0.3.0 (design-time only). Original request: Material.Icons.Avalonia 3.0.2 (MIT, runtime, icons), and MaterialColorUtilities 0.3.0 (Apache-2.0, **design-time only**, to regenerate colour tokens) (V14).
 - [x] D5 **Approved by the owner** 2026-09-25: NSec.Cryptography 26.4.0, Geralt 4.4.0 and Blake3 3.0.2 (added when Stage 1 uses them). Original request: NSec.Cryptography 26.4.0 (MIT), Geralt 4.4.0 (MIT) and Blake3 3.0.2 (BSD-2-Clause), needed from Stage 1 (V10).
 - [x] D2 Plugin SDK license: **GPL-3.0-or-later**, so every plugin must be GPL. The manifest has a required `license` field (analysis §9.1). — done 2026-09-24
-- [ ] V13 **Media engine** (DESIGN.md §7.5):
+- [x] V13 **Media engine** — ✅ [docs/validation/V13.md](docs/validation/V13.md): both engines play in-app with our controls over the video. **libmpv recommended**: it renders on the GPU into Avalonia's surface, and uses about half of LibVLC 3's CPU (35% vs 61% at 1080p30, 102% vs 269% at 4K60 with `profile=fast`) and less memory. LibVLC 3's frame callbacks force software decoding plus CPU copies. Zero-copy hwdec is untested (conda's libmpv has no EGL). Pitfalls are in the `bitbook-media` skill. — done 2026-09-25. Original plan:
   - build a minimal Avalonia 12 video and audio player with **libmpv** (render API into our surface) and with **LibVLC** (frame callbacks)
   - measure Material-control overlays on the video, GPU and CPU use and smoothness at 1080p and 4K, A/V sync, memory, and startup time
   - evaluate packaging for Windows, macOS, Linux and Android, the binding maintenance burden, and licenses
-  - Report in `docs/validation/V13.md`. **Needs the owner to install `libmpv2`, and `libvlc5` + `vlc-plugin-base`.**
 - [x] V14 **Theme** — [docs/validation/V14.md](docs/validation/V14.md): ✅ colours pass WCAG AA (26/26) and high contrast passes AAA. ❌ Material.Avalonia is Material 2, so we build a **custom Material 3 theme** (ADR-0013). Tokens are in [docs/design/color-tokens.md](docs/design/color-tokens.md). — done 2026-09-24. Original plan:
   - does Material.Avalonia 3.20 on Avalonia 12 reach Material 3 fidelity, and can our generated colour roles drive it?
   - generate the light, dark and high-contrast schemes from `#00696B` with MaterialColorUtilities, and check WCAG AA contrast
   - Report in `docs/validation/V14.md`. If it falls short, the fallback is our tokens on a custom theme (ADR-0011).
 - [ ] D8 **mDNS default** *(owner, decide before S0.10)*. V2 found that mDNS announces the stable endpoint ID and local addresses to everyone on the LAN, about every 0.76 s (THREAT_MODEL A4b). **Recommendation:** replace `network.mdns = true` with `network.mdns = "trusted"`, meaning **browse on every network** (a query carries no ID), and **advertise only on networks the user marked as trusted** (home), with `"always"` and `"off"` as alternatives. Friends still find each other when at least one side advertises (for example the host at home). The cadence (τ = 0.7 s, hard-coded in `iroh-mdns-address-lookup` 0.5.0) stays for now: lowering it needs an upstream option or a fork, which is a dependency decision for later.
-- [ ] D4 **Media engine decision** from V13. Update ADR-0012 to *Accepted*, naming the engine.
+- [ ] D4 **Media engine decision** *(owner confirms)*: V13 recommends **libmpv** (docs/validation/V13.md, Recommendation). Its cost is building and shipping libmpv ourselves on Windows and macOS (no official binaries). On confirmation, ADR-0012 becomes *Accepted*.
 - [x] D3 **Plugin API design**: [docs/design/plugin-api.md](docs/design/plugin-api.md), ADR-0010 Accepted. **macOS: unsandboxed, with a clear warning and an extra confirmation** (owner decision). — done 2026-09-25. Original scope:
   - `plugin.proto` (versioned `bitbook.plugin.v1`)
   - the `plugin.toml` manifest format
@@ -357,10 +357,11 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - the inline **video player** with Material controls over the video, and fullscreen
     - the inline **audio bar**, and the mini player
     - one player at a time, no autoplay, keyboard shortcuts
-  - [ ] 4.6b **Media engine integration** (per D4):
+  - [ ] 4.6b **Media engine integration** (per D4; follow the `bitbook-media` skill):
     - `IMediaEngine` / `IMediaPlayer` in `BitBook.App`
     - a `BitBook.Media.Mpv` or `BitBook.Media.Vlc` project, registered by the desktop head
-    - native libraries bundled per platform (feeds into 5.7)
+    - native libraries bundled per platform (feeds into 5.7). For libmpv: a **CI build per platform** with EGL (Linux) or ANGLE (Windows) and a minimal, self-consistent dependency set, then verify **zero-copy** hardware decoding (V13 could only test `vaapi-copy`)
+    - adaptive render profile (`profile=fast` on integrated GPUs and for 4K60), and property observation on an event thread, never synchronous reads on the UI thread
 - [ ] 4.7 GUI chats: the conversation list and conversation view, with attachments.
 - [ ] 4.8 GUI sync and status: overall sync status, "last synced" per friend, transfers (with sources and direct or relayed), and warnings (no relay, disk nearly full).
 - [ ] 4.9 GUI settings and devices:
@@ -499,5 +500,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | Install list rewritten for conda (Debian 13 apt only for libVLC). **V2 switched to `strace`** (on conda-forge; `tcpdump` isn't), and its harness is ready (`tests/v2_trace.sh`, with a positive control). **D3 drafted** (docs/design/plugin-api.md, ADR-0010), pending the macOS decision. SPEC §6.1 gains `generator`. |
 | 2026-09-25 | Owner decisions recorded (D3 macOS, D5, D6, D7). All installs done and verified (strace 7.2, libmpv 2.5, libvlc 5, the aarch64 target, zig 0.16, cargo-zigbuild). S0.5, V6 and hardware runs deferred to the end. V2 running. |
 | 2026-09-25 | **V2 ✅ PASS** (no n0 traffic in 600 s; harness DNS bug fixed; mutation test). SPEC §17.2 item 7 resolved. New THREAT_MODEL A4b (mDNS announces the endpoint ID) and owner decision D8. **V3 partial:** the sidecar and the full-stack example cross-compile for `aarch64-unknown-linux-gnu` (glibc ≥ 2.34). |
+| 2026-09-25 | **V13 ✅**: both engines overlay our controls; **libmpv recommended** (GPU render into Avalonia's surface, about half of LibVLC 3's CPU; LibVLC 3's callbacks force software decoding). Found: synchronous mpv property reads stall rendering, the default scaler saturates integrated GPUs at 4K60 (`profile=fast` fixes it), conda's libmpv lacks EGL (no zero-copy) and clashes with the system fontconfig. New skill `bitbook-media`. D4 awaits owner confirmation. |
 
 

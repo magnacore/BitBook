@@ -197,15 +197,16 @@ A post's **text always appears first** (SPEC §8.4). Media never blocks reading.
 - It keeps playing while the user scrolls. A slim **mini player** stays at the bottom (compact) or in the supporting pane (large) until playback stops.
 - The same keyboard shortcuts as video.
 
-### 7.5 Media engine: **[OPEN] V13**
+### 7.5 Media engine: **libmpv recommended** (V13, pending owner confirmation D4)
 
-Avalonia has no built-in media playback. There are two candidates, and **V13 decides between them** (ADR-0012):
+Avalonia has no built-in media playback. V13 ([docs/validation/V13.md](docs/validation/V13.md)) measured both candidates in Avalonia 12 (ADR-0012):
 
 | | **libmpv** (render API) | **LibVLC** (LibVLCSharp) |
 |---|---|---|
 | Quality and formats | Excellent (FFmpeg + libplacebo) | Excellent |
-| Drawing inside our UI | Renders frames into **our** surface (OpenGL, or software), so the Material controls overlay the video cleanly | The Avalonia control uses a native window, so there are **no overlays**. Frame callbacks into an Avalonia bitmap are the workaround. |
-| Avalonia 12 | No maintained .NET binding, so we write a small P/Invoke wrapper | `LibVLCSharp.Avalonia` 3.10.1 targets Avalonia **11.3** |
+| Drawing inside our UI | ✅ Renders on the GPU into **our** surface (verified), so the Material controls overlay the video cleanly | The Avalonia control uses a native window, so there are **no overlays**. Frame callbacks into an Avalonia bitmap work (verified), but **force software decoding and CPU copies** |
+| Cost (V13, this machine) | 35% of a core at 1080p30, 102% at 4K60 (`profile=fast`) | 61% at 1080p30, 269% at 4K60 |
+| Avalonia 12 | Our own thin P/Invoke wrapper (about 40 functions). The community package `HanumanInstitute.LibMpv.Avalonia` (MIT) supports Avalonia 12 and serves as a reference. | `LibVLCSharp.Avalonia` 3.10.1 targets Avalonia **11.3** |
 | License | GPL-2.0-or-later (compatible with GPL-3.0-or-later) | LGPL-2.1+ (compatible) |
 | Android later | ✅ (mpv-android builds) | ✅ (LibVLCSharp supports Android) |
 | Packaging for Windows and macOS | Community or self-built binaries | ✅ Official VideoLAN NuGet packages |
@@ -281,6 +282,6 @@ Plugins describe UI as data, and BitBook renders it with **§6 components only**
 
 | ID | Question | Resolved by |
 |---|---|---|
-| **V13** | Media engine: libmpv (render API) or LibVLC? Build a minimal Avalonia 12 player with each. Measure overlay support, GPU use and smoothness at 1080p and 4K, audio sync, and memory. Evaluate packaging for Windows, macOS, Linux and Android, and the maintenance burden. | TODO V13 → ADR-0012 |
+| ~~V13~~ | ✅ Measured: both engines overlay our controls, and **libmpv is recommended** (GPU rendering into our surface, about half the CPU). Windows and macOS runs are deferred to the end (docs/validation/V13.md). | Owner confirms (TODO D4) → ADR-0012 |
 | ~~V14~~ | ✅ Resolved: the colours pass AA/AAA, and Material.Avalonia is Material 2, so we build a custom Material 3 theme (docs/validation/V14.md, ADR-0013) | done |
 | D-UI-1 | Final seed colour. `#00696B` is proposed by the maintainer's request and changeable at any time. | Owner |
