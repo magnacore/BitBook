@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# "BitBook" is the product name, not a code identifier. ".." keeps clippy's default list.
+doc-valid-idents = ["BitBook", ".."]

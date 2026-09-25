@@ -17,6 +17,7 @@ readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly DOTNET="${DOTNET:-/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet}"
 readonly RUST_BIN="${RUST_BIN:-/opt/anaconda3/envs/rustvenv/bin}"
 readonly SIDECAR_MANIFEST="${REPO_ROOT}/native/bitbook-net/Cargo.toml"
+readonly VECTORS_MANIFEST="${REPO_ROOT}/docs/test-vectors/generator/Cargo.toml"
 readonly TARGET="${1:-all}"
 
 # No telemetry, ever (AGENTS.md invariant 7).
@@ -58,6 +59,12 @@ build_rust() {
     cargo test --manifest-path "${SIDECAR_MANIFEST}" --locked
     step "Rust build"
     cargo build --manifest-path "${SIDECAR_MANIFEST}" --locked
+    step "Test-vector generator: format, clippy, tests"
+    cargo fmt --manifest-path "${VECTORS_MANIFEST}" --check
+    cargo clippy --manifest-path "${VECTORS_MANIFEST}" --all-targets --locked -- -D warnings
+    cargo test --manifest-path "${VECTORS_MANIFEST}" --locked
+    step "Test vectors are reproducible (docs/test-vectors/v1 matches a fresh run)"
+    cargo run --manifest-path "${VECTORS_MANIFEST}" --locked --quiet -- check "${REPO_ROOT}/docs/test-vectors/v1"
 }
 
 build_soak() {

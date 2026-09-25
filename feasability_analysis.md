@@ -411,7 +411,7 @@ Everything a user writes is **plain, human-readable Markdown**, in keeping with 
 - **Signed everything.** Content may arrive via a mutual friend, so every batch and file is verified, and anything invalid is quarantined.
 
 **Per-audience encryption (v1.0), for semi-trusted always-on nodes** such as a VPS:
-- Each audience feed has a random content key per **epoch**, wrapped for each audience member with an X25519 sealed box.
+- Each audience feed has a random content key per **epoch**, wrapped for each member device's X25519 KEM key with **HPKE (RFC 9180)**. This replaced the earlier sealed-box plan on 2026-09-24 (docs/validation/V10.md: no C# library offers `crypto_box_seal`).
 - Files stored on semi-trusted nodes are encrypted with XChaCha20-Poly1305, so the node stores and serves ciphertext only.
 - Unfriending starts a new epoch, so the removed friend can't read anything posted afterwards.
 

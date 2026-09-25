@@ -1,0 +1,167 @@
+{
+  "description": "Every derive_key context of SPEC §2.3 with concrete inputs. Keys and tokens enter as raw bytes.",
+  "warning": "TEST ONLY. Every key here is public. Never use these seeds for real identities.",
+  "spec": "SPEC.md draft 0.4, format 1, protocol bitbook/1",
+  "generator": "docs/test-vectors/generator (cargo run -- generate docs/test-vectors/v1)",
+  "feed_ids": [
+    {
+      "context": "bitbook/v1/feed-id",
+      "input_hex": "260537fd02494cd5cfbc6c693a08c3e58877f70bcd20610922cfbbda2bc708d86d61696e",
+      "owner": "bb1yczn0lgzf9xdtnaud35n5zxruky80acte5sxzzfze7aa5278prvq6ex8l2",
+      "feed_name": "main",
+      "output_hex": "67e54ee23a93dbb08ede68fcda213cb79f3e6399ce8b82e8dc3f5360daff1ed1"
+    },
+    {
+      "context": "bitbook/v1/feed-id",
+      "input_hex": "260537fd02494cd5cfbc6c693a08c3e58877f70bcd20610922cfbbda2bc708d873656c66",
+      "owner": "bb1yczn0lgzf9xdtnaud35n5zxruky80acte5sxzzfze7aa5278prvq6ex8l2",
+      "feed_name": "self",
+      "output_hex": "753ac9212a475fbeb58bef42779bbccc9ed72f9735c6d8aeb78d8b20fe06ab24"
+    },
+    {
+      "context": "bitbook/v1/feed-id",
+      "input_hex": "260537fd02494cd5cfbc6c693a08c3e58877f70bcd20610922cfbbda2bc708d86175642d636c6f7365",
+      "owner": "bb1yczn0lgzf9xdtnaud35n5zxruky80acte5sxzzfze7aa5278prvq6ex8l2",
+      "feed_name": "aud-close",
+      "output_hex": "9976eef5b25490dc5d683770e0d9ecad4b14af453e8d07898327164f64371bc0"
+    },
+    {
+      "context": "bitbook/v1/feed-id",
+      "input_hex": "260537fd02494cd5cfbc6c693a08c3e58877f70bcd20610922cfbbda2bc708d8636861742d626231306d33783677616c7468786a6578746a647a7036686839387775306b6c3766687273336a746e7730717a73756372643630323473653633756634",
+      "owner": "bb1yczn0lgzf9xdtnaud35n5zxruky80acte5sxzzfze7aa5278prvq6ex8l2",
+      "feed_name": "chat-bb10m3x6walthxjextjdzp6hh98wu0kl7fhrs3jtnw0qzsucrd6024se63uf4",
+      "output_hex": "69702b5ed38d5b6da9224c89f8fd0dca534d1307001f23815960d7fb512e90cc"
+    },
+    {
+      "context": "bitbook/v1/feed-id",
+      "input_hex": "260537fd02494cd5cfbc6c693a08c3e58877f70bcd20610922cfbbda2bc708d86d6972726f722d6d61696e2d31",
+      "owner": "bb1yczn0lgzf9xdtnaud35n5zxruky80acte5sxzzfze7aa5278prvq6ex8l2",
+      "feed_name": "mirror-main-1",
+      "output_hex": "f6173092816e84b4478235a04a8f0e341e6d63b3c42775bf888d44f75de13d83"
+    },
+    {
+      "context": "bitbook/v1/feed-id",
+      "input_hex": "7ee26d3bbf5dcd2c99726883abdca7771f6ff9371c2325cdcf00a1cc0dba7aab6d61696e",
+      "owner": "bb10m3x6walthxjextjdzp6hh98wu0kl7fhrs3jtnw0qzsucrd6024se63uf4",
+      "feed_name": "main",
+      "output_hex": "66447bb233ac36a8f6db568b061dc8f7882678543694d44a63ebf9195a3f220e"
+    }
+  ],
+  "topic_ids": [
+    {
+      "context": "bitbook/v1/gossip-topic",
+      "input_hex": "67e54ee23a93dbb08ede68fcda213cb79f3e6399ce8b82e8dc3f5360daff1ed1",
+      "feed_id": "67e54ee23a93dbb08ede68fcda213cb79f3e6399ce8b82e8dc3f5360daff1ed1",
+      "output_hex": "f0839d478762d765d2c518e96126f4a281151a9fbab1b972d47f8ab81c550c78"
+    },
+    {
+      "context": "bitbook/v1/gossip-topic",
+      "input_hex": "753ac9212a475fbeb58bef42779bbccc9ed72f9735c6d8aeb78d8b20fe06ab24",
+      "feed_id": "753ac9212a475fbeb58bef42779bbccc9ed72f9735c6d8aeb78d8b20fe06ab24",
+      "output_hex": "9601078f5b453838ac8c2536a9d9f1edd81884b0605593af48d7822b03bf05f8"
+    },
+    {
+      "context": "bitbook/v1/gossip-topic",
+      "input_hex": "9976eef5b25490dc5d683770e0d9ecad4b14af453e8d07898327164f64371bc0",
+      "feed_id": "9976eef5b25490dc5d683770e0d9ecad4b14af453e8d07898327164f64371bc0",
+      "output_hex": "f7bfe4ff7d17126c13378bb1a5a0b94b450c1d95aeba61e66212a436b95100a8"
+    },
+    {
+      "context": "bitbook/v1/gossip-topic",
+      "input_hex": "69702b5ed38d5b6da9224c89f8fd0dca534d1307001f23815960d7fb512e90cc",
+      "feed_id": "69702b5ed38d5b6da9224c89f8fd0dca534d1307001f23815960d7fb512e90cc",
+      "output_hex": "8414c896730de4d7c3ed4df4d4eb511ac303f7f91fc182a0c0658b3245f8cbe7"
+    },
+    {
+      "context": "bitbook/v1/gossip-topic",
+      "input_hex": "f6173092816e84b4478235a04a8f0e341e6d63b3c42775bf888d44f75de13d83",
+      "feed_id": "f6173092816e84b4478235a04a8f0e341e6d63b3c42775bf888d44f75de13d83",
+      "output_hex": "5efb65bac17ef5d53e1cceb53c15dd46a67f0bd906d137ac8003120b859f38ec"
+    },
+    {
+      "context": "bitbook/v1/gossip-topic",
+      "input_hex": "66447bb233ac36a8f6db568b061dc8f7882678543694d44a63ebf9195a3f220e",
+      "feed_id": "66447bb233ac36a8f6db568b061dc8f7882678543694d44a63ebf9195a3f220e",
+      "output_hex": "0286ef4da7561c5fce3f6bf8842735b6051983d72c8d66657450222c06db6f78"
+    }
+  ],
+  "pair_code": {
+    "context": "bitbook/v1/pair-code",
+    "input_hex": "260537fd02494cd5cfbc6c693a08c3e58877f70bcd20610922cfbbda2bc708d89eb1605669d8bb59efc30790dfdf7c8fb2198705b92a54360b3e6c756ec5e88ce5add59f4877a83ae6fb73b9dbfbe0e7c622876875242219153884afd66f77ac32f395d535f7a11c0314d3b05f1ab7b9335b22b04fe10006e82e64fca955c05104d047555aadc130d65552504d367782",
+    "identity": "bb1yczn0lgzf9xdtnaud35n5zxruky80acte5sxzzfze7aa5278prvq6ex8l2",
+    "new_device": "Pi node (bbe1n6ckq4nfmza4nm7rq7gdlhmu37epnpc9hy49gdst8ek82mk9azxqr579d2)",
+    "token_b64u": "BNBHVVqtwTDWVVJQTTZ3gg",
+    "input_layout": "identity_pub (32) || N.endpoint (32) || N.signing (32) || N.kem (32) || token (16)",
+    "output_hex": "3f0cceb00ed2cee71edabe7891b3563988925d24f3053147a5c03ab717c2a51d",
+    "code": "803952"
+  },
+  "friend_code": {
+    "context": "bitbook/v1/friend-code",
+    "input_hex": "260537fd02494cd5cfbc6c693a08c3e58877f70bcd20610922cfbbda2bc708d87ee26d3bbf5dcd2c99726883abdca7771f6ff9371c2325cdcf00a1cc0dba7aabf3e56b49545ce47dca3736beb2f4d2f5",
+    "inviter": "bb1yczn0lgzf9xdtnaud35n5zxruky80acte5sxzzfze7aa5278prvq6ex8l2",
+    "invitee": "bb10m3x6walthxjextjdzp6hh98wu0kl7fhrs3jtnw0qzsucrd6024se63uf4",
+    "token_b64u": "8-VrSVRc5H3KNza-svTS9Q",
+    "input_layout": "inviter_identity (32) || invitee_identity (32) || token (16)",
+    "output_hex": "ef28de5b16007d28538e5c45dddb88f77299e1e3c7249b0cc02e7f2f8d49383f",
+    "code": "432987"
+  },
+  "friend_code_zero_padded": {
+    "context": "bitbook/v1/friend-code",
+    "input_hex": "260537fd02494cd5cfbc6c693a08c3e58877f70bcd20610922cfbbda2bc708d87ee26d3bbf5dcd2c99726883abdca7771f6ff9371c2325cdcf00a1cc0dba7aab7941b1731eb130895e7834259f1dff05",
+    "token_b64u": "eUGxcx6xMIleeDQlnx3_BQ",
+    "output_hex": "46d0917631b3395de9d3d21a0e4cfe308990615025967fdb392e3b9740769a74",
+    "code": "073846"
+  },
+  "machine_binding": [
+    {
+      "context": "bitbook/v1/machine-binding",
+      "input_hex": "3566336331653062326134643465366638613962306331643265336634613562832f744e7c840e7d5c83d79a7e56c885",
+      "os_machine_id": "5f3c1e0b2a4d4e6f8a9b0c1d2e3f4a5b",
+      "installation_id_hex": "832f744e7c840e7d5c83d79a7e56c885",
+      "output_hex": "ca4f1c2b0a657fa595b2b4e87e2759624e8accb444b7490d175bb4cad7799a1e",
+      "machine": "blake3:ca4f1c2b0a657fa595b2b4e87e2759624e8accb444b7490d175bb4cad7799a1e"
+    },
+    {
+      "context": "bitbook/v1/machine-binding",
+      "input_hex": "832f744e7c840e7d5c83d79a7e56c885",
+      "os_machine_id": "",
+      "installation_id_hex": "832f744e7c840e7d5c83d79a7e56c885",
+      "output_hex": "9ba489c4e88828da64f27128cc8549886c80e156a41782c8c59139f4e9e89c70",
+      "machine": "blake3:9ba489c4e88828da64f27128cc8549886c80e156a41782c8c59139f4e9e89c70"
+    }
+  ],
+  "device_key_wrap": {
+    "context": "bitbook/v1/device-key-wrap",
+    "input_hex": "845a51d743bbdbcf7132d10ecd8e619652152cdb14cbbf8b073546451c22e351",
+    "input_layout": "identity seed (32)",
+    "output_hex": "9b5981dff1cb795bccce1d39024a8e52d34b737ae6d788fc0044f1ec468a6843"
+  },
+  "epoch_key_hex": "76d7ef797be52af70d262130b10dda4121a9ac6c2e7446f647ecfa70150fc2a6",
+  "blob_key": {
+    "context": "bitbook/v1/blob-key",
+    "input_hex": "76d7ef797be52af70d262130b10dda4121a9ac6c2e7446f647ecfa70150fc2a6b74dc83e09223ffe1c358be10bc4ccf63b08b88fc953ef72bf04cc809303cea1",
+    "input_layout": "EK (32) || BLAKE3(plaintext) (32); plaintext = files/a-note.txt",
+    "output_hex": "224c0a839117206fdf94e81f2ce98c10d59e369b88a2dae5e82a921d4a1642b0"
+  },
+  "mirror_index_key": {
+    "context": "bitbook/v1/mirror-index",
+    "input_hex": "76d7ef797be52af70d262130b10dda4121a9ac6c2e7446f647ecfa70150fc2a6",
+    "input_layout": "EK (32)",
+    "output_hex": "a02fa35dc75beefd3c71f7e6b45e6c438d9693e612cdfe898af3ce0b7182b975"
+  },
+  "hpke_info": {
+    "layout": "\"bitbook/v1/epoch-key\" || feed_id (32) || uint64_be(epoch) (SPEC §12.2)",
+    "feed_id": "67e54ee23a93dbb08ede68fcda213cb79f3e6399ce8b82e8dc3f5360daff1ed1",
+    "epoch": 1,
+    "info_hex": "626974626f6f6b2f76312f65706f63682d6b657967e54ee23a93dbb08ede68fcda213cb79f3e6399ce8b82e8dc3f5360daff1ed10000000000000001"
+  },
+  "hash_sequence": {
+    "rule": "SPEC §6.8: parts of part_size bytes (the last shorter); the hash-sequence blob is the concatenation of the 32-byte part hashes",
+    "content": "byte i of the file is i mod 251",
+    "size": 67109864,
+    "part_size": 33554432,
+    "part_hashes": ["blake3:f00ab3d8d7c313192cfbaf2f771090ba15b2e6a8fad9e805a146fbb8acdf55ce","blake3:669b1b5696e97833a497b2e33b8cde79e81ee8953393c8adf560b59009a0b563","blake3:bbb013121a4927b5820d454056b508682f14fa84e8a35fa0e7650b70f3cac1f6"],
+    "hash": "blake3:df83f0f45819beec81e00daa976c213c8fd1c891eb75ec259e206d2a63756899",
+    "file_hash": "blake3:73a3cb8b9a92ccac2481d689164963cb6dacc6d10a4ac6cf66aaa23f34fabc3c"
+  }
+}

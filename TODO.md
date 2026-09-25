@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** Stage 0 is done except **S0.9 (test vectors) and S0.10 (spec freeze)**. All owner decisions for Stage 0 are made. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
+**Current focus:** Stage 0 is done except **S0.10 (spec freeze)**, which nothing blocks any more. Then Stage 1. Infrastructure-dependent tasks (S0.5, V6, and running V3 on hardware) are **deferred to the end** (see "Deferred to the end") and block nothing before Stage 6. Stage 1 follows the spec freeze.
 
 ---
 
@@ -197,7 +197,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - 8: limits
   - 9: review pairing and identity-key transfer against the threat model
   - 11: self-feed merge rules and compaction acknowledgement
-- [ ] S0.9 Produce **test vectors** in `docs/test-vectors/`: a known seed, then the expected keys, bech32m strings, signed record bytes, signed JSON, batch, head, feed ID and topic ID.
+- [x] S0.9 **Test vectors** — [docs/test-vectors/v1/](docs/test-vectors/v1/) (SPEC §17.3): 30 files from test-only seeds. They cover keys and bech32m (valid and invalid), BIP39, ULID, base64url, timestamps, every `derive_key` context (feed and topic IDs, pair and friend codes including zero padding, machine binding, key wraps, HPKE `info`), a hash sequence, JCS, 18 exact-byte signed documents (device lists, audience, presence, self event, records, three chains with heads), and 7 documents that MUST be rejected. They come from an independent Rust generator (`docs/test-vectors/generator`) that checks itself against RFC 8032, RFC 7748, BLAKE3, BIP-350 and BIP39, plus an OpenSSL cross-check (14 key pairs, 17 signatures). `./build.sh` fails if they drift. SPEC clarified: the bech32m rule, raw-byte inputs, canonical storage of signed JSON, the integer range, `last_snapshot: null`. — done 2026-09-25
 - [ ] S0.10 **Freeze SPEC.md** as version 1.0 (`format: 1`, `bitbook/1`). From then on, changes need a version bump (SPEC §17.1).
 - [x] S0.11 Effort re-estimated: **14–22 months solo, or 8–11 months for a team of 2–3** (about +1–2 months: theme and sandboxing added, transfer contingency removed). Analysis §14. — done 2026-09-24
 
@@ -207,10 +207,10 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 ## Stage 1: Core (C#)
 
-- [ ] 1.1 `BitBook.Core/Encoding`: bech32m (bb, bbs, bbe), base64url, `blake3:` hash strings, `ed25519:` signature strings, ULID, RFC 3339 timestamps. Tests against the test vectors.
-- [ ] 1.2 `BitBook.Core/Crypto`: wrappers for Ed25519, BLAKE3 (hash and derive_key), Argon2id, XChaCha20-Poly1305 and sealed boxes, with the domain-separation helper (SPEC §2.3).
-- [ ] 1.3 Signed JSON (JCS canonicalizer with integers only) and a signed Markdown record reader and writer (SPEC §2.4–2.5).
-- [ ] 1.4 Key files (`identity.key.enc`, `device-key.enc` with the `machine` binding), the BIP39 recovery phrase, and unlock modes (SPEC §3.4).
+- [ ] 1.1 `BitBook.Core/Encoding`: bech32m (bb, bbs, bbe, bbk; SPEC §2.2 rule), base64url, `blake3:` hash strings, `ed25519:` signature strings, ULID, RFC 3339 timestamps. Tests against `docs/test-vectors/v1/encodings.json`, valid and invalid cases.
+- [ ] 1.2 `BitBook.Core/Crypto`: wrappers for Ed25519, X25519, BLAKE3 (hash and derive_key), Argon2id and XChaCha20-Poly1305, with the domain-separation helper (SPEC §2.3). Test against `docs/test-vectors/v1` (keys, derive). HPKE and `secretstream` come with TODO 5.1 (SPEC §12).
+- [ ] 1.3 Signed JSON (JCS canonicalizer with integers only, canonical storage) and a signed Markdown record reader and writer (SPEC §2.4–2.5). Tests against `jcs.json` and `documents.json`: every valid file verifies and re-serializes byte for byte, and every file under `files/invalid/` is rejected.
+- [ ] 1.4 Key files (`identity.key.enc`, `device-key.enc` with the `machine` binding), the BIP39 recovery phrase, and unlock modes (SPEC §3.4). The word list is `src/BitBook.Core/Resources/Bip39/english.txt` (SHA-256 `2f5eed53…dbda`, embedded as a resource). Tests against `encodings.json` (BIP39) and `derive.json` (machine binding, device-key wrap). **Add key-file vectors** (fixed salt and nonce) to the generator here.
 - [ ] 1.5 `devices.json` model, validation, revocation logic and `seq` handling (SPEC §3.2).
 - [ ] 1.6 Record models for every kind (post, chat, comment, reaction, profile, edit, delete) and their validation (SPEC §6).
 - [ ] 1.7 State documents: `audience.json` and presence, including `instance` and `self_upto` (SPEC §7, §10.3).
@@ -471,6 +471,8 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **Relay, real-network and hardware tests deferred to the end** (before Stage 6). They don't block the spec freeze or Stages 1–5. | TODO "Deferred to the end" |
 | 2026-09-25 | **D4: media engine libmpv** (V13: GPU rendering into our surface, about half of LibVLC 3's CPU). We build and ship libmpv ourselves. | ADR-0012 |
 | 2026-09-25 | **D8: mDNS `"trusted"` by default:** browse everywhere, announce only on networks the user trusts (hashed gateway MAC). Face-to-face flows carry addresses in the QR. | SPEC §10.1, THREAT_MODEL A4b |
+| 2026-09-25 | **Signed JSON is stored in JCS canonical form** (including `sig`, no trailing newline), and receivers reject anything else, so every hash is reproducible. | SPEC §2.4 |
+| 2026-09-25 | **Test vectors come from an independent Rust generator** using iroh's crypto crates (owner-approved direct dependencies). The C# code is tested against them. | SPEC §17.3 |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
 | 2026-09-24 | **Test-only dependency** `futures-lite =2.6.1`, approved by the owner (already an iroh dependency). | native/bitbook-net/Cargo.toml |
@@ -504,5 +506,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **V2 ✅ PASS** (no n0 traffic in 600 s; harness DNS bug fixed; mutation test). SPEC §17.2 item 7 resolved. New THREAT_MODEL A4b (mDNS announces the endpoint ID) and owner decision D8. **V3 partial:** the sidecar and the full-stack example cross-compile for `aarch64-unknown-linux-gnu` (glibc ≥ 2.34). |
 | 2026-09-25 | **V13 ✅**: both engines overlay our controls; **libmpv recommended** (GPU render into Avalonia's surface, about half of LibVLC 3's CPU; LibVLC 3's callbacks force software decoding). Found: synchronous mpv property reads stall rendering, the default scaler saturates integrated GPUs at 4K60 (`profile=fast` fixes it), conda's libmpv lacks EGL (no zero-copy) and clashes with the system fontconfig. New skill `bitbook-media`. D4 awaits owner confirmation. |
 | 2026-09-25 | **D4:** libmpv confirmed (ADR-0012 Accepted). **D8:** mDNS browses everywhere and announces only on trusted networks (hashed gateway MAC); SPEC §10.1/§15, THREAT_MODEL A4b and DESIGN updated. The spec freeze now waits only on S0.9. |
+| 2026-09-25 | **S0.9 ✅** test vectors (30 files, an independent Rust generator, OpenSSL cross-check, reproducibility check in `./build.sh`). The vectors exposed six spec gaps, now fixed: bech32m had no version-prefix rule, derive inputs weren't specified as raw bytes, signed JSON had no storage form (hash chains depended on formatting), the integer range was missing, `last_snapshot` had no value before the first snapshot, and a stale sealed-box primitive was still listed. The BIP39 word list was downloaded (owner-approved) and verified. |
 
 
