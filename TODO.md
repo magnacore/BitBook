@@ -453,7 +453,12 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - the media engine's native libraries bundled for each platform (D4)
 - [ ] 5.8 Code-signing certificates (Windows, macOS).
 - [ ] 5.9 `deploy/relay/`: a one-command relay (Docker Compose, plus the Pi binary with a systemd unit, dynamic DNS and Let's Encrypt), **tested by a non-developer**.
-- [ ] 5.10 `deploy/node/`: a one-command always-on node (Pi, NAS, VPS), tested by a non-developer.
+- [ ] 5.10 **One-click friend-group node** (`deploy/node/`, owner decision 2026-09-26): one always-on box (a spare PC, Raspberry Pi, NAS or VPS) that a friend group shares, so posts keep flowing while people's computers are off. **Tested by a non-developer.**
+  - It's the installer's own `node` device, paired from the desktop app, which finds the box on the local network.
+  - Friends in the group who opt in can each pair a `storage` device hosted on it: it holds only encrypted copies of their posts (SPEC §12), with separate device keys per friend, never shared (invariant 4).
+  - It can run the group's relay (5.9) when it's reachable from the internet.
+  - Setup is a desktop wizard ("Set up a node for my friends"), with one command or a ready-made Pi image for the box itself. The wizard's screens go into DESIGN.md with this task.
+  - To settle in its design first: confirming pairing on a box with no screen, hosting several friends' `storage` devices in one process within invariant 4 (no protocol change expected), and how a home box gets a relay address and certificate without any central service (invariant 7).
 - [ ] 5.11 User documentation: getting started, face-to-face invites, relays for friend circles, backups and recovery, privacy limits, and troubleshooting.
 - [ ] 5.12 `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`.
 
@@ -522,6 +527,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **Tomlyn 2.10.1** pinned (D10, BSD-2-Clause, no dependencies on net10.0), used through its syntax tree only. **Erratum E6:** `bitbook.toml` value ranges; an invalid file stops the daemon instead of being guessed at (a wrong retention value would delete data); unknown keys are kept with a warning; invalid `setting.set` values are ignored; `relays` defaults to none. | SPEC §15; `BitBook.Core.Settings` |
 | 2026-09-25 | **Index design (TODO 1.12):** Microsoft.Data.Sqlite 10.0.12 pinned (D9). One `records` table by `kind` instead of one table per kind, so search and deletes have one path. Feeds are replaced whole in a transaction (rows are a pure function of the feed view). The schema is never migrated: another version means a rebuild. Records in two feeds are deduplicated by (author, id), keeping the latest edit, and a delete in any feed hides the record. | `src/BitBook.Index/AGENTS.md` |
 | 2026-09-25 | **D11: coverlet.MTP 10.0.1** (MIT, test-only, owner approval) for line coverage; Microsoft's coverage extension was declined for its closed license. It can't enforce thresholds yet, so `build.sh` reads the Cobertura report and fails below 90% for Core. **Rebuild path (TODO 1.14):** `FeedLoader` lives in Core and re-verifies everything from disk, so a folder is never trusted just because it's local. | `build.sh`; `BitBook.Core.Feeds` |
+| 2026-09-26 | **Desktop first** (owner decision): the desktop app (Windows, macOS, Linux) is stabilized and released before Android work starts. **One-click friend-group node** (owner decision): TODO 5.10 grows from a node recipe into a shared always-on box with a desktop setup wizard, because RetroShare's lack of offline delivery and hard setup kept it from ordinary users. | TODO 5.10; analysis §12 |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
 | 2026-09-24 | **Test-only dependency** `futures-lite =2.6.1`, approved by the owner (already an iroh dependency). | native/bitbook-net/Cargo.toml |
@@ -576,5 +582,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | 1.12 ✅ SQLite index with FTS5, rebuild and folder reconciliation; `BitBook.Index.Tests` added. |
 | 2026-09-25 | 1.13 ✅ chain property tests and structure-aware fuzzing (re-signed mutations reach the typed parsers). Stage 1 tasks are all done; the exit criterion still needs the Core coverage measurement. |
 | 2026-09-25 | 1.14 ✅ `FeedLoader` rebuilds feeds from the folder, verifying everything; the index rebuilds from a folder to identical content. coverlet.MTP (D11) gate in `build.sh`: Core 92.6%. **Stage 1 complete; its exit criterion is met.** Next: Stage 2. |
+| 2026-09-26 | Plan: desktop first, Android after (owner). TODO 5.10 becomes the one-click friend-group node. |
 
 

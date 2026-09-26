@@ -830,7 +830,7 @@ Stage 0 researches it (TODO V12). Until then, plugins are installed only on expl
 **Is BitBook better than Scuttlebutt?** In specific ways, yes. SSB's logs can never be pruned, multi-device causes forks, media is awkward, and it's public by default. SSB is ahead on years of real-world lessons (spam, moderation, forks), so borrow from its design.
 
 **Also study:**
-- **RetroShare:** the closest existing concept. Learn why its UX never reached ordinary users.
+- **RetroShare:** the closest existing concept. Learn why its UX never reached ordinary users. Reviewed 2026-09-26: key swapping by copy and paste, no delivery while friends are offline, connections failing behind home routers, a crowded all-in-one interface with three kinds of identity, a file-sharing reputation, and no phone app. BitBook answers with face-to-face QR invites, own nodes and mesh delivery, Iroh's NAT traversal, a focused core with plugins, and one identity. The one-click friend-group node (TODO 5.10) targets offline delivery and setup. Still open: getting a friend group to join at all, and no phone app in v1.0 (desktop first, owner decision).
 - **p2panda:** log, sync and group-encryption design on iroh (§12.1).
 - **Bailiwick:** a social network on iroh (§12.1).
 - **Hypercore/Holepunch:** single-writer logs.
