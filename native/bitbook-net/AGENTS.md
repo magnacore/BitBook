@@ -28,7 +28,8 @@ Everything under `native/bitbook-net/`. The Iroh configuration rules themselves 
 
 ## Work Guidance
 
-- Async code uses `tokio`. gRPC uses `tonic` and `prost`, added with the sidecar API (TODO 2.1–2.2).
+- Async code uses `tokio`. gRPC uses `tonic` and `prost` (TODO 2.2, pending approval D12).
+- **The API is `src/BitBook.Contracts/Protos/sidecar.proto`** (shared with the daemon). Follow its launch rules: read one `Bootstrap` from stdin before listening, require the session token on every call, write only to `staging_dir` and `store_dir`, and keep no access state across restarts.
 - Every `.rs` and `.toml` file starts with the SPDX header.
 
 ## Verification

@@ -974,6 +974,7 @@ The self feed MUST be served **only to the owner's own non-revoked devices** wit
 The daemon's local APIs (GUI and CLI, the sidecar API, and the plugin API) MUST be reachable **only by the same OS user**, and never from the network:
 - **Linux and macOS:** a Unix domain socket in a per-user runtime directory (the directory at mode 0700, the socket at 0600).
 - **Windows:** a named pipe whose ACL grants only the current user.
+- **The sidecar** is the daemon's child process. The daemon gives it a per-launch session token and the device's endpoint key on its **stdin** (never over the socket), and the sidecar rejects every call without that token, because plugins run as the same OS user (the sidecar API, `sidecar.proto`). Only the endpoint key reaches the sidecar, never the identity or signing keys.
 - **Plugins** (analysis §9.1) authenticate with a per-plugin token. Sandboxed plugins receive their socket bind-mounted or as a pipe granted to their AppContainer (V12).
 
 ---

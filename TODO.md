@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 2** (networking and sync). Stage 1 is complete. SPEC is at 1.0-rc7 (errata E1–E6): implementation-found defects become errata (SPEC §17.4). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 2** (networking and sync): 2.2 and 2.3 wait for the gRPC dependency approval (D12). Stage 1 is complete. SPEC is at 1.0-rc7 (errata E1–E6): implementation-found defects become errata (SPEC §17.4). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -184,6 +184,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - Report in `docs/validation/V14.md`. If it falls short, the fallback is our tokens on a custom theme (ADR-0011).
 - [x] D8 **mDNS default** (the owner delegated the choice, 2026-09-25): `network.mdns = "trusted"`, meaning **browse on every network, and announce only on networks the user marked as trusted** (a hashed gateway MAC), with `"always"` and `"off"` as alternatives. Invites and pairing carry addresses, so face-to-face flows don't need mDNS. SPEC §10.1 and §15, THREAT_MODEL A4b, DESIGN onboarding and settings. The cadence (τ = 0.7 s, hard-coded in `iroh-mdns-address-lookup` 0.5.0) stays for now. — done 2026-09-25
 - [x] D4 **Media engine: libmpv** (owner confirmed 2026-09-25, following V13). ADR-0012 Accepted. — done 2026-09-25
+- [ ] D12 **gRPC libraries** (asked 2026-10-07, needed for TODO 2.2–2.4): Rust `tonic =0.14.6`, `tonic-prost =0.14.6`, `prost =0.14.4` and the build-time `tonic-prost-build =0.14.6` (MIT/Apache-2.0; `h2`, `hyper` and `tower` are already in the tree through iroh); C# `Grpc.AspNetCore` 2.84.0 (daemon server), `Grpc.Net.Client` 2.84.0 (sidecar and CLI clients), `Google.Protobuf` 3.36.2 and the build-time `Grpc.Tools` 2.84.0 (Apache-2.0 and BSD-3-Clause). Code generation uses the installed `protoc` 29.3 for Rust and Grpc.Tools' bundled one for C#.
 - [x] D3 **Plugin API design**: [docs/design/plugin-api.md](docs/design/plugin-api.md), ADR-0010 Accepted. **macOS: unsandboxed, with a clear warning and an extra confirmation** (owner decision). — done 2026-09-25. Original scope:
   - `plugin.proto` (versioned `bitbook.plugin.v1`)
   - the `plugin.toml` manifest format
@@ -268,7 +269,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 ## Stage 2: Networking and sync
 
-- [ ] 2.1 `BitBook.Contracts/sidecar.proto`: the full sidecar API (analysis §5.3).
+- [x] 2.1 `src/BitBook.Contracts/Protos/sidecar.proto` (`bitbook.sidecar.v1`): lifecycle and version handshake, peers and feed-grouped blob access, address hints, relays, mDNS modes, `bitbook/1` request and a bidirectional `Serve` stream, blobs (add by reference, chunked, fetch to staging with progress, fetch small bytes, drop), gossip, and one event stream. Launch: a stdin `Bootstrap` carries a session token and the endpoint key, and every call needs the token. The sidecar holds no access state across restarts (fail closed). Validated with `protoc` 29.3; code generation comes with 2.2 and 2.3 (needs D12). — done 2026-10-07
 - [ ] 2.2 `bitbook-net` production sidecar:
   - endpoint lifecycle
   - allowlist and `incoming_filter`
@@ -528,6 +529,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | **Index design (TODO 1.12):** Microsoft.Data.Sqlite 10.0.12 pinned (D9). One `records` table by `kind` instead of one table per kind, so search and deletes have one path. Feeds are replaced whole in a transaction (rows are a pure function of the feed view). The schema is never migrated: another version means a rebuild. Records in two feeds are deduplicated by (author, id), keeping the latest edit, and a delete in any feed hides the record. | `src/BitBook.Index/AGENTS.md` |
 | 2026-09-25 | **D11: coverlet.MTP 10.0.1** (MIT, test-only, owner approval) for line coverage; Microsoft's coverage extension was declined for its closed license. It can't enforce thresholds yet, so `build.sh` reads the Cobertura report and fails below 90% for Core. **Rebuild path (TODO 1.14):** `FeedLoader` lives in Core and re-verifies everything from disk, so a folder is never trusted just because it's local. | `build.sh`; `BitBook.Core.Feeds` |
 | 2026-09-26 | **Desktop first** (owner decision): the desktop app (Windows, macOS, Linux) is stabilized and released before Android work starts. **One-click friend-group node** (owner decision): TODO 5.10 grows from a node recipe into a shared always-on box with a desktop setup wizard, because RetroShare's lack of offline delivery and hard setup kept it from ordinary users. | TODO 5.10; analysis §12 |
+| 2026-10-07 | **Sidecar API shape (TODO 2.1):** the sidecar is the gRPC server and the daemon its parent and client. The endpoint key and a per-launch token go over **stdin**, not the socket, and every call carries the token, because plugins share the OS user (SPEC §11.5, THREAT_MODEL A10). The sidecar keeps no access state across restarts: the daemon replays peers and grants, and until then everything is denied. Blob access is grouped by feed. Downloads land in `.local/staging/`, and the daemon verifies and moves them, staying the folder's only writer. **IPFS** reviewed and not adopted (analysis §11); possible later as an opt-in public-publishing plugin. | `sidecar.proto`; SPEC §11.5 |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
 | 2026-09-24 | **Test-only dependency** `futures-lite =2.6.1`, approved by the owner (already an iroh dependency). | native/bitbook-net/Cargo.toml |
@@ -583,5 +585,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | 1.13 ✅ chain property tests and structure-aware fuzzing (re-signed mutations reach the typed parsers). Stage 1 tasks are all done; the exit criterion still needs the Core coverage measurement. |
 | 2026-09-25 | 1.14 ✅ `FeedLoader` rebuilds feeds from the folder, verifying everything; the index rebuilds from a folder to identical content. coverlet.MTP (D11) gate in `build.sh`: Core 92.6%. **Stage 1 complete; its exit criterion is met.** Next: Stage 2. |
 | 2026-09-26 | Plan: desktop first, Android after (owner). TODO 5.10 becomes the one-click friend-group node. |
+| 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
 
 

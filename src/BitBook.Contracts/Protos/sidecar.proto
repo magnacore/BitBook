@@ -1,0 +1,483 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The sidecar API: bitbookd (client) <-> bitbook-net (server), analysis §5.3, TODO 2.1.
+//
+// The sidecar is thin: it moves bytes and enforces the access lists the daemon gives it. Every social and
+// sync decision is the daemon's. Versioning: this package is v1 and only grows by adding fields, RPCs and
+// enum values; GetVersion's api_version says which revision a sidecar speaks.
+//
+// LAUNCH AND AUTHENTICATION (SPEC §11.5, THREAT_MODEL A10)
+// - The daemon starts the sidecar as a child process: `bitbook-net serve --socket <path>` (a Unix domain
+//   socket in a per-user 0700 directory, socket mode 0600) or `--pipe <name>` (a Windows named pipe whose
+//   ACL grants only the current user).
+// - It then writes exactly one Bootstrap message to the child's stdin (a 4-byte big-endian length prefix,
+//   then the protobuf bytes) and closes stdin. The sidecar reads it before it listens. The endpoint secret
+//   key therefore never crosses the socket, and changing it means restarting the sidecar.
+// - Every RPC MUST carry the metadata `x-bitbook-sidecar-token: <hex of Bootstrap.session_token>`. Anything
+//   else is rejected with UNAUTHENTICATED. Plugins run as the same OS user (unsandboxed on macOS), so the
+//   socket's file permissions alone don't keep them out; the token does.
+// - The sidecar exits when its parent's stdin pipe closes or the daemon calls Shutdown.
+//
+// STATE
+// - The sidecar keeps no access state on disk. After a (re)start its allowlist and access lists are empty,
+//   so it denies everything until the daemon has replayed them (fail closed, SPEC §11.1). Its blob store
+//   lives in Bootstrap.store_dir (`.local/blobs/`), which is a cache like the rest of `.local/`.
+//
+// ENCODINGS
+// - Endpoint IDs, feed IDs, topic IDs and blob hashes are raw 32-byte values. Any other length is rejected
+//   with INVALID_ARGUMENT. Relay URLs are absolute https:// URLs. Socket addresses are "ip:port" strings.
+// - Errors are gRPC status codes. INVALID_ARGUMENT: a malformed request. FAILED_PRECONDITION: Start hasn't
+//   been called (or was called twice). NOT_FOUND: no provider had the blob. PERMISSION_DENIED: the remote
+//   refused. DEADLINE_EXCEEDED, UNAVAILABLE: network failures.
+
+syntax = "proto3";
+
+package bitbook.sidecar.v1;
+
+option csharp_namespace = "BitBook.Contracts.Sidecar.V1";
+
+// The one message the daemon writes to the sidecar's stdin at launch (see above).
+message Bootstrap {
+  // 32 random bytes, new at every launch. Sent back as hex metadata on every RPC.
+  bytes session_token = 1;
+  // The device's endpoint secret key (32 bytes, SPEC §3.3). Never the identity or signing keys.
+  bytes endpoint_secret_key = 2;
+  // The iroh-blobs store directory (`.local/blobs/`).
+  string store_dir = 3;
+  // Where Fetch may write finished downloads (`.local/staging/`). The sidecar writes nowhere else: the
+  // daemon verifies each file and moves it into the folder itself, as its only writer (invariants 1, 5).
+  string staging_dir = 4;
+}
+
+service Sidecar {
+  // ---- Lifecycle ----
+
+  // The version handshake (TODO 2.3). Callable before Start.
+  rpc GetVersion(GetVersionRequest) returns (GetVersionResponse);
+
+  // Binds the endpoint with presets::Minimal and only the given relays and lookups (SPEC §10.1). Once.
+  rpc Start(StartRequest) returns (StartResponse);
+
+  // This device's current direct addresses and home relay, for presence documents and invites (SPEC §9.2, §10.3).
+  rpc GetAddresses(GetAddressesRequest) returns (Addresses);
+
+  // Closes every connection, stops the router (which also shuts down the blob store, V5) and exits.
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+
+  // ---- Peers and access (SPEC §9.3, §11) ----
+
+  // Replaces the whole peer list: own devices and accepted friends' devices. Endpoints not listed are
+  // strangers: they may use only `bitbook/1`, one message per connection (SPEC §9.3).
+  rpc SetPeers(SetPeersRequest) returns (SetPeersResponse);
+
+  // Replaces who may download a feed's blobs (SPEC §11.2, §11.3): the endpoints of its audience members,
+  // mesh requesters, or (for mirror feeds) storage devices. An empty list removes the feed's grant.
+  rpc SetFeedAccess(SetFeedAccessRequest) returns (SetFeedAccessResponse);
+
+  // Adds or removes blobs belonging to a feed. A blob may be fetched by a PEER endpoint only if one of the
+  // feeds it belongs to grants that endpoint (OWN_DEVICE endpoints may fetch every blob).
+  rpc UpdateFeedBlobs(UpdateFeedBlobsRequest) returns (UpdateFeedBlobsResponse);
+
+  // Where a peer may be reached: direct addresses and a relay, from presence, invites or pairing (SPEC §10.2).
+  rpc AddAddressHints(AddAddressHintsRequest) returns (AddAddressHintsResponse);
+
+  // Replaces the relay set: the user's relays plus friends' relays (SPEC §10.1). Never n0's.
+  rpc SetRelays(SetRelaysRequest) returns (SetRelaysResponse);
+
+  // Changes the mDNS mode and the trusted-network fingerprints (SPEC §10.1, §15), re-evaluated at once.
+  rpc SetMdns(SetMdnsRequest) returns (SetMdnsResponse);
+
+  // The current connections.
+  rpc GetConnections(GetConnectionsRequest) returns (GetConnectionsResponse);
+
+  // ---- bitbook/1 request/response (SPEC §9.1, §9.3) ----
+
+  // Sends one message on a new bidirectional stream and returns the reply. The sidecar adds and checks the
+  // 4-byte length framing and the 1 MiB limit; the bytes are the JSON message itself, opaque to the sidecar.
+  rpc Request(OutgoingRequest) returns (RequestReply);
+
+  // Incoming bitbook/1 messages. The sidecar sends each request; the daemon answers each one, by id, with a
+  // reply or a refusal. The daemon opens this stream once after Start; requests arriving while no stream is
+  // open are refused. For strangers the sidecar closes the connection after the one allowed message and
+  // rate-limits attempts (SPEC §9.3).
+  rpc Serve(stream ServeReply) returns (stream IncomingRequest);
+
+  // ---- Blobs (SPEC §6.8, §11.2; analysis §5.4) ----
+
+  // Imports a file from the folder as a raw blob, by reference (no copy, V7).
+  rpc AddFile(AddFileRequest) returns (AddedBlob);
+
+  // Imports a file over 256 MiB as a hash sequence of fixed-size parts (SPEC §6.8).
+  rpc AddChunked(AddChunkedRequest) returns (AddedBlob);
+
+  // Downloads a blob (or hash sequence) from the given providers into staging_dir, resuming what's already
+  // in the store. It streams progress and ends with a FetchDone, or with an error status.
+  rpc Fetch(FetchRequest) returns (stream FetchProgress);
+
+  // Downloads a small blob (at most `limit` bytes, at most 4 MiB) and returns its bytes: batches, records,
+  // heads' documents. Blobs over the limit fail with RESOURCE_EXHAUSTED before anything is downloaded.
+  rpc FetchBytes(FetchBytesRequest) returns (FetchBytesResponse);
+
+  // Stops storing and serving blobs (retention, seeding window): removes their store tags and grants.
+  rpc Drop(DropRequest) returns (DropResponse);
+
+  // ---- Gossip (SPEC §9.4) ----
+
+  // Joins a topic with bootstrap peers (the feed owner's devices and known mesh peers). Idempotent.
+  rpc JoinTopic(JoinTopicRequest) returns (JoinTopicResponse);
+
+  // Leaves a topic, for example when a feed's topic_key changes.
+  rpc LeaveTopic(LeaveTopicRequest) returns (LeaveTopicResponse);
+
+  // Broadcasts a message (at most 4 KiB, SPEC §16) to a joined topic.
+  rpc Broadcast(BroadcastRequest) returns (BroadcastResponse);
+
+  // ---- Events ----
+
+  // Connections, address changes, network changes and gossip messages. Every subscriber gets every event
+  // from the moment it subscribes; nothing is replayed.
+  rpc Events(EventsRequest) returns (stream Event);
+}
+
+// ---------------- Lifecycle ----------------
+
+message GetVersionRequest {}
+
+message GetVersionResponse {
+  // The sidecar's crate version.
+  string sidecar_version = 1;
+  // The revision of this API the sidecar speaks (1 for this file).
+  uint32 api_version = 2;
+  // The ALPN and format it speaks: "bitbook/1" and 1 (SPEC §9.1, §17.1).
+  string alpn = 3;
+  uint32 format_version = 4;
+  // The pinned iroh version, for diagnostics.
+  string iroh_version = 5;
+}
+
+// When mDNS announces this device (SPEC §10.1).
+enum MdnsMode {
+  MDNS_MODE_UNSPECIFIED = 0;
+  // Browse everywhere, announce only on a trusted network (the default).
+  MDNS_MODE_TRUSTED = 1;
+  MDNS_MODE_ALWAYS = 2;
+  MDNS_MODE_OFF = 3;
+}
+
+message StartRequest {
+  // Relay URLs. Empty means relays are disabled.
+  repeated string relays = 1;
+  // Look up peers on the Mainline DHT (relay URLs only, never IP addresses).
+  bool dht = 2;
+  // Publish our own DHT record. Ignored when dht is false.
+  bool dht_publish = 3;
+  // Fall back to the public Mainline bootstrap servers (SPEC §10.1, TODO D6).
+  bool dht_public_bootstrap = 4;
+  // DHT bootstrap nodes run by friends, as "ip:port".
+  repeated string dht_bootstrap = 5;
+  MdnsMode mdns = 6;
+  // Trusted-network fingerprints: 32 lowercase hex characters each.
+  repeated string mdns_trusted = 7;
+  // Bind only to these "ip:port" addresses (tests, restricted setups). Empty uses iroh's defaults.
+  repeated string bind_addrs = 8;
+}
+
+message StartResponse {
+  // This device's endpoint ID (32 bytes): the public half of the bootstrap key.
+  bytes endpoint_id = 1;
+  Addresses addresses = 2;
+}
+
+message GetAddressesRequest {}
+
+message Addresses {
+  // Direct addresses, "ip:port". Shared only with friends (invariant 8).
+  repeated string direct = 1;
+  // The home relay URL, or empty when there's none.
+  string relay = 2;
+}
+
+message ShutdownRequest {}
+
+message ShutdownResponse {}
+
+// ---------------- Peers and access ----------------
+
+enum PeerKind {
+  PEER_KIND_UNSPECIFIED = 0;
+  // The user's own full or node device: may fetch every blob and use every ALPN (SPEC §11.2).
+  PEER_KIND_OWN_DEVICE = 1;
+  // A friend's device, or an own storage device: blobs only through feed grants.
+  PEER_KIND_PEER = 2;
+}
+
+message Peer {
+  bytes endpoint_id = 1;
+  PeerKind kind = 2;
+}
+
+message SetPeersRequest {
+  repeated Peer peers = 1;
+}
+
+message SetPeersResponse {}
+
+message SetFeedAccessRequest {
+  bytes feed_id = 1;
+  // The endpoints that may download this feed's blobs. Replaces the previous list.
+  repeated bytes endpoint_ids = 2;
+}
+
+message SetFeedAccessResponse {}
+
+message UpdateFeedBlobsRequest {
+  bytes feed_id = 1;
+  repeated bytes add = 2;
+  repeated bytes remove = 3;
+}
+
+message UpdateFeedBlobsResponse {}
+
+message AddAddressHintsRequest {
+  bytes endpoint_id = 1;
+  repeated string direct = 2;
+  // A relay URL, or empty.
+  string relay = 3;
+}
+
+message AddAddressHintsResponse {}
+
+message SetRelaysRequest {
+  repeated string relays = 1;
+}
+
+message SetRelaysResponse {}
+
+message SetMdnsRequest {
+  MdnsMode mode = 1;
+  repeated string trusted = 2;
+}
+
+message SetMdnsResponse {}
+
+message GetConnectionsRequest {}
+
+enum ConnectionType {
+  CONNECTION_TYPE_UNSPECIFIED = 0;
+  CONNECTION_TYPE_DIRECT = 1;
+  CONNECTION_TYPE_RELAY = 2;
+  // Both paths are in use, for example while upgrading to direct.
+  CONNECTION_TYPE_MIXED = 3;
+}
+
+message Connection {
+  bytes endpoint_id = 1;
+  ConnectionType type = 2;
+  // Round-trip time in milliseconds, 0 if unknown.
+  uint32 rtt_ms = 3;
+}
+
+message GetConnectionsResponse {
+  repeated Connection connections = 1;
+}
+
+// ---------------- bitbook/1 ----------------
+
+message OutgoingRequest {
+  bytes endpoint_id = 1;
+  // The JSON message (SPEC §9.3), at most 1 MiB.
+  bytes message = 2;
+  // Address hints for this call only, for example from a scanned invite (SPEC §9.2).
+  repeated string direct = 3;
+  string relay = 4;
+  // How long to wait for the whole exchange, in milliseconds. 0 means 30 s.
+  uint32 timeout_ms = 5;
+}
+
+message RequestReply {
+  // The JSON reply, at most 1 MiB.
+  bytes message = 1;
+}
+
+message IncomingRequest {
+  // Unique per sidecar run: the daemon's reply quotes it.
+  uint64 request_id = 1;
+  // The authenticated remote endpoint (never missing: unknown IDs are rejected before this point).
+  bytes endpoint_id = 2;
+  // True when the remote isn't in the peer list (SPEC §9.3): only the stranger-allowed messages apply, and
+  // the connection is closed after this one.
+  bool from_stranger = 3;
+  // The JSON message, at most 1 MiB.
+  bytes message = 4;
+}
+
+message ServeReply {
+  uint64 request_id = 1;
+  oneof outcome {
+    // The JSON reply, at most 1 MiB.
+    bytes reply = 2;
+    // Close the stream without a reply (the daemon already decided the message isn't allowed).
+    bool close = 3;
+  }
+}
+
+// ---------------- Blobs ----------------
+
+message AddFileRequest {
+  // An absolute path inside the BitBook folder. The sidecar reads it; it never writes there.
+  string path = 1;
+  // The feed it belongs to; the blob is added to that feed's grant. Empty for none.
+  bytes feed_id = 2;
+}
+
+message AddChunkedRequest {
+  string path = 1;
+  bytes feed_id = 2;
+  // The part size: 33554432 (32 MiB) in format 1 (SPEC §6.8).
+  uint64 part_size = 3;
+}
+
+enum BlobFormat {
+  BLOB_FORMAT_UNSPECIFIED = 0;
+  BLOB_FORMAT_RAW = 1;
+  BLOB_FORMAT_HASH_SEQ = 2;
+}
+
+message AddedBlob {
+  // The blob hash (raw) or the hash-sequence hash (SPEC §6.8 `hash`).
+  bytes hash = 1;
+  BlobFormat format = 2;
+  // The file's size in bytes.
+  uint64 size = 3;
+  // The BLAKE3 hash of the whole file (SPEC §6.8 `file_hash`); equals hash for raw blobs.
+  bytes file_hash = 4;
+}
+
+message FetchRequest {
+  bytes hash = 1;
+  BlobFormat format = 2;
+  // Who to fetch from, in order of preference (the owner's devices, then mesh peers).
+  repeated bytes providers = 3;
+  // For hash sequences: fetch parts from several providers at once (V5).
+  bool split = 4;
+  // The file to write, relative to staging_dir. The sidecar refuses paths that leave staging_dir.
+  string staging_name = 5;
+  // The expected total size; the fetch fails if the blob is larger. 0 means no check.
+  uint64 expected_size = 6;
+}
+
+message FetchProgress {
+  oneof kind {
+    FetchStatus status = 1;
+    FetchDone done = 2;
+  }
+}
+
+message FetchStatus {
+  uint64 bytes_done = 1;
+  uint64 bytes_total = 2;
+  // The provider currently serving, if one.
+  bytes provider = 3;
+}
+
+message FetchDone {
+  // The absolute path of the reassembled file in staging_dir.
+  string staged_path = 1;
+  uint64 size = 2;
+}
+
+message FetchBytesRequest {
+  bytes hash = 1;
+  repeated bytes providers = 2;
+  // At most this many bytes, at most 4194304.
+  uint32 limit = 3;
+}
+
+message FetchBytesResponse {
+  bytes data = 1;
+}
+
+message DropRequest {
+  repeated bytes hashes = 1;
+}
+
+message DropResponse {}
+
+// ---------------- Gossip ----------------
+
+message JoinTopicRequest {
+  bytes topic_id = 1;
+  repeated bytes bootstrap = 2;
+}
+
+message JoinTopicResponse {}
+
+message LeaveTopicRequest {
+  bytes topic_id = 1;
+}
+
+message LeaveTopicResponse {}
+
+message BroadcastRequest {
+  bytes topic_id = 1;
+  // At most 4096 bytes (SPEC §16).
+  bytes message = 2;
+}
+
+message BroadcastResponse {}
+
+// ---------------- Events ----------------
+
+message EventsRequest {}
+
+message Event {
+  oneof kind {
+    PeerConnected peer_connected = 1;
+    PeerDisconnected peer_disconnected = 2;
+    ConnectionTypeChanged connection_type_changed = 3;
+    AddressesChanged addresses_changed = 4;
+    NetworkChanged network_changed = 5;
+    GossipReceived gossip_received = 6;
+    GossipNeighbor gossip_neighbor = 7;
+  }
+}
+
+message PeerConnected {
+  bytes endpoint_id = 1;
+  ConnectionType type = 2;
+}
+
+message PeerDisconnected {
+  bytes endpoint_id = 1;
+}
+
+message ConnectionTypeChanged {
+  bytes endpoint_id = 1;
+  ConnectionType type = 2;
+}
+
+// Our own addresses changed: the daemon updates presence (at most once per 5 minutes, SPEC §10.3).
+message AddressesChanged {
+  Addresses addresses = 1;
+}
+
+// The local network changed (SPEC §10.1).
+message NetworkChanged {
+  // The current network's fingerprint (32 lowercase hex), or empty if the gateway is unknown (untrusted).
+  string fingerprint = 1;
+  // Whether mDNS is announcing now.
+  bool mdns_announcing = 2;
+}
+
+message GossipReceived {
+  bytes topic_id = 1;
+  // The neighbour that delivered it (not necessarily its author).
+  bytes delivered_by = 2;
+  bytes message = 3;
+}
+
+message GossipNeighbor {
+  bytes topic_id = 1;
+  bytes endpoint_id = 2;
+  bool up = 3;
+}
