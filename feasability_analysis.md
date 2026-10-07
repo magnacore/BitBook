@@ -807,6 +807,7 @@ Stage 0 researches it (TODO V12). Until then, plugins are installed only on expl
 | **.NET MAUI** (instead of Avalonia) | No Linux desktop and no Raspberry Pi support, and macOS only via Mac Catalyst. Avalonia supports Android phones and tablets too (§10.1). |
 | **p2panda** (Rust toolkit on iroh 1.x) | The most relevant toolkit found: signed append-only logs, log sync, networking and gossip on iroh, group encryption with post-compromise security, and group permissions. **Not adopted as a dependency** (§12.1): it's pre-1.0 with an explicit "not yet considered stable for production" warning, its blob crate is currently being rewritten, and adopting it would move BitBook's core logic from C# into Rust. **Kept as the main design reference.** |
 | **libp2p** (.NET port) | The right concepts, but the .NET implementation is young |
+| **IPFS** (Kubo) | Reviewed 2026-10-07. Public by design: it announces who holds which content to a global DHT, and its private-network mode is one shared key, which can't express per-audience access. Its useful idea, content addressing, is already in iroh-blobs (BLAKE3, verified streaming); iroh itself began as an IPFS implementation. It would add a third runtime (Go), slow lookups and constant public-network load. **Possible later as an opt-in plugin** to publish chosen public posts or archives, never for private content. |
 | **Scuttlebutt** | A valuable design reference. The ecosystem is largely dormant. |
 | **Fully custom networking in .NET** | Reliable NAT traversal is years of work that Iroh already did |
 
