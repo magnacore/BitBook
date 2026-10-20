@@ -3,4 +3,13 @@
   <PropertyGroup>
     <Description>gRPC contracts: daemon API, sidecar API and plugin API (.proto).</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The daemon is the sidecar's client (sidecar.proto, ADR-0014). -->
+    <Protobuf Include="Protos/sidecar.proto" GrpcServices="Client" />
+  </ItemGroup>
 </Project>
