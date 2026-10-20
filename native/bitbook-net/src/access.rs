@@ -17,6 +17,7 @@ use iroh::EndpointId;
 use iroh::endpoint::{AfterHandshakeOutcome, Connection, EndpointHooks, VarInt};
 
 use crate::BITBOOK_ALPN;
+use crate::events::ConnectionTracker;
 
 /// QUIC application error code sent when the access policy rejects a connection.
 pub const ACCESS_DENIED_CODE: u32 = 403;
@@ -94,17 +95,29 @@ pub fn decide(allowlist: &Allowlist, remote: &EndpointId, alpn: &[u8]) -> Decisi
     }
 }
 
-/// The iroh endpoint hook that enforces [`decide`] on every connection.
+/// The iroh endpoint hook that enforces [`decide`] on every connection, and reports allowed peers'
+/// connections to an optional [`ConnectionTracker`].
 #[derive(Debug, Clone)]
 pub struct FriendsOnlyHooks {
     allowlist: Allowlist,
+    tracker: Option<ConnectionTracker>,
 }
 
 impl FriendsOnlyHooks {
     /// Creates the hook over a shared allowlist.
     #[must_use]
     pub fn new(allowlist: Allowlist) -> Self {
-        Self { allowlist }
+        Self {
+            allowlist,
+            tracker: None,
+        }
+    }
+
+    /// Also reports connections of allowlisted peers to `tracker` (strangers' aren't reported).
+    #[must_use]
+    pub fn with_tracker(mut self, tracker: ConnectionTracker) -> Self {
+        self.tracker = Some(tracker);
+        self
     }
 }
 
@@ -114,6 +127,9 @@ impl EndpointHooks for FriendsOnlyHooks {
         conn: &'a Connection,
     ) -> impl Future<Output = AfterHandshakeOutcome> + Send + 'a {
         let decision = decide(&self.allowlist, &conn.remote_id(), conn.alpn());
+        if let (Decision::Allow, Some(tracker)) = (decision, &self.tracker) {
+            tracker.track(conn);
+        }
         async move {
             match decision {
                 Decision::Allow | Decision::AllowRestricted => AfterHandshakeOutcome::Accept,

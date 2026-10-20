@@ -11,17 +11,26 @@
 //   socket in a per-user 0700 directory, socket mode 0600) or `--pipe <name>` (a Windows named pipe whose
 //   ACL grants only the current user).
 // - It then writes exactly one Bootstrap message to the child's stdin (a 4-byte big-endian length prefix,
-//   then the protobuf bytes) and closes stdin. The sidecar reads it before it listens. The endpoint secret
+//   then the protobuf bytes, at most 64 KiB) and keeps stdin open. The sidecar reads it before it listens. The endpoint secret
 //   key therefore never crosses the socket, and changing it means restarting the sidecar.
 // - Every RPC MUST carry the metadata `x-bitbook-sidecar-token: <hex of Bootstrap.session_token>`. Anything
 //   else is rejected with UNAUTHENTICATED. Plugins run as the same OS user (unsandboxed on macOS), so the
 //   socket's file permissions alone don't keep them out; the token does.
-// - The sidecar exits when its parent's stdin pipe closes or the daemon calls Shutdown.
+// - The sidecar exits when its stdin reaches end of file (the daemon is gone) or the daemon calls Shutdown.
 //
 // STATE
 // - The sidecar keeps no access state on disk. After a (re)start its allowlist and access lists are empty,
 //   so it denies everything until the daemon has replayed them (fail closed, SPEC §11.1). Its blob store
 //   lives in Bootstrap.store_dir (`.local/blobs/`), which is a cache like the rest of `.local/`.
+//
+// WRITES (invariant 5, V7)
+// - The sidecar writes its store, staging_dir, and in exactly one case the folder: a fetched RAW blob is
+//   moved out of the store to the new file the daemon names (Fetch.folder_path), so the folder holds the
+//   only copy. That's safe to place directly because a raw blob's hash is its file hash, verified while
+//   streaming. It never overwrites a file and never writes outside folder_root.
+// - A hash sequence is reassembled in staging_dir; the daemon checks file_hash and moves it itself.
+// - Blobs leave the store only through Drop (their tag is removed) and the store's garbage collection, which
+//   deletes the store's own files and never a referenced file in the folder.
 //
 // ENCODINGS
 // - Endpoint IDs, feed IDs, topic IDs and blob hashes are raw 32-byte values. Any other length is rejected
@@ -44,9 +53,10 @@ message Bootstrap {
   bytes endpoint_secret_key = 2;
   // The iroh-blobs store directory (`.local/blobs/`).
   string store_dir = 3;
-  // Where Fetch may write finished downloads (`.local/staging/`). The sidecar writes nowhere else: the
-  // daemon verifies each file and moves it into the folder itself, as its only writer (invariants 1, 5).
+  // Where Fetch reassembles hash sequences (`.local/staging/`).
   string staging_dir = 4;
+  // The BitBook folder. Fetch.folder_path must be inside it.
+  string folder_root = 5;
 }
 
 service Sidecar {
@@ -110,12 +120,13 @@ service Sidecar {
   // Imports a file over 256 MiB as a hash sequence of fixed-size parts (SPEC §6.8).
   rpc AddChunked(AddChunkedRequest) returns (AddedBlob);
 
-  // Downloads a blob (or hash sequence) from the given providers into staging_dir, resuming what's already
-  // in the store. It streams progress and ends with a FetchDone, or with an error status.
+  // Downloads a blob (or hash sequence) from the given providers, resuming what's already in the store, and
+  // places it (see WRITES above). It streams progress and ends with a FetchDone, or with an error status.
   rpc Fetch(FetchRequest) returns (stream FetchProgress);
 
   // Downloads a small blob (at most `limit` bytes, at most 4 MiB) and returns its bytes: batches, records,
-  // heads' documents. Blobs over the limit fail with RESOURCE_EXHAUSTED before anything is downloaded.
+  // state documents. The download stops with RESOURCE_EXHAUSTED as soon as more than `limit` bytes arrive.
+  // The blob stays in the store (tagged), so it can be served on; the daemon writes the file itself.
   rpc FetchBytes(FetchBytesRequest) returns (FetchBytesResponse);
 
   // Stops storing and serving blobs (retention, seeding window): removes their store tags and grants.
@@ -360,9 +371,13 @@ message FetchRequest {
   repeated bytes providers = 3;
   // For hash sequences: fetch parts from several providers at once (V5).
   bool split = 4;
-  // The file to write, relative to staging_dir. The sidecar refuses paths that leave staging_dir.
-  string staging_name = 5;
-  // The expected total size; the fetch fails if the blob is larger. 0 means no check.
+  // Where to put it: a RAW blob goes to `folder_path` (absolute, inside folder_root, must not exist yet);
+  // a HASH_SEQ is reassembled at `staging_name` (relative, inside staging_dir).
+  oneof destination {
+    string folder_path = 5;
+    string staging_name = 7;
+  }
+  // The expected total size: the download stops with RESOURCE_EXHAUSTED once more arrives. 0 means no check.
   uint64 expected_size = 6;
 }
 
@@ -381,8 +396,8 @@ message FetchStatus {
 }
 
 message FetchDone {
-  // The absolute path of the reassembled file in staging_dir.
-  string staged_path = 1;
+  // The absolute path of the placed file (folder_path, or the reassembled file in staging_dir).
+  string path = 1;
   uint64 size = 2;
 }
 

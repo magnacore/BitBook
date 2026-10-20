@@ -29,7 +29,7 @@ Plugins (C#,      ─┘   sync engine, index, identity,
  own processes)        media, retention, plugin host
 ```
 
-- **The daemon is the core.** It's the only writer of the folder and the SQLite index. The GUI, CLI and plugins are gRPC clients. The GUI never shells out to the CLI.
+- **The daemon is the core.** It's the only writer of the folder and the SQLite index, with one narrow exception: the sidecar places a fetched **raw** blob (already verified, because its hash is its file hash) as a **new** file at the path the daemon names, never overwriting and never outside the folder (V7, `sidecar.proto` WRITES). The GUI, CLI and plugins are gRPC clients. The GUI never shells out to the CLI.
 - **The sidecar is thin.** It handles networking only: connections, allowlist and ACL enforcement, blobs, gossip and lookup. **All social and sync logic stays in C#.**
 - `INetworkTransport` is the boundary between the daemon and the sidecar. Keep Iroh types out of the rest of the C# code.
 - **Plugins run out of process** (analysis §9.1). They talk to the daemon through the versioned plugin API (`plugin.proto`), with user-granted permissions.
@@ -159,7 +159,7 @@ cargo build  --manifest-path native/bitbook-net/Cargo.toml --locked
 - Do not install anything on the computer. If you need any software, let the user know and she will install it and let you know.
 - Never risk data. 
 - If you come across an important piece of learning that will be beneficial in the future, turn it into a skill.
-
+- User have Portmaster application firewall installed. If its causing problems let me know and I will disable it.
 
 # DOX framework
 

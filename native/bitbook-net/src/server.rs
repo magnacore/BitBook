@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Serves the sidecar API on a Unix domain socket (SPEC §11.5). The socket's directory must be private to
+//! the user (mode 0700), and the socket itself is made 0600. The Windows named pipe follows in TODO 2.2b.
+
+use std::future::Future;
+use std::path::Path;
+use std::sync::Arc;
+
+use tokio::sync::Notify;
+use tonic::Request;
+use tonic::transport::Server;
+
+use crate::api::v1::sidecar_server::SidecarServer;
+use crate::bootstrap::Launch;
+use crate::service::{SidecarService, check_token};
+
+/// The largest gRPC message accepted or sent: a 1 MiB `bitbook/1` message or 4 MiB of `FetchBytes`, plus
+/// framing.
+pub const MAX_GRPC_MESSAGE_BYTES: usize = 5 * 1024 * 1024;
+
+/// How long in-flight calls may finish after a shutdown starts.
+pub const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Serves until `stop` completes or the daemon calls `Shutdown`, then stops the node.
+///
+/// # Errors
+///
+/// When the socket path is unsafe or can't be bound, or the server fails.
+#[cfg(unix)]
+pub async fn serve_unix(
+    socket: &Path,
+    launch: Launch,
+    stop: impl Future<Output = ()> + Send,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+
+    let directory = socket.parent().ok_or("the socket needs a directory")?;
+    let metadata = std::fs::metadata(directory)?;
+    // std has no geteuid, so compare with the owner of a probe file this process creates.
+    let probe = tempfile_owner(directory)?;
+    if metadata.mode() & 0o077 != 0 || metadata.uid() != probe {
+        return Err("the socket directory must belong to this user with mode 0700 (SPEC §11.5)".into());
+    }
+    match std::fs::symlink_metadata(socket) {
+        // Only a stale socket is removed: never any other file.
+        Ok(existing) if existing.file_type().is_socket() => std::fs::remove_file(socket)?,
+        Ok(_) => return Err("the socket path exists and isn't a socket".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let listener = tokio::net::UnixListener::bind(socket)?;
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
+
+    let token = launch.token;
+    let shutdown = Arc::new(Notify::new());
+    let service = Arc::new(SidecarService::new(launch, Arc::clone(&shutdown)));
+    let server = SidecarServer::from_arc(Arc::clone(&service))
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES);
+    let authenticated =
+        tonic::service::interceptor::InterceptedService::new(server, move |request: Request<()>| {
+            check_token(&token, request.metadata())?;
+            Ok(request)
+        });
+    let incoming = tokio_stream::wrappers::UnixListenerStream::new(listener);
+    let (graceful, graceful_signal) = tokio::sync::oneshot::channel::<()>();
+    let server = Server::builder()
+        .add_service(authenticated)
+        .serve_with_incoming_shutdown(incoming, async {
+            let _ = graceful_signal.await;
+        });
+    tokio::pin!(server);
+    let result = tokio::select! {
+        result = &mut server => result,
+        () = async {
+            tokio::select! {
+                () = stop => {}
+                () = shutdown.notified() => {}
+            }
+        } => {
+            // In-flight calls get a short grace period; long-lived streams (Events, Serve) never end on their own.
+            let _ = graceful.send(());
+            tokio::time::timeout(SHUTDOWN_GRACE, &mut server).await.unwrap_or(Ok(()))
+        }
+    };
+    service.stop().await;
+    let _ = std::fs::remove_file(socket);
+    result.map_err(Into::into)
+}
+
+/// The UID that owns files this process creates (its effective UID), found without `unsafe`.
+#[cfg(unix)]
+fn tempfile_owner(directory: &Path) -> std::io::Result<u32> {
+    use std::os::unix::fs::MetadataExt;
+
+    let probe = directory.join(format!(".bitbook-net-probe-{}", std::process::id()));
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)?;
+    let uid = file.metadata()?.uid();
+    drop(file);
+    std::fs::remove_file(&probe)?;
+    Ok(uid)
+}

@@ -6,11 +6,19 @@
 //! gRPC API to the BitBook daemon. All social and sync logic lives in the C# daemon, not here
 //! (analysis §5.3).
 //!
-//! This is the Stage 0 prototype (TODO S0.6). The production sidecar (TODO 2.2) builds on it.
 
 pub mod access;
+pub mod api;
 pub mod blob_access;
+pub mod bootstrap;
 pub mod endpoint;
+pub mod events;
+pub mod framing;
+pub mod lan;
+pub mod node;
+pub mod requests;
+pub mod server;
+pub mod service;
 
 /// The ALPN of the BitBook request/response protocol (SPEC §9.1).
 /// It must match `BitBook.Core.ProtocolConstants.Alpn` in C#.

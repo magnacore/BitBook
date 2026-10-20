@@ -185,7 +185,7 @@ fn connect(receiver: &Node, providers: &[Node], hash: Hash) {
     for provider in providers {
         receiver.befriend(provider);
         provider.befriend(receiver);
-        provider.acl.grant(hash, [receiver.id()]);
+        grant(&provider.acl, hash, [receiver.id()]);
     }
 }
 
@@ -439,7 +439,7 @@ async fn v5c_receiver_killed_mid_write_recovers() -> TestResult {
     let child_key = SecretKey::generate();
     let child_id = child_key.public();
     provider.allowlist.insert(child_id);
-    provider.acl.grant(hash, [child_id]);
+    grant(&provider.acl, hash, [child_id]);
     let provider_addr = provider
         .addr()
         .ip_addrs()
@@ -621,4 +621,11 @@ async fn v5d_parts_download_in_parallel_from_three_providers() -> TestResult {
         "parts must come from more than one provider"
     );
     Ok(())
+}
+
+/// Grants `endpoints` one blob through a feed of its own (the ACL is feed-grouped, SPEC §11.2).
+fn grant(acl: &BlobAcl, hash: Hash, endpoints: impl IntoIterator<Item = iroh::EndpointId>) {
+    let feed = *hash.as_bytes();
+    acl.set_feed_access(feed, endpoints);
+    acl.add_blobs(feed, [hash]);
 }

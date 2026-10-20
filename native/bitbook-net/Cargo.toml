@@ -11,18 +11,34 @@ publish = false
 
 # Exact pins: upgrades are deliberate TODO tasks (AGENTS.md invariant 9).
 # All four add-on crates require iroh ^1 (checked 2026-09-24).
-# tonic and prost (the gRPC API to the daemon) are added with the sidecar API in TODO 2.1–2.2.
 [dependencies]
 iroh = "=1.2.0"
 iroh-blobs = "=0.103.0"
 iroh-gossip = "=0.101.0"
 iroh-mainline-address-lookup = "=0.5.0"
 iroh-mdns-address-lookup = "=0.5.0"
-tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "signal"] }
+tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "signal", "io-std", "io-util", "net", "fs", "sync", "time"] }
+# The gRPC API to the daemon (src/BitBook.Contracts/Protos/sidecar.proto). Owner approval D12, 2026-10-07.
+tonic = "=0.14.6"
+tonic-prost = "=0.14.6"
+prost = "=0.14.4"
+# Already in the tree through iroh at these exact versions, so no new code ships: direct use only.
+# DHT bootstrap from friends' nodes (owner approval D6); BLAKE3 for the LAN fingerprint (invariant 10).
+n0-mainline = "=0.6.0"
+blake3 = "=1.8.7"
+bytes = "=1.12.1"
+tokio-stream = { version = "=0.1.19", features = ["net", "sync"] }
+
+[build-dependencies]
+# Generates the gRPC server from sidecar.proto at build time (D12). Needs `protoc` (PROTOC or PATH).
+tonic-prost-build = "=0.14.6"
 
 # Test-only. Approved by the owner 2026-09-24. It's the same version iroh already uses, so no new code ships.
 [dev-dependencies]
 futures-lite = "=2.6.1"
+# The test client reaches the sidecar over its Unix socket (in the tree through iroh and tonic).
+hyper-util = { version = "=0.1.20", features = ["tokio"] }
+tower = "=0.5.3"
 
 [lints.rust]
 unsafe_code = "forbid"

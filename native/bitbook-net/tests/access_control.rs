@@ -129,7 +129,7 @@ async fn friend_downloads_granted_blob() -> TestResult {
     bob.befriend(&alice);
 
     let hash = alice.add(b"a post only bob may read").await?;
-    alice.acl.grant(hash, [bob.id()]);
+    grant(&alice.acl, hash, [bob.id()]);
 
     assert!(
         bob.fetch(hash, alice.id()).await,
@@ -155,7 +155,7 @@ async fn friend_is_denied_ungranted_blob() -> TestResult {
     );
 
     // Control: the same fetch succeeds once the hash is granted, so the denial came from the ACL.
-    alice.acl.grant(secret, [bob.id()]);
+    grant(&alice.acl, secret, [bob.id()]);
     assert!(
         bob.fetch(secret, alice.id()).await,
         "control: a granted fetch must succeed"
@@ -172,7 +172,7 @@ async fn stranger_cannot_download_anything() -> TestResult {
 
     let hash = alice.add(b"public to friends, not to strangers").await?;
     // Even a grant can't help an endpoint that isn't allowed to connect (levels 1 and 2).
-    alice.acl.grant(hash, [mallory.id()]);
+    grant(&alice.acl, hash, [mallory.id()]);
 
     assert!(
         !mallory.fetch(hash, alice.id()).await,
@@ -242,7 +242,7 @@ async fn we_never_connect_to_strangers_ourselves() -> TestResult {
     unknown.befriend(&alice);
 
     let hash = unknown.add(b"bait").await?;
-    unknown.acl.grant(hash, [alice.id()]);
+    grant(&unknown.acl, hash, [alice.id()]);
 
     assert!(
         !alice.fetch(hash, unknown.id()).await,
@@ -256,4 +256,11 @@ async fn we_never_connect_to_strangers_ourselves() -> TestResult {
         "control: outgoing to a friend must succeed"
     );
     Ok(())
+}
+
+/// Grants `endpoints` one blob through a feed of its own (the ACL is feed-grouped, SPEC §11.2).
+fn grant(acl: &BlobAcl, hash: Hash, endpoints: impl IntoIterator<Item = iroh::EndpointId>) {
+    let feed = *hash.as_bytes();
+    acl.set_feed_access(feed, endpoints);
+    acl.add_blobs(feed, [hash]);
 }
