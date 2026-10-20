@@ -13,6 +13,8 @@
   </ItemGroup>
   <ItemGroup Label="Hosting and CLI (MIT)">
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
+    <!-- Part of the Hosting family above (same version): logging for libraries. -->
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.12" />
     <PackageVersion Include="System.CommandLine" Version="2.0.12" />
   </ItemGroup>
   <ItemGroup Label="Cryptography (owner approval D5, 2026-09-25)">
@@ -24,6 +26,13 @@
   <ItemGroup Label="Settings (owner approval D10, 2026-09-25)">
     <!-- Tomlyn: BSD-2-Clause, TOML 1.1 with a round-trippable syntax tree (comments survive write-back). -->
     <PackageVersion Include="Tomlyn" Version="2.10.1" />
+  </ItemGroup>
+  <ItemGroup Label="gRPC (owner approval D12, 2026-10-07)">
+    <!-- Apache-2.0 / BSD-3-Clause. Client for the sidecar API now; the daemon's server comes with TODO 2.4. -->
+    <PackageVersion Include="Google.Protobuf" Version="3.36.2" />
+    <PackageVersion Include="Grpc.Net.Client" Version="2.84.0" />
+    <!-- Build-time only: generates C# from the .proto files with its bundled protoc. -->
+    <PackageVersion Include="Grpc.Tools" Version="2.84.0" />
   </ItemGroup>
   <ItemGroup Label="Index (owner approval D9, 2026-09-25)">
     <!-- Microsoft.Data.Sqlite: MIT, over SQLitePCLRaw's bundled e_sqlite3 (Apache-2.0; SQLite is public domain), with FTS5. -->

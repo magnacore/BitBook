@@ -46,6 +46,8 @@ build_dotnet() {
     "${DOTNET}" build BitBook.slnx --no-restore -nologo
     step ".NET format check"
     "${DOTNET}" format BitBook.slnx --verify-no-changes --no-restore
+    step "Sidecar binary for the .NET network tests (tests/BitBook.Net.Tests launch it)"
+    cargo build --manifest-path "${SIDECAR_MANIFEST}" --locked
     step ".NET tests"
     "${DOTNET}" test --solution BitBook.slnx --no-build
     step ".NET Core line coverage (coverlet, at least ${CORE_COVERAGE_MIN}%)"

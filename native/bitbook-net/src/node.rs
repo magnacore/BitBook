@@ -701,12 +701,16 @@ impl Node {
         Ok(())
     }
 
+    /// Tags a blob so it stays until `Drop`, and commits the store before returning: the store batches its
+    /// database writes, so without the sync a crash right after a reported success would lose the blob's record
+    /// (found by the daemon's kill-and-restart test, TODO 2.3).
     async fn keep(&self, value: HashAndFormat) -> Result<(), Status> {
         self.store
             .tags()
             .set(tag_name(&value.hash), value)
             .await
-            .map_err(internal)
+            .map_err(internal)?;
+        self.store.sync_db().await.map_err(internal)
     }
 
     fn grant_to_feed(&self, feed: &[u8], hash: Hash) -> Result<(), Status> {

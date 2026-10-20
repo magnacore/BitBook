@@ -16,7 +16,7 @@ Every project under `src/`, except where a child AGENTS.md below takes over. Rep
 |---|---|---|
 | `BitBook.Core` | Identity, signing, encryption, file formats, folder layout, manifests, feed state, settings | nothing |
 | `BitBook.Index` | SQLite cache of the folder | Core |
-| `BitBook.Net` | `INetworkTransport`, sidecar transport and supervisor | Core |
+| `BitBook.Net` | `INetworkTransport`, sidecar transport and supervisor, in-memory transport | Core, Contracts |
 | `BitBook.Sync` | Feed sync engine | Core, Net, Index |
 | `BitBook.Contracts` | `.proto` contracts (daemon, sidecar, plugin APIs) | nothing |
 | `BitBook.Plugins.Abstractions` | Plugin manifest, permissions, API version | nothing |
@@ -49,6 +49,7 @@ Every project under `src/`, except where a child AGENTS.md below takes over. Rep
 | Path | Covers |
 |---|---|
 | [BitBook.Core/AGENTS.md](BitBook.Core/AGENTS.md) | Protocol core: namespaces, crypto and strictness rules, vector-first testing |
+| [BitBook.Net/AGENTS.md](BitBook.Net/AGENTS.md) | Network boundary: no generated types leak, wanted-state replay, supervision, contract-tested fake |
 | [BitBook.Index/AGENTS.md](BitBook.Index/AGENTS.md) | SQLite index: a rebuildable cache, one writer, one copy per record, safe search |
 | [BitBook.App/AGENTS.md](BitBook.App/AGENTS.md) | Shared UI: platform-neutral rules, platform services, adaptive layouts |
 

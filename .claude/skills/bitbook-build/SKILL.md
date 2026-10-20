@@ -59,6 +59,9 @@ Always set `DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1`. BitBook allows no te
     - **iroh-blobs tags:** `store.add_…(…).await` creates a *persistent* auto-named tag; use `.temp_tag()` and set your own tag, or the blob can never be dropped.
     - **Mutation testing after `cargo fmt`:** the formatter re-wraps long lines, so exact-match mutation patterns silently miss ("pattern missing"). Grep the current text first, and check every mutation actually ran.
     - **Tests that spawn a long-running child** must kill it on failure (a `Drop` guard): an orphan keeps the test's stdout pipe open, so `$(cargo test …)` and CI hang forever.
+20. **C# gRPC to the sidecar:** `GrpcChannel.ForAddress("http://localhost", …)` with a `SocketsHttpHandler` whose `ConnectCallback` opens a `UnixDomainSocketEndPoint` (plain HTTP/2, no TLS). Add the token with `channel.Intercept(metadata => …)` (`Grpc.Core.Interceptors`); `CallCredentials` need TLS. Unix socket paths max out at 103 bytes (macOS 104): keep runtime directories short; the deep test output folder (`tests/*/bin/Debug/net10.0/`) leaves little room.
+    - **Testing a gRPC client without a server:** subclass `Grpc.Core.CallInvoker` and pass it to the generated client's constructor (`SupervisorTests.FakeInstance`): it records every call and scripts answers, crashes and hangs.
+    - **A test that kills a real process right after a write** finds durability bugs that clean shutdowns hide (it found the store-commit gap).
 
 ## Proving a rule works
 

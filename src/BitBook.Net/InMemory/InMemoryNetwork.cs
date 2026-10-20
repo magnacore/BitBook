@@ -1,0 +1,681 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Security.Cryptography;
+using BitBook.Core.Crypto;
+using BitBook.Core.Encodings;
+using BitBook.Core.Records;
+using BitBook.Core.Settings;
+
+namespace BitBook.Net.InMemory;
+
+/// <summary>
+/// An in-memory network of <see cref="InMemoryTransport"/>s, for sync tests (AGENTS.md → Tests) and demos. It
+/// follows the rules the real sidecar enforces, and the same contract tests run against both
+/// (<c>tests/BitBook.Net.Tests</c>):
+/// <list type="bullet">
+/// <item>blobs and gossip travel only between endpoints that list each other as peers (SPEC §11.1);</item>
+/// <item>strangers may send one <c>bitbook/1</c> message per connection, rate-limited (SPEC §9.3);</item>
+/// <item>a blob is served only to own devices or through a feed grant (SPEC §11.2);</item>
+/// <item>fetched files are placed only as new files, inside the folder or staging.</item>
+/// </list>
+/// Faults can be injected: gossip loss (<see cref="GossipLossRate"/>) and devices going offline.
+/// </summary>
+/// <param name="seed">Seeds the random gossip loss, so a failing test can be replayed.</param>
+public sealed class InMemoryNetwork(int seed = 1)
+{
+    private readonly Lock _sync = new();
+    private readonly Dictionary<EndpointKey, InMemoryTransport> _online = [];
+    private readonly Random _random = new(seed);
+
+    /// <summary>The share of gossip deliveries silently dropped, 0 to 1 (gossip is best effort, V8).</summary>
+    public double GossipLossRate { get; set; }
+
+    /// <summary>Creates a transport (not yet started) with a random endpoint.</summary>
+    /// <param name="folderRoot">The device's BitBook folder (raw downloads go inside it).</param>
+    /// <param name="stagingDirectory">Where hash sequences are reassembled.</param>
+    public InMemoryTransport CreateTransport(string folderRoot, string stagingDirectory)
+    {
+        return new InMemoryTransport(this, new EndpointKey(new Key32(RandomNumberGenerator.GetBytes(32))), folderRoot, stagingDirectory);
+    }
+
+    internal Lock Sync => _sync;
+
+    internal void SetOnline(InMemoryTransport transport, bool online)
+    {
+        List<(InMemoryTransport Side, EndpointKey Other)> disconnected = [];
+        lock (_sync)
+        {
+            if (online)
+            {
+                _online[transport.LocalEndpoint] = transport;
+                return;
+            }
+
+            _online.Remove(transport.LocalEndpoint);
+            foreach (InMemoryTransport other in _online.Values)
+            {
+                if (other.Connected.Remove(transport.LocalEndpoint))
+                {
+                    disconnected.Add((other, transport.LocalEndpoint));
+                }
+            }
+
+            foreach (EndpointKey peer in transport.Connected)
+            {
+                disconnected.Add((transport, peer));
+            }
+
+            transport.Connected.Clear();
+        }
+
+        foreach ((InMemoryTransport side, EndpointKey other) in disconnected)
+        {
+            side.Events.Publish(new PeerDisconnected(other));
+        }
+    }
+
+    internal InMemoryTransport? Find(EndpointKey endpoint)
+    {
+        lock (_sync)
+        {
+            return _online.GetValueOrDefault(endpoint);
+        }
+    }
+
+    /// <summary>Records a connection between two online endpoints, from each side that allows the other.</summary>
+    internal void Connect(InMemoryTransport a, InMemoryTransport b)
+    {
+        bool aNew;
+        bool bNew;
+        lock (_sync)
+        {
+            aNew = a.Peers.ContainsKey(b.LocalEndpoint) && a.Connected.Add(b.LocalEndpoint);
+            bNew = b.Peers.ContainsKey(a.LocalEndpoint) && b.Connected.Add(a.LocalEndpoint);
+        }
+
+        if (aNew)
+        {
+            a.Events.Publish(new PeerConnected(b.LocalEndpoint, ConnectionType.Direct));
+        }
+
+        if (bNew)
+        {
+            b.Events.Publish(new PeerConnected(a.LocalEndpoint, ConnectionType.Direct));
+        }
+    }
+
+    /// <summary>Whether blob and gossip connections between the two are allowed: each lists the other.</summary>
+    internal static bool MutualPeers(InMemoryTransport a, InMemoryTransport b)
+    {
+        return a.Peers.ContainsKey(b.LocalEndpoint) && b.Peers.ContainsKey(a.LocalEndpoint);
+    }
+
+    /// <summary>Spreads a gossip message over mutual-peer links between members of the topic, with loss.</summary>
+    internal void Gossip(InMemoryTransport from, Key32 topic, byte[] message)
+    {
+        List<(InMemoryTransport To, EndpointKey Via)> deliveries = [];
+        List<(InMemoryTransport, InMemoryTransport)> links = [];
+        lock (_sync)
+        {
+            HashSet<EndpointKey> reached = [from.LocalEndpoint];
+            Queue<InMemoryTransport> frontier = new([from]);
+            while (frontier.TryDequeue(out InMemoryTransport? node))
+            {
+                foreach (InMemoryTransport next in _online.Values)
+                {
+                    if (next.Topics.Contains(topic) && MutualPeers(node, next) && reached.Add(next.LocalEndpoint))
+                    {
+                        frontier.Enqueue(next);
+                        links.Add((node, next));
+                        if (_random.NextDouble() >= GossipLossRate)
+                        {
+                            deliveries.Add((next, node.LocalEndpoint));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Gossip travels over real connections, so the neighbours see each other connect (as with the sidecar).
+        foreach ((InMemoryTransport a, InMemoryTransport b) in links)
+        {
+            Connect(a, b);
+        }
+
+        foreach ((InMemoryTransport to, EndpointKey via) in deliveries)
+        {
+            to.Events.Publish(new GossipReceived(topic, via, message));
+        }
+    }
+}
+
+/// <summary>One device on an <see cref="InMemoryNetwork"/>.</summary>
+public sealed class InMemoryTransport : INetworkTransport
+{
+    private readonly InMemoryNetwork _network;
+    private readonly string _folderRoot;
+    private readonly string _stagingDirectory;
+    private readonly Dictionary<Key32, HashSet<EndpointKey>> _readers = [];
+    private readonly Dictionary<HashValue, HashSet<Key32>> _blobFeeds = [];
+    private readonly Dictionary<HashValue, StoredBlob> _store = [];
+    private readonly Dictionary<EndpointKey, Queue<DateTime>> _strangers = [];
+    private IncomingRequestHandler? _handler;
+    private bool _started;
+
+    internal InMemoryTransport(InMemoryNetwork network, EndpointKey endpoint, string folderRoot, string stagingDirectory)
+    {
+        _network = network;
+        LocalEndpoint = endpoint;
+        _folderRoot = Path.GetFullPath(folderRoot);
+        _stagingDirectory = Path.GetFullPath(stagingDirectory);
+    }
+
+    /// <inheritdoc />
+    public EndpointKey LocalEndpoint { get; }
+
+    /// <summary>What was configured, for assertions: relays.</summary>
+    public IReadOnlyCollection<Uri> Relays { get; private set; } = [];
+
+    /// <summary>What was configured, for assertions: the mDNS mode.</summary>
+    public MdnsMode Mdns { get; private set; } = MdnsMode.Trusted;
+
+    /// <summary>What was configured, for assertions: address hints per endpoint.</summary>
+    public Dictionary<EndpointKey, AddressHints> Hints { get; } = [];
+
+    internal Dictionary<EndpointKey, PeerKind> Peers { get; } = [];
+
+    internal HashSet<EndpointKey> Connected { get; } = [];
+
+    internal HashSet<Key32> Topics { get; } = [];
+
+    internal EventHub Events { get; } = new();
+
+    /// <inheritdoc />
+    public Task StartAsync(NetworkOptions options, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (_started)
+        {
+            throw new InvalidOperationException("The network was already started.");
+        }
+
+        _started = true;
+        Relays = [.. options.Relays];
+        Mdns = options.Mdns;
+        _network.SetOnline(this, true);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Takes the device offline (its connections close) or back online, keeping its configuration.</summary>
+    public void SetOnline(bool online)
+    {
+        RequireStarted();
+        _network.SetOnline(this, online);
+    }
+
+    /// <inheritdoc />
+    public Task<NetworkAddresses> GetAddressesAsync(CancellationToken cancellationToken)
+    {
+        RequireStarted();
+        return Task.FromResult(new NetworkAddresses([$"memory:{LocalEndpoint}"], null));
+    }
+
+    /// <inheritdoc />
+    public Task SetPeersAsync(IReadOnlyCollection<Peer> peers, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(peers);
+        List<EndpointKey> dropped;
+        lock (_network.Sync)
+        {
+            Peers.Clear();
+            foreach (Peer peer in peers)
+            {
+                Peers[peer.Endpoint] = peer.Kind;
+            }
+
+            dropped = [.. Connected.Where(c => !Peers.ContainsKey(c))];
+        }
+
+        // Unfriending closes open connections on both ends at once.
+        foreach (EndpointKey endpoint in dropped)
+        {
+            lock (_network.Sync)
+            {
+                Connected.Remove(endpoint);
+            }
+
+            Events.Publish(new PeerDisconnected(endpoint));
+            if (_network.Find(endpoint) is InMemoryTransport other)
+            {
+                bool removed;
+                lock (_network.Sync)
+                {
+                    removed = other.Connected.Remove(LocalEndpoint);
+                }
+
+                if (removed)
+                {
+                    other.Events.Publish(new PeerDisconnected(LocalEndpoint));
+                }
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task SetFeedAccessAsync(Key32 feedId, IReadOnlyCollection<EndpointKey> readers, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(readers);
+        lock (_network.Sync)
+        {
+            if (readers.Count == 0)
+            {
+                _readers.Remove(feedId);
+            }
+            else
+            {
+                _readers[feedId] = [.. readers];
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task UpdateFeedBlobsAsync(Key32 feedId, IReadOnlyCollection<HashValue> add, IReadOnlyCollection<HashValue> remove, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(add);
+        ArgumentNullException.ThrowIfNull(remove);
+        lock (_network.Sync)
+        {
+            foreach (HashValue hash in add)
+            {
+                Grant(feedId, hash);
+            }
+
+            foreach (HashValue hash in remove)
+            {
+                if (_blobFeeds.TryGetValue(hash, out HashSet<Key32>? feeds) && feeds.Remove(feedId) && feeds.Count == 0)
+                {
+                    _blobFeeds.Remove(hash);
+                }
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task AddAddressHintsAsync(EndpointKey endpoint, AddressHints hints, CancellationToken cancellationToken)
+    {
+        Hints[endpoint] = hints ?? throw new ArgumentNullException(nameof(hints));
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task SetRelaysAsync(IReadOnlyCollection<Uri> relays, CancellationToken cancellationToken)
+    {
+        Relays = [.. relays ?? throw new ArgumentNullException(nameof(relays))];
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task SetMdnsAsync(MdnsMode mode, IReadOnlyCollection<string> trustedFingerprints, CancellationToken cancellationToken)
+    {
+        Mdns = mode;
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<PeerConnection>> GetConnectionsAsync(CancellationToken cancellationToken)
+    {
+        lock (_network.Sync)
+        {
+            return Task.FromResult<IReadOnlyList<PeerConnection>>([.. Connected.Select(e => new PeerConnection(e, ConnectionType.Direct, TimeSpan.Zero))]);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<byte[]> RequestAsync(EndpointKey endpoint, ReadOnlyMemory<byte> message, AddressHints? hints, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        RequireStarted();
+        if (message.Length > 1024 * 1024)
+        {
+            throw new NetworkException(NetworkErrorKind.InvalidArgument, "a bitbook/1 message is at most 1 MiB");
+        }
+
+        InMemoryTransport target = _network.Find(endpoint) ?? throw new NetworkException(NetworkErrorKind.Unavailable, "the peer is unreachable");
+        bool stranger;
+        lock (_network.Sync)
+        {
+            stranger = !target.Peers.ContainsKey(LocalEndpoint);
+        }
+
+        if (stranger && !target.AllowStranger(LocalEndpoint))
+        {
+            throw new NetworkException(NetworkErrorKind.Unavailable, "rate limited");
+        }
+
+        if (!stranger)
+        {
+            _network.Connect(this, target);
+        }
+
+        IncomingRequestHandler handler = Volatile.Read(ref target._handler) ?? throw new NetworkException(NetworkErrorKind.Unavailable, "closed without a reply");
+        byte[]? reply;
+        try
+        {
+            reply = await handler(new IncomingRequest(LocalEndpoint, stranger, message.ToArray()), cancellationToken).WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException e)
+        {
+            throw new NetworkException(NetworkErrorKind.Timeout, "the exchange timed out", e);
+        }
+
+        return reply ?? throw new NetworkException(NetworkErrorKind.Unavailable, "closed without a reply");
+    }
+
+    /// <inheritdoc />
+    public void SetRequestHandler(IncomingRequestHandler handler)
+    {
+        Volatile.Write(ref _handler, handler ?? throw new ArgumentNullException(nameof(handler)));
+    }
+
+    /// <inheritdoc />
+    public async Task<AddedBlob> AddFileAsync(string path, Key32? feedId, CancellationToken cancellationToken)
+    {
+        string file = FileInFolder(path);
+        byte[] data = await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false);
+        HashValue hash = Hashing.Blake3(data);
+        lock (_network.Sync)
+        {
+            _store[hash] = new StoredBlob(BlobKind.Raw, data, []);
+            if (feedId is Key32 feed)
+            {
+                Grant(feed, hash);
+            }
+        }
+
+        return new AddedBlob(hash, BlobKind.Raw, data.Length, hash);
+    }
+
+    /// <inheritdoc />
+    public async Task<AddedBlob> AddChunkedAsync(string path, Key32? feedId, CancellationToken cancellationToken)
+    {
+        string file = FileInFolder(path);
+        byte[] data = await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false);
+        int partSize = (int)Core.Limits.PartSizeBytes;
+        List<HashValue> parts = [];
+        for (int offset = 0; offset < data.Length; offset += partSize)
+        {
+            parts.Add(Hashing.Blake3(data.AsSpan(offset, Math.Min(partSize, data.Length - offset))));
+        }
+
+        // A hash sequence's hash is the BLAKE3 of its part hashes, concatenated (as in iroh-blobs).
+        byte[] sequence = [.. parts.SelectMany(p => p.Bytes.Span.ToArray())];
+        HashValue root = Hashing.Blake3(sequence);
+        lock (_network.Sync)
+        {
+            _store[root] = new StoredBlob(BlobKind.HashSeq, data, parts);
+            if (feedId is Key32 feed)
+            {
+                Grant(feed, root);
+            }
+        }
+
+        return new AddedBlob(root, BlobKind.HashSeq, data.Length, Hashing.Blake3(data));
+    }
+
+    /// <inheritdoc />
+    public async Task<FetchResult> FetchAsync(FetchRequest request, IProgress<FetchProgress>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        string target = request.Format == BlobKind.Raw ? NewFileInFolder(request.Destination) : NewFileInStaging(request.Destination);
+        (StoredBlob blob, EndpointKey provider) = Download(request.Hash, request.Providers);
+        if (request.ExpectedSize > 0 && blob.Data.Length > request.ExpectedSize)
+        {
+            throw new NetworkException(NetworkErrorKind.TooLarge, "more data arrived than expected");
+        }
+
+        progress?.Report(new FetchProgress(blob.Data.Length, request.ExpectedSize, provider));
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        await using (FileStream file = new(target, FileMode.CreateNew, FileAccess.Write))
+        {
+            await file.WriteAsync(blob.Data, cancellationToken).ConfigureAwait(false);
+        }
+
+        return new FetchResult(target, blob.Data.Length);
+    }
+
+    /// <inheritdoc />
+    public Task<byte[]> FetchBytesAsync(HashValue hash, IReadOnlyList<EndpointKey> providers, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 4 * 1024 * 1024);
+        (StoredBlob blob, EndpointKey _) = Download(hash, providers);
+        return blob.Data.Length > limit
+            ? throw new NetworkException(NetworkErrorKind.TooLarge, "the blob is larger than the limit")
+            : Task.FromResult(blob.Data.ToArray());
+    }
+
+    /// <inheritdoc />
+    public Task DropAsync(IReadOnlyCollection<HashValue> hashes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(hashes);
+        lock (_network.Sync)
+        {
+            foreach (HashValue hash in hashes)
+            {
+                _store.Remove(hash);
+                _blobFeeds.Remove(hash);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task JoinTopicAsync(Key32 topicId, IReadOnlyCollection<EndpointKey> bootstrap, CancellationToken cancellationToken)
+    {
+        lock (_network.Sync)
+        {
+            Topics.Add(topicId);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task LeaveTopicAsync(Key32 topicId, CancellationToken cancellationToken)
+    {
+        lock (_network.Sync)
+        {
+            Topics.Remove(topicId);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task BroadcastAsync(Key32 topicId, ReadOnlyMemory<byte> message, CancellationToken cancellationToken)
+    {
+        RequireStarted();
+        if (message.Length > Core.Limits.GossipMessageBytes)
+        {
+            throw new NetworkException(NetworkErrorKind.TooLarge, "a gossip message is at most 4 KiB (SPEC §16)");
+        }
+
+        lock (_network.Sync)
+        {
+            if (!Topics.Contains(topicId))
+            {
+                throw new NetworkException(NetworkErrorKind.NotJoined, "the topic isn't joined");
+            }
+        }
+
+        _network.Gossip(this, topicId, message.ToArray());
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public IAsyncEnumerable<NetworkEvent> SubscribeAsync(CancellationToken cancellationToken)
+    {
+        return Events.SubscribeAsync(cancellationToken);
+    }
+
+    /// <summary>Takes the device off the network.</summary>
+    public ValueTask DisposeAsync()
+    {
+        if (_started)
+        {
+            _network.SetOnline(this, false);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private void RequireStarted()
+    {
+        if (!_started)
+        {
+            throw new NetworkException(NetworkErrorKind.NotRunning, "the network isn't started");
+        }
+    }
+
+    private void Grant(Key32 feed, HashValue hash)
+    {
+        if (!_blobFeeds.TryGetValue(hash, out HashSet<Key32>? feeds))
+        {
+            feeds = [];
+            _blobFeeds[hash] = feeds;
+        }
+
+        feeds.Add(feed);
+    }
+
+    /// <summary>Whether this endpoint serves <paramref name="hash"/> to <paramref name="requester"/> (SPEC §11.2). Holds the lock.</summary>
+    private bool Serves(HashValue hash, EndpointKey requester)
+    {
+        if (!_store.ContainsKey(hash) || !Peers.TryGetValue(requester, out PeerKind kind))
+        {
+            return false;
+        }
+
+        return kind == PeerKind.OwnDevice
+            || (_blobFeeds.TryGetValue(hash, out HashSet<Key32>? feeds) && feeds.Any(f => _readers.TryGetValue(f, out HashSet<EndpointKey>? readers) && readers.Contains(requester)));
+    }
+
+    private (StoredBlob Blob, EndpointKey Provider) Download(HashValue hash, IReadOnlyList<EndpointKey> providers)
+    {
+        RequireStarted();
+        if (providers.Count == 0)
+        {
+            throw new NetworkException(NetworkErrorKind.InvalidArgument, "a fetch needs at least one provider");
+        }
+
+        foreach (EndpointKey endpoint in providers)
+        {
+            if (_network.Find(endpoint) is not InMemoryTransport provider)
+            {
+                continue;
+            }
+
+            StoredBlob? blob = null;
+            lock (_network.Sync)
+            {
+                if (InMemoryNetwork.MutualPeers(this, provider) && provider.Serves(hash, LocalEndpoint))
+                {
+                    blob = provider._store[hash];
+                    _store[hash] = blob;
+                }
+            }
+
+            if (blob is not null)
+            {
+                _network.Connect(this, provider);
+                return (blob, endpoint);
+            }
+        }
+
+        throw new NetworkException(NetworkErrorKind.NotFound, "no provider had the blob");
+    }
+
+    private bool AllowStranger(EndpointKey stranger)
+    {
+        lock (_network.Sync)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (!_strangers.TryGetValue(stranger, out Queue<DateTime>? times))
+            {
+                times = new Queue<DateTime>();
+                _strangers[stranger] = times;
+            }
+
+            while (times.TryPeek(out DateTime oldest) && now - oldest >= TimeSpan.FromMinutes(1))
+            {
+                times.Dequeue();
+            }
+
+            if (times.Count >= 5)
+            {
+                return false;
+            }
+
+            times.Enqueue(now);
+            return true;
+        }
+    }
+
+    private string FileInFolder(string path)
+    {
+        string full = Path.GetFullPath(path);
+        FileInfo info = new(full);
+        if (!info.Exists || info.LinkTarget is not null)
+        {
+            throw new NetworkException(NetworkErrorKind.InvalidArgument, "not a regular file (symbolic links are never followed)");
+        }
+
+        return IsInside(full, _folderRoot) ? full : throw new NetworkException(NetworkErrorKind.InvalidArgument, "the path is outside the BitBook folder");
+    }
+
+    private string NewFileInFolder(string path)
+    {
+        if (!Path.IsPathFullyQualified(path) || path.Split('/', '\\').Any(s => s is "." or ".."))
+        {
+            throw new NetworkException(NetworkErrorKind.InvalidArgument, "folder_path must be absolute and normalized");
+        }
+
+        string full = Path.GetFullPath(path);
+        if (!IsInside(full, _folderRoot))
+        {
+            throw new NetworkException(NetworkErrorKind.InvalidArgument, "folder_path is outside the BitBook folder");
+        }
+
+        return MustNotExist(full);
+    }
+
+    private string NewFileInStaging(string name)
+    {
+        if (name.Length == 0 || Path.IsPathRooted(name) || name.Split('/', '\\').Any(s => s is "" or "." or ".."))
+        {
+            throw new NetworkException(NetworkErrorKind.InvalidArgument, "staging_name must be a plain relative path");
+        }
+
+        return MustNotExist(Path.Combine(_stagingDirectory, name));
+    }
+
+    private static string MustNotExist(string path)
+    {
+        return File.Exists(path) || Directory.Exists(path) || new FileInfo(path).LinkTarget is not null
+            ? throw new NetworkException(NetworkErrorKind.AlreadyExists, "the destination exists: the network never overwrites")
+            : path;
+    }
+
+    private static bool IsInside(string path, string root)
+    {
+        string prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+        return path.StartsWith(prefix, StringComparison.Ordinal);
+    }
+
+    private sealed record StoredBlob(BlobKind Kind, byte[] Data, IReadOnlyList<HashValue> Parts);
+}
