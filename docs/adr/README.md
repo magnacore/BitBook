@@ -17,3 +17,4 @@ Each ADR records one significant decision: its context, the alternatives and the
 | [0011](0011-material-3-design-system.md) | Material 3 design language with BitBook design tokens | Accepted (implementation superseded by 0013) |
 | [0012](0012-in-app-media-playback.md) | In-app audio and video playback (engine: libmpv) | Accepted (libmpv) |
 | [0013](0013-custom-material-3-theme.md) | A custom Material 3 theme instead of Material.Avalonia (V14) | Accepted |
+| [0014](0014-sidecar-launch-and-access-boundary.md) | The sidecar is a token-authenticated child that holds no access state | Accepted |

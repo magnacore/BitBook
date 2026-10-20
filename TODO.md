@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 2** (networking and sync): 2.2 and 2.3 wait for the gRPC dependency approval (D12). Stage 1 is complete. SPEC is at 1.0-rc7 (errata E1–E6): implementation-found defects become errata (SPEC §17.4). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 2** (networking and sync): next is 2.3 (`BitBook.Net`). Stage 1 is complete. SPEC is at 1.0-rc7 (errata E1–E6): implementation-found defects become errata (SPEC §17.4). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -184,7 +184,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - Report in `docs/validation/V14.md`. If it falls short, the fallback is our tokens on a custom theme (ADR-0011).
 - [x] D8 **mDNS default** (the owner delegated the choice, 2026-09-25): `network.mdns = "trusted"`, meaning **browse on every network, and announce only on networks the user marked as trusted** (a hashed gateway MAC), with `"always"` and `"off"` as alternatives. Invites and pairing carry addresses, so face-to-face flows don't need mDNS. SPEC §10.1 and §15, THREAT_MODEL A4b, DESIGN onboarding and settings. The cadence (τ = 0.7 s, hard-coded in `iroh-mdns-address-lookup` 0.5.0) stays for now. — done 2026-09-25
 - [x] D4 **Media engine: libmpv** (owner confirmed 2026-09-25, following V13). ADR-0012 Accepted. — done 2026-09-25
-- [ ] D12 **gRPC libraries** (asked 2026-10-07, needed for TODO 2.2–2.4): Rust `tonic =0.14.6`, `tonic-prost =0.14.6`, `prost =0.14.4` and the build-time `tonic-prost-build =0.14.6` (MIT/Apache-2.0; `h2`, `hyper` and `tower` are already in the tree through iroh); C# `Grpc.AspNetCore` 2.84.0 (daemon server), `Grpc.Net.Client` 2.84.0 (sidecar and CLI clients), `Google.Protobuf` 3.36.2 and the build-time `Grpc.Tools` 2.84.0 (Apache-2.0 and BSD-3-Clause). Code generation uses the installed `protoc` 29.3 for Rust and Grpc.Tools' bundled one for C#.
+- [x] D12 **gRPC libraries: approved by the owner** 2026-10-07 (TODO 2.2–2.4): Rust `tonic =0.14.6`, `tonic-prost =0.14.6`, `prost =0.14.4` and the build-time `tonic-prost-build =0.14.6` (MIT/Apache-2.0; `h2`, `hyper` and `tower` are already in the tree through iroh); C# `Grpc.AspNetCore` 2.84.0 (daemon server), `Grpc.Net.Client` 2.84.0 (sidecar and CLI clients), `Google.Protobuf` 3.36.2 and the build-time `Grpc.Tools` 2.84.0 (Apache-2.0 and BSD-3-Clause). Code generation uses the installed `protoc` 29.3 for Rust and Grpc.Tools' bundled one for C#. Their own dependency trees come along (for tonic: `axum` as its server router, and build-time `prost-build`, `petgraph` and others; all MIT or Apache-2.0). Already-present crates (`blake3`, `bytes`, `tokio-stream`, and the D6 `n0-mainline`) became direct dependencies at their exact locked versions, so no new code ships. — done 2026-10-07
 - [x] D3 **Plugin API design**: [docs/design/plugin-api.md](docs/design/plugin-api.md), ADR-0010 Accepted. **macOS: unsandboxed, with a clear warning and an extra confirmation** (owner decision). — done 2026-09-25. Original scope:
   - `plugin.proto` (versioned `bitbook.plugin.v1`)
   - the `plugin.toml` manifest format
@@ -270,16 +270,8 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 ## Stage 2: Networking and sync
 
 - [x] 2.1 `src/BitBook.Contracts/Protos/sidecar.proto` (`bitbook.sidecar.v1`): lifecycle and version handshake, peers and feed-grouped blob access, address hints, relays, mDNS modes, `bitbook/1` request and a bidirectional `Serve` stream, blobs (add by reference, chunked, fetch to staging with progress, fetch small bytes, drop), gossip, and one event stream. Launch: a stdin `Bootstrap` carries a session token and the endpoint key, and every call needs the token. The sidecar holds no access state across restarts (fail closed). Validated with `protoc` 29.3; code generation comes with 2.2 and 2.3 (needs D12). — done 2026-10-07
-- [ ] 2.2 `bitbook-net` production sidecar:
-  - endpoint lifecycle
-  - allowlist and `incoming_filter`
-  - `bitbook/1` stream passthrough with length framing (SPEC §9.1)
-  - blobs with connect and request interception plus ACLs
-  - `AddChunked`, `Drop`
-  - gossip join, broadcast and subscribe
-  - DHT and mDNS: the `network.mdns` modes (SPEC §10.1). Announcing switches on network change via `address_lookup().clear()` and re-adding the services, because iroh 1.2 has no single remove. Rerun `tests/v2_trace.sh` against the production sidecar with friend relays configured, and check that nothing announces the endpoint ID on an untrusted network.
-  - an event stream
-  - clean shutdown
+- [x] 2.2 `bitbook-net` production sidecar (ADR-0014): `serve --socket`, stdin `Bootstrap` and exit on end of file, the session-token interceptor, a 0700/0600 socket, the friends-only hook with per-peer connection tracking (unfriending closes open connections), `bitbook/1` framing with peers' many streams and strangers' one rate-limited message, feed-grouped blob ACLs, `AddFile` by reference, `AddChunked` (32 MiB parts, whole-file hash), `Fetch` (raw blobs placed as new files inside the folder, hash sequences reassembled in staging, progress, size limits), `FetchBytes`, `Drop` with tags and store GC, gossip join, leave, broadcast and events, relays changed at runtime, the DHT with friends' bootstrap (D6), mDNS modes switched on network change, and a bounded clean shutdown. **Tests:** 28 unit tests, 5 end-to-end tests over real sockets, 2 tests of the launched binary, and a GC test proving a referenced folder file survives. 10 security mutations each fail a test. **`v2_trace.sh` rerun against the production node:** no n0 traffic, and no mDNS announcement on an untrusted network (its control run sees them) (docs/validation/V2.md). — done 2026-10-20
+- [ ] 2.2b **Sidecar on Windows and macOS** (can't be built or tested on the Linux dev machine; with the 5.3 matrix): the Windows named-pipe server (`--pipe`, ACL for the current user only, the same token rule), and the default gateway's MAC on macOS and Windows for the LAN fingerprint. Until then those networks count as untrusted, so mDNS browses but never announces there (fail closed).
 - [ ] 2.3 `BitBook.Net`: `INetworkTransport`, `SidecarTransport` (gRPC client), a **process supervisor** (start, health check, restart with backoff, version handshake), and an in-memory fake transport for tests.
 - [ ] 2.4 `BitBook.Daemon`: the Worker Service host, unlock flow, single-instance lock on the folder, and `daemon.proto` with the gRPC server over a Unix domain socket or named pipe.
 - [ ] 2.5 Invites (SPEC §9.2): create an invite, get its URI and QR payload, expiry, and single-use tokens.
@@ -586,5 +578,6 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | 1.14 ✅ `FeedLoader` rebuilds feeds from the folder, verifying everything; the index rebuilds from a folder to identical content. coverlet.MTP (D11) gate in `build.sh`: Core 92.6%. **Stage 1 complete; its exit criterion is met.** Next: Stage 2. |
 | 2026-09-26 | Plan: desktop first, Android after (owner). TODO 5.10 becomes the one-click friend-group node. |
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
+| 2026-10-20 | 2.2 ✅ production sidecar (ADR-0014), D12 added. The V2 trace on the production node: no n0 traffic, no mDNS announcement on untrusted networks. 2.2b (Windows pipe, macOS and Windows gateway) waits for the CI matrix. |
 
 

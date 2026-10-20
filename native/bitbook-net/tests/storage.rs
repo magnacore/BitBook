@@ -207,3 +207,70 @@ async fn modifying_a_referenced_file_is_detected_not_served_silently() -> TestRe
     store.shutdown().await?;
     Ok(())
 }
+
+/// Never risk data: when a referenced blob is dropped (its tag removed) and garbage collection runs, the
+/// store deletes only its own files, never the user's file in the folder (`sidecar.proto`, WRITES).
+#[tokio::test]
+async fn garbage_collection_never_deletes_referenced_folder_files() -> TestResult {
+    use iroh_blobs::HashAndFormat;
+    use iroh_blobs::store::GcConfig;
+    use iroh_blobs::store::fs::options::Options;
+
+    let dir = scratch("gc");
+    let media = dir.join("photo.bin");
+    write_random_file(&media, MIB, 5);
+    let original = fs::read(&media)?;
+    let copied_source = dir.join("copied.bin");
+    write_random_file(&copied_source, MIB, 6);
+
+    let mut options = Options::new(&dir.join("store"));
+    options.gc = Some(GcConfig {
+        interval: std::time::Duration::from_secs(1),
+        add_protected: None,
+    });
+    let store = FsStore::load_with_opts(dir.join("store").join("blobs.db"), options).await?;
+    // Import as the sidecar does: a temporary tag, replaced by the `bb/<hash>` tag (src/node.rs). A plain
+    // `.await` would add a second, persistent tag, and nothing would ever be collected.
+    let mut hashes = Vec::new();
+    for (path, mode) in [
+        (&media, ImportMode::TryReference),
+        (&copied_source, ImportMode::Copy),
+    ] {
+        let options = AddPathOptions {
+            path: path.clone(),
+            format: BlobFormat::Raw,
+            mode,
+        };
+        let temp = store.add_path_with_opts(options).temp_tag().await?;
+        store
+            .tags()
+            .set(
+                format!("bb/{}", temp.hash().to_hex()),
+                HashAndFormat::new(temp.hash(), BlobFormat::Raw),
+            )
+            .await?;
+        hashes.push(temp.hash());
+    }
+    let (referenced, copied) = (hashes[0], hashes[1]);
+    // Drop both and let several collections run.
+    for hash in [referenced, copied] {
+        store.tags().delete(format!("bb/{}", hash.to_hex())).await?;
+    }
+    store.sync_db().await?;
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+
+    // Control: the collector really ran (the copied blob is gone from the store)...
+    assert!(!store.has(copied).await?, "the dropped copy was collected");
+    assert!(
+        !store.has(referenced).await?,
+        "the dropped reference was collected"
+    );
+    // ...and the user's referenced file is untouched.
+    assert_eq!(
+        fs::read(&media)?,
+        original,
+        "the folder's file survives garbage collection"
+    );
+    store.shutdown().await?;
+    Ok(())
+}

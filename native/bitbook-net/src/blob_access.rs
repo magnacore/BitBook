@@ -21,13 +21,25 @@ use iroh_blobs::provider::events::{
 
 use crate::access::Allowlist;
 
-/// Which endpoints may download which blobs. It's set by the daemon from the feeds' audiences.
+/// A feed ID (32 bytes, SPEC §5.1). Blob access is granted per feed.
+pub type FeedId = [u8; 32];
+
+/// Which endpoints may download which blobs, grouped by feed (SPEC §11.2, §11.3). The daemon sets who may
+/// read each feed and which blobs belong to it; a blob is allowed if **any** feed it belongs to grants the
+/// requester. Own `full` and `node` devices may fetch everything. It's in memory only, so after a restart
+/// everything is denied until the daemon replays it (fail closed).
 ///
 /// Cloning is cheap and all clones share the same state.
 #[derive(Debug, Clone, Default)]
 pub struct BlobAcl {
-    grants: Arc<RwLock<HashMap<Hash, HashSet<EndpointId>>>>,
+    state: Arc<RwLock<AclState>>,
     own_devices: Allowlist,
+}
+
+#[derive(Debug, Default)]
+struct AclState {
+    readers: HashMap<FeedId, HashSet<EndpointId>>,
+    blob_feeds: HashMap<Hash, HashSet<FeedId>>,
 }
 
 impl BlobAcl {
@@ -35,25 +47,49 @@ impl BlobAcl {
     #[must_use]
     pub fn new(own_devices: Allowlist) -> Self {
         Self {
-            grants: Arc::default(),
+            state: Arc::default(),
             own_devices,
         }
     }
 
-    /// Grants `endpoints` access to `hash`, replacing any earlier grant for that hash.
-    pub fn grant(&self, hash: Hash, endpoints: impl IntoIterator<Item = EndpointId>) {
-        self.grants
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(hash, endpoints.into_iter().collect());
+    /// Replaces who may read `feed`'s blobs. An empty list removes the feed's grant.
+    pub fn set_feed_access(&self, feed: FeedId, endpoints: impl IntoIterator<Item = EndpointId>) {
+        let readers: HashSet<EndpointId> = endpoints.into_iter().collect();
+        let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
+        if readers.is_empty() {
+            state.readers.remove(&feed);
+        } else {
+            state.readers.insert(feed, readers);
+        }
     }
 
-    /// Removes every grant for `hash`, for example when the blob is dropped by retention.
-    pub fn revoke(&self, hash: &Hash) {
-        self.grants
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(hash);
+    /// Records that `hashes` belong to `feed`.
+    pub fn add_blobs(&self, feed: FeedId, hashes: impl IntoIterator<Item = Hash>) {
+        let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
+        for hash in hashes {
+            state.blob_feeds.entry(hash).or_default().insert(feed);
+        }
+    }
+
+    /// Records that `hashes` no longer belong to `feed`.
+    pub fn remove_blobs(&self, feed: FeedId, hashes: impl IntoIterator<Item = Hash>) {
+        let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
+        for hash in hashes {
+            if let Some(feeds) = state.blob_feeds.get_mut(&hash) {
+                feeds.remove(&feed);
+                if feeds.is_empty() {
+                    state.blob_feeds.remove(&hash);
+                }
+            }
+        }
+    }
+
+    /// Forgets `hashes` in every feed, for example when they're dropped by retention.
+    pub fn forget_blobs(&self, hashes: impl IntoIterator<Item = Hash>) {
+        let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
+        for hash in hashes {
+            state.blob_feeds.remove(&hash);
+        }
     }
 
     /// Returns whether `endpoint` may download `hash`.
@@ -62,11 +98,15 @@ impl BlobAcl {
         if self.own_devices.contains(endpoint) {
             return true;
         }
-        self.grants
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(hash)
-            .is_some_and(|allowed| allowed.contains(endpoint))
+        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        state.blob_feeds.get(hash).is_some_and(|feeds| {
+            feeds.iter().any(|feed| {
+                state
+                    .readers
+                    .get(feed)
+                    .is_some_and(|readers| readers.contains(endpoint))
+            })
+        })
     }
 }
 
@@ -157,15 +197,43 @@ mod tests {
     }
 
     #[test]
-    fn others_may_fetch_only_granted_hashes() {
+    fn others_may_fetch_only_blobs_of_feeds_they_read() {
         let friend = SecretKey::generate().public();
+        let stranger = SecretKey::generate().public();
         let acl = BlobAcl::new(Allowlist::new());
-        let granted = Hash::new(b"granted");
-        let other = Hash::new(b"other");
-        acl.grant(granted, [friend]);
-        assert!(acl.is_allowed(&granted, &friend));
-        assert!(!acl.is_allowed(&other, &friend));
-        acl.revoke(&granted);
-        assert!(!acl.is_allowed(&granted, &friend));
+        let (main, close) = ([1; 32], [2; 32]);
+        let (post, private, shared) = (Hash::new(b"post"), Hash::new(b"private"), Hash::new(b"shared"));
+        acl.set_feed_access(main, [friend]);
+        acl.add_blobs(main, [post, shared]);
+        acl.add_blobs(close, [private, shared]);
+
+        assert!(acl.is_allowed(&post, &friend));
+        assert!(
+            acl.is_allowed(&shared, &friend),
+            "a blob in any readable feed is allowed"
+        );
+        assert!(
+            !acl.is_allowed(&private, &friend),
+            "a feed without a grant is closed"
+        );
+        assert!(!acl.is_allowed(&post, &stranger));
+
+        // Control: granting the other feed opens its blob.
+        acl.set_feed_access(close, [friend]);
+        assert!(acl.is_allowed(&private, &friend));
+
+        acl.remove_blobs(main, [post]);
+        assert!(!acl.is_allowed(&post, &friend), "a removed blob is closed");
+        acl.set_feed_access(close, []);
+        assert!(
+            !acl.is_allowed(&private, &friend),
+            "an empty reader list removes the grant"
+        );
+        assert!(acl.is_allowed(&shared, &friend), "still readable through main");
+        acl.forget_blobs([shared]);
+        assert!(
+            !acl.is_allowed(&shared, &friend),
+            "a dropped blob is closed in every feed"
+        );
     }
 }

@@ -11,7 +11,12 @@
 # harness MUST detect at least one of them. If it doesn't, the capture is broken and the result is
 # invalid. That traffic is part of the protocol (SPEC §10.1), so no n0 service is contacted on purpose.
 #
+# mDNS (TODO 2.2, SPEC §10.1): in the default `trusted` mode on an untrusted network, the node may send
+# mDNS queries (browsing) but never an mDNS response (announcing its endpoint ID). With
+# BITBOOK_V2_MDNS=always the same check must find responses: that's this check's own control.
+#
 # Usage:   native/bitbook-net/tests/v2_trace.sh [seconds]      (default 600; the TODO plan is 86400)
+#          BITBOOK_V2_MDNS=always native/bitbook-net/tests/v2_trace.sh 60   the mDNS control run
 #          ANALYZE_ONLY=1 native/bitbook-net/tests/v2_trace.sh  re-analyses the last target/v2/trace.log
 # Needs:   strace (TODO software table #1) and python3 (decodes DNS names). Override the strace path
 #          with STRACE=/path/to/strace.
@@ -81,13 +86,21 @@ def qname(b):
         labels.append(label.decode()); i += 1 + n
     return ".".join(labels).lower() if labels else None
 names = set()
+mdns = {"queries": 0, "responses": 0}
 for line in open(sys.argv[1], errors="replace"):
     if not re.search(r"\b(sendto|sendmsg|sendmmsg)\(", line): continue
+    to_mdns = bool(re.search(r'htons\(5353\)|224\.0\.0\.251|ff02::fb', line))
     for payload in re.findall(r'iov_base="((?:[^"\\]|\\.)*)"', line) + re.findall(r'^\S+ \S+ sendto\(\d+, "((?:[^"\\]|\\.)*)"', line):
-        name = qname(unescape(payload))
+        raw = unescape(payload)
+        name = qname(raw)
         if name: names.add(name)
+        if to_mdns and len(raw) >= 12:
+            mdns["responses" if raw[2] & 0x80 else "queries"] += 1
 print("\n".join(sorted(names)))
+with open(sys.argv[1] + ".mdns", "w") as f:
+    f.write(f"{mdns['queries']} {mdns['responses']}\n")
 PY
+read -r mdns_queries mdns_responses < "${OUT}/trace.log.mdns"
 # Belt and braces: any n0 domain spelled with any label escaping anywhere in the raw trace.
 raw_n0_hits="$(grep -c -E 'iroh(\\[0-9]{1,3}|\\[ntvfr]|[^a-z0-9])(link|network|computer)|n0(\\[0-9]{1,3}|\\[ntvfr]|[^a-z0-9])computer' "${OUT}/trace.log" || true)"
 
@@ -114,6 +127,7 @@ printf '   distinct destinations: %s   DNS names queried: %s\n' \
     "$(wc -l < "${OUT}/destinations.txt")" "$(wc -l < "${OUT}/dns-queries.txt")"
 printf '   n0 IP destinations: %s   n0 DNS queries: %s\n' "${n0_ip_hits}" "${n0_dns_hits}"
 printf '   positive control (public DHT bootstrap) IP hits: %s   DNS hits: %s\n' "${control_hits}" "${control_dns}"
+printf '   mDNS (%s mode) queries sent: %s   responses (announcements) sent: %s\n' "${BITBOOK_V2_MDNS:-trusted}" "${mdns_queries}" "${mdns_responses}"
 printf '   raw files: %s\n' "${OUT}"
 
 if [[ "${control_hits}" -eq 0 && "${control_dns}" -eq 0 ]]; then
@@ -124,4 +138,16 @@ if [[ "${n0_ip_hits}" -ne 0 || "${n0_dns_hits}" -ne 0 ]]; then
     printf 'FAIL: n0-operated services were contacted.\n' >&2
     exit 1
 fi
-printf 'PASS: no n0 traffic, and the control proves the capture works.\n'
+case "${BITBOOK_V2_MDNS:-trusted}" in
+    always)
+        if [[ "${mdns_responses}" -eq 0 ]]; then
+            printf 'INVALID: mDNS control run, but no announcement was captured.\n' >&2
+            exit 2
+        fi ;;
+    *)
+        if [[ "${mdns_responses}" -ne 0 ]]; then
+            printf 'FAIL: the node announced itself on mDNS on an untrusted network (SPEC §10.1).\n' >&2
+            exit 1
+        fi ;;
+esac
+printf 'PASS: no n0 traffic, no mDNS announcement unless allowed, and the controls prove the capture works.\n'

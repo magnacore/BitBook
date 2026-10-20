@@ -17,18 +17,29 @@ Everything under `native/bitbook-net/`. The Iroh configuration rules themselves 
 - **Targets:** `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` build locally (arm64 via the conda cross linker, see the `bitbook-build` skill). macOS and Windows are built in CI.
 - The protocol constants (`BITBOOK_ALPN`, `FORMAT_VERSION`) must match `BitBook.Core.ProtocolConstants`.
 - **Modules:**
-  - `endpoint.rs`: builds the endpoint from `presets::Minimal`, with no n0 services
+  - `main.rs`: `bitbook-net serve --socket <path>`; reads the `Bootstrap` from stdin and exits when stdin closes
+  - `server.rs`: the Unix-socket server (directory 0700 and owned by the user, socket 0600, only a stale socket is ever removed), token interceptor, bounded graceful shutdown
+  - `service.rs`: the `Sidecar` gRPC service and the constant-time token check
+  - `node.rs`: the running node: endpoint, router, blob store (GC on, `bb/<hash>` tags), gossip, downloader, address lookups (hints, DHT, mDNS by mode), relays, path rules
+  - `endpoint.rs`: the endpoint's ALPNs and relay mode (`presets::Minimal`, no n0 services); its `builder` is the Stage 0 test helper
   - `access.rs`: the `after_handshake` friends-only hook and the `Allowlist`
-  - `blob_access.rs`: blob connect and per-hash interception, and the `BlobAcl`
+  - `blob_access.rs`: blob connect and per-request interception, and the feed-grouped `BlobAcl`
+  - `requests.rs`: `bitbook/1` handler (peers: many streams; strangers: one message, rate-limited), the `RequestHub` and outgoing requests
+  - `events.rs`: the `EventBus` and the `ConnectionTracker` (per-peer counts, path type, closing on unfriend)
+  - `bootstrap.rs`, `framing.rs`, `lan.rs`: the launch message, `bitbook/1` framing, and the network fingerprint
+- **Blob store rules:** import with `.temp_tag()` and then set the `bb/<hash>` tag. A plain `.await` adds a second, persistent tag, and the blob could never be dropped. `Drop` deletes the tag; the store's GC removes only its own files (`tests/storage.rs` proves a referenced folder file survives).
+- **Paths:** reads only regular files inside `folder_root` (symbolic links refused); writes only new files (`create_new`, existence checked), only in `staging_dir`, or (raw blobs) inside `folder_root`.
 - **Lifecycle:** shut the node down with `Router::shutdown()` only. It already shuts down the blob store (through `BlobsProtocol::shutdown`), and a second `store.shutdown()` fails with "Sender closed" (V5).
 - **Storage:** import own media with `ImportMode::TryReference`, and place verified downloads with `ExportMode::TryReference`, so the folder holds the only copy (V7).
 - **Soak suite** (`tests/soak.rs`, ignored by default): `./build.sh soak`. **It must pass on every iroh or iroh-blobs upgrade** (ADR-0009).
-- **No-n0 check** (`tests/v2_trace.sh [seconds]`, needs strace and python3): **rerun it whenever endpoint, relay or address-lookup configuration changes, or iroh is upgraded**. Exit 0 = PASS, 1 = n0 contacted, 2 = capture invalid. `ANALYZE_ONLY=1` re-analyses the last trace (docs/validation/V2.md).
-- **Every negative access test has a control** (grant the permission, then the same action must succeed). See `tests/access_control.rs`.
+- **No-n0 check** (`tests/v2_trace.sh [seconds]`, needs strace and python3): it runs the production node idle (`examples/v2_idle_node.rs`) and also fails if mDNS **announces** in the default `trusted` mode on an untrusted network; `BITBOOK_V2_MDNS=always` is that check's control run. **Rerun it whenever endpoint, relay or address-lookup configuration changes, or iroh is upgraded**. Exit 0 = PASS, 1 = n0 contacted or announced, 2 = capture invalid. `ANALYZE_ONLY=1` re-analyses the last trace (docs/validation/V2.md).
+- **Every negative access test has a control** (grant the permission, then the same action must succeed). See `tests/access_control.rs` and `tests/sidecar_api.rs`.
+- **End to end:** `tests/sidecar_api.rs` drives real sidecars over their sockets with the generated client; `tests/process.rs` launches the binary the way the daemon does.
 
 ## Work Guidance
 
-- Async code uses `tokio`. gRPC uses `tonic` and `prost` (TODO 2.2, pending approval D12).
+- Async code uses `tokio`. gRPC uses `tonic` and `prost` (D12); `build.rs` generates them from the shared proto and needs `protoc` (`PROTOC` or `PATH`; `/opt/anaconda3/bin/protoc` here).
+- Tests that spawn the sidecar binary wrap the child in a guard that kills it on failure; an orphaned sidecar holds the test's output pipe and hangs the run.
 - **The API is `src/BitBook.Contracts/Protos/sidecar.proto`** (shared with the daemon). Follow its launch rules: read one `Bootstrap` from stdin before listening, require the session token on every call, write only to `staging_dir` and `store_dir`, and keep no access state across restarts.
 - Every `.rs` and `.toml` file starts with the SPDX header.
 
