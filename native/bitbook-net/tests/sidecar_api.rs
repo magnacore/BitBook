@@ -3,6 +3,8 @@
 //! client exactly as the daemon will drive them.
 #![cfg(unix)]
 
+mod common;
+use common::Scratch;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -46,11 +48,8 @@ struct Sidecar {
     _stop: oneshot::Sender<()>,
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("api-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("scratch");
-    dir
+fn scratch(name: &str) -> Scratch {
+    Scratch::new(&format!("api-{name}"))
 }
 
 async fn connect(socket: PathBuf, token: &[u8; 32]) -> Result<Client, Box<dyn std::error::Error>> {

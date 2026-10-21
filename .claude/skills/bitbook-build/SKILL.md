@@ -62,6 +62,7 @@ Always set `DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1`. BitBook allows no te
 20. **C# gRPC to the sidecar:** `GrpcChannel.ForAddress("http://localhost", …)` with a `SocketsHttpHandler` whose `ConnectCallback` opens a `UnixDomainSocketEndPoint` (plain HTTP/2, no TLS). Add the token with `channel.Intercept(metadata => …)` (`Grpc.Core.Interceptors`); `CallCredentials` need TLS. Unix socket paths max out at 103 bytes (macOS 104): keep runtime directories short; the deep test output folder (`tests/*/bin/Debug/net10.0/`) leaves little room.
     - **Testing a gRPC client without a server:** subclass `Grpc.Core.CallInvoker` and pass it to the generated client's constructor (`SupervisorTests.FakeInstance`): it records every call and scripts answers, crashes and hangs.
     - **A test that kills a real process right after a write** finds durability bugs that clean shutdowns hide (it found the store-commit gap).
+21. **Disk use:** the repo itself is small; `native/bitbook-net/target/` is not. Debug info of dependencies (iroh and friends) made every test binary ~400 MB, so `Cargo.toml` turns it off for dependencies only (one build: ~3.3 GB instead of ~7 GB). Test scratch goes through `tests/common::Scratch`, which deletes it after passing tests. Cargo never prunes old artifacts: after many builds (mutation runs, version bumps) `cargo clean --manifest-path native/bitbook-net/Cargo.toml` is safe and frees everything; the next build takes a few minutes. Keep `~/.cargo` and `~/.nuget/packages` (the generator builds offline from them).
 
 ## Proving a rule works
 

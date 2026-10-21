@@ -48,6 +48,11 @@ missing_docs = "warn"
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 
+# Debug builds keep full debug info for this crate only: dependencies' debug info made every test binary
+# ~400 MB (about 7 GB per build). Backtraces still show our code's file and line.
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
