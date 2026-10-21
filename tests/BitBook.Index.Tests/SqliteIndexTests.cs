@@ -122,6 +122,30 @@ public sealed class SqliteIndexTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ACommentRemovedFromThePostsFeedIsHiddenEvenWhereAnotherCopySits()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Record post = Post(0, "opinions?");
+        Record rude = Comment(10, post, "rude");
+        Record kind = Comment(20, post, "kind");
+        Record shrug = Reaction(30, post, "meh");
+
+        // Bob's outbox still carries the rude comment and the reaction; Alice's feed removed both (her moderation).
+        await _index.ReplaceFeedAsync(Snapshot(Bob, FeedName.ChatTo(Alice), rude, kind, shrug), ct);
+        await _index.ReplaceFeedAsync(Snapshot(Alice, FeedName.Main, post, kind) with { Removed = [PathOf(rude), $"reactions/2026/09/{shrug.Id}.md"] }, ct);
+
+        Assert.Equal(["kind"], (await _index.CommentsAsync(Key(post), ct)).Select(c => c.Body.TrimEnd('\n')));
+        Assert.Empty(await _index.ReactionsAsync(Key(post), ct));
+        IndexedRecord shown = Assert.Single(await _index.TimelineAsync(10, null, ct));
+        Assert.Equal((1, 0), (shown.CommentCount, shown.ReactionCount));
+
+        // The removal belongs to the post's feed: the same IDs removed from another feed hide nothing.
+        await _index.ReplaceFeedAsync(Snapshot(Alice, FeedName.Main, post, kind), ct);
+        await _index.ReplaceFeedAsync(Snapshot(Bob, FeedName.ChatTo(Alice), rude, kind, shrug) with { Removed = [PathOf(rude)] }, ct);
+        Assert.Equal(2, (await _index.CommentsAsync(Key(post), ct)).Count);
+    }
+
+    [Fact]
     public async Task SearchIsPlainWordsOverPostsChatsAndComments()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -288,6 +312,11 @@ public sealed class SqliteIndexTests : IAsyncLifetime
     private Record Reaction(int offsetMs, Record target, string reaction)
     {
         return Read(RecordWriter.Reaction(Header(Bob, offsetMs), Key(target), reaction, _bob));
+    }
+
+    private static string PathOf(Record comment)
+    {
+        return RecordValidator.ExpectedPath(comment.Kind, comment.Id)!;
     }
 
     private static RecordTarget Key(Record record)

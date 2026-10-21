@@ -85,7 +85,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         // 1. Chains: what's held, then the missing batches of every head, fetched backwards and verified forwards.
         Dictionary<SigningKey, ChainState> chains = [];
         FeedMerge merge = new(owner, feed);
-        foreach ((SigningKey signer, List<Batch> batches) in ReadHeldBatches(directory))
+        foreach ((SigningKey signer, List<Batch> batches) in FeedChains.ReadHeld(directory))
         {
             ChainState chain = new(feedId, owner, signer);
             foreach (Batch batch in batches)
@@ -130,7 +130,9 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         }
 
         // 2. Files: everything the merged feed carries that isn't here yet, by policy, minus local purges.
-        FeedMergeResult merged = merge.Build(o => o.Feed is null && devices.IsChainSeqValid(o.Signer, feedId, o.Seq));
+        // Records copied from a commenter's outbox carry that outbox as origin (SPEC §6.4): they're fetched here and verified
+        // against the commenter's authors/ device list when the feed is loaded.
+        FeedMergeResult merged = merge.Build(o => o.Feed is not null || devices.IsChainSeqValid(o.Signer, feedId, o.Seq));
         List<FileWrite> small = [];
         List<StagedFile> staged = [];
         List<string> placedPaths = [];
@@ -428,35 +430,6 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         return op.PartSize is null
             ? await Hashing.Blake3FileAsync(path, cancellationToken).ConfigureAwait(false) == op.Hash
             : (await BlobHasher.HashFileAsync(path, cancellationToken).ConfigureAwait(false)).Hash == op.Hash;
-    }
-
-    /// <summary>The batches held for each chain of a received feed, in <c>seq</c> order (verified again as they're offered).</summary>
-    private static Dictionary<SigningKey, List<Batch>> ReadHeldBatches(string directory)
-    {
-        Dictionary<SigningKey, List<Batch>> held = [];
-        string manifests = Path.Combine(directory, ".manifest");
-        foreach (string chain in Directory.Exists(manifests) ? Directory.EnumerateDirectories(manifests) : [])
-        {
-            if (!SigningKey.TryParse(Path.GetFileName(chain), out SigningKey signer))
-            {
-                continue;
-            }
-
-            List<Batch> batches = [];
-            string folder = Path.Combine(chain, "batches");
-            foreach (string file in Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*.json") : [])
-            {
-                if (Batch.TryParse(File.ReadAllBytes(file), out Batch? batch, out _) && batch.Signer == signer
-                    && Path.GetFileNameWithoutExtension(file) == batch.Seq.ToString(CultureInfo.InvariantCulture))
-                {
-                    batches.Add(batch);
-                }
-            }
-
-            held[signer] = [.. batches.OrderBy(b => b.Seq)];
-        }
-
-        return held;
     }
 
     private static DeviceList? Newest(DeviceList? a, DeviceList? b)

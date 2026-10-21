@@ -11,7 +11,8 @@ namespace BitBook.Daemon.Publishing;
 /// <param name="Path">The feed path.</param>
 /// <param name="Kind">The op kind; it must match the path (SPEC §4.1).</param>
 /// <param name="Content">The file's bytes.</param>
-public sealed record FileWrite(string Path, string Kind, ReadOnlyMemory<byte> Content);
+/// <param name="Origin">For a record copied from a friend's outbox (SPEC §6.4): the outbox chain and batch that carried it.</param>
+public sealed record FileWrite(string Path, string Kind, ReadOnlyMemory<byte> Content, Origin? Origin = null);
 
 /// <summary>
 /// A new content file already copied and hashed into <c>.local/tmp/</c> (<see cref="FeedWriter.NewTemporaryPath"/>):
@@ -286,7 +287,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 }
 
                 HashValue hash = Hashing.Blake3(file.Content.Span);
-                ops.Add(new AddOp(file.Path, hash, file.Content.Length, file.Kind));
+                ops.Add(new AddOp(file.Path, hash, file.Content.Length, file.Kind, Origin: file.Origin));
                 added.Add(new PublishedFile(file.Path, path, hash, false));
             }
 

@@ -8,7 +8,7 @@ namespace BitBook.Index;
 internal static class IndexSchema
 {
     /// <summary>Stored in <c>PRAGMA user_version</c>. Bump it with every change below.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     /// <summary>
     /// One <c>records</c> table for posts, chats, comments and reactions (by <c>kind</c>), so full-text search and
@@ -73,6 +73,12 @@ internal static class IndexSchema
             PRIMARY KEY (feed_key, author, id)
         ) WITHOUT ROWID;
         CREATE INDEX deletions_by_key ON deletions (author, id);
+        CREATE TABLE removals (
+            feed_key TEXT NOT NULL REFERENCES feeds(feed_key) ON DELETE CASCADE,
+            kind TEXT NOT NULL,
+            id TEXT NOT NULL,
+            PRIMARY KEY (feed_key, kind, id)
+        ) WITHOUT ROWID;
 
         CREATE TABLE profiles (
             owner TEXT PRIMARY KEY,

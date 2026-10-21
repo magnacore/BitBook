@@ -147,16 +147,64 @@ public sealed partial class Publisher : IAsyncDisposable
     {
         Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         FeedName outbox = FeedName.ChatTo(friend);
-        List<FileWrite> extra = [];
-        if (!File.Exists(running.Layout.FileInFeed(running.Identity, outbox, "audience.json")))
+        return PublishRecordAsync(
+            running, outbox, RecordKind.Chat, "chat", body, attachmentFiles, OutboxSetup(running, friend),
+            (header, attachments) => RecordWriter.Chat(header, friend, attachments, body, running.Signer), cancellationToken);
+    }
+
+    /// <summary>
+    /// Comments on a post (SPEC §6.4). On an own post the comment goes straight into the post's feed; on a friend's post
+    /// it goes into the outbox to that friend, whose daemon copies it into their feed for everyone who sees the post.
+    /// </summary>
+    public Task<PublishedPost> CommentAsync(RecordTarget post, string body, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        (FeedName feed, IReadOnlyList<FileWrite> extra) = Destination(running, post);
+        return PublishRecordAsync(running, feed, RecordKind.Comment, "comment", body, [], extra, (header, _) => RecordWriter.Comment(header, post, body, running.Signer), cancellationToken);
+    }
+
+    /// <summary>Reacts to a post with an emoji or a short string (at most 32 bytes, SPEC §6.4), delivered like a comment.</summary>
+    public Task<PublishedPost> ReactAsync(RecordTarget post, string reaction, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        int bytes = Encoding.UTF8.GetByteCount(reaction ?? string.Empty);
+        if (bytes is < 1 or > Limits.ReactionBytes)
         {
-            AudienceDocument audience = AudienceDocument.Create(
-                outbox.Name, running.Identity, 1, _clock.GetUtcNow(), [friend], mesh: false, 0, new Key32(RandomNumberGenerator.GetBytes(Key32.Length)), running.Signer);
-            extra.Add(new FileWrite("audience.json", "state", audience.State.StoredBytes));
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A reaction is 1 to 32 bytes: an emoji or a short word.");
         }
 
-        return PublishRecordAsync(
-            running, outbox, RecordKind.Chat, "chat", body, attachmentFiles, extra, (header, attachments) => RecordWriter.Chat(header, friend, attachments, body, running.Signer), cancellationToken);
+        (FeedName feed, IReadOnlyList<FileWrite> extra) = Destination(running, post);
+        return PublishRecordAsync(running, feed, RecordKind.Reaction, "reaction", reaction!, [], extra, (header, _) => RecordWriter.Reaction(header, post, reaction!, running.Signer), cancellationToken);
+    }
+
+    /// <summary>Where a comment or reaction on <paramref name="post"/> is written, and what the first one there needs.</summary>
+    private (FeedName Feed, IReadOnlyList<FileWrite> Extra) Destination(Running running, RecordTarget post)
+    {
+        if (post.Author != running.Identity)
+        {
+            return (FeedName.ChatTo(post.Author), OutboxSetup(running, post.Author));
+        }
+
+        string path = RecordValidator.ExpectedPath(RecordKind.Post, post.Id)!;
+        FeedName feed = FolderFeeds.Own(running.Layout).FirstOrDefault(f => f.Kind is FeedKind.Main or FeedKind.Audience && File.Exists(running.Layout.FileInFeed(running.Identity, f, path)))
+            ?? throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "There's no such post of yours.");
+        return (feed, []);
+    }
+
+    /// <summary>The <c>audience.json</c> a new outbox to <paramref name="friend"/> starts with: the friend only, no mesh, epoch 0 (SPEC §7.3).</summary>
+    private List<FileWrite> OutboxSetup(Running running, IdentityKey friend)
+    {
+        FeedName outbox = FeedName.ChatTo(friend);
+        if (File.Exists(running.Layout.FileInFeed(running.Identity, outbox, "audience.json")))
+        {
+            return [];
+        }
+
+        AudienceDocument audience = AudienceDocument.Create(
+            outbox.Name, running.Identity, 1, _clock.GetUtcNow(), [friend], mesh: false, 0, new Key32(RandomNumberGenerator.GetBytes(Key32.Length)), running.Signer);
+        return [new FileWrite("audience.json", "state", audience.State.StoredBytes)];
     }
 
     /// <summary>

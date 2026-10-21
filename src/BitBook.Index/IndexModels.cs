@@ -16,13 +16,17 @@ namespace BitBook.Index;
 /// <param name="Records">The records view.</param>
 /// <param name="Files">Every file of the feed in the folder, verified.</param>
 /// <param name="Profile">The current <c>profile.md</c> (main feeds only).</param>
-public sealed record FeedSnapshot(IdentityKey Owner, FeedName Feed, FeedRecords Records, IReadOnlyList<FeedFile> Files, ProfileRecord? Profile = null)
+/// <param name="Removed">
+/// The feed's removed paths (tombstones). A comment or reaction removed from the feed holding its post (the post
+/// author's moderation) is hidden everywhere, even where another copy of it sits (the commenter's outbox).
+/// </param>
+public sealed record FeedSnapshot(IdentityKey Owner, FeedName Feed, FeedRecords Records, IReadOnlyList<FeedFile> Files, ProfileRecord? Profile = null, IReadOnlyCollection<string>? Removed = null)
 {
     /// <summary>The snapshot of a feed rebuilt from the folder by <see cref="FeedLoader"/>.</summary>
     public static FeedSnapshot From(LoadedFeed loaded)
     {
         ArgumentNullException.ThrowIfNull(loaded);
-        return new FeedSnapshot(loaded.Owner, loaded.Feed, loaded.Records, loaded.Files, loaded.Profile);
+        return new FeedSnapshot(loaded.Owner, loaded.Feed, loaded.Records, loaded.Files, loaded.Profile, [.. loaded.Merge.Tombstones]);
     }
 }
 

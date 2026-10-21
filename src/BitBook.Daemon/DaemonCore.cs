@@ -71,6 +71,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly Sync.SyncService _sync;
     private readonly Networking.RelayRegistry _relays;
     private readonly Presence.PresenceService _presence;
+    private readonly CommentCopier _copier;
     private readonly TimeProvider _clock;
     private readonly KeyStore _keys;
     private readonly INetworkFactory _networks;
@@ -104,12 +105,13 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="sync">Friends' feeds, started last and stopped first.</param>
     /// <param name="relays">The network's relays, merged from every source.</param>
     /// <param name="presence">This device's presence, and friends'.</param>
+    /// <param name="copier">Copies friends' comments and reactions into own feeds.</param>
     /// <param name="clock">The clock (tests set it).</param>
     /// <param name="logger">Logging.</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
         Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync,
-        Networking.RelayRegistry relays, Presence.PresenceService presence, TimeProvider clock, ILogger<DaemonCore> logger)
+        Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, TimeProvider clock, ILogger<DaemonCore> logger)
     {
         _invites = invites ?? throw new ArgumentNullException(nameof(invites));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
@@ -126,6 +128,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _sync = sync ?? throw new ArgumentNullException(nameof(sync));
         _relays = relays ?? throw new ArgumentNullException(nameof(relays));
         _presence = presence ?? throw new ArgumentNullException(nameof(presence));
+        _copier = copier ?? throw new ArgumentNullException(nameof(copier));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _folderLock = folderLock ?? throw new ArgumentNullException(nameof(folderLock));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -418,6 +421,59 @@ public sealed partial class DaemonCore : IAsyncDisposable
         return response;
     }
 
+    /// <summary>Comments on an own or a friend's post (<c>daemon.proto</c> Comment).</summary>
+    public Task<PublishedPost> CommentAsync(RecordTarget post, string body, CancellationToken cancellationToken)
+    {
+        RequireOwnOrFriend(post);
+        return _publisher.CommentAsync(post, body, cancellationToken);
+    }
+
+    /// <summary>Reacts to an own or a friend's post (<c>daemon.proto</c> React).</summary>
+    public Task<PublishedPost> ReactAsync(RecordTarget post, string reaction, CancellationToken cancellationToken)
+    {
+        RequireOwnOrFriend(post);
+        return _publisher.ReactAsync(post, reaction, cancellationToken);
+    }
+
+    /// <summary>The live comments on a post, oldest first, from the index (<c>daemon.proto</c> Comments).</summary>
+    public async Task<CommentsResponse> CommentsAsync(RecordTarget post, CancellationToken cancellationToken)
+    {
+        Index.IIndexReader reader = _state == DaemonState.Running && _indexer.Reader is { } r ? r : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        CommentsResponse response = new();
+        foreach (Index.IndexedRecord comment in await reader.CommentsAsync(post, cancellationToken).ConfigureAwait(false))
+        {
+            response.Comments.Add(new PostComment
+            {
+                Author = comment.Key.Author.ToString(),
+                AuthorName = comment.AuthorName ?? string.Empty,
+                Id = comment.Key.Id.ToString(),
+                Body = comment.Body,
+                Edited = comment.Edited,
+            });
+        }
+
+        foreach (Index.ReactionCount reaction in await reader.ReactionsAsync(post, cancellationToken).ConfigureAwait(false))
+        {
+            response.Reactions.Add(new PostReaction { Reaction = reaction.Reaction, Count = (uint)reaction.Count });
+        }
+
+        return response;
+    }
+
+    private void RequireOwnOrFriend(RecordTarget post)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        if (_state != DaemonState.Running)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        }
+
+        if (post.Author != _keys.ReadIdentity() && !_friends.AcceptedFriends().Contains(post.Author))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, "Only your own and your friends' posts can be answered.");
+        }
+    }
+
     /// <summary>Asks every friend for heads now (<c>daemon.proto</c> SyncNow).</summary>
     public Task<int> SyncNowAsync(CancellationToken cancellationToken)
     {
@@ -522,6 +578,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         await _friends.StartAsync(_network, secrets, ownRelays, cancellationToken).ConfigureAwait(false);
         await _presence.StartAsync(_network, secrets, identity, ownRelays, cancellationToken).ConfigureAwait(false);
         await _watcher.StartAsync(secrets, identity, cancellationToken).ConfigureAwait(false);
+        _copier.Start(secrets, identity);
         await _sync.StartAsync(_network, identity, _settings.Media, _watcher.InitialCheck, cancellationToken).ConfigureAwait(false);
         LogUnlocked(_logger, _network.LocalEndpoint);
     }
@@ -529,6 +586,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private async Task StopNetworkAsync()
     {
         await _sync.StopAsync().ConfigureAwait(false);
+        await _copier.StopAsync().ConfigureAwait(false);
         await _watcher.StopAsync().ConfigureAwait(false);
         await _presence.StopAsync().ConfigureAwait(false);
         await _friends.StopAsync().ConfigureAwait(false);

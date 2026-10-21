@@ -38,15 +38,17 @@ public sealed partial class SyncService : IAsyncDisposable
     private readonly FriendService _friends;
     private readonly RequestRouter _router;
     private readonly AccessControl _access;
+    private readonly Publishing.CommentCopier _copier;
     private readonly ILogger<SyncService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Running? _running;
 
     /// <summary>Creates the service.</summary>
     public SyncService(
-        DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, AccessControl access, DaemonTimings timings,
-        ILogger<SyncService> logger)
+        DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, AccessControl access, Publishing.CommentCopier copier,
+        DaemonTimings timings, ILogger<SyncService> logger)
     {
+        _copier = copier ?? throw new ArgumentNullException(nameof(copier));
         _access = access ?? throw new ArgumentNullException(nameof(access));
         ArgumentNullException.ThrowIfNull(timings);
         AntiEntropyInterval = timings.AntiEntropy;
@@ -344,6 +346,10 @@ public sealed partial class SyncService : IAsyncDisposable
                 stored.AddRange((Directory.Exists(manifests) ? Directory.EnumerateFiles(manifests, "*.json", SearchOption.AllDirectories) : [])
                     .Where(f => Path.GetFileName(Path.GetDirectoryName(f)) == "batches").Select(f => (f, false)));
                 await SeedAsync(running, owner, feed, stored, cancellationToken).ConfigureAwait(false);
+                if (feed.Kind == FeedKind.ChatOutbox)
+                {
+                    await _copier.CopyFromAsync(owner, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
         catch (Exception e) when (e is IOException or NetworkException or InvalidOperationException)
@@ -394,6 +400,11 @@ public sealed partial class SyncService : IAsyncDisposable
             {
                 _indexer.Queue(owner, feed);
                 await SeedAsync(running, owner, feed, result.Stored, cancellationToken).ConfigureAwait(false);
+                if (feed.Kind == FeedKind.ChatOutbox)
+                {
+                    // Comments and reactions on own posts arrive here (SPEC §6.4): copy them into the posts' feeds.
+                    await _copier.CopyFromAsync(owner, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             await FollowAsync(running, owner, feed, cancellationToken).ConfigureAwait(false);
