@@ -37,14 +37,17 @@ public sealed partial class SyncService : IAsyncDisposable
     private readonly ContactStore _contacts;
     private readonly FriendService _friends;
     private readonly RequestRouter _router;
+    private readonly AccessControl _access;
     private readonly ILogger<SyncService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Running? _running;
 
     /// <summary>Creates the service.</summary>
     public SyncService(
-        DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, DaemonTimings timings, ILogger<SyncService> logger)
+        DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, AccessControl access, DaemonTimings timings,
+        ILogger<SyncService> logger)
     {
+        _access = access ?? throw new ArgumentNullException(nameof(access));
         ArgumentNullException.ThrowIfNull(timings);
         AntiEntropyInterval = timings.AntiEntropy;
         AntiEntropyJitter = timings.AntiEntropyJitter;
@@ -57,7 +60,14 @@ public sealed partial class SyncService : IAsyncDisposable
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _friends.Changed += (_, change) =>
         {
-            if (change.State == FriendState.Accepted && _running is { } running && IdentityKey.TryParse(change.Identity, out IdentityKey friend))
+            if (_running is not { } running)
+            {
+                return;
+            }
+
+            // Who may be served friends' feeds through this device follows the friend list (SPEC §11.3).
+            _ = Task.Run(() => GrantHeldAsync(running, running.Stop.Token), CancellationToken.None);
+            if (change.State == FriendState.Accepted && IdentityKey.TryParse(change.Identity, out IdentityKey friend))
             {
                 _ = Task.Run(() => QueryFriendAsync(running, friend, running.Stop.Token), CancellationToken.None);
             }
@@ -86,6 +96,7 @@ public sealed partial class SyncService : IAsyncDisposable
         IAsyncEnumerable<NetworkEvent> events = network.SubscribeAsync(running.Stop.Token);
         running.Events = Task.Run(() => WatchNetworkAsync(running, events), CancellationToken.None);
         running.Rounds = Task.Run(() => AntiEntropyAsync(running, ready, running.Stop.Token), CancellationToken.None);
+        running.Seeding = Task.Run(() => SeedHeldAsync(running, running.Stop.Token), CancellationToken.None);
         return Task.CompletedTask;
     }
 
@@ -100,7 +111,7 @@ public sealed partial class SyncService : IAsyncDisposable
 
         _router.Unregister(HeadsQuery.Type);
         await running.Stop.CancelAsync().ConfigureAwait(false);
-        foreach (Task? task in new[] { running.Events, running.Rounds })
+        foreach (Task? task in new[] { running.Events, running.Rounds, running.Seeding })
         {
             if (task is not null)
             {
@@ -159,7 +170,21 @@ public sealed partial class SyncService : IAsyncDisposable
         }
 
         List<FeedHeads> feeds = [];
-        if (query.Owner == running.Identity)
+        if (query.Owner != running.Identity && query.Owner != asker)
+        {
+            // Someone else's feed, held here: served only as the mesh allows (SPEC §11.3); own devices get everything.
+            bool askerIsFriend = _friends.AcceptedFriends().Contains(asker);
+            foreach (FeedName feed in HeldFeeds(running, query.Owner))
+            {
+                Key32 feedId = feed.FeedId(query.Owner);
+                if ((query.Feeds is null || query.Feeds.Contains(feedId))
+                    && (ownDevice || MeshRules.MayServe(MeshRules.HeldAudience(running.Layout, query.Owner, feed), feed, asker, askerIsFriend)))
+                {
+                    feeds.Add(new FeedHeads(feed, feedId, ReadHeads(running.Layout.FeedDirectory(query.Owner, feed))));
+                }
+            }
+        }
+        else if (query.Owner == running.Identity)
         {
             foreach (FeedName feed in OwnFeeds(running.Layout))
             {
@@ -191,16 +216,38 @@ public sealed partial class SyncService : IAsyncDisposable
             && audience.Members.Contains(asker);
     }
 
-    /// <summary>Asks one friend's devices for their heads, and syncs every feed in the answer.</summary>
+    /// <summary>
+    /// Asks one friend's devices for their heads and syncs every feed in the answer. If none of them answers, mutual
+    /// friends in the friend's audience are asked for the heads they hold (SPEC §9.4, §11.3).
+    /// </summary>
     private async Task<bool> QueryFriendAsync(Running running, IdentityKey friend, CancellationToken cancellationToken)
     {
-        Contact? contact = _contacts.Get(friend);
+        if (await AskAsync(running, friend, friend, cancellationToken).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        foreach (IdentityKey peer in HeldFeeds(running, friend).SelectMany(f => MeshPeers(running, friend, f)).Distinct())
+        {
+            if (await AskAsync(running, friend, peer, cancellationToken).ConfigureAwait(false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Asks <paramref name="via"/>'s devices for <paramref name="owner"/>'s heads, and syncs what it answers.</summary>
+    private async Task<bool> AskAsync(Running running, IdentityKey owner, IdentityKey via, CancellationToken cancellationToken)
+    {
+        Contact? contact = _contacts.Get(via);
         if (contact is null)
         {
             return false;
         }
 
-        byte[] query = new HeadsQuery(friend, null).ToBytes();
+        byte[] query = new HeadsQuery(owner, null).ToBytes();
         foreach (EndpointKey endpoint in contact.Endpoints)
         {
             HeadsReply? reply;
@@ -208,11 +255,11 @@ public sealed partial class SyncService : IAsyncDisposable
             {
                 byte[] bytes = await running.Network.RequestAsync(endpoint, query, new AddressHints(contact.Addresses, contact.Relay), QueryTimeout, cancellationToken).ConfigureAwait(false);
                 reply = Message.TryParse(bytes, out JsonObject? message, out string? type, out _) && type == HeadsReply.Type
-                    && HeadsReply.TryRead(message, friend, out HeadsReply? parsed, out _) ? parsed : null;
+                    && HeadsReply.TryRead(message, owner, out HeadsReply? parsed, out _) ? parsed : null;
             }
             catch (NetworkException e)
             {
-                LogUnreachable(_logger, friend, e.Message);
+                LogUnreachable(_logger, via, e.Message);
                 continue;
             }
             catch (OperationCanceledException)
@@ -227,13 +274,113 @@ public sealed partial class SyncService : IAsyncDisposable
 
             foreach (FeedHeads feed in reply.Feeds.Where(f => f.Name.Kind is FeedKind.Main or FeedKind.Audience))
             {
-                await SyncFeedAsync(running, friend, feed.Name, feed.Heads, cancellationToken).ConfigureAwait(false);
+                await SyncFeedAsync(running, owner, feed.Name, feed.Heads, cancellationToken).ConfigureAwait(false);
             }
 
             return true;
         }
 
         return false;
+    }
+
+    /// <summary>Mutual friends who may hold and share <paramref name="owner"/>'s feed.</summary>
+    private IReadOnlyList<IdentityKey> MeshPeers(Running running, IdentityKey owner, FeedName feed)
+    {
+        return MeshRules.Peers(MeshRules.HeldAudience(running.Layout, owner, feed), owner, running.Identity, _friends.AcceptedFriends());
+    }
+
+    /// <summary>A friend's feeds held here (<c>main</c> and <c>aud-*</c>).</summary>
+    private static List<FeedName> HeldFeeds(Running running, IdentityKey owner)
+    {
+        string directory = Path.Combine(running.Layout.Root, "feeds", "peers", owner.ToString());
+        return Directory.Exists(directory)
+            ? [.. Directory.EnumerateDirectories(directory).Select(d => FeedName.TryParse(Path.GetFileName(d), out FeedName? f) ? f : null).OfType<FeedName>()
+                .Where(f => f.Kind is FeedKind.Main or FeedKind.Audience)]
+            : [];
+    }
+
+    /// <summary>Every friend feed held here.</summary>
+    private static IEnumerable<(IdentityKey Owner, FeedName Feed)> AllHeld(Running running)
+    {
+        string peers = Path.Combine(running.Layout.Root, "feeds", "peers");
+        foreach (string directory in Directory.Exists(peers) ? Directory.EnumerateDirectories(peers) : [])
+        {
+            if (IdentityKey.TryParse(Path.GetFileName(directory), out IdentityKey owner) && owner != running.Identity)
+            {
+                foreach (FeedName feed in HeldFeeds(running, owner))
+                {
+                    yield return (owner, feed);
+                }
+            }
+        }
+    }
+
+    /// <summary>Grants every held friend feed for mesh serving.</summary>
+    private async Task GrantHeldAsync(Running running, CancellationToken cancellationToken)
+    {
+        try
+        {
+            foreach ((IdentityKey owner, FeedName feed) in AllHeld(running).ToList())
+            {
+                await _access.GrantReceivedAsync(running.Network, running.Identity, owner, feed, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception e) when (e is IOException or NetworkException or OperationCanceledException)
+        {
+            // Locked meanwhile, or the folder moved under us: the next change grants again.
+        }
+    }
+
+    /// <summary>
+    /// Puts every held friend feed's files and batches in the blob store under that feed and grants it, so mutual friends
+    /// can fetch through this device (the store is a cache, SPEC §4.2: it may have been cleared).
+    /// </summary>
+    private async Task SeedHeldAsync(Running running, CancellationToken cancellationToken)
+    {
+        try
+        {
+            foreach ((IdentityKey owner, FeedName feed) in AllHeld(running).ToList())
+            {
+                if (!FeedLoader.TryLoadDevices(running.Layout, owner, out DeviceList? devices, out _))
+                {
+                    continue;
+                }
+
+                LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, owner, feed, devices, null, cancellationToken).ConfigureAwait(false);
+                List<(string, bool)> stored = [.. loaded.Files.Select(f => (running.Layout.FileInFeed(owner, feed, f.Path),
+                    loaded.Merge.Files.TryGetValue(f.Path, out MergedFile? m) && m.Version.PartSize is not null))];
+                string manifests = Path.Combine(running.Layout.FeedDirectory(owner, feed), ".manifest");
+                stored.AddRange((Directory.Exists(manifests) ? Directory.EnumerateFiles(manifests, "*.json", SearchOption.AllDirectories) : [])
+                    .Where(f => Path.GetFileName(Path.GetDirectoryName(f)) == "batches").Select(f => (f, false)));
+                await SeedAsync(running, owner, feed, stored, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception e) when (e is IOException or NetworkException or InvalidOperationException)
+        {
+            LogSeedFailed(_logger, e);
+        }
+        catch (OperationCanceledException)
+        {
+            // Locked meanwhile.
+        }
+    }
+
+    private async Task SeedAsync(Running running, IdentityKey owner, FeedName feed, IReadOnlyList<(string Path, bool Sequence)> files, CancellationToken cancellationToken)
+    {
+        Key32 feedId = feed.FeedId(owner);
+        foreach ((string path, bool sequence) in files)
+        {
+            if (sequence)
+            {
+                await running.Network.AddChunkedAsync(path, feedId, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await running.Network.AddFileAsync(path, feedId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        await _access.GrantReceivedAsync(running.Network, running.Identity, owner, feed, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task SyncFeedAsync(Running running, IdentityKey owner, FeedName feed, IReadOnlyList<Head> heads, CancellationToken cancellationToken)
@@ -249,10 +396,13 @@ public sealed partial class SyncService : IAsyncDisposable
 
         try
         {
-            SyncResult result = await _sync.SyncAsync(running.Network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, heads, running.Policy, cancellationToken).ConfigureAwait(false);
+            List<EndpointKey> meshProviders = [.. MeshPeers(running, owner, feed).SelectMany(p => _contacts.Get(p)?.Endpoints ?? [])];
+            SyncResult result = await _sync.SyncAsync(
+                running.Network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, heads, running.Policy, cancellationToken, meshProviders).ConfigureAwait(false);
             if (result.Changed)
             {
                 _indexer.Queue(owner, feed);
+                await SeedAsync(running, owner, feed, result.Stored, cancellationToken).ConfigureAwait(false);
             }
 
             await FollowAsync(running, owner, feed, cancellationToken).ConfigureAwait(false);
@@ -406,6 +556,9 @@ public sealed partial class SyncService : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Debug, Message = "{Friend} unreachable: {Reason}")]
     private static partial void LogUnreachable(ILogger logger, IdentityKey friend, string reason);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Seeding friends' feeds failed.")]
+    private static partial void LogSeedFailed(ILogger logger, Exception exception);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Syncing {Owner}'s {Feed} failed.")]
     private static partial void LogSyncFailed(ILogger logger, IdentityKey owner, string feed, Exception exception);
 
@@ -416,5 +569,7 @@ public sealed partial class SyncService : IAsyncDisposable
         public Task? Events { get; set; }
 
         public Task? Rounds { get; set; }
+
+        public Task? Seeding { get; set; }
     }
 }

@@ -74,6 +74,14 @@ internal sealed class World : IAsyncDisposable
         return (alice, aliceStatus, bob, bobStatus);
     }
 
+    /// <summary><paramref name="inviter"/> invites <paramref name="invitee"/> face to face, and accepts.</summary>
+    public static async Task MakeFriendsAsync(RunningDaemon inviter, RunningDaemon invitee, Status inviteeStatus, CancellationToken ct)
+    {
+        InviteInfo invite = await inviter.Client.CreateInviteAsync(new CreateInviteRequest(), cancellationToken: ct);
+        await invitee.Client.SendFriendRequestAsync(new SendFriendRequestRequest { InviteUri = invite.Uri }, cancellationToken: ct);
+        Assert.True((await inviter.Client.AcceptFriendAsync(new AcceptFriendRequest { Identity = inviteeStatus.Identity }, cancellationToken: ct)).Delivered);
+    }
+
     public async Task<(RunningDaemon Daemon, Status Status)> PersonAsync(string who, string? name, string? deviceName = null, TimeSpan? retry = null, DaemonTimings? timings = null)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

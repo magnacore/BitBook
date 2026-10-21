@@ -35,7 +35,8 @@ public sealed record MediaPolicy(long AutoBytes, long CloseFriendsBytes, Func<Id
 /// <param name="Files">Files written.</param>
 /// <param name="Waiting">Media left for the user to ask for (media policy).</param>
 /// <param name="Problems">What was refused, and why.</param>
-public sealed record SyncResult(int NewBatches, int Files, int Waiting, IReadOnlyList<string> Problems)
+/// <param name="Stored">The files and batches now in the folder (absolute paths, and whether each is a hash sequence), to seed for mesh serving.</param>
+public sealed record SyncResult(int NewBatches, int Files, int Waiting, IReadOnlyList<string> Problems, IReadOnlyList<(string Path, bool Sequence)> Stored)
 {
     /// <summary>Whether the folder changed.</summary>
     public bool Changed => NewBatches > 0 || Files > 0;
@@ -60,8 +61,10 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
     /// <param name="heads">The heads to reach.</param>
     /// <param name="policy">The media policy.</param>
     /// <param name="cancellationToken">Cancels the sync.</param>
+    /// <param name="meshProviders">Mutual friends' devices that may serve this feed too (SPEC §11.3), tried after the owner's.</param>
     public async Task<SyncResult> SyncAsync(
-        INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, DeviceList? knownDevices, IReadOnlyList<Head> heads, MediaPolicy policy, CancellationToken cancellationToken)
+        INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, DeviceList? knownDevices, IReadOnlyList<Head> heads, MediaPolicy policy, CancellationToken cancellationToken,
+        IReadOnlyList<EndpointKey>? meshProviders = null)
     {
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(feed);
@@ -72,10 +75,10 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         DeviceList? devices = Newest(FeedLoader.TryLoadDevices(layout, owner, out DeviceList? held, out _) ? held : null, knownDevices);
         if (devices is null || devices.Identity != owner)
         {
-            return new SyncResult(0, 0, 0, ["no device list for the owner"]);
+            return new SyncResult(0, 0, 0, ["no device list for the owner"], []);
         }
 
-        IReadOnlyList<EndpointKey> providers = [.. devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint)];
+        IReadOnlyList<EndpointKey> providers = [.. devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint), .. meshProviders ?? []];
         Key32 feedId = feed.FeedId(owner);
         string directory = layout.FeedDirectory(owner, feed);
 
@@ -130,6 +133,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         FeedMergeResult merged = merge.Build(o => o.Feed is null && devices.IsChainSeqValid(o.Signer, feedId, o.Seq));
         List<FileWrite> small = [];
         List<StagedFile> staged = [];
+        List<string> placedPaths = [];
         int placed = 0;
         int waiting = 0;
         foreach (MergedFile file in merged.Files.Values.OrderBy(f => f.Path, StringComparer.Ordinal))
@@ -164,6 +168,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
                     // Raw media goes straight to its new file: the sidecar verifies it as it streams (V7).
                     await network.FetchAsync(new FetchRequest(op.Hash, BlobKind.Raw, providers, path, op.Size), null, cancellationToken).ConfigureAwait(false);
                     placed++;
+                    placedPaths.Add(path);
                 }
                 else
                 {
@@ -211,7 +216,13 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             LogProblem(logger, owner, feed.Name, problem);
         }
 
-        return new SyncResult(received.Sum(c => c.Batches.Count), small.Count + staged.Count + placed + removals.Count, waiting, problems);
+        List<(string, bool)> stored = [
+            .. small.Select(f => (layout.FileInFeed(owner, feed, f.Path), false)),
+            .. staged.Select(f => (layout.FileInFeed(owner, feed, f.Path), true)),
+            .. placedPaths.Select(p => (p, false)),
+            .. received.SelectMany(c => c.Batches.Select(b => (Path.Combine(layout.ManifestDirectory(owner, feed, c.Head.Signer), "batches", $"{b.Seq.ToString(CultureInfo.InvariantCulture)}.json"), false))),
+        ];
+        return new SyncResult(received.Sum(c => c.Batches.Count), small.Count + staged.Count + placed + removals.Count, waiting, problems, stored);
     }
 
     /// <summary>The head's binding (SPEC §8.4 step 1): this feed, this owner, a device of the owner.</summary>
