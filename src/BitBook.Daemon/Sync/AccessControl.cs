@@ -20,12 +20,14 @@ public sealed partial class AccessControl
 {
     private readonly DaemonOptions _options;
     private readonly ContactStore _contacts;
+    private readonly FriendService _friends;
     private readonly ILogger<AccessControl> _logger;
     private (INetworkTransport Network, IdentityKey Identity)? _running;
 
     /// <summary>Creates the access control; published audiences re-grant their feed.</summary>
-    public AccessControl(DaemonOptions options, ContactStore contacts, FeedWriter writer, ILogger<AccessControl> logger)
+    public AccessControl(DaemonOptions options, ContactStore contacts, FriendService friends, FeedWriter writer, ILogger<AccessControl> logger)
     {
+        _friends = friends ?? throw new ArgumentNullException(nameof(friends));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _contacts = contacts ?? throw new ArgumentNullException(nameof(contacts));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -88,6 +90,39 @@ public sealed partial class AccessControl
             {
                 LogGrantFailed(_logger, feed.Name, e);
             }
+        }
+    }
+
+    /// <summary>
+    /// Grants a held friend's feed for mesh serving (SPEC §11.3): to own <c>full</c>/<c>node</c> devices, and to the
+    /// devices of its audience's members who are this user's friends, only while that audience allows mesh.
+    /// </summary>
+    public async Task GrantReceivedAsync(INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(feed);
+        FolderLayout layout = new(_options.Folder, self);
+        if (!FeedLoader.TryLoadDevices(layout, self, out DeviceList? own, out _))
+        {
+            return;
+        }
+
+        EndpointKey here = network.LocalEndpoint;
+        List<EndpointKey> readers = [.. own.Devices.Where(d => !d.IsRevoked && d.Endpoint != here && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint)];
+        IReadOnlyList<IdentityKey> friends = _friends.AcceptedFriends();
+        AudienceDocument? audience = MeshRules.HeldAudience(layout, owner, feed);
+        foreach (IdentityKey member in friends.Where(f => MeshRules.MayServe(audience, feed, f, requesterIsFriend: true)))
+        {
+            readers.AddRange(_contacts.Get(member)?.Devices.Devices.Where(d => !d.IsRevoked && d.Role != DeviceRole.Storage).Select(d => d.Endpoint) ?? []);
+        }
+
+        try
+        {
+            await network.SetFeedAccessAsync(feed.FeedId(owner), [.. readers.Distinct()], cancellationToken).ConfigureAwait(false);
+        }
+        catch (NetworkException e)
+        {
+            LogGrantFailed(_logger, $"{owner}/{feed.Name}", e);
         }
     }
 
