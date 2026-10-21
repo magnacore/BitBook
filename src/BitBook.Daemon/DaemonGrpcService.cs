@@ -246,6 +246,30 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
         return Refusals(() => core.CommentsAsync(Post(request.PostAuthor, request.PostId), context.CancellationToken));
     }
 
+    /// <inheritdoc />
+    public override Task<CommentResponse> EditRecord(EditRecordRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () => new CommentResponse
+        {
+            Id = (await core.EditAsync(Id(request.Id), request.Body, [.. request.KeepAttachments], [.. request.AttachmentFiles], context.CancellationToken).ConfigureAwait(false)).Id.ToString(),
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<CommentResponse> DeleteRecord(DeleteRecordRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () => new CommentResponse { Id = (await core.DeleteAsync(Id(request.Id), context.CancellationToken).ConfigureAwait(false)).Id.ToString() });
+    }
+
+    private static Core.Encodings.Ulid Id(string id)
+    {
+        return Core.Encodings.Ulid.TryParse(id, out Core.Encodings.Ulid ulid) ? ulid : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "id must be a ULID.");
+    }
+
     private static Core.Records.RecordTarget Post(string author, string id)
     {
         return Core.Encodings.Ulid.TryParse(id, out Core.Encodings.Ulid ulid)

@@ -115,6 +115,14 @@ service Daemon {
 
   // A post's live comments, oldest first, and its reactions, from the index.
   rpc Comments(CommentsRequest) returns (CommentsResponse);
+
+  // ---- Edits and deletes (SPEC §6.6, TODO 2.15). Need RUNNING. Own records only. ----
+
+  // Edits an own post, chat message or comment: the new text, the attachments to keep, and files to add.
+  rpc EditRecord(EditRecordRequest) returns (CommentResponse);
+
+  // Deletes an own post, chat message, comment or reaction (deleting a reaction un-reacts). Friends remove it too.
+  rpc DeleteRecord(DeleteRecordRequest) returns (CommentResponse);
 }
 
 enum DaemonState {
@@ -432,6 +440,21 @@ message PostReaction {
 message CommentsResponse {
   repeated PostComment comments = 1;
   repeated PostReaction reactions = 2;
+}
+
+message EditRecordRequest {
+  // The record's ULID.
+  string id = 1;
+  // The new text (Markdown, at most 64 KiB).
+  string body = 2;
+  // The attachments to keep, by path (as the record lists them). Any not listed are removed.
+  repeated string keep_attachments = 3;
+  // Files on this computer to attach as well (copied, never moved).
+  repeated string attachment_files = 4;
+}
+
+message DeleteRecordRequest {
+  string id = 1;
 }
 
 message SyncNowRequest {}
