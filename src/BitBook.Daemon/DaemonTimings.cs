@@ -7,8 +7,10 @@ namespace BitBook.Daemon;
 /// <param name="FullCheck">How often every feed is checked in full for hand changes anyway.</param>
 /// <param name="AntiEntropy">How often friends are asked for heads (SPEC §9.4: 5 minutes).</param>
 /// <param name="AntiEntropyJitter">Random spread around <paramref name="AntiEntropy"/> (SPEC §9.4: ± 60 s).</param>
-public sealed record DaemonTimings(TimeSpan FriendRetry, TimeSpan WatchQuiet, TimeSpan FullCheck, TimeSpan AntiEntropy, TimeSpan AntiEntropyJitter)
+/// <param name="PresenceInterval">The least time between two presence documents (SPEC §10.3: 5 minutes).</param>
+public sealed record DaemonTimings(TimeSpan FriendRetry, TimeSpan WatchQuiet, TimeSpan FullCheck, TimeSpan AntiEntropy, TimeSpan AntiEntropyJitter, TimeSpan PresenceInterval)
 {
     /// <summary>The production timings.</summary>
-    public static DaemonTimings Default { get; } = new(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(60));
+    public static DaemonTimings Default { get; } =
+        new(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(5));
 }

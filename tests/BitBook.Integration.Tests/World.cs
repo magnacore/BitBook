@@ -36,6 +36,7 @@ internal sealed class World : IAsyncDisposable
         WatchQuiet = TimeSpan.FromMilliseconds(200),
         AntiEntropy = TimeSpan.FromSeconds(2),
         AntiEntropyJitter = TimeSpan.FromMilliseconds(200),
+        PresenceInterval = TimeSpan.FromSeconds(1),
     };
 
     public string Root { get; } = TestHost.NewScratch();

@@ -43,6 +43,7 @@ public sealed partial class FriendService : IAsyncDisposable
     private readonly ContactStore _contacts;
     private readonly RequestRouter _router;
     private readonly DaemonTimings _timings;
+    private readonly Networking.RelayRegistry _relays;
     private readonly TimeProvider _clock;
     private readonly ILogger<FriendService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -50,9 +51,10 @@ public sealed partial class FriendService : IAsyncDisposable
 
     /// <summary>Creates the service; it works while <see cref="StartAsync"/> has run and <see cref="StopAsync"/> hasn't.</summary>
     public FriendService(
-        DaemonOptions options, KeyStore keys, FeedWriter writer, InviteStore invites, ContactStore contacts, RequestRouter router, DaemonTimings timings, TimeProvider clock,
-        ILogger<FriendService> logger)
+        DaemonOptions options, KeyStore keys, FeedWriter writer, InviteStore invites, ContactStore contacts, RequestRouter router, Networking.RelayRegistry relays, DaemonTimings timings,
+        TimeProvider clock, ILogger<FriendService> logger)
     {
+        _relays = relays ?? throw new ArgumentNullException(nameof(relays));
         _timings = timings ?? throw new ArgumentNullException(nameof(timings));
         _router = router ?? throw new ArgumentNullException(nameof(router));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -779,7 +781,7 @@ public sealed partial class FriendService : IAsyncDisposable
         List<Peer> peers = [.. running.Devices.Devices
             .Where(d => !d.IsRevoked && d.Endpoint != self)
             .Select(d => new Peer(d.Endpoint, d.Role is DeviceRole.Full or DeviceRole.Node ? PeerKind.OwnDevice : PeerKind.Peer))];
-        List<Uri> relays = [.. running.OwnRelays];
+        List<Uri> relays = [];
         foreach (FriendView friend in running.Log.State.Friends.Values.Where(f => f.Status == FriendStatus.Accepted))
         {
             Contact? contact = _contacts.Get(friend.Identity);
@@ -800,7 +802,7 @@ public sealed partial class FriendService : IAsyncDisposable
         }
 
         await running.Network.SetPeersAsync([.. peers.DistinctBy(p => p.Endpoint)], cancellationToken).ConfigureAwait(false);
-        await running.Network.SetRelaysAsync(relays, cancellationToken).ConfigureAwait(false);
+        await _relays.SetAsync("friends", relays, cancellationToken).ConfigureAwait(false);
     }
 
     private static Introduction OwnIntroduction(Running running)
