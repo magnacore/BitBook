@@ -95,6 +95,14 @@ service Daemon {
 
   // Asks friends for their latest heads now, instead of waiting for the next round (SPEC §9.4 anti-entropy).
   rpc SyncNow(SyncNowRequest) returns (SyncNowResponse);
+
+  // ---- Chats (SPEC §6.3, §7.4, TODO 2.13). Need RUNNING. ----
+
+  // Sends a message to a friend: a record in the own outbox to them, which only they can read.
+  rpc SendChat(SendChatRequest) returns (SendChatResponse);
+
+  // One conversation, both directions, newest first, from the index.
+  rpc Chat(ChatRequest) returns (ChatResponse);
 }
 
 enum DaemonState {
@@ -334,6 +342,41 @@ message TimelinePost {
 
 message TimelineResponse {
   repeated TimelinePost posts = 1;
+}
+
+message SendChatRequest {
+  // The friend (bech32m).
+  string friend = 1;
+  // Markdown, at most 64 KiB.
+  string body = 2;
+  // Files on this computer to attach (copied, never moved).
+  repeated string attachment_files = 3;
+}
+
+message SendChatResponse {
+  string id = 1;
+  uint64 seq = 2;
+}
+
+message ChatRequest {
+  string friend = 1;
+  // At most this many messages (1 to 500; 0 means 50), older than `before` (a ULID) if given.
+  uint32 limit = 2;
+  string before = 3;
+}
+
+message ChatMessage {
+  // Who wrote it: this user or the friend.
+  string author = 1;
+  string id = 2;
+  string body = 3;
+  bool edited = 4;
+  uint32 attachments = 5;
+  uint32 attachments_here = 6;
+}
+
+message ChatResponse {
+  repeated ChatMessage messages = 1;
 }
 
 message SyncNowRequest {}

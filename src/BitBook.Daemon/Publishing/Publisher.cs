@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Security.Cryptography;
 using System.Text;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core;
@@ -72,7 +73,7 @@ public sealed partial class Publisher : IAsyncDisposable
         try
         {
             _running = running;
-            foreach (FeedName feed in OwnFeeds(layout, identity))
+            foreach (FeedName feed in FolderFeeds.Own(layout))
             {
                 await JoinAsync(running, feed, cancellationToken).ConfigureAwait(false);
             }
@@ -126,28 +127,61 @@ public sealed partial class Publisher : IAsyncDisposable
     /// Publishes a post (SPEC §6.2) in <paramref name="audience"/> (<c>main</c> or an own <c>aud-*</c>): its
     /// attachments are copied (never moved) into <c>media/YYYY/MM/&lt;ULID&gt;/</c>, hashed as they're copied.
     /// </summary>
-    public async Task<PublishedPost> CreatePostAsync(string audience, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken)
+    public Task<PublishedPost> CreatePostAsync(string audience, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(attachmentFiles);
         Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         FeedName feed = FeedName.TryParse(string.IsNullOrEmpty(audience) ? FeedName.Main.Name : audience, out FeedName? parsed)
             && parsed.Kind is FeedKind.Main or FeedKind.Audience && File.Exists(running.Layout.FileInFeed(running.Identity, parsed, "audience.json"))
             ? parsed
             : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{audience}' isn't one of your feeds.");
+        return PublishRecordAsync(
+            running, feed, RecordKind.Post, "post", body, attachmentFiles, [], (header, attachments) => RecordWriter.Post(header, feed.Name, attachments, body, running.Signer), cancellationToken);
+    }
+
+    /// <summary>
+    /// Sends a chat message to <paramref name="friend"/> (SPEC §6.3, §7.4): a record in the own outbox
+    /// <c>chat-&lt;friend&gt;</c>. The first message creates the outbox with its <c>audience.json</c>: only the friend,
+    /// no mesh, epoch 0 (SPEC §7.3).
+    /// </summary>
+    public Task<PublishedPost> SendChatAsync(IdentityKey friend, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken)
+    {
+        Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        FeedName outbox = FeedName.ChatTo(friend);
+        List<FileWrite> extra = [];
+        if (!File.Exists(running.Layout.FileInFeed(running.Identity, outbox, "audience.json")))
+        {
+            AudienceDocument audience = AudienceDocument.Create(
+                outbox.Name, running.Identity, 1, _clock.GetUtcNow(), [friend], mesh: false, 0, new Key32(RandomNumberGenerator.GetBytes(Key32.Length)), running.Signer);
+            extra.Add(new FileWrite("audience.json", "state", audience.State.StoredBytes));
+        }
+
+        return PublishRecordAsync(
+            running, outbox, RecordKind.Chat, "chat", body, attachmentFiles, extra, (header, attachments) => RecordWriter.Chat(header, friend, attachments, body, running.Signer), cancellationToken);
+    }
+
+    /// <summary>
+    /// One record with attachments: checked against the limits, attachments copied while hashed into
+    /// <c>media/YYYY/MM/&lt;ULID&gt;/</c>, then the record, the media and <paramref name="extra"/> files in one batch.
+    /// </summary>
+    private async Task<PublishedPost> PublishRecordAsync(
+        Running running, FeedName feed, RecordKind kind, string kindName, string body, IReadOnlyList<string> attachmentFiles, IReadOnlyList<FileWrite> extra,
+        Func<RecordHeader, IReadOnlyList<Attachment>, byte[]> write, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(attachmentFiles);
         body ??= string.Empty;
         if (Encoding.UTF8.GetByteCount(body) > Limits.PostBodyBytes)
         {
-            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A post is at most 64 KiB of text.");
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A post or message is at most 64 KiB of text.");
         }
 
         if (attachmentFiles.Count > Limits.AttachmentsPerRecord)
         {
-            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"A post has at most {Limits.AttachmentsPerRecord} attachments.");
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"At most {Limits.AttachmentsPerRecord} attachments.");
         }
 
         if (body.Trim().Length == 0 && attachmentFiles.Count == 0)
         {
-            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A post needs text or an attachment.");
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "It needs text or an attachment.");
         }
 
         DateTimeOffset now = _clock.GetUtcNow();
@@ -188,9 +222,9 @@ public sealed partial class Publisher : IAsyncDisposable
                     path, null, MediaTypes.FromFileName(source), hashes.Size, hashes.FileHash, hashes.IsSequence ? BlobKind.HashSeq : BlobKind.Raw, hashes.Hash, hashes.PartSize));
             }
 
-            byte[] record = RecordWriter.Post(new RecordHeader(id, running.Identity, now), feed.Name, attachments, body, running.Signer);
-            string recordPath = RecordValidator.ExpectedPath(RecordKind.Post, id)!;
-            PublishedBatch published = await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite(recordPath, "post", record)], cancellationToken, staged)
+            byte[] record = write(new RecordHeader(id, running.Identity, now), attachments);
+            string recordPath = RecordValidator.ExpectedPath(kind, id)!;
+            PublishedBatch published = await _writer.PublishAsync(running.Identity, feed, running.Signer, [.. extra, new FileWrite(recordPath, kindName, record)], cancellationToken, staged)
                 .ConfigureAwait(false);
             temporaries.Clear();
             LogPosted(_logger, feed.Name, id);
@@ -296,7 +330,7 @@ public sealed partial class Publisher : IAsyncDisposable
     {
         try
         {
-            foreach (FeedName feed in OwnFeeds(running.Layout, running.Identity))
+            foreach (FeedName feed in FolderFeeds.Own(running.Layout))
             {
                 LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, running.Identity, feed, running.Devices, null, cancellationToken).ConfigureAwait(false);
                 Key32 feedId = feed.FeedId(running.Identity);
@@ -333,21 +367,6 @@ public sealed partial class Publisher : IAsyncDisposable
         {
             // The store and the batch disagree: readers would be refused this file. Never expected; logged loudly.
             LogHashMismatch(_logger, path, hash, added.Hash);
-        }
-    }
-
-    /// <summary>Own feeds with a gossip topic: <c>main</c>, <c>self</c> and every <c>aud-*</c>.</summary>
-    private static IEnumerable<FeedName> OwnFeeds(FolderLayout layout, IdentityKey identity)
-    {
-        yield return FeedName.Main;
-        yield return FeedName.Self;
-        string feeds = Path.Combine(layout.Root, "feeds");
-        foreach (string directory in Directory.Exists(feeds) ? Directory.EnumerateDirectories(feeds, "aud-*").Order(StringComparer.Ordinal) : Enumerable.Empty<string>())
-        {
-            if (FeedName.TryParse(Path.GetFileName(directory), out FeedName? feed) && feed.Kind == FeedKind.Audience && layout.FeedDirectory(identity, feed) == directory)
-            {
-                yield return feed;
-            }
         }
     }
 

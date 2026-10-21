@@ -196,6 +196,26 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
         return Refusals(async () => new SyncNowResponse { FriendsReached = (uint)await core.SyncNowAsync(context.CancellationToken).ConfigureAwait(false) });
     }
 
+    /// <inheritdoc />
+    public override Task<SendChatResponse> SendChat(SendChatRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () =>
+        {
+            Publishing.PublishedPost sent = await core.SendChatAsync(Identity(request.Friend), request.Body, [.. request.AttachmentFiles], context.CancellationToken).ConfigureAwait(false);
+            return new SendChatResponse { Id = sent.Id.ToString(), Seq = (ulong)sent.Seq };
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<ChatResponse> Chat(ChatRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.ChatAsync(Identity(request.Friend), (int)request.Limit, request.Before, context.CancellationToken));
+    }
+
     private static Core.Encodings.IdentityKey Identity(string text)
     {
         return Core.Encodings.IdentityKey.TryParse(text, out Core.Encodings.IdentityKey identity)

@@ -28,7 +28,7 @@ public sealed partial class FeedIndexer : IAsyncDisposable
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         (writer ?? throw new ArgumentNullException(nameof(writer))).Subscribe((published, _) =>
         {
-            if (published.Feed.Kind is FeedKind.Main or FeedKind.Audience)
+            if (published.Feed.Kind is FeedKind.Main or FeedKind.Audience or FeedKind.ChatOutbox)
             {
                 Queue(published.Owner, published.Feed);
             }
@@ -49,17 +49,14 @@ public sealed partial class FeedIndexer : IAsyncDisposable
         SqliteIndex index = await SqliteIndex.OpenAsync(Path.Combine(_options.Folder, ".local", "index.db"), cancellationToken).ConfigureAwait(false);
         Running running = new(identity, new FolderLayout(_options.Folder, identity), index, Channel.CreateUnbounded<(IdentityKey, FeedName)>(), new CancellationTokenSource());
         _running = running;
-        Queue(identity, FeedName.Main);
-        string peers = Path.Combine(_options.Folder, "feeds", "peers");
-        foreach (string owner in Directory.Exists(peers) ? Directory.EnumerateDirectories(peers) : [])
+        foreach (FeedName feed in FolderFeeds.Own(running.Layout).Where(f => f.Kind != FeedKind.Self))
         {
-            foreach (string feed in IdentityKey.TryParse(Path.GetFileName(owner), out IdentityKey friend) ? Directory.EnumerateDirectories(owner) : [])
-            {
-                if (FeedName.TryParse(Path.GetFileName(feed), out FeedName? name))
-                {
-                    Queue(friend, name);
-                }
-            }
+            Queue(identity, feed);
+        }
+
+        foreach ((IdentityKey owner, FeedName feed) in FolderFeeds.Received(running.Layout))
+        {
+            Queue(owner, feed);
         }
 
         running.Worker = Task.Run(() => WorkAsync(running, running.Stop.Token), CancellationToken.None);
