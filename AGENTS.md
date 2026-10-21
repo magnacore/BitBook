@@ -58,7 +58,7 @@ src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .
             .App (shared UI), .Desktop (desktop head), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host
 native/     bitbook-net (Rust sidecar)
 docs/       adr/, research/, design/, validation/ (reports and spikes), test-vectors/ (v1/ vectors, Rust generator)
-tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Architecture.Tests  (later: .Sync.Tests, .Integration.Tests, soak/)
+tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Integration.Tests, BitBook.Architecture.Tests  (later: .Sync.Tests, soak/)
 .claude/    skills/ (project skills, see User Preferences)
 planned:    plugins/ (sample plugins), deploy/ (relay and node recipes)
 ```

@@ -6,10 +6,15 @@ using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Crypto;
 using BitBook.Core.Encodings;
 using BitBook.Core.Invites;
-using BitBook.Daemon.Invites;
 using BitBook.Core.Keys;
+using BitBook.Core.Layout;
+using BitBook.Core.Records;
 using BitBook.Core.Settings;
+using BitBook.Daemon.Friends;
+using BitBook.Daemon.Invites;
+using BitBook.Daemon.Publishing;
 using BitBook.Net;
+using CoreRecord = BitBook.Core.Records.Record;
 
 namespace BitBook.Daemon;
 
@@ -36,6 +41,9 @@ public enum DaemonRefusal
 
     /// <summary>A request field is missing or malformed.</summary>
     InvalidArgument,
+
+    /// <summary>The other side couldn't be reached.</summary>
+    Unavailable,
 }
 
 /// <summary>
@@ -53,6 +61,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly DaemonOptions _options;
     private readonly FolderLock _folderLock;
     private readonly InviteStore _invites;
+    private readonly FeedWriter _writer;
+    private readonly FriendService _friends;
     private readonly TimeProvider _clock;
     private readonly KeyStore _keys;
     private readonly INetworkFactory _networks;
@@ -76,11 +86,18 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="keys">The key store.</param>
     /// <param name="networks">Creates the network on unlock.</param>
     /// <param name="invites">The outstanding invites.</param>
+    /// <param name="writer">The folder's single writer.</param>
+    /// <param name="friends">The friend flow, started and stopped with the network.</param>
     /// <param name="clock">The clock (tests set it).</param>
     /// <param name="logger">Logging.</param>
-    public DaemonCore(DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, TimeProvider clock, ILogger<DaemonCore> logger)
+    public DaemonCore(
+        DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, TimeProvider clock,
+        ILogger<DaemonCore> logger)
     {
         _invites = invites ?? throw new ArgumentNullException(nameof(invites));
+        _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        _friends = friends ?? throw new ArgumentNullException(nameof(friends));
+        _friends.Changed += (_, change) => Publish(new DaemonEvent { Friend = change });
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _folderLock = folderLock ?? throw new ArgumentNullException(nameof(folderLock));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -119,13 +136,19 @@ public sealed partial class DaemonCore : IAsyncDisposable
         };
     }
 
-    /// <summary>Creates a new identity (<c>daemon.proto</c> Init).</summary>
-    public async Task<InitResponse> InitAsync(string passphrase, bool identityOffline, CancellationToken cancellationToken)
+    /// <summary>
+    /// Creates a new identity (<c>daemon.proto</c> Init): its keys, and its first batches (<c>devices.json</c>, the
+    /// audiences, and the profile if <paramref name="name"/> is given), published before the keys are written, so a
+    /// folder with keys always has its feeds.
+    /// </summary>
+    public async Task<InitResponse> InitAsync(string passphrase, bool identityOffline, string? name, string? deviceName, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(passphrase))
         {
             throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A passphrase is needed to protect the keys.");
         }
+
+        CheckProfile(name, string.Empty, optional: true);
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -137,8 +160,15 @@ public sealed partial class DaemonCore : IAsyncDisposable
                     _keys.HasIdentity ? "This folder already has an identity." : $"The daemon is {_state}.");
             }
 
+            // Prepare refuses a folder with keys before anything is touched.
+            using PendingIdentity pending = _keys.Prepare(passphrase, identityOffline);
+            SetAsideInterruptedInit();
+            await Genesis.PublishAsync(_writer, pending, deviceName ?? Environment.MachineName, name, _clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+
             // Argon2id is CPU-heavy: keep it off the request thread.
-            (IdentityKey identity, string phrase) = await Task.Run(() => _keys.Create(passphrase, identityOffline), cancellationToken).ConfigureAwait(false);
+            await Task.Run(() => _keys.Commit(pending), cancellationToken).ConfigureAwait(false);
+            IdentityKey identity = pending.Identity;
+            string phrase = pending.RecoveryPhrase;
             LogCreated(_logger, identity);
             string settings = Path.Combine(_options.Folder, "bitbook.toml");
             if (!File.Exists(settings))
@@ -245,7 +275,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
         Uri? relay = addresses.Relay ?? _settings!.Network.Relays.Select(r => new Uri(r)).FirstOrDefault();
         try
         {
-            Invite invite = Invite.Create(identity, name ?? string.Empty, [network.LocalEndpoint], [.. addresses.Direct.Take(16)], relay, _clock.GetUtcNow(), lifetime);
+            string shown = string.IsNullOrWhiteSpace(name) ? ReadProfile(identity)?.Name ?? string.Empty : name;
+            Invite invite = Invite.Create(identity, shown, [network.LocalEndpoint], [.. addresses.Direct.Take(16)], relay, _clock.GetUtcNow(), lifetime);
             return _invites.Add(invite);
         }
         catch (ArgumentException e)
@@ -253,6 +284,30 @@ public sealed partial class DaemonCore : IAsyncDisposable
             throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, e.Message);
         }
     }
+
+    /// <summary>Publishes a new <c>profile.md</c> (SPEC §6.5): the next <c>seq</c>, signed by this device.</summary>
+    public async Task SetProfileAsync(string name, string bio, CancellationToken cancellationToken)
+    {
+        CheckProfile(name, bio, optional: false);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            DeviceSecrets secrets = _state == DaemonState.Running && _secrets is not null ? _secrets : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+            IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
+            DateTimeOffset now = _clock.GetUtcNow();
+            long seq = (ReadProfile(identity)?.Seq ?? 0) + 1;
+            using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
+            byte[] profile = RecordWriter.Profile(new RecordHeader(Ulid.New(now), identity, now), seq, name.Trim(), null, bio ?? string.Empty, signer);
+            await _writer.PublishAsync(identity, FeedName.Main, signer, [new FileWrite("profile.md", "profile", profile)], cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>The friend flow (SPEC §9.3); it works while running.</summary>
+    public FriendService Friends => _friends;
 
     /// <summary>The outstanding invites.</summary>
     public IReadOnlyList<OutstandingInvite> ListInvites()
@@ -338,11 +393,13 @@ public sealed partial class DaemonCore : IAsyncDisposable
             throw new InvalidOperationException("The network runs with another endpoint key than this device's.");
         }
 
+        await _friends.StartAsync(_network, secrets, [.. _settings.Network.Relays.Select(r => new Uri(r))], cancellationToken).ConfigureAwait(false);
         LogUnlocked(_logger, _network.LocalEndpoint);
     }
 
     private async Task StopNetworkAsync()
     {
+        await _friends.StopAsync().ConfigureAwait(false);
         if (_networkEvents is not null)
         {
             await _networkEvents.CancelAsync().ConfigureAwait(false);
@@ -438,6 +495,51 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
     }
 
+    /// <summary>A profile name is 1 to 64 bytes of UTF-8 and a bio at most 4 KiB (SPEC §6.5).</summary>
+    private static void CheckProfile(string? name, string? bio, bool optional)
+    {
+        if (optional && string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        int nameBytes = System.Text.Encoding.UTF8.GetByteCount(name?.Trim() ?? string.Empty);
+        if (nameBytes is < 1 or > 64)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A name is 1 to 64 bytes of text.");
+        }
+
+        if (System.Text.Encoding.UTF8.GetByteCount(bio ?? string.Empty) > 4096)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A bio is at most 4 KiB.");
+        }
+    }
+
+    /// <summary>The current own profile, if any. It's this device's own writing, read back strictly.</summary>
+    private ProfileRecord? ReadProfile(IdentityKey identity)
+    {
+        string path = new FolderLayout(_options.Folder, identity).FileInFeed(identity, FeedName.Main, "profile.md");
+        return File.Exists(path) && RecordReader.TryRead(File.ReadAllBytes(path), out CoreRecord? record, out _) ? record as ProfileRecord : null;
+    }
+
+    /// <summary>
+    /// Feeds without keys are what an interrupted Init leaves (the first batches are written before the keys). They're
+    /// moved to <c>.local/quarantine/</c>, never deleted, so the new identity starts clean.
+    /// </summary>
+    private void SetAsideInterruptedInit()
+    {
+        string feeds = Path.Combine(_options.Folder, "feeds");
+        if (!Directory.Exists(feeds) || !Directory.EnumerateFileSystemEntries(feeds).Any())
+        {
+            return;
+        }
+
+        string aside = Path.Combine(_options.Folder, ".local", "quarantine", $"feeds-without-keys-{_clock.GetUtcNow():yyyyMMdd'T'HHmmss'Z'}-{Guid.NewGuid().ToString("N")[..8]}");
+        Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
+        Directory.Move(feeds, aside);
+        LogSetAside(_logger, aside);
+    }
+
     private static (BitBookSettings? Settings, string? Problem) LoadSettings(string folder)
     {
         string path = Path.Combine(folder, "bitbook.toml");
@@ -450,6 +552,9 @@ public sealed partial class DaemonCore : IAsyncDisposable
             ? (settings, null)
             : (null, $"bitbook.toml can't be used: {string.Join("; ", errors)}");
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Feeds without keys (an interrupted Init) were moved to {Path}.")]
+    private static partial void LogSetAside(ILogger logger, string path);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Created the identity {Identity}.")]
     private static partial void LogCreated(ILogger logger, IdentityKey identity);

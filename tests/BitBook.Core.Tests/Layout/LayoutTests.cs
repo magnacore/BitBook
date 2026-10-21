@@ -138,7 +138,7 @@ public sealed class LayoutTests
         FolderLayout layout = new(root, Alice);
         string sep = Path.DirectorySeparatorChar.ToString();
         Assert.EndsWith(Path.Combine("feeds", "main"), layout.FeedDirectory(Alice, FeedName.Main), StringComparison.Ordinal);
-        Assert.EndsWith(Path.Combine("peers", Bob.ToString(), "main"), layout.FeedDirectory(Bob, FeedName.Main), StringComparison.Ordinal);
+        Assert.Equal(Path.Combine(layout.Root, "feeds", "peers", Bob.ToString(), "main"), layout.FeedDirectory(Bob, FeedName.Main));
         Assert.EndsWith(Path.Combine("chats", Bob.ToString(), "out"), layout.FeedDirectory(Alice, FeedName.ChatTo(Bob)), StringComparison.Ordinal);
         Assert.EndsWith(Path.Combine("chats", Bob.ToString(), "in"), layout.FeedDirectory(Bob, FeedName.ChatTo(Alice)), StringComparison.Ordinal);
         Assert.Throws<ArgumentException>(() => layout.FeedDirectory(Bob, FeedName.ChatTo(Bob)));

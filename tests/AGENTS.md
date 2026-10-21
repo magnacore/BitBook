@@ -24,9 +24,10 @@ Every test project under `tests/`. Rust tests live next to the Rust code in `nat
 - **Coverage:** every test project references coverlet.MTP (`tests/Directory.Build.props`). `build.sh` fails if `BitBook.Core` line coverage drops below 90%. Values the Rust generator can't produce come from an independent tool, recorded in the test with its source.
 - Fuzz signed formats **structure-aware**: mutate the parsed tree and re-sign it with the vector keys (`StructuredFuzzTests`), because byte mutations stop at the signature. Give each fuzz a floor on accepted inputs, so it can't silently test nothing.
 - **Contract tests** run one abstract test class against every implementation of an interface (`TransportContractTests`: the real sidecar and the in-memory fake), so a fake can't drift from the real thing.
-- `BitBook.Daemon.Tests` keep their sockets in the git-ignored `tests/.run/` (socket paths max out near 104 bytes; the test output folder is too deep), and delete them after each test.
+- `BitBook.Daemon.Tests` and `BitBook.Integration.Tests` keep their sockets in the git-ignored `tests/.run/` (socket paths max out near 104 bytes; the test output folder is too deep), and delete them after each test. Their shared helpers (`TestHost.NewScratch`, `InMemoryNetworkFactory`, `RunningDaemon`) live in `tests/BitBook.Daemon.Tests/TestHost.cs`, linked into the integration project.
 - `BitBook.Net.Tests` launch the real sidecar binary from `native/bitbook-net/target/debug/` (`./build.sh dotnet` builds it first; `BITBOOK_NET_BIN` overrides).
-- Sync logic is tested against the in-memory fake transport. Multi-daemon scenarios go in `BitBook.Integration.Tests`.
+- Sync logic is tested against the in-memory fake transport. Multi-daemon scenarios go in `BitBook.Integration.Tests`: real daemons (host, socket, API) on one shared `InMemoryNetwork`, each in its own folder, and the folders they write are read back with the verifying `FeedLoader`.
+- **Security checks get a mutation run:** disable each check (in a way that still compiles: warnings are errors, so `if (false)` doesn't build and proves nothing), confirm a test fails, and restore it.
 
 ## Verification
 

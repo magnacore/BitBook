@@ -126,6 +126,30 @@ public sealed record AudienceDocument(SignedState State, string Feed, IdentityKe
         audience = new AudienceDocument(state, feed, owner, time, members, mesh.Value, epoch, new Key32(topicKey));
         return true;
     }
+
+    /// <summary>Signs a new version (the primary only, SPEC §3.2.1). Members are sorted here.</summary>
+    /// <exception cref="ArgumentException">The content isn't a valid <c>audience.json</c>.</exception>
+    public static AudienceDocument Create(string feed, IdentityKey owner, long seq, DateTimeOffset time, IEnumerable<IdentityKey> members, bool mesh, long epoch, Key32 topicKey, Ed25519KeyPair signer)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(signer);
+        JsonObject doc = new([
+            new("format", new JsonInt(ProtocolConstants.FormatVersion)),
+            new("type", new JsonString("audience")),
+            new("feed", new JsonString(feed)),
+            new("owner", new JsonString(owner.ToString())),
+            new("seq", new JsonInt(seq)),
+            new("time", new JsonString(Rfc3339.Format(time))),
+            new("members", new JsonArray(members.Select(m => m.ToString()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(m => new JsonString(m)))),
+            new("mesh", new JsonBool(mesh)),
+            new("epoch", new JsonInt(epoch)),
+            new("topic_key", new JsonString(Base64Url.Encode(topicKey.Span))),
+            new("signer", new JsonString(new SigningKey(signer.PublicKey).ToString())),
+        ]);
+        byte[] stored = SignedJson.Sign(doc, DomainTags.Audience, signer);
+        return TryParse(stored, out AudienceDocument? audience, out string? error) ? audience : throw new ArgumentException($"Invalid audience.json: {error}.");
+    }
 }
 
 /// <summary>A presence document (SPEC §10.3).</summary>

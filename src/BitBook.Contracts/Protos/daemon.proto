@@ -16,6 +16,7 @@
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
 //   a reason. PERMISSION_DENIED: a wrong passphrase. ALREADY_EXISTS: Init on a folder that has keys.
+//   INVALID_ARGUMENT: a malformed field. UNAVAILABLE: the other person's devices couldn't be reached.
 
 syntax = "proto3";
 
@@ -53,6 +54,33 @@ service Daemon {
 
   // Withdraws an invite: its token stops working.
   rpc RevokeInvite(RevokeInviteRequest) returns (RevokeInviteResponse);
+
+  // ---- Profile and friends (SPEC §6.5, §9.3, TODO 2.6). All need RUNNING. ----
+
+  // Publishes a new profile.md (the name friends see). A friend request needs one.
+  rpc SetProfile(SetProfileRequest) returns (SetProfileResponse);
+
+  // Answers a scanned invite with FRIEND_REQUEST. Returns the 6-digit code both people compare before the inviter
+  // approves. UNAVAILABLE if no device of the inviter answered; FAILED_PRECONDITION if the inviter refused.
+  rpc SendFriendRequest(SendFriendRequestRequest) returns (SendFriendRequestResponse);
+
+  // Friends, requests waiting for a decision either way, and blocked identities.
+  rpc ListFriends(ListFriendsRequest) returns (FriendList);
+
+  // Approves a received request: they become a friend, and FRIEND_ACCEPT is sent (and retried until delivered).
+  rpc AcceptFriend(AcceptFriendRequest) returns (FriendActionResponse);
+
+  // Declines a received request; FRIEND_REJECT is sent (and retried until delivered).
+  rpc RejectFriend(FriendActionRequest) returns (FriendActionResponse);
+
+  // Removes a friend: they lose access to new posts, and get an UNFRIEND notice if reachable.
+  rpc RemoveFriend(FriendActionRequest) returns (FriendActionResponse);
+
+  // Blocks an identity: no friendship, no requests. Removes them if they were a friend.
+  rpc BlockIdentity(FriendActionRequest) returns (FriendActionResponse);
+
+  // Lifts a block: the identity is neither friend nor blocked.
+  rpc UnblockIdentity(FriendActionRequest) returns (FriendActionResponse);
 }
 
 enum DaemonState {
@@ -97,6 +125,10 @@ message InitRequest {
   // Keep the identity key on this device (the default). If false, only the recovery phrase holds it
   // ("identity offline"), and the device key is protected by the passphrase directly.
   bool identity_offline = 2;
+  // The name friends see (profile.md). Optional: without it, SetProfile is needed before a friend request.
+  string name = 3;
+  // This device's name in devices.json (for example "Laptop"). Defaults to "This computer".
+  string device_name = 4;
 }
 
 message InitResponse {
@@ -149,6 +181,100 @@ message RevokeInviteResponse {
   bool revoked = 1;
 }
 
+message SetProfileRequest {
+  // 1 to 64 bytes of UTF-8.
+  string name = 1;
+  // At most 4 KiB.
+  string bio = 2;
+}
+
+message SetProfileResponse {}
+
+message SendFriendRequestRequest {
+  // The scanned `bitbook:invite?d=…` URI.
+  string invite_uri = 1;
+}
+
+message SendFriendRequestResponse {
+  // The inviter (bech32m) and the name their invite shows.
+  string identity = 1;
+  string name = 2;
+  // The 6-digit friend confirmation code to compare face to face (SPEC §9.3).
+  string code = 3;
+}
+
+message ListFriendsRequest {}
+
+message FriendList {
+  repeated Friend friends = 1;
+  repeated ReceivedFriendRequest pending_in = 2;
+  repeated SentFriendRequest pending_out = 3;
+  // Blocked identities (bech32m).
+  repeated string blocked = 4;
+}
+
+message Friend {
+  string identity = 1;
+  string name = 2;
+  // When the friendship was decided (RFC 3339).
+  string since = 3;
+  // The feeds they may read.
+  repeated string audiences = 4;
+  // Their relay, or empty.
+  string relay = 5;
+  // FRIEND_ACCEPT hasn't reached them yet (it's retried).
+  bool awaiting_delivery = 6;
+}
+
+message ReceivedFriendRequest {
+  string identity = 1;
+  // The name in their profile.
+  string name = 2;
+  string received = 3;
+  // The code to compare with the one on their screen before accepting.
+  string code = 4;
+}
+
+message SentFriendRequest {
+  string identity = 1;
+  string sent = 2;
+}
+
+message AcceptFriendRequest {
+  string identity = 1;
+  // The feeds they may read: `main` and existing `aud-*` feeds. Empty means `main`.
+  repeated string audiences = 2;
+}
+
+message FriendActionRequest {
+  string identity = 1;
+}
+
+message FriendActionResponse {
+  // Whether the message to them (FRIEND_ACCEPT, FRIEND_REJECT, UNFRIEND) was delivered now. Accepts and rejects are
+  // retried until delivered; UNFRIEND is a courtesy and isn't.
+  bool delivered = 1;
+}
+
+enum FriendState {
+  FRIEND_STATE_UNSPECIFIED = 0;
+  // Neither friend nor blocked.
+  FRIEND_STATE_NONE = 1;
+  // They asked; waiting for this user's decision.
+  FRIEND_STATE_PENDING_IN = 2;
+  // This user asked; waiting for theirs.
+  FRIEND_STATE_PENDING_OUT = 3;
+  FRIEND_STATE_ACCEPTED = 4;
+  FRIEND_STATE_REJECTED = 5;
+  FRIEND_STATE_REMOVED = 6;
+  FRIEND_STATE_BLOCKED = 7;
+}
+
+message FriendChange {
+  string identity = 1;
+  FriendState state = 2;
+}
+
 message DaemonEvent {
   oneof kind {
     // The daemon's state changed.
@@ -157,6 +283,8 @@ message DaemonEvent {
     PeerChange peer = 2;
     // The network was restarted after a crash; or it stopped for good.
     NetworkChange network = 3;
+    // A friend request, decision or removal (from either side).
+    FriendChange friend = 4;
   }
 }
 

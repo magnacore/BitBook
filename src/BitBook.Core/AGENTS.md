@@ -23,6 +23,7 @@ The protocol core: encodings, cryptography, signed formats, keys, and (from TODO
   - `Manifests`: batches, heads, snapshot manifests, `ChainState` (linking and forks) and `BatchRules` (role rights, revocation, feed binding)
   - `Settings`: `bitbook.toml` (`BitBookSettings` with the defaults, and `SettingsFile`: strict parse, shared overrides and comment-preserving write-back)
   - `Invites`: the face-to-face invite (SPEC §9.2): create, strict URI parse, canonical JSON
+  - `Messages`: `bitbook/1` messages (SPEC §9.1, §9.3): the envelope, error codes, the stranger-allowed list, the friend messages (verifying their embedded `devices.json` and `profile.md`), and `AddressRules` shared with invites
   - `Feeds`: `FeedMerge` (the union of chains: content, tombstones, conflicts, origin revocation), `StateResolver` (current state versions), `FeedRecords` (edits and deletes applied) and `FeedLoader` (rebuild a feed from its folder, verifying everything again; `FeedFile`, `FeedFiles.Scan`)
 
   (The folder isn't called `Encoding`, because a `BitBook.Core.Encoding` namespace would shadow `System.Text.Encoding`.)

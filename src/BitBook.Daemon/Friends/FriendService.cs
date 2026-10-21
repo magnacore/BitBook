@@ -1,0 +1,859 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Security.Cryptography;
+using BitBook.Contracts.Daemon.V1;
+using BitBook.Core.Crypto;
+using BitBook.Core.Devices;
+using BitBook.Core.Encodings;
+using BitBook.Core.Feeds;
+using BitBook.Core.Formats;
+using BitBook.Core.Invites;
+using BitBook.Core.Keys;
+using BitBook.Core.Layout;
+using BitBook.Core.Messages;
+using BitBook.Core.Records;
+using BitBook.Core.SelfFeed;
+using BitBook.Core.State;
+using BitBook.Daemon.Invites;
+using BitBook.Daemon.Publishing;
+using BitBook.Net;
+using CoreRecord = BitBook.Core.Records.Record;
+
+namespace BitBook.Daemon.Friends;
+
+/// <summary>
+/// The friend flow (SPEC §9.3, TODO 2.6): friend requests from scanned invites, approval with the confirmation code,
+/// <c>FRIEND_ACCEPT</c> and its ack, <c>FRIEND_REJECT</c>, <c>UNFRIEND</c>, blocking, and the effects of every
+/// decision: self-feed events (the source of truth), <c>audience.json</c> of <c>main</c> (the primary only), and the
+/// network's allowlist and relays. Accepts and rejects that couldn't be delivered are retried. Decisions are
+/// serialized; network round trips happen outside that lock, so a slow peer never stalls incoming messages.
+/// </summary>
+public sealed partial class FriendService : IAsyncDisposable
+{
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan CourtesyTimeout = TimeSpan.FromSeconds(5);
+
+    private readonly DaemonOptions _options;
+    private readonly KeyStore _keys;
+    private readonly FeedWriter _writer;
+    private readonly InviteStore _invites;
+    private readonly ContactStore _contacts;
+    private readonly TimeProvider _clock;
+    private readonly ILogger<FriendService> _logger;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private Running? _running;
+
+    /// <summary>Creates the service; it works while <see cref="StartAsync"/> has run and <see cref="StopAsync"/> hasn't.</summary>
+    public FriendService(DaemonOptions options, KeyStore keys, FeedWriter writer, InviteStore invites, TimeProvider clock, ILogger<FriendService> logger)
+    {
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _keys = keys ?? throw new ArgumentNullException(nameof(keys));
+        _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        _invites = invites ?? throw new ArgumentNullException(nameof(invites));
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _contacts = new ContactStore(options.Folder);
+    }
+
+    /// <summary>A friend's state changed, by this user's decision or the other side's message.</summary>
+    public event EventHandler<FriendChange>? Changed;
+
+    /// <summary>How often owed replies are retried while running.</summary>
+    public TimeSpan RetryInterval { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Starts with an unlocked device: loads the self feed and the own device list, configures the network's peers,
+    /// relays and address hints, takes over incoming <c>bitbook/1</c> messages, and starts retrying owed replies.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The folder has no valid own <c>devices.json</c>.</exception>
+    public async Task StartAsync(INetworkTransport network, DeviceSecrets secrets, IReadOnlyList<Uri> ownRelays, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(secrets);
+        IdentityKey identity = _keys.ReadIdentity() ?? throw new InvalidOperationException("The folder has no identity.");
+        FolderLayout layout = new(_options.Folder, identity);
+        if (!FeedLoader.TryLoadDevices(layout, identity, out DeviceList? devices, out string? error))
+        {
+            throw new InvalidOperationException($"feeds/main/devices.json can't be used: {error}");
+        }
+
+        Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
+        SelfFeedLog log = new(_options.Folder, identity, _writer, _clock);
+        foreach (LoadProblem problem in await log.LoadAsync(devices, cancellationToken).ConfigureAwait(false))
+        {
+            LogSelfProblem(_logger, problem.Path, problem.Reason);
+        }
+
+        Running running = new(network, identity, layout, devices, signer, log, [.. ownRelays], new CancellationTokenSource());
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _running = running;
+            await ApplyNetworkAsync(running, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        network.SetRequestHandler(HandleAsync);
+        running.Retries = Task.Run(() => RetryLoopAsync(running.Stop.Token), CancellationToken.None);
+    }
+
+    /// <summary>Stops: incoming messages are no longer answered, retries stop, and the signing key is zeroed.</summary>
+    public async Task StopAsync()
+    {
+        Running? running;
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            running = _running;
+            _running = null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        if (running is null)
+        {
+            return;
+        }
+
+        running.Network.SetRequestHandler((_, _) => Task.FromResult<byte[]?>(null));
+        await running.Stop.CancelAsync().ConfigureAwait(false);
+        if (running.Retries is not null)
+        {
+            await running.Retries.ConfigureAwait(false);
+        }
+
+        running.Stop.Dispose();
+        running.Signer.Dispose();
+    }
+
+    /// <summary>Stops and releases the lock.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync().ConfigureAwait(false);
+        _gate.Dispose();
+    }
+
+    /// <summary>The friend list (<c>daemon.proto</c> ListFriends).</summary>
+    public async Task<FriendList> ListAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Running running = RequireRunning();
+            SelfState state = running.Log.State;
+            FriendList list = new();
+            foreach (FriendView friend in state.Friends.Values.Where(f => f.Status == FriendStatus.Accepted).OrderBy(f => f.Name, StringComparer.CurrentCulture))
+            {
+                Friend item = new()
+                {
+                    Identity = friend.Identity.ToString(),
+                    Name = friend.Name ?? string.Empty,
+                    Since = Rfc3339.Format(friend.Since),
+                    Relay = friend.Relay ?? string.Empty,
+                    AwaitingDelivery = _contacts.Get(friend.Identity)?.Deliver == PendingDelivery.Accept,
+                };
+                item.Audiences.AddRange(friend.Audiences);
+                list.Friends.Add(item);
+            }
+
+            foreach ((IdentityKey identity, SelfEvent received) in state.PendingIn.OrderBy(p => p.Value.Id))
+            {
+                FriendRequest? request = ReadStoredRequest(received);
+                list.PendingIn.Add(new ReceivedFriendRequest
+                {
+                    Identity = identity.ToString(),
+                    Name = request?.From.Profile.Name ?? string.Empty,
+                    Received = Rfc3339.Format(received.Time),
+                    Code = request is null ? string.Empty : ConfirmationCode.Friend(running.Identity, identity, request.Token.Span),
+                });
+            }
+
+            foreach ((IdentityKey identity, SelfEvent sent) in state.PendingOut.OrderBy(p => p.Value.Id))
+            {
+                list.PendingOut.Add(new SentFriendRequest { Identity = identity.ToString(), Sent = Rfc3339.Format(sent.Time) });
+            }
+
+            list.Blocked.AddRange(state.Friends.Values.Where(f => f.Status == FriendStatus.Blocked).Select(f => f.Identity.ToString()).Order(StringComparer.Ordinal));
+            return list;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Answers a scanned invite with <c>FRIEND_REQUEST</c> (SPEC §9.3) and, once the inviter's device has it, records
+    /// <c>friend.request_sent</c>. Returns the inviter and the confirmation code.
+    /// </summary>
+    public async Task<SendFriendRequestResponse> SendRequestAsync(string inviteUri, CancellationToken cancellationToken)
+    {
+        if (!Invite.TryParseUri(inviteUri, out Invite? invite, out string? error))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"That isn't a valid BitBook invite: {error}.");
+        }
+
+        Running running;
+        byte[] message;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            running = RequireRunning();
+            if (invite.IsExpired(_clock.GetUtcNow()))
+            {
+                throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "This invite has expired. Ask for a new one.");
+            }
+
+            if (invite.Identity == running.Identity)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "This is your own invite.");
+            }
+
+            FriendStatus status = StatusOf(running, invite.Identity);
+            if (status is FriendStatus.Accepted or FriendStatus.Blocked)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, status == FriendStatus.Accepted ? "You're already friends." : "You blocked this person. Unblock them first.");
+            }
+
+            NetworkAddresses addresses = await running.Network.GetAddressesAsync(cancellationToken).ConfigureAwait(false);
+            message = new FriendRequest(invite.Token, OwnIntroduction(running), OwnRelay(running, addresses), [.. addresses.Direct.Take(AddressRules.MaxAddresses)]).ToBytes();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        AddressHints hints = new(invite.Addresses, invite.Relay);
+        (JsonObject? reply, string? type) = await SendToAnyAsync(running, invite.Endpoints, message, hints, RequestTimeout, cancellationToken).ConfigureAwait(false);
+        if (reply is null)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.Unavailable, $"None of {invite.Name}'s devices could be reached. Make sure they're online, and try again.");
+        }
+
+        if (type != MessageTypes.FriendPending)
+        {
+            (string code, string text) = type == MessageTypes.Error ? Message.ReadError(reply) : (ErrorCodes.BadRequest, $"an unexpected {type}");
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, code switch
+            {
+                ErrorCodes.InvalidToken => "This invite was already used or withdrawn. Ask for a new one.",
+                ErrorCodes.ExpiredToken => "This invite has expired. Ask for a new one.",
+                _ => $"{invite.Name}'s device refused the request ({code}: {text}).",
+            });
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await AppendAsync(RequireRunning(), SelfEventNames.RequestSent, invite.Identity, [], FriendState.PendingOut, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return new SendFriendRequestResponse
+        {
+            Identity = invite.Identity.ToString(),
+            Name = invite.Name,
+            Code = ConfirmationCode.Friend(invite.Identity, running.Identity, invite.Token.Span),
+        };
+    }
+
+    /// <summary>Approves a received request (SPEC §9.3): <c>friend.accepted</c>, then <c>FRIEND_ACCEPT</c>.</summary>
+    public async Task<bool> AcceptAsync(IdentityKey identity, IReadOnlyList<string> audiences, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(audiences);
+        Running running;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            running = RequireRunning();
+            SelfEvent received = running.Log.State.PendingIn.GetValueOrDefault(identity)
+                ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "There's no friend request from this identity.");
+            FriendRequest request = ReadStoredRequest(received)
+                ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "The stored request can't be read any more. Ask them to send a new one.");
+            List<string> granted = audiences.Count == 0 ? [FeedName.Main.Name] : [.. audiences.Distinct(StringComparer.Ordinal)];
+            string? unknown = granted.FirstOrDefault(a => a != FeedName.Main.Name && !running.Log.State.Audiences.ContainsKey(a));
+            if (unknown is not null)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{unknown}' isn't one of your feeds.");
+            }
+
+            _contacts.Save(new Contact(request.From.Devices, request.Addresses, request.Relay, PendingDelivery.Accept));
+            await AppendAcceptedAsync(running, identity, request.From.Profile.Name, request.Relay, granted, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return await DeliverAsync(running, identity, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Declines a received request: <c>friend.rejected</c>, then <c>FRIEND_REJECT</c>.</summary>
+    public async Task<bool> RejectAsync(IdentityKey identity, CancellationToken cancellationToken)
+    {
+        Running running;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            running = RequireRunning();
+            SelfEvent received = running.Log.State.PendingIn.GetValueOrDefault(identity)
+                ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "There's no friend request from this identity.");
+            FriendRequest? request = ReadStoredRequest(received);
+            if (request is not null)
+            {
+                _contacts.Save(new Contact(request.From.Devices, request.Addresses, request.Relay, PendingDelivery.Reject));
+            }
+
+            await AppendAsync(running, SelfEventNames.Rejected, identity, [], FriendState.Rejected, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return await DeliverAsync(running, identity, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Removes a friend: <c>friend.removed</c>, a new <c>main</c> audience (new topic key), then a courtesy <c>UNFRIEND</c>.</summary>
+    public async Task<bool> RemoveAsync(IdentityKey identity, CancellationToken cancellationToken)
+    {
+        Running running;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            running = RequireRunning();
+            if (StatusOf(running, identity) != FriendStatus.Accepted)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "This identity isn't a friend.");
+            }
+
+            await EndFriendshipAsync(running, SelfEventNames.Removed, identity, FriendState.Removed, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return await SendUnfriendAsync(running, identity, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Blocks an identity (SPEC §7.5): no friendship and no requests from it, until it's unblocked.</summary>
+    public async Task BlockAsync(IdentityKey identity, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Running running = RequireRunning();
+            if (identity == running.Identity)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "You can't block yourself.");
+            }
+
+            if (StatusOf(running, identity) != FriendStatus.Blocked)
+            {
+                await EndFriendshipAsync(running, SelfEventNames.Blocked, identity, FriendState.Blocked, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Lifts a block: the identity is neither friend nor blocked.</summary>
+    public async Task UnblockAsync(IdentityKey identity, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Running running = RequireRunning();
+            if (StatusOf(running, identity) != FriendStatus.Blocked)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "This identity isn't blocked.");
+            }
+
+            await AppendAsync(running, SelfEventNames.Unblocked, identity, [], FriendState.None, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Handles one incoming <c>bitbook/1</c> message (SPEC §9.3).</summary>
+    private async Task<byte[]?> HandleAsync(IncomingRequest request, CancellationToken cancellationToken)
+    {
+        if (!Message.TryParse(request.Message.Span, out JsonObject? message, out string? type, out string? error))
+        {
+            return request.FromStranger ? null : Message.Error(ErrorCodes.BadRequest, error);
+        }
+
+        if (request.FromStranger && !MessageTypes.StrangerAllowed.Contains(type))
+        {
+            // Anything else from a stranger closes the stream without a word (SPEC §9.3).
+            return null;
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Running? running = _running;
+            if (running is null)
+            {
+                return null;
+            }
+
+            return type switch
+            {
+                MessageTypes.FriendRequest => await OnFriendRequestAsync(running, request.From, message, cancellationToken).ConfigureAwait(false),
+                MessageTypes.FriendAccept => await OnFriendAcceptAsync(running, request.From, message, cancellationToken).ConfigureAwait(false),
+                MessageTypes.FriendReject => await OnFriendRejectAsync(running, request.From, message, cancellationToken).ConfigureAwait(false),
+                MessageTypes.Unfriend => await OnUnfriendAsync(running, request.From, cancellationToken).ConfigureAwait(false),
+                _ => Message.Error(ErrorCodes.BadRequest, $"{type} isn't supported yet"),
+            };
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            LogHandlerFailed(_logger, type, e);
+            return Message.Error(ErrorCodes.Internal, "the request couldn't be stored");
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<byte[]> OnFriendRequestAsync(Running running, EndpointKey from, JsonObject message, CancellationToken cancellationToken)
+    {
+        if (!FriendRequest.TryRead(message, out FriendRequest? request, out string? error))
+        {
+            return Message.Error(ErrorCodes.BadRequest, error);
+        }
+
+        IdentityKey identity = request.From.Identity;
+        if (!request.From.IsSentBy(from) || identity == running.Identity)
+        {
+            return Message.Error(ErrorCodes.NotAllowed, "the sender isn't a device of the devices.json it sent");
+        }
+
+        FriendStatus status = StatusOf(running, identity);
+        if (status == FriendStatus.Blocked)
+        {
+            return Message.Error(ErrorCodes.NotAllowed, "not allowed");
+        }
+
+        switch (_invites.TryConsume(request.TokenText))
+        {
+            case TokenCheck.Unknown:
+                return Message.Error(ErrorCodes.InvalidToken, "this invite isn't valid here");
+            case TokenCheck.Expired:
+                return Message.Error(ErrorCodes.ExpiredToken, "this invite has expired");
+        }
+
+        if (status == FriendStatus.Accepted)
+        {
+            // Already friends (they may have lost their state): send the acceptance again rather than asking twice.
+            _contacts.Save(new Contact(request.From.Devices, request.Addresses, request.Relay, PendingDelivery.Accept));
+            _ = Task.Run(() => DeliverAsync(running, identity, running.Stop.Token), CancellationToken.None);
+            return Message.Write(MessageTypes.FriendPending);
+        }
+
+        _contacts.Save(new Contact(request.From.Devices, request.Addresses, request.Relay, PendingDelivery.None));
+        await AppendAsync(running, SelfEventNames.RequestReceived, identity, [new("request", request.ToJson())], FriendState.PendingIn, cancellationToken).ConfigureAwait(false);
+        LogRequestReceived(_logger, identity);
+        return Message.Write(MessageTypes.FriendPending);
+    }
+
+    private async Task<byte[]> OnFriendAcceptAsync(Running running, EndpointKey from, JsonObject message, CancellationToken cancellationToken)
+    {
+        if (!FriendAccept.TryRead(message, out FriendAccept? accept, out string? error))
+        {
+            return Message.Error(ErrorCodes.BadRequest, error);
+        }
+
+        IdentityKey identity = accept.From.Identity;
+        if (!accept.From.IsSentBy(from))
+        {
+            return Message.Error(ErrorCodes.NotAllowed, "the sender isn't a device of the devices.json it sent");
+        }
+
+        FriendStatus status = StatusOf(running, identity);
+        if (status != FriendStatus.Accepted && !running.Log.State.PendingOut.ContainsKey(identity))
+        {
+            // Only an invite this device answered may be accepted, and only by that invite's identity (SPEC §9.3).
+            return Message.Error(ErrorCodes.NotAllowed, "no friend request was sent to this identity");
+        }
+
+        Contact? held = _contacts.Get(identity);
+        _contacts.Save(new Contact(accept.From.Devices, held?.Addresses ?? [], accept.Relay, held?.Deliver ?? PendingDelivery.None));
+        if (status != FriendStatus.Accepted)
+        {
+            await AppendAcceptedAsync(running, identity, accept.From.Profile.Name, accept.Relay, [FeedName.Main.Name], cancellationToken).ConfigureAwait(false);
+            LogBecameFriends(_logger, identity);
+        }
+        else
+        {
+            await ApplyNetworkAsync(running, cancellationToken).ConfigureAwait(false);
+        }
+
+        NetworkAddresses addresses = await running.Network.GetAddressesAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<string> theirs = running.Log.State.Friends.GetValueOrDefault(identity)?.Audiences ?? [FeedName.Main.Name];
+        return new FriendAcceptAck(theirs, OwnRelay(running, addresses)).ToBytes();
+    }
+
+    private async Task<byte[]> OnFriendRejectAsync(Running running, EndpointKey from, JsonObject message, CancellationToken cancellationToken)
+    {
+        if (!FriendReject.TryRead(message, out FriendReject? reject, out string? error))
+        {
+            return Message.Error(ErrorCodes.BadRequest, error);
+        }
+
+        IdentityKey identity = reject.Devices.Identity;
+        if (!reject.IsSentBy(from) || !running.Log.State.PendingOut.ContainsKey(identity))
+        {
+            return Message.Error(ErrorCodes.NotAllowed, "no friend request was sent to this identity");
+        }
+
+        await AppendAsync(running, SelfEventNames.Rejected, identity, [], FriendState.Rejected, cancellationToken).ConfigureAwait(false);
+        return Message.Write(MessageTypes.Ok);
+    }
+
+    private async Task<byte[]> OnUnfriendAsync(Running running, EndpointKey from, CancellationToken cancellationToken)
+    {
+        IdentityKey? identity = FriendOwning(running, from);
+        if (identity is not IdentityKey friend)
+        {
+            return Message.Error(ErrorCodes.NotAllowed, "not a friend");
+        }
+
+        // Friendship is mutual: when one side ends it, the other stops sharing too.
+        await EndFriendshipAsync(running, SelfEventNames.Removed, friend, FriendState.Removed, cancellationToken).ConfigureAwait(false);
+        return Message.Write(MessageTypes.Ok);
+    }
+
+    /// <summary>Sends the reply owed to <paramref name="identity"/>, if any. Returns whether it was delivered.</summary>
+    private async Task<bool> DeliverAsync(Running running, IdentityKey identity, CancellationToken cancellationToken)
+    {
+        byte[] message;
+        Contact contact;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_running != running || _contacts.Get(identity) is not { Deliver: not PendingDelivery.None } owed)
+            {
+                return false;
+            }
+
+            contact = owed;
+            if (contact.Deliver == PendingDelivery.Accept)
+            {
+                NetworkAddresses addresses = await running.Network.GetAddressesAsync(cancellationToken).ConfigureAwait(false);
+                IReadOnlyList<string> audiences = running.Log.State.Friends.GetValueOrDefault(identity)?.Audiences ?? [FeedName.Main.Name];
+                message = new FriendAccept(OwnIntroduction(running), audiences, OwnRelay(running, addresses)).ToBytes();
+            }
+            else
+            {
+                message = new FriendReject(running.Devices).ToBytes();
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        (JsonObject? reply, string? type) = await SendToAnyAsync(running, contact.Endpoints, message, new AddressHints(contact.Addresses, contact.Relay), RequestTimeout, cancellationToken).ConfigureAwait(false);
+        if (reply is null)
+        {
+            return false;
+        }
+
+        bool delivered = (contact.Deliver, type) is (PendingDelivery.Accept, MessageTypes.FriendAcceptAck) or (PendingDelivery.Reject, MessageTypes.Ok);
+        if (!delivered)
+        {
+            // A refusal is final (for example, they cancelled): retrying wouldn't change it.
+            (string code, string text) = type == MessageTypes.Error ? Message.ReadError(reply) : (string.Empty, type ?? string.Empty);
+            LogDeliveryRefused(_logger, identity, code, text);
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Uri? relay = contact.Relay;
+            if (delivered && type == MessageTypes.FriendAcceptAck && FriendAcceptAck.TryRead(reply, out FriendAcceptAck? ack, out _))
+            {
+                relay = ack.Relay ?? relay;
+            }
+
+            _contacts.Save((_contacts.Get(identity) ?? contact) with { Relay = relay, Deliver = PendingDelivery.None });
+            if (_running == running)
+            {
+                await ApplyNetworkAsync(running, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return delivered;
+    }
+
+    private async Task<bool> SendUnfriendAsync(Running running, IdentityKey identity, CancellationToken cancellationToken)
+    {
+        if (_contacts.Get(identity) is not Contact contact)
+        {
+            return false;
+        }
+
+        (JsonObject? reply, string? type) = await SendToAnyAsync(running, contact.Endpoints, Message.Write(MessageTypes.Unfriend), new AddressHints(contact.Addresses, contact.Relay), CourtesyTimeout, cancellationToken).ConfigureAwait(false);
+        return reply is not null && type == MessageTypes.Ok;
+    }
+
+    /// <summary>Tries each endpoint in turn until one answers. Returns the parsed reply, or nothing if none answered.</summary>
+    private async Task<(JsonObject? Reply, string? Type)> SendToAnyAsync(
+        Running running, IReadOnlyList<EndpointKey> endpoints, byte[] message, AddressHints hints, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        foreach (EndpointKey endpoint in endpoints)
+        {
+            try
+            {
+                await running.Network.AddAddressHintsAsync(endpoint, hints, cancellationToken).ConfigureAwait(false);
+                byte[] bytes = await running.Network.RequestAsync(endpoint, message, hints, timeout, cancellationToken).ConfigureAwait(false);
+                if (Message.TryParse(bytes, out JsonObject? reply, out string? type, out _))
+                {
+                    return (reply, type);
+                }
+            }
+            catch (NetworkException e)
+            {
+                LogUnreachable(_logger, endpoint, e.Message);
+            }
+        }
+
+        return (null, null);
+    }
+
+    private async Task RetryLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                Running? running = _running;
+                if (running is not null)
+                {
+                    foreach (Contact contact in _contacts.List().Where(c => c.Deliver != PendingDelivery.None))
+                    {
+                        await DeliverAsync(running, contact.Identity, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+
+                await Task.Delay(RetryInterval, _clock, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopping.
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException)
+        {
+            LogRetryFailed(_logger, e);
+        }
+    }
+
+    private async Task AppendAcceptedAsync(Running running, IdentityKey identity, string name, Uri? relay, IReadOnlyList<string> audiences, CancellationToken cancellationToken)
+    {
+        await AppendAsync(running, SelfEventNames.Accepted, identity, [
+            new("name", new JsonString(name)),
+            new("relay", relay is null ? JsonNull.Instance : new JsonString(relay.OriginalString)),
+            new("audiences", new JsonArray(audiences.Select(a => (JsonValue)new JsonString(a)))),
+        ], FriendState.Accepted, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task EndFriendshipAsync(Running running, string eventName, IdentityKey identity, FriendState state, CancellationToken cancellationToken)
+    {
+        Contact? contact = _contacts.Get(identity);
+        if (contact is not null && contact.Deliver != PendingDelivery.None)
+        {
+            _contacts.Save(contact with { Deliver = PendingDelivery.None });
+        }
+
+        await AppendAsync(running, eventName, identity, [], state, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Writes a friend event, then brings the audiences and the network in line with the new state.</summary>
+    private async Task AppendAsync(Running running, string eventName, IdentityKey identity, IEnumerable<KeyValuePair<string, JsonValue>> data, FriendState state, CancellationToken cancellationToken)
+    {
+        JsonObject body = new([new("identity", new JsonString(identity.ToString())), .. data]);
+        await running.Log.AppendAsync(eventName, body, running.Signer, cancellationToken).ConfigureAwait(false);
+        await ReconcileAudiencesAsync(running, cancellationToken).ConfigureAwait(false);
+        await ApplyNetworkAsync(running, cancellationToken).ConfigureAwait(false);
+        Changed?.Invoke(this, new FriendChange { Identity = identity.ToString(), State = state });
+    }
+
+    /// <summary>
+    /// The primary turns the self feed's intent into access control (SPEC §7.5 reconciliation): <c>main</c>'s and every
+    /// existing <c>aud-*</c>'s <c>audience.json</c> list exactly the folded members. Removing anyone gives the feed a
+    /// new topic key and epoch (SPEC §7.3).
+    /// </summary>
+    private async Task ReconcileAudiencesAsync(Running running, CancellationToken cancellationToken)
+    {
+        if (!StateRules.IsCurrentPrimary(new SigningKey(running.Signer.PublicKey), running.Devices))
+        {
+            return;
+        }
+
+        SelfState state = running.Log.State;
+        Dictionary<string, IReadOnlyList<IdentityKey>> wanted = new(StringComparer.Ordinal)
+        {
+            [FeedName.Main.Name] = [.. state.Friends.Values.Where(f => f.Status == FriendStatus.Accepted).Select(f => f.Identity)],
+        };
+        foreach ((string name, IReadOnlyList<IdentityKey> members) in state.Audiences)
+        {
+            wanted[name] = members;
+        }
+
+        foreach ((string name, IReadOnlyList<IdentityKey> members) in wanted)
+        {
+            if (!FeedName.TryParse(name, out FeedName? feed))
+            {
+                continue;
+            }
+
+            string path = running.Layout.FileInFeed(running.Identity, feed, "audience.json");
+            if (!File.Exists(path) || !AudienceDocument.TryParse(File.ReadAllBytes(path), out AudienceDocument? current, out _))
+            {
+                // A feed without an audience is created elsewhere (Init for main, audience creation for aud-*).
+                continue;
+            }
+
+            HashSet<IdentityKey> now = [.. members];
+            if (now.SetEquals(current.Members))
+            {
+                continue;
+            }
+
+            bool removed = current.Members.Any(m => !now.Contains(m));
+            AudienceDocument next = AudienceDocument.Create(
+                name, running.Identity, current.State.Seq + 1, _clock.GetUtcNow(), now, current.Mesh,
+                removed ? current.Epoch + 1 : current.Epoch, removed ? new Key32(RandomNumberGenerator.GetBytes(Key32.Length)) : current.TopicKey, running.Signer);
+            await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite("audience.json", "state", next.State.StoredBytes)], cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// The network follows the friend state (SPEC §11.1, §10.1): own devices and accepted friends' devices are the
+    /// only peers, and the relays are the user's plus friends'.
+    /// </summary>
+    private async Task ApplyNetworkAsync(Running running, CancellationToken cancellationToken)
+    {
+        EndpointKey self = running.Network.LocalEndpoint;
+        List<Peer> peers = [.. running.Devices.Devices
+            .Where(d => !d.IsRevoked && d.Endpoint != self)
+            .Select(d => new Peer(d.Endpoint, d.Role is DeviceRole.Full or DeviceRole.Node ? PeerKind.OwnDevice : PeerKind.Peer))];
+        List<Uri> relays = [.. running.OwnRelays];
+        foreach (FriendView friend in running.Log.State.Friends.Values.Where(f => f.Status == FriendStatus.Accepted))
+        {
+            Contact? contact = _contacts.Get(friend.Identity);
+            if (contact is not null)
+            {
+                peers.AddRange(contact.Endpoints.Select(e => new Peer(e, PeerKind.Peer)));
+                foreach (EndpointKey endpoint in contact.Endpoints)
+                {
+                    await running.Network.AddAddressHintsAsync(endpoint, new AddressHints(contact.Addresses, contact.Relay), cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            Uri? relay = contact?.Relay ?? (friend.Relay is string r && AddressRules.CheckRelay(r) is null ? new Uri(r) : null);
+            if (relay is not null && !relays.Contains(relay))
+            {
+                relays.Add(relay);
+            }
+        }
+
+        await running.Network.SetPeersAsync([.. peers.DistinctBy(p => p.Endpoint)], cancellationToken).ConfigureAwait(false);
+        await running.Network.SetRelaysAsync(relays, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static Introduction OwnIntroduction(Running running)
+    {
+        string path = running.Layout.FileInFeed(running.Identity, FeedName.Main, "profile.md");
+        if (!File.Exists(path) || !RecordReader.TryRead(File.ReadAllBytes(path), out CoreRecord? record, out _) || record is not ProfileRecord profile)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, "Set your name first (SetProfile): friends see it with your request.");
+        }
+
+        return new Introduction(running.Devices, profile);
+    }
+
+    private static Uri? OwnRelay(Running running, NetworkAddresses addresses)
+    {
+        return addresses.Relay ?? (running.OwnRelays.Count > 0 ? running.OwnRelays[0] : null);
+    }
+
+    private static FriendRequest? ReadStoredRequest(SelfEvent received)
+    {
+        return received.Data.TryGet("request", out JsonValue? value) && value is JsonObject message && FriendRequest.TryRead(message, out FriendRequest? request, out _)
+            ? request
+            : null;
+    }
+
+    private static FriendStatus StatusOf(Running running, IdentityKey identity)
+    {
+        return running.Log.State.Friends.GetValueOrDefault(identity)?.Status ?? FriendStatus.None;
+    }
+
+    /// <summary>The accepted friend one of whose devices is <paramref name="endpoint"/>, if any.</summary>
+    private IdentityKey? FriendOwning(Running running, EndpointKey endpoint)
+    {
+        foreach (FriendView friend in running.Log.State.Friends.Values.Where(f => f.Status == FriendStatus.Accepted))
+        {
+            if (_contacts.Get(friend.Identity)?.Endpoints.Contains(endpoint) == true)
+            {
+                return friend.Identity;
+            }
+        }
+
+        return null;
+    }
+
+    private Running RequireRunning()
+    {
+        return _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Self feed: {Path} was refused: {Reason}")]
+    private static partial void LogSelfProblem(ILogger logger, string path, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Friend request from {Identity}.")]
+    private static partial void LogRequestReceived(ILogger logger, IdentityKey identity);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Now friends with {Identity}.")]
+    private static partial void LogBecameFriends(ILogger logger, IdentityKey identity);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Identity} refused a friend reply: {Code} {Text}")]
+    private static partial void LogDeliveryRefused(ILogger logger, IdentityKey identity, string code, string text);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Endpoint} unreachable: {Reason}")]
+    private static partial void LogUnreachable(ILogger logger, EndpointKey endpoint, string reason);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Handling {Type} failed.")]
+    private static partial void LogHandlerFailed(ILogger logger, string type, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Retrying friend replies failed.")]
+    private static partial void LogRetryFailed(ILogger logger, Exception exception);
+
+    /// <summary>Everything that exists only while the device is unlocked.</summary>
+    private sealed record Running(
+        INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, DeviceList Devices, Ed25519KeyPair Signer, SelfFeedLog Log,
+        IReadOnlyList<Uri> OwnRelays, CancellationTokenSource Stop)
+    {
+        public Task? Retries { get; set; }
+    }
+}

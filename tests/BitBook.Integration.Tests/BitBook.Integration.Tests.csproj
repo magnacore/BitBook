@@ -1,0 +1,13 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/BitBook.Daemon/BitBook.Daemon.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Scratch folders, the in-memory network factory and the socket client, shared with the daemon tests. -->
+    <Compile Include="../BitBook.Daemon.Tests/TestHost.cs" Link="TestHost.cs" />
+  </ItemGroup>
+</Project>
