@@ -186,6 +186,29 @@ public sealed record PresenceDocument(SignedState State, IdentityKey Owner, Endp
         return true;
     }
 
+    /// <summary>Signs a presence document for this device (SPEC §10.3).</summary>
+    /// <exception cref="ArgumentException">The content isn't a valid presence document.</exception>
+    public static PresenceDocument Create(
+        IdentityKey owner, EndpointKey endpoint, long seq, DateTimeOffset time, IEnumerable<string> addresses, string? relay, ReadOnlySpan<byte> instance, Ed25519KeyPair signer)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+        ArgumentNullException.ThrowIfNull(signer);
+        JsonObject doc = new([
+            new("format", new JsonInt(ProtocolConstants.FormatVersion)),
+            new("type", new JsonString("presence")),
+            new("owner", new JsonString(owner.ToString())),
+            new("endpoint", new JsonString(endpoint.ToString())),
+            new("seq", new JsonInt(seq)),
+            new("time", new JsonString(Rfc3339.Format(time))),
+            new("addrs", new JsonArray(addresses.Select(a => (JsonValue)new JsonString(a)))),
+            new("relay", relay is null ? JsonNull.Instance : new JsonString(relay)),
+            new("instance", new JsonString(Base64Url.Encode(instance))),
+            new("signer", new JsonString(new SigningKey(signer.PublicKey).ToString())),
+        ]);
+        byte[] stored = SignedJson.Sign(doc, DomainTags.Presence, signer);
+        return TryParse(stored, out PresenceDocument? presence, out string? error) ? presence : throw new ArgumentException($"Invalid presence document: {error}.");
+    }
+
     /// <summary>
     /// The binding of SPEC §10.3: one non-revoked entry of the owner's device list has this endpoint and this signer,
     /// and the path is <c>presence/&lt;endpoint&gt;.json</c>.

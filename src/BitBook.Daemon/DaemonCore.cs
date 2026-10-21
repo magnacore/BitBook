@@ -69,6 +69,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly Sync.AccessControl _access;
     private readonly Sync.FeedIndexer _indexer;
     private readonly Sync.SyncService _sync;
+    private readonly Networking.RelayRegistry _relays;
+    private readonly Presence.PresenceService _presence;
     private readonly TimeProvider _clock;
     private readonly KeyStore _keys;
     private readonly INetworkFactory _networks;
@@ -100,12 +102,14 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="access">Who may download own feeds' blobs.</param>
     /// <param name="indexer">The index.</param>
     /// <param name="sync">Friends' feeds, started last and stopped first.</param>
+    /// <param name="relays">The network's relays, merged from every source.</param>
+    /// <param name="presence">This device's presence, and friends'.</param>
     /// <param name="clock">The clock (tests set it).</param>
     /// <param name="logger">Logging.</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
-        Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync, TimeProvider clock,
-        ILogger<DaemonCore> logger)
+        Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync,
+        Networking.RelayRegistry relays, Presence.PresenceService presence, TimeProvider clock, ILogger<DaemonCore> logger)
     {
         _invites = invites ?? throw new ArgumentNullException(nameof(invites));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
@@ -120,6 +124,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _indexer = indexer ?? throw new ArgumentNullException(nameof(indexer));
         _indexer.Updated += (_, updated) => Publish(new DaemonEvent { FeedUpdated = updated });
         _sync = sync ?? throw new ArgumentNullException(nameof(sync));
+        _relays = relays ?? throw new ArgumentNullException(nameof(relays));
+        _presence = presence ?? throw new ArgumentNullException(nameof(presence));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _folderLock = folderLock ?? throw new ArgumentNullException(nameof(folderLock));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -468,9 +474,12 @@ public sealed partial class DaemonCore : IAsyncDisposable
         IdentityKey identity = _keys.ReadIdentity() ?? throw new InvalidOperationException("The folder has no identity.");
         _network.SetRequestHandler(_router.HandleAsync);
         await _indexer.StartAsync(identity, cancellationToken).ConfigureAwait(false);
+        List<Uri> ownRelays = [.. _settings!.Network.Relays.Select(r => new Uri(r))];
+        await _relays.AttachAsync(_network, ownRelays, cancellationToken).ConfigureAwait(false);
         await _publisher.StartAsync(_network, secrets, identity, (long)_settings!.Media.MaxAttachmentMb * 1024 * 1024, cancellationToken).ConfigureAwait(false);
         await _access.StartAsync(_network, identity, cancellationToken).ConfigureAwait(false);
-        await _friends.StartAsync(_network, secrets, [.. _settings.Network.Relays.Select(r => new Uri(r))], cancellationToken).ConfigureAwait(false);
+        await _friends.StartAsync(_network, secrets, ownRelays, cancellationToken).ConfigureAwait(false);
+        await _presence.StartAsync(_network, secrets, identity, ownRelays, cancellationToken).ConfigureAwait(false);
         await _watcher.StartAsync(secrets, identity, cancellationToken).ConfigureAwait(false);
         await _sync.StartAsync(_network, identity, _settings.Media, _watcher.InitialCheck, cancellationToken).ConfigureAwait(false);
         LogUnlocked(_logger, _network.LocalEndpoint);
@@ -480,9 +489,11 @@ public sealed partial class DaemonCore : IAsyncDisposable
     {
         await _sync.StopAsync().ConfigureAwait(false);
         await _watcher.StopAsync().ConfigureAwait(false);
+        await _presence.StopAsync().ConfigureAwait(false);
         await _friends.StopAsync().ConfigureAwait(false);
         _access.Stop();
         await _publisher.StopAsync().ConfigureAwait(false);
+        _relays.Detach();
         await _indexer.StopAsync().ConfigureAwait(false);
         if (_networkEvents is not null)
         {

@@ -165,6 +165,7 @@ public sealed class InMemoryTransport : INetworkTransport
     private readonly Dictionary<HashValue, StoredBlob> _store = [];
     private readonly Dictionary<EndpointKey, Queue<DateTime>> _strangers = [];
     private IncomingRequestHandler? _handler;
+    private NetworkAddresses? _addresses;
     private bool _started;
     private bool _disposed;
 
@@ -223,9 +224,23 @@ public sealed class InMemoryTransport : INetworkTransport
     public Task<NetworkAddresses> GetAddressesAsync(CancellationToken cancellationToken)
     {
         RequireStarted();
+        if (Volatile.Read(ref _addresses) is NetworkAddresses changed)
+        {
+            return Task.FromResult(changed);
+        }
+
         // A loopback address in the same ip:port form the sidecar reports (an invite carries it, SPEC §9.2).
         int port = 20000 + (LocalEndpoint.Key.Span[0] << 6) + (LocalEndpoint.Key.Span[1] & 63);
         return Task.FromResult(new NetworkAddresses([$"127.0.0.1:{port}"], null));
+    }
+
+    /// <summary>Moves the device to new addresses (another network), reporting <see cref="AddressesChanged"/> as the sidecar does.</summary>
+    public void ChangeAddresses(NetworkAddresses addresses)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+        RequireStarted();
+        Volatile.Write(ref _addresses, addresses);
+        Events.Publish(new AddressesChanged(addresses));
     }
 
     /// <inheritdoc />

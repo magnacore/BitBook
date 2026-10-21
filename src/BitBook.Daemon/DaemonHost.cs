@@ -38,6 +38,8 @@ public static class DaemonHost
             builder.Services.AddSingleton<Sync.AccessControl>();
             builder.Services.AddSingleton<Sync.FeedSync>();
             builder.Services.AddSingleton<Sync.SyncService>();
+            builder.Services.AddSingleton<Networking.RelayRegistry>();
+            builder.Services.AddSingleton<Presence.PresenceService>();
             builder.Services.AddSingleton<INetworkFactory, SidecarNetworkFactory>();
             builder.Services.AddSingleton<DaemonCore>();
             builder.Services.AddGrpc();
