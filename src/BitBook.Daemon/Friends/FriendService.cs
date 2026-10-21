@@ -14,6 +14,7 @@ using BitBook.Core.Records;
 using BitBook.Core.SelfFeed;
 using BitBook.Core.State;
 using BitBook.Daemon.Invites;
+using BitBook.Daemon.Messaging;
 using BitBook.Daemon.Publishing;
 using BitBook.Net;
 using CoreRecord = BitBook.Core.Records.Record;
@@ -32,19 +33,28 @@ public sealed partial class FriendService : IAsyncDisposable
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan CourtesyTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>The <c>bitbook/1</c> messages this service answers (the router applies the stranger rule).</summary>
+    private static readonly string[] HandledTypes = [MessageTypes.FriendRequest, MessageTypes.FriendAccept, MessageTypes.FriendReject, MessageTypes.Unfriend];
+
     private readonly DaemonOptions _options;
     private readonly KeyStore _keys;
     private readonly FeedWriter _writer;
     private readonly InviteStore _invites;
     private readonly ContactStore _contacts;
+    private readonly RequestRouter _router;
+    private readonly DaemonTimings _timings;
     private readonly TimeProvider _clock;
     private readonly ILogger<FriendService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Running? _running;
 
     /// <summary>Creates the service; it works while <see cref="StartAsync"/> has run and <see cref="StopAsync"/> hasn't.</summary>
-    public FriendService(DaemonOptions options, KeyStore keys, FeedWriter writer, InviteStore invites, ContactStore contacts, TimeProvider clock, ILogger<FriendService> logger)
+    public FriendService(
+        DaemonOptions options, KeyStore keys, FeedWriter writer, InviteStore invites, ContactStore contacts, RequestRouter router, DaemonTimings timings, TimeProvider clock,
+        ILogger<FriendService> logger)
     {
+        _timings = timings ?? throw new ArgumentNullException(nameof(timings));
+        _router = router ?? throw new ArgumentNullException(nameof(router));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _keys = keys ?? throw new ArgumentNullException(nameof(keys));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
@@ -56,9 +66,6 @@ public sealed partial class FriendService : IAsyncDisposable
 
     /// <summary>A friend's state changed, by this user's decision or the other side's message.</summary>
     public event EventHandler<FriendChange>? Changed;
-
-    /// <summary>How often owed replies are retried while running.</summary>
-    public TimeSpan RetryInterval { get; init; } = TimeSpan.FromMinutes(1);
 
     /// <summary>
     /// Starts with an unlocked device: loads the self feed and the own device list, configures the network's peers,
@@ -95,7 +102,10 @@ public sealed partial class FriendService : IAsyncDisposable
             _gate.Release();
         }
 
-        network.SetRequestHandler(HandleAsync);
+        foreach (string type in HandledTypes)
+        {
+            _router.Register(type, (from, _, message, ct) => HandleAsync(type, from, message, ct));
+        }
         running.Retries = Task.Run(() => RetryLoopAsync(running.Stop.Token), CancellationToken.None);
     }
 
@@ -119,7 +129,10 @@ public sealed partial class FriendService : IAsyncDisposable
             return;
         }
 
-        running.Network.SetRequestHandler((_, _) => Task.FromResult<byte[]?>(null));
+        foreach (string type in HandledTypes)
+        {
+            _router.Unregister(type);
+        }
         await running.Stop.CancelAsync().ConfigureAwait(false);
         if (running.Retries is not null)
         {
@@ -135,6 +148,26 @@ public sealed partial class FriendService : IAsyncDisposable
     {
         await StopAsync().ConfigureAwait(false);
         _gate.Dispose();
+    }
+
+    /// <summary>The accepted friends now (none while locked). The folded state is immutable, so no lock is needed.</summary>
+    public IReadOnlyList<IdentityKey> AcceptedFriends()
+    {
+        Running? running = _running;
+        return running is null ? [] : [.. running.Log.State.Friends.Values.Where(f => f.Status == FriendStatus.Accepted).Select(f => f.Identity)];
+    }
+
+    /// <summary>Whether <paramref name="identity"/> is a member of the own audience feed <paramref name="audience"/> (<c>aud-*</c>).</summary>
+    public bool IsInAudience(string audience, IdentityKey identity)
+    {
+        return _running?.Log.State.Audiences.TryGetValue(audience, out IReadOnlyList<IdentityKey>? members) == true && members.Contains(identity);
+    }
+
+    /// <summary>The accepted friend one of whose devices is <paramref name="endpoint"/>, if any.</summary>
+    public IdentityKey? FriendOf(EndpointKey endpoint)
+    {
+        Running? running = _running;
+        return running is null ? null : FriendOwning(running, endpoint);
     }
 
     /// <summary>The friend list (<c>daemon.proto</c> ListFriends).</summary>
@@ -386,20 +419,9 @@ public sealed partial class FriendService : IAsyncDisposable
         }
     }
 
-    /// <summary>Handles one incoming <c>bitbook/1</c> message (SPEC §9.3).</summary>
-    private async Task<byte[]?> HandleAsync(IncomingRequest request, CancellationToken cancellationToken)
+    /// <summary>Handles one incoming friend message (SPEC §9.3).</summary>
+    private async Task<byte[]?> HandleAsync(string type, EndpointKey from, JsonObject message, CancellationToken cancellationToken)
     {
-        if (!Message.TryParse(request.Message.Span, out JsonObject? message, out string? type, out string? error))
-        {
-            return request.FromStranger ? null : Message.Error(ErrorCodes.BadRequest, error);
-        }
-
-        if (request.FromStranger && !MessageTypes.StrangerAllowed.Contains(type))
-        {
-            // Anything else from a stranger closes the stream without a word (SPEC §9.3).
-            return null;
-        }
-
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -411,10 +433,10 @@ public sealed partial class FriendService : IAsyncDisposable
 
             return type switch
             {
-                MessageTypes.FriendRequest => await OnFriendRequestAsync(running, request.From, message, cancellationToken).ConfigureAwait(false),
-                MessageTypes.FriendAccept => await OnFriendAcceptAsync(running, request.From, message, cancellationToken).ConfigureAwait(false),
-                MessageTypes.FriendReject => await OnFriendRejectAsync(running, request.From, message, cancellationToken).ConfigureAwait(false),
-                MessageTypes.Unfriend => await OnUnfriendAsync(running, request.From, cancellationToken).ConfigureAwait(false),
+                MessageTypes.FriendRequest => await OnFriendRequestAsync(running, from, message, cancellationToken).ConfigureAwait(false),
+                MessageTypes.FriendAccept => await OnFriendAcceptAsync(running, from, message, cancellationToken).ConfigureAwait(false),
+                MessageTypes.FriendReject => await OnFriendRejectAsync(running, from, message, cancellationToken).ConfigureAwait(false),
+                MessageTypes.Unfriend => await OnUnfriendAsync(running, from, cancellationToken).ConfigureAwait(false),
                 _ => Message.Error(ErrorCodes.BadRequest, $"{type} isn't supported yet"),
             };
         }
@@ -654,7 +676,7 @@ public sealed partial class FriendService : IAsyncDisposable
                     }
                 }
 
-                await Task.Delay(RetryInterval, _clock, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(_timings.FriendRetry, _clock, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)

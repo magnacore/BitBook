@@ -1,0 +1,420 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts.Daemon.V1;
+using BitBook.Core.Devices;
+using BitBook.Core.Encodings;
+using BitBook.Core.Feeds;
+using BitBook.Core.Formats;
+using BitBook.Core.Layout;
+using BitBook.Core.Manifests;
+using BitBook.Core.Messages;
+using BitBook.Core.Settings;
+using BitBook.Core.State;
+using BitBook.Daemon.Friends;
+using BitBook.Daemon.Messaging;
+using BitBook.Net;
+
+namespace BitBook.Daemon.Sync;
+
+/// <summary>
+/// Keeps friends' feeds in sync (SPEC §9.3, §9.4, TODO 2.9):
+/// <list type="bullet">
+/// <item>answers <c>HEADS_QUERY</c> with the heads of own feeds the asker may read (the audience; the self feed only
+/// for own devices);</item>
+/// <item>asks each friend for their heads (<c>feeds: null</c>, so new feeds are learned) right after they become a
+/// friend, when one of their devices connects, and every 5 minutes ± 60 s (anti-entropy: gossip is best effort);</item>
+/// <item>follows friends' gossip topics and syncs on every verified <c>HEAD_ANNOUNCE</c>;</item>
+/// <item>hands each feed to <see cref="FeedSync"/>, then to the indexer.</item>
+/// </list>
+/// Syncs run one at a time, so two sources of the same head never write at once.
+/// </summary>
+public sealed partial class SyncService : IAsyncDisposable
+{
+    private static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(20);
+
+    private readonly DaemonOptions _options;
+    private readonly FeedSync _sync;
+    private readonly FeedIndexer _indexer;
+    private readonly ContactStore _contacts;
+    private readonly FriendService _friends;
+    private readonly RequestRouter _router;
+    private readonly ILogger<SyncService> _logger;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private Running? _running;
+
+    /// <summary>Creates the service.</summary>
+    public SyncService(
+        DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, DaemonTimings timings, ILogger<SyncService> logger)
+    {
+        ArgumentNullException.ThrowIfNull(timings);
+        AntiEntropyInterval = timings.AntiEntropy;
+        AntiEntropyJitter = timings.AntiEntropyJitter;
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _sync = sync ?? throw new ArgumentNullException(nameof(sync));
+        _indexer = indexer ?? throw new ArgumentNullException(nameof(indexer));
+        _contacts = contacts ?? throw new ArgumentNullException(nameof(contacts));
+        _friends = friends ?? throw new ArgumentNullException(nameof(friends));
+        _router = router ?? throw new ArgumentNullException(nameof(router));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _friends.Changed += (_, change) =>
+        {
+            if (change.State == FriendState.Accepted && _running is { } running && IdentityKey.TryParse(change.Identity, out IdentityKey friend))
+            {
+                _ = Task.Run(() => QueryFriendAsync(running, friend, running.Stop.Token), CancellationToken.None);
+            }
+        };
+    }
+
+    /// <summary>How often friends are asked for heads anyway (SPEC §9.4: 5 minutes).</summary>
+    public TimeSpan AntiEntropyInterval { get; }
+
+    /// <summary>Random spread around the interval (SPEC §9.4: ± 60 s).</summary>
+    public TimeSpan AntiEntropyJitter { get; }
+
+    /// <summary>
+    /// Starts syncing. <paramref name="ready"/> completes once local purges are known (the file watcher's first check),
+    /// so nothing purged by hand is fetched again.
+    /// </summary>
+    public Task StartAsync(INetworkTransport network, IdentityKey identity, MediaSettings media, Task ready, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(media);
+        ArgumentNullException.ThrowIfNull(ready);
+        MediaPolicy policy = new((long)media.AutoDownloadMb * 1024 * 1024, (long)media.CloseFriendsAutoDownloadMb * 1024 * 1024, id => _friends.IsInAudience("aud-close", id));
+        Running running = new(network, identity, new FolderLayout(_options.Folder, identity), policy, new CancellationTokenSource());
+        _running = running;
+        _router.Register(HeadsQuery.Type, (from, _, message, ct) => AnswerAsync(running, from, message, ct));
+        IAsyncEnumerable<NetworkEvent> events = network.SubscribeAsync(running.Stop.Token);
+        running.Events = Task.Run(() => WatchNetworkAsync(running, events), CancellationToken.None);
+        running.Rounds = Task.Run(() => AntiEntropyAsync(running, ready, running.Stop.Token), CancellationToken.None);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Stops syncing.</summary>
+    public async Task StopAsync()
+    {
+        Running? running = Interlocked.Exchange(ref _running, null);
+        if (running is null)
+        {
+            return;
+        }
+
+        _router.Unregister(HeadsQuery.Type);
+        await running.Stop.CancelAsync().ConfigureAwait(false);
+        foreach (Task? task in new[] { running.Events, running.Rounds })
+        {
+            if (task is not null)
+            {
+                await task.ConfigureAwait(false);
+            }
+        }
+
+        // Let a sync in progress finish before the network goes away.
+        await _gate.WaitAsync().ConfigureAwait(false);
+        _gate.Release();
+        running.Stop.Dispose();
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync().ConfigureAwait(false);
+        _gate.Dispose();
+    }
+
+    /// <summary>Asks every friend for heads now. Returns how many answered.</summary>
+    public async Task<int> SyncNowAsync(CancellationToken cancellationToken)
+    {
+        Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        return await SyncAllAsync(running, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<int> SyncAllAsync(Running running, CancellationToken cancellationToken)
+    {
+        int reached = 0;
+        foreach (IdentityKey friend in _friends.AcceptedFriends())
+        {
+            reached += await QueryFriendAsync(running, friend, cancellationToken).ConfigureAwait(false) ? 1 : 0;
+        }
+
+        return reached;
+    }
+
+    /// <summary>
+    /// Answers a <c>HEADS_QUERY</c> about this identity's feeds: only feeds the asker may read (SPEC §9.3, §11). Other
+    /// owners' feeds are served only by mesh (TODO 2.12), so they're answered empty.
+    /// </summary>
+    private async Task<byte[]?> AnswerAsync(Running running, EndpointKey from, JsonObject message, CancellationToken cancellationToken)
+    {
+        if (!HeadsQuery.TryRead(message, out HeadsQuery? query, out string? error))
+        {
+            return Message.Error(ErrorCodes.BadRequest, error);
+        }
+
+        bool ownDevice = FeedLoader.TryLoadDevices(running.Layout, running.Identity, out DeviceList? own, out _)
+            && own.FindByEndpoint(from) is { IsRevoked: false, Role: DeviceRole.Full or DeviceRole.Node };
+        IdentityKey? friend = ownDevice ? running.Identity : _friends.FriendOf(from);
+        if (friend is not IdentityKey asker)
+        {
+            return Message.Error(ErrorCodes.NotAllowed, "not a friend");
+        }
+
+        List<FeedHeads> feeds = [];
+        if (query.Owner == running.Identity)
+        {
+            foreach (FeedName feed in OwnFeeds(running.Layout))
+            {
+                Key32 feedId = feed.FeedId(running.Identity);
+                if ((query.Feeds is null || query.Feeds.Contains(feedId)) && await MayReadAsync(running, feed, asker, ownDevice, cancellationToken).ConfigureAwait(false))
+                {
+                    feeds.Add(new FeedHeads(feed, feedId, ReadHeads(running.Layout.FeedDirectory(running.Identity, feed))));
+                }
+            }
+        }
+
+        return new HeadsReply(feeds).ToBytes();
+    }
+
+    private static async Task<bool> MayReadAsync(Running running, FeedName feed, IdentityKey asker, bool ownDevice, CancellationToken cancellationToken)
+    {
+        if (ownDevice)
+        {
+            return true;
+        }
+
+        if (feed.Kind == FeedKind.Self)
+        {
+            return false;
+        }
+
+        string path = running.Layout.FileInFeed(running.Identity, feed, "audience.json");
+        return File.Exists(path) && AudienceDocument.TryParse(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false), out AudienceDocument? audience, out _)
+            && audience.Members.Contains(asker);
+    }
+
+    /// <summary>Asks one friend's devices for their heads, and syncs every feed in the answer.</summary>
+    private async Task<bool> QueryFriendAsync(Running running, IdentityKey friend, CancellationToken cancellationToken)
+    {
+        Contact? contact = _contacts.Get(friend);
+        if (contact is null)
+        {
+            return false;
+        }
+
+        byte[] query = new HeadsQuery(friend, null).ToBytes();
+        foreach (EndpointKey endpoint in contact.Endpoints)
+        {
+            HeadsReply? reply;
+            try
+            {
+                byte[] bytes = await running.Network.RequestAsync(endpoint, query, new AddressHints(contact.Addresses, contact.Relay), QueryTimeout, cancellationToken).ConfigureAwait(false);
+                reply = Message.TryParse(bytes, out JsonObject? message, out string? type, out _) && type == HeadsReply.Type
+                    && HeadsReply.TryRead(message, friend, out HeadsReply? parsed, out _) ? parsed : null;
+            }
+            catch (NetworkException e)
+            {
+                LogUnreachable(_logger, friend, e.Message);
+                continue;
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+
+            if (reply is null)
+            {
+                continue;
+            }
+
+            foreach (FeedHeads feed in reply.Feeds.Where(f => f.Name.Kind is FeedKind.Main or FeedKind.Audience))
+            {
+                await SyncFeedAsync(running, friend, feed.Name, feed.Heads, cancellationToken).ConfigureAwait(false);
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private async Task SyncFeedAsync(Running running, IdentityKey owner, FeedName feed, IReadOnlyList<Head> heads, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        try
+        {
+            SyncResult result = await _sync.SyncAsync(running.Network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, heads, running.Policy, cancellationToken).ConfigureAwait(false);
+            if (result.Changed)
+            {
+                _indexer.Queue(owner, feed);
+            }
+
+            await FollowAsync(running, owner, feed, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or NetworkException or UnauthorizedAccessException)
+        {
+            LogSyncFailed(_logger, owner, feed.Name, e);
+        }
+        catch (OperationCanceledException)
+        {
+            // Locked meanwhile.
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Joins a friend's feed topic from its held <c>audience.json</c>, moving when the topic key changed.</summary>
+    private async Task FollowAsync(Running running, IdentityKey owner, FeedName feed, CancellationToken cancellationToken)
+    {
+        string path = running.Layout.FileInFeed(owner, feed, "audience.json");
+        if (!File.Exists(path) || !AudienceDocument.TryParse(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false), out AudienceDocument? audience, out _))
+        {
+            return;
+        }
+
+        Key32 topic = GossipTopic.Id(feed.FeedId(owner), audience.TopicKey);
+        string key = $"{owner}/{feed.Name}";
+        lock (running.Topics)
+        {
+            if (running.Topics.TryGetValue(key, out (Key32 Topic, IdentityKey, FeedName) held) && held.Topic == topic)
+            {
+                return;
+            }
+        }
+
+        Key32? previous = null;
+        lock (running.Topics)
+        {
+            if (running.Topics.TryGetValue(key, out (Key32 Topic, IdentityKey, FeedName) held))
+            {
+                previous = held.Topic;
+            }
+
+            running.Topics[key] = (topic, owner, feed);
+        }
+
+        if (previous is Key32 old)
+        {
+            await running.Network.LeaveTopicAsync(old, cancellationToken).ConfigureAwait(false);
+        }
+
+        await running.Network.JoinTopicAsync(topic, _contacts.Get(owner)?.Endpoints ?? [], cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task WatchNetworkAsync(Running running, IAsyncEnumerable<NetworkEvent> events)
+    {
+        try
+        {
+            await foreach (NetworkEvent item in events.ConfigureAwait(false))
+            {
+                switch (item)
+                {
+                    case GossipReceived gossip:
+                        OnGossip(running, gossip);
+                        break;
+                    case PeerConnected connected when _friends.FriendOf(connected.Endpoint) is IdentityKey friend:
+                        _ = Task.Run(() => QueryFriendAsync(running, friend, running.Stop.Token), CancellationToken.None);
+                        break;
+                    case NetworkRestarted:
+                        // Events may have been missed: ask everyone again (SPEC §9.4).
+                        _ = Task.Run(() => SyncAllAsync(running, running.Stop.Token), CancellationToken.None);
+                        break;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopping.
+        }
+    }
+
+    /// <summary>A verified <c>HEAD_ANNOUNCE</c> on a followed topic, for that topic's feed only, starts a sync.</summary>
+    private void OnGossip(Running running, GossipReceived gossip)
+    {
+        (Key32 Topic, IdentityKey Owner, FeedName Feed)? followed;
+        lock (running.Topics)
+        {
+            followed = running.Topics.Values.Cast<(Key32 Topic, IdentityKey Owner, FeedName Feed)?>().FirstOrDefault(t => t!.Value.Topic == gossip.TopicId);
+        }
+
+        if (followed is not { } f || !HeadAnnounce.TryParse(gossip.Message.Span, out HeadAnnounce? announce, out _)
+            || announce.Head.Owner != f.Owner || announce.Head.Feed != f.Feed.FeedId(f.Owner))
+        {
+            return;
+        }
+
+        _ = Task.Run(() => SyncFeedAsync(running, f.Owner, f.Feed, [announce.Head], running.Stop.Token), CancellationToken.None);
+    }
+
+    private async Task AntiEntropyAsync(Running running, Task ready, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await SyncAllAsync(running, cancellationToken).ConfigureAwait(false);
+                double jitter = (Random.Shared.NextDouble() * 2) - 1;
+                TimeSpan wait = AntiEntropyInterval + (AntiEntropyJitter * jitter);
+                await Task.Delay(wait > TimeSpan.Zero ? wait : AntiEntropyInterval, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopping.
+        }
+    }
+
+    private static List<Head> ReadHeads(string feedDirectory)
+    {
+        List<Head> heads = [];
+        string manifests = Path.Combine(feedDirectory, ".manifest");
+        foreach (string chain in Directory.Exists(manifests) ? Directory.EnumerateDirectories(manifests) : [])
+        {
+            string path = Path.Combine(chain, "head.json");
+            if (File.Exists(path) && Head.TryParse(File.ReadAllBytes(path), out Head? head, out _))
+            {
+                heads.Add(head);
+            }
+        }
+
+        return heads;
+    }
+
+    private static IEnumerable<FeedName> OwnFeeds(FolderLayout layout)
+    {
+        yield return FeedName.Main;
+        yield return FeedName.Self;
+        string feeds = Path.Combine(layout.Root, "feeds");
+        foreach (string directory in Directory.Exists(feeds) ? Directory.EnumerateDirectories(feeds, "aud-*") : [])
+        {
+            if (FeedName.TryParse(Path.GetFileName(directory), out FeedName? feed) && feed.Kind == FeedKind.Audience)
+            {
+                yield return feed;
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Friend} unreachable: {Reason}")]
+    private static partial void LogUnreachable(ILogger logger, IdentityKey friend, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Syncing {Owner}'s {Feed} failed.")]
+    private static partial void LogSyncFailed(ILogger logger, IdentityKey owner, string feed, Exception exception);
+
+    private sealed record Running(INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, MediaPolicy Policy, CancellationTokenSource Stop)
+    {
+        public Dictionary<string, (Key32 Topic, IdentityKey Owner, FeedName Feed)> Topics { get; } = new(StringComparer.Ordinal);
+
+        public Task? Events { get; set; }
+
+        public Task? Rounds { get; set; }
+    }
+}

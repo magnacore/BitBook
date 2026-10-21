@@ -23,6 +23,11 @@ public sealed record FileWrite(string Path, string Kind, ReadOnlyMemory<byte> Co
 /// <param name="Hashes">Its hashes, from <see cref="BlobHasher"/>.</param>
 public sealed record StagedFile(string Path, string Kind, string Source, BlobHashes Hashes);
 
+/// <summary>A friend's chain as received: its new batches (oldest first, verified) and its head.</summary>
+/// <param name="Batches">The new batches.</param>
+/// <param name="Head">The head.</param>
+public sealed record ReceivedChain(IReadOnlyList<Batch> Batches, Head Head);
+
 /// <summary>A file a published batch added.</summary>
 /// <param name="Path">The feed path.</param>
 /// <param name="FullPath">Where it is on disk.</param>
@@ -53,6 +58,13 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _observersLock = new();
     private readonly List<Func<PublishedBatch, CancellationToken, Task>> _observers = [];
+    private long _version;
+
+    /// <summary>
+    /// Counts writes: odd while one is in progress, and different after every write. A reader that sees the same even
+    /// value before and after looking at the folder saw no write in between (the file watcher relies on this).
+    /// </summary>
+    public long Version => Interlocked.Read(ref _version);
 
     /// <inheritdoc />
     public void Dispose()
@@ -94,12 +106,14 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         ArgumentNullException.ThrowIfNull(files);
         PublishedBatch published;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Interlocked.Increment(ref _version);
         try
         {
             published = Publish(owner, feed, signer, files, staged ?? [], removals ?? []);
         }
         finally
         {
+            Interlocked.Increment(ref _version);
             _gate.Release();
         }
 
@@ -131,6 +145,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         }
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Interlocked.Increment(ref _version);
         try
         {
             WriteAtomically(new FolderLayout(folder, owner).FileInFeed(owner, feed, path), original, replace: true);
@@ -138,6 +153,71 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         }
         finally
         {
+            Interlocked.Increment(ref _version);
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Stores verified data of a friend's feed (SPEC §8.4 step 5: only after verification): small files from memory,
+    /// reassembled hash sequences moved in from staging, then each chain's new batches and head. The owner's removals
+    /// delete those files here: the author asked for it (SPEC §13). Raw media the sidecar placed itself is already there.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="owner"/> is this folder's own identity: received data never lands in an own feed.</exception>
+    public async Task StoreReceivedAsync(
+        IdentityKey self, IdentityKey owner, FeedName feed, IReadOnlyList<FileWrite> files, IReadOnlyList<StagedFile> staged, IReadOnlyList<ReceivedChain> chains, IReadOnlyList<string> removals,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(staged);
+        ArgumentNullException.ThrowIfNull(chains);
+        ArgumentNullException.ThrowIfNull(removals);
+        if (owner == self)
+        {
+            throw new ArgumentException("Received data is stored under feeds/peers/, never in an own feed.", nameof(owner));
+        }
+
+        FolderLayout layout = new(folder, self);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Interlocked.Increment(ref _version);
+        try
+        {
+            foreach (FileWrite file in files)
+            {
+                WriteAtomically(layout.FileInFeed(owner, feed, file.Path), file.Content.Span, replace: true);
+            }
+
+            foreach (StagedFile file in staged)
+            {
+                string path = layout.FileInFeed(owner, feed, file.Path);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.Move(file.Source, path, overwrite: true);
+            }
+
+            foreach (ReceivedChain chain in chains)
+            {
+                string directory = layout.ManifestDirectory(owner, feed, chain.Head.Signer);
+                foreach (Batch batch in chain.Batches)
+                {
+                    string path = Path.Combine(directory, "batches", $"{batch.Seq.ToString(CultureInfo.InvariantCulture)}.json");
+                    if (!File.Exists(path))
+                    {
+                        WriteAtomically(path, batch.StoredBytes.Span, replace: false);
+                    }
+                }
+
+                WriteAtomically(Path.Combine(directory, "head.json"), chain.Head.StoredBytes, replace: true);
+            }
+
+            foreach (string removal in removals)
+            {
+                File.Delete(layout.FileInFeed(owner, feed, removal));
+            }
+        }
+        finally
+        {
+            Interlocked.Increment(ref _version);
             _gate.Release();
         }
     }

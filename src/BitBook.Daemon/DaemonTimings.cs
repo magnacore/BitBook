@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+namespace BitBook.Daemon;
+
+/// <summary>The daemon's background timings, in one place so tests can run them faster.</summary>
+/// <param name="FriendRetry">How often an undelivered <c>FRIEND_ACCEPT</c> or <c>FRIEND_REJECT</c> is retried.</param>
+/// <param name="WatchQuiet">How long a feed must be quiet before hand changes are handled (an editor's save is several writes).</param>
+/// <param name="FullCheck">How often every feed is checked in full for hand changes anyway.</param>
+/// <param name="AntiEntropy">How often friends are asked for heads (SPEC §9.4: 5 minutes).</param>
+/// <param name="AntiEntropyJitter">Random spread around <paramref name="AntiEntropy"/> (SPEC §9.4: ± 60 s).</param>
+public sealed record DaemonTimings(TimeSpan FriendRetry, TimeSpan WatchQuiet, TimeSpan FullCheck, TimeSpan AntiEntropy, TimeSpan AntiEntropyJitter)
+{
+    /// <summary>The production timings.</summary>
+    public static DaemonTimings Default { get; } = new(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(60));
+}

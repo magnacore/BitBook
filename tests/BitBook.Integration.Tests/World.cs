@@ -9,15 +9,10 @@ using BitBook.Core.Messages;
 using BitBook.Core.Records;
 using BitBook.Core.State;
 using BitBook.Daemon;
-using BitBook.Daemon.Friends;
-using BitBook.Daemon.Invites;
-using BitBook.Daemon.Publishing;
 using BitBook.Daemon.Tests;
-using BitBook.Daemon.Watching;
 using BitBook.Net.InMemory;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using CoreRecord = BitBook.Core.Records.Record;
 using Status = BitBook.Contracts.Daemon.V1.Status;
 
@@ -33,6 +28,15 @@ internal sealed class World : IAsyncDisposable
     public const string Passphrase = "correct horse battery staple";
     private static readonly KdfSettings FastKdf = new(2, 65536);
     private readonly List<RunningDaemon> _daemons = [];
+    private readonly Dictionary<string, DaemonTimings> _timings = new(StringComparer.Ordinal);
+
+    /// <summary>Test timings: quick hand-change checks and anti-entropy rounds.</summary>
+    public static DaemonTimings Fast { get; } = DaemonTimings.Default with
+    {
+        WatchQuiet = TimeSpan.FromMilliseconds(200),
+        AntiEntropy = TimeSpan.FromSeconds(2),
+        AntiEntropyJitter = TimeSpan.FromMilliseconds(200),
+    };
 
     public string Root { get; } = TestHost.NewScratch();
 
@@ -69,10 +73,11 @@ internal sealed class World : IAsyncDisposable
         return (alice, aliceStatus, bob, bobStatus);
     }
 
-    public async Task<(RunningDaemon Daemon, Status Status)> PersonAsync(string who, string? name, string? deviceName = null, TimeSpan? retry = null)
+    public async Task<(RunningDaemon Daemon, Status Status)> PersonAsync(string who, string? name, string? deviceName = null, TimeSpan? retry = null, DaemonTimings? timings = null)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        RunningDaemon daemon = await StartAsync(who, retry);
+        _timings[who] = (timings ?? Fast) with { FriendRetry = retry ?? (timings ?? Fast).FriendRetry };
+        RunningDaemon daemon = await StartAsync(who);
         await daemon.Client.InitAsync(new InitRequest { Passphrase = Passphrase, Name = name ?? string.Empty, DeviceName = deviceName ?? string.Empty }, cancellationToken: ct);
         Status status = await daemon.Client.UnlockAsync(new UnlockRequest { Passphrase = Passphrase }, cancellationToken: ct);
         Assert.Equal(DaemonState.Running, status.State);
@@ -83,29 +88,19 @@ internal sealed class World : IAsyncDisposable
     {
         await daemon.DisposeAsync();
         _daemons.Remove(daemon);
-        RunningDaemon restarted = await StartAsync(who, null);
+        RunningDaemon restarted = await StartAsync(who);
         await restarted.Client.UnlockAsync(new UnlockRequest { Passphrase = Passphrase }, cancellationToken: TestContext.Current.CancellationToken);
         return restarted;
     }
 
-    public async Task<RunningDaemon> StartAsync(string who, TimeSpan? retry)
+    public async Task<RunningDaemon> StartAsync(string who)
     {
         string folder = Path.Combine(Root, who);
         DaemonOptions options = new(folder, Path.Combine(Root, "r"), "bitbook-net", Path.Combine(Root, $"{who}.id"), FastKdf);
         WebApplication app = DaemonHost.Build(options, services =>
         {
             services.AddSingleton<INetworkFactory>(new InMemoryNetworkFactory(Network, folder));
-            services.AddSingleton(sp => new FriendService(
-                sp.GetRequiredService<DaemonOptions>(), sp.GetRequiredService<KeyStore>(), sp.GetRequiredService<FeedWriter>(), sp.GetRequiredService<InviteStore>(), sp.GetRequiredService<ContactStore>(),
-                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<FriendService>>())
-            {
-                RetryInterval = retry ?? TimeSpan.FromMinutes(1),
-            });
-            services.AddSingleton(sp => new FolderWatcher(
-                sp.GetRequiredService<DaemonOptions>(), sp.GetRequiredService<FeedWriter>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<FolderWatcher>>())
-            {
-                Quiet = TimeSpan.FromMilliseconds(200),
-            });
+            services.AddSingleton(_timings.GetValueOrDefault(who, Fast));
         });
         await app.StartAsync(TestContext.Current.CancellationToken);
         RunningDaemon daemon = new(app);
@@ -119,7 +114,7 @@ internal sealed class World : IAsyncDisposable
         FolderLayout layout = new(daemon.Options.Folder, identity);
         Assert.True(FeedLoader.TryLoadDevices(layout, identity, out DeviceList? devices, out string? error), error);
         LoadedFeed main = await FeedLoader.LoadAsync(layout, identity, FeedName.Main, devices, null, ct);
-        Assert.Empty(main.Problems);
+        Assert.Empty(main.Problems.Select(p => $"{p.Path}: {p.Reason}"));
         Assert.True(AudienceDocument.TryParse(await File.ReadAllBytesAsync(layout.FileInFeed(identity, FeedName.Main, "audience.json"), ct), out AudienceDocument? audience, out error), error);
         return audience;
     }
