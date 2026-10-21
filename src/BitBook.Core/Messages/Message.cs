@@ -37,6 +37,9 @@ public static class MessageTypes
     /// <summary>A friend's new device announces itself.</summary>
     public const string DeviceAnnounce = "DEVICE_ANNOUNCE";
 
+    /// <summary>The answer to an announcement that isn't newer: the receiver's held <c>devices.json</c>.</summary>
+    public const string DevicesCurrent = "DEVICES_CURRENT";
+
     /// <summary>Pairing: the new device's claim is requested.</summary>
     public const string DeviceClaimRequest = "DEVICE_CLAIM_REQUEST";
 

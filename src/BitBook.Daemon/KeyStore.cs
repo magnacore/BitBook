@@ -107,6 +107,9 @@ public sealed class KeyStore(DaemonOptions options)
         WriteNew(DeviceKeyFile, KeyFiles.CreateDeviceKeyFile(device, protection, machine));
     }
 
+    /// <summary>Whether any key file is in <c>identity/</c> (they're never overwritten).</summary>
+    public bool HasAnyKeys => HasIdentity || File.Exists(IdentityKeyFile) || File.Exists(IdentityPublic);
+
     /// <summary>Whether this device holds the identity key (it can add devices, SPEC §3.5).</summary>
     public bool HoldsIdentityKey => File.Exists(IdentityKeyFile);
 

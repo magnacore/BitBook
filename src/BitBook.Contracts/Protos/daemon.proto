@@ -149,6 +149,26 @@ service Daemon {
 
   // This account's devices (devices.json). Needs RUNNING.
   rpc ListDevices(ListDevicesRequest) returns (DeviceListResponse);
+
+  // ---- Recovery (SPEC §3.6, TODO 2.16d) ----
+
+  // In an empty folder (NO_IDENTITY): restores the identity from its 24-word recovery phrase with new device keys,
+  // this device the primary. If the folder holds a backup of the identity's feeds, the device list is signed at the
+  // next version at once, the state becomes RUNNING, and known friends are told (DEVICE_ANNOUNCE). Otherwise the state
+  // becomes RESTORING: scan a friend's invite (RecoverWithFriend). Friends approve the new device; then the history
+  // comes back from their copies.
+  rpc Restore(RestoreRequest) returns (Status);
+
+  // Presents this device to the friend of a scanned invite. In RESTORING it learns the current device list from them,
+  // signs the next version and starts (RUNNING). In RUNNING it presents the device list again (the passphrase opens the
+  // identity key, to merge a newer list). UNAVAILABLE if the friend's devices can't be reached.
+  rpc RecoverWithFriend(RecoverWithFriendRequest) returns (Status);
+
+  // Friends' new devices waiting for this user's approval (a friend restored their account). Needs RUNNING.
+  rpc ListDeviceRequests(ListDeviceRequestsRequest) returns (DeviceRequestList);
+
+  // Approves (or declines) a friend's new devices: approved ones may reach this device and fetch their feeds back.
+  rpc DecideDeviceRequest(DecideDeviceRequestRequest) returns (DecideDeviceRequestResponse);
 }
 
 enum DaemonState {
@@ -168,6 +188,8 @@ enum DaemonState {
   DAEMON_STATE_FAILED = 6;
   // A new device shows its pairing code (StartJoin); see `pairing`.
   DAEMON_STATE_PAIRING = 7;
+  // A restored identity waits for a friend's invite to learn its device list (Restore, RecoverWithFriend).
+  DAEMON_STATE_RESTORING = 8;
 }
 
 message GetStatusRequest {}
@@ -268,6 +290,54 @@ message DeviceInfo {
   bool this_device = 6;
   // When it was added (RFC 3339).
   string added = 7;
+}
+
+message RestoreRequest {
+  // The 24 words (SPEC §3.1).
+  string recovery_phrase = 1;
+  // The passphrase that protects this device's keys.
+  string passphrase = 2;
+  // This device's name in devices.json. Defaults to "This computer".
+  string device_name = 3;
+  // Keep the identity key only in the recovery phrase (not on this device).
+  bool identity_offline = 4;
+}
+
+message RecoverWithFriendRequest {
+  // The friend's invite (`bitbook:invite?d=…`), scanned face to face: it says where their devices are.
+  string invite_uri = 1;
+  // In RUNNING: opens the identity key. Ignored in RESTORING.
+  string passphrase = 2;
+}
+
+message ListDeviceRequestsRequest {}
+
+message PendingDeviceList {
+  // The friend (bech32m `bb1…`).
+  string identity = 1;
+  // The announced devices.json version.
+  uint64 seq = 2;
+  // The devices it adds.
+  repeated DeviceInfo new_devices = 3;
+}
+
+message DeviceRequestList {
+  repeated PendingDeviceList requests = 1;
+}
+
+message DecideDeviceRequestRequest {
+  string identity = 1;
+  bool approve = 2;
+}
+
+message DecideDeviceRequestResponse {
+  // Whether a request was waiting.
+  bool decided = 1;
+}
+
+message DeviceRequestChange {
+  // The friend whose new devices are waiting, or were decided.
+  string identity = 1;
 }
 
 message DeviceListResponse {
@@ -639,6 +709,8 @@ message DaemonEvent {
     HandChange hand_change = 6;
     // A feed (own or a friend's) changed and was indexed again.
     FeedUpdated feed_updated = 7;
+    // A friend's new devices are waiting for approval, or were decided.
+    DeviceRequestChange device_request = 8;
   }
 }
 

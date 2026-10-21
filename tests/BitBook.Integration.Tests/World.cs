@@ -29,6 +29,7 @@ internal sealed class World : IAsyncDisposable
     private static readonly KdfSettings FastKdf = new(2, 65536);
     private readonly List<RunningDaemon> _daemons = [];
     private readonly Dictionary<string, DaemonTimings> _timings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _phrases = new(StringComparer.Ordinal);
 
     /// <summary>Test timings: quick hand-change checks and anti-entropy rounds.</summary>
     public static DaemonTimings Fast { get; } = DaemonTimings.Default with
@@ -90,7 +91,8 @@ internal sealed class World : IAsyncDisposable
         CancellationToken ct = TestContext.Current.CancellationToken;
         _timings[who] = (timings ?? Fast) with { FriendRetry = retry ?? (timings ?? Fast).FriendRetry };
         RunningDaemon daemon = await StartAsync(who);
-        await daemon.Client.InitAsync(new InitRequest { Passphrase = Passphrase, Name = name ?? string.Empty, DeviceName = deviceName ?? string.Empty }, cancellationToken: ct);
+        InitResponse init = await daemon.Client.InitAsync(new InitRequest { Passphrase = Passphrase, Name = name ?? string.Empty, DeviceName = deviceName ?? string.Empty }, cancellationToken: ct);
+        _phrases[who] = init.RecoveryPhrase;
         Status status = await daemon.Client.UnlockAsync(new UnlockRequest { Passphrase = Passphrase }, cancellationToken: ct);
         Assert.Equal(DaemonState.Running, status.State);
         return (daemon, status);
@@ -111,6 +113,9 @@ internal sealed class World : IAsyncDisposable
         await EventuallyAsync(async () => (status = await device.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).State == DaemonState.Running, ct);
         return (device, status);
     }
+
+    /// <summary>The recovery phrase <paramref name="who"/>'s Init returned.</summary>
+    public string PhraseOf(string who) => _phrases[who];
 
     /// <summary>Stops a daemon (its folder stays): the device is offline until <see cref="RestartAsync"/>.</summary>
     public async Task StopAsync(RunningDaemon daemon)

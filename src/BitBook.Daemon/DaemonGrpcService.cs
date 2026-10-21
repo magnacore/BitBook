@@ -307,6 +307,39 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     }
 
     /// <inheritdoc />
+    public override Task<Status> Restore(RestoreRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.RestoreAsync(request.RecoveryPhrase, request.Passphrase, request.DeviceName.Length == 0 ? null : request.DeviceName, request.IdentityOffline, context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<Status> RecoverWithFriend(RecoverWithFriendRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.RecoverWithFriendAsync(request.InviteUri, request.Passphrase, context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<DeviceRequestList> ListDeviceRequests(ListDeviceRequestsRequest request, ServerCallContext context)
+    {
+        return Refusals(() => Task.FromResult(core.ListDeviceRequests()));
+    }
+
+    /// <inheritdoc />
+    public override Task<DecideDeviceRequestResponse> DecideDeviceRequest(DecideDeviceRequestRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () => new DecideDeviceRequestResponse
+        {
+            Decided = await core.DecideDeviceRequestAsync(Identity(request.Identity), request.Approve, context.CancellationToken).ConfigureAwait(false),
+        });
+    }
+
+    /// <inheritdoc />
     public override Task<DeviceListResponse> ListDevices(ListDevicesRequest request, ServerCallContext context)
     {
         return Refusals(() => Task.FromResult(core.ListDevices()));

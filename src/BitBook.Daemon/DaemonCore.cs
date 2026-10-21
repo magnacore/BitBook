@@ -6,6 +6,7 @@ using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
+using BitBook.Core.Feeds;
 using BitBook.Core.Invites;
 using BitBook.Core.Keys;
 using BitBook.Core.Layout;
@@ -79,6 +80,9 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly CommentCopier _copier;
     private readonly OwnDevices _own;
     private readonly DeviceAdder _adder;
+    private readonly DeviceRequests _deviceRequests;
+    private readonly ContactStore _contacts;
+    private readonly RecoverySources _recoverySources;
     private readonly TimeProvider _clock;
     private readonly KeyStore _keys;
     private readonly INetworkFactory _networks;
@@ -95,6 +99,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private CancellationTokenSource? _networkEvents;
     private int _restarts;
     private JoinSession? _join;
+    private RestoreSession? _restore;
     private string? _joinPassphrase;
     private int _disposed;
 
@@ -117,13 +122,21 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="copier">Copies friends' comments and reactions into own feeds.</param>
     /// <param name="own">The own device list while running.</param>
     /// <param name="adder">Adds devices to this account (pairing, existing device's side).</param>
+    /// <param name="deviceRequests">Friends' new devices waiting for approval (recovery, friend's side).</param>
+    /// <param name="recoverySources">Friends a recovered device restores from.</param>
+    /// <param name="contacts">Friends' device lists and addresses.</param>
     /// <param name="clock">The clock (tests set it).</param>
     /// <param name="logger">Logging.</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
         Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync,
-        Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, OwnDevices own, DeviceAdder adder, TimeProvider clock, ILogger<DaemonCore> logger)
+        Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, OwnDevices own, DeviceAdder adder, DeviceRequests deviceRequests,
+        RecoverySources recoverySources, ContactStore contacts, TimeProvider clock, ILogger<DaemonCore> logger)
     {
+        _contacts = contacts ?? throw new ArgumentNullException(nameof(contacts));
+        _deviceRequests = deviceRequests ?? throw new ArgumentNullException(nameof(deviceRequests));
+        _deviceRequests.Changed += (_, identity) => Publish(new DaemonEvent { DeviceRequest = new DeviceRequestChange { Identity = identity.ToString() } });
+        _recoverySources = recoverySources ?? throw new ArgumentNullException(nameof(recoverySources));
         _own = own ?? throw new ArgumentNullException(nameof(own));
         _adder = adder ?? throw new ArgumentNullException(nameof(adder));
         _invites = invites ?? throw new ArgumentNullException(nameof(invites));
@@ -178,7 +191,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         {
             State = _state,
             Folder = _options.Folder,
-            Identity = _keys.ReadIdentity()?.ToString() ?? string.Empty,
+            Identity = _keys.ReadIdentity()?.ToString() ?? _restore?.Identity.ToString() ?? string.Empty,
             Endpoint = _state is DaemonState.Running or DaemonState.Pairing && _network is not null ? _network.LocalEndpoint.ToString() : string.Empty,
             Pairing = _state == DaemonState.Pairing && join is not null
                 ? new Pairing { Uri = join.Offer.ToUri(), Expires = Rfc3339.Format(join.Offer.Expires), Identity = join.ClaimedBy?.ToString() ?? string.Empty, Code = join.Code ?? string.Empty }
@@ -656,6 +669,175 @@ public sealed partial class DaemonCore : IAsyncDisposable
         return ToInfo(entry, _own.Current, network.LocalEndpoint);
     }
 
+    /// <summary>
+    /// Restores an identity from its 24-word recovery phrase onto this device (SPEC §3.6, <c>daemon.proto</c> Restore):
+    /// new device keys, this device the primary. With a folder backup (the identity's feeds are here), the device list
+    /// is signed at the next <c>seq</c> at once, the device starts, and friends get <c>DEVICE_ANNOUNCE</c>. Without one,
+    /// the state becomes <c>RESTORING</c> until a friend's invite is scanned (<see cref="RecoverWithFriendAsync"/>), since
+    /// the current device list can't be guessed.
+    /// </summary>
+    public async Task<Status> RestoreAsync(string recoveryPhrase, string passphrase, string? deviceName, bool identityOffline, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(passphrase))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A passphrase is needed to protect this device's keys.");
+        }
+
+        if (!RecoveryPhrase.TryParse(recoveryPhrase, out byte[]? seed, out string? phraseError))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"That recovery phrase can't be used: {phraseError}");
+        }
+
+        RestoreSession? session = null;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_state != DaemonState.NoIdentity || _keys.HasAnyKeys)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.AlreadyExists, "This folder already has keys: unlock it, or restore into an empty folder.");
+            }
+
+            session = new RestoreSession(seed, passphrase, identityOffline);
+            FolderLayout layout = new(_options.Folder, session.Identity);
+            bool hasBackup = FeedLoader.TryLoadDevices(layout, session.Identity, out DeviceList? held, out _);
+            if (!hasBackup && File.Exists(layout.FileInFeed(session.Identity, FeedName.Main, "devices.json")))
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "The feeds in this folder belong to another identity, or their device list is damaged.");
+            }
+
+            DeviceSecrets secrets = DeviceSecrets.Generate();
+            SetState(DaemonState.Starting);
+            try
+            {
+                await OpenNetworkAsync(secrets, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is NetworkException or IOException or InvalidOperationException)
+            {
+                await StopNetworkAsync().ConfigureAwait(false);
+                SetState(DaemonState.NoIdentity);
+                throw new DaemonRefusedException(DaemonRefusal.Unavailable, $"The network couldn't start: {e.Message}");
+            }
+
+            session.Entry = Recovery.Entry(secrets, session.Identity, deviceName ?? Environment.MachineName, _clock.GetUtcNow());
+            if (!hasBackup)
+            {
+                _restore = session;
+                session = null;
+                SetState(DaemonState.Restoring);
+                return GetStatus();
+            }
+
+            // The backup's list, this device added as the primary (SPEC §3.6 step 2), then friends are told.
+            DeviceList list = Recovery.Sign(session.IdentityKey, [held!], session.Entry);
+            await FinishRestoreAsync(session, list, cancellationToken).ConfigureAwait(false);
+            foreach (IdentityKey friend in _friends.AcceptedFriends())
+            {
+                if (_contacts.Get(friend) is { } contact)
+                {
+                    list = (await AnnounceUntilSettledAsync(session, list, friend, contact.Endpoints, new AddressHints(contact.Addresses, contact.Relay), cancellationToken).ConfigureAwait(false)).List;
+                }
+            }
+
+            return GetStatus();
+        }
+        finally
+        {
+            session?.Dispose();
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Presents this device to the friend whose invite was scanned (SPEC §3.6 step 3, <c>daemon.proto</c>
+    /// RecoverWithFriend). While <c>RESTORING</c>, it learns the current device list from the friend, signs the next
+    /// version with this device as the primary, and starts. While <c>RUNNING</c>, it presents the current list again
+    /// (opening the identity key with <paramref name="passphrase"/>). The friend's user then approves the device.
+    /// </summary>
+    public async Task<Status> RecoverWithFriendAsync(string inviteUri, string passphrase, CancellationToken cancellationToken)
+    {
+        if (!Invite.TryParseUri(inviteUri?.Trim(), out Invite? invite, out string? inviteError))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"That isn't a valid invite: {inviteError}.");
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        RestoreSession? opened = null;
+        try
+        {
+            AddressHints hints = new(invite.Addresses, invite.Relay);
+            if (_state == DaemonState.Restoring && _restore is { } restoring)
+            {
+                // No list is known: the first announcement (never published) only asks for the friend's held one.
+                (AnnounceOutcome outcome, string detail, DeviceList list) =
+                    await AnnounceUntilSettledAsync(restoring, Recovery.Sign(restoring.IdentityKey, [], restoring.Entry!), invite.Identity, invite.Endpoints, hints, cancellationToken, publish: false)
+                        .ConfigureAwait(false);
+                RefuseUnlessAccepted(outcome, detail);
+                _recoverySources.Add(invite);
+                _restore = null;
+                try
+                {
+                    await FinishRestoreAsync(restoring, list, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    restoring.Dispose();
+                }
+
+                return GetStatus();
+            }
+
+            if (_state != DaemonState.Running || _network is null)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "Restore first (or unlock).");
+            }
+
+            if (!_keys.HoldsIdentityKey)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device doesn't hold the identity key.");
+            }
+
+            byte[] seed = await Task.Run(() => _keys.OpenIdentitySeed(passphrase ?? string.Empty), cancellationToken).ConfigureAwait(false)
+                ?? throw new DaemonRefusedException(DaemonRefusal.WrongPassphrase, "The passphrase is wrong.");
+            opened = new RestoreSession(seed, string.Empty, identityOffline: false, takesPrimary: false);
+            (AnnounceOutcome again, string why, _) = await AnnounceUntilSettledAsync(opened, _own.Current, invite.Identity, invite.Endpoints, hints, cancellationToken).ConfigureAwait(false);
+            RefuseUnlessAccepted(again, why);
+            _recoverySources.Add(invite);
+            await _friends.RefreshPeersAsync().ConfigureAwait(false);
+            return GetStatus();
+        }
+        finally
+        {
+            opened?.Dispose();
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Friends' new devices waiting for approval (<c>daemon.proto</c> ListDeviceRequests).</summary>
+    public DeviceRequestList ListDeviceRequests()
+    {
+        INetworkTransport network = _state == DaemonState.Running && _network is not null ? _network : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        DeviceRequestList response = new();
+        foreach (DeviceRequest request in _deviceRequests.List())
+        {
+            PendingDeviceList item = new() { Identity = request.Devices.Identity.ToString(), Seq = (ulong)request.Devices.Seq };
+            item.NewDevices.AddRange(request.NewDevices.Select(d => ToInfo(d, request.Devices, network.LocalEndpoint)));
+            response.Requests.Add(item);
+        }
+
+        return response;
+    }
+
+    /// <summary>Approves or declines a friend's new devices (<c>daemon.proto</c> DecideDeviceRequest).</summary>
+    public async Task<bool> DecideDeviceRequestAsync(IdentityKey friend, bool approve, CancellationToken cancellationToken)
+    {
+        if (_state != DaemonState.Running)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        }
+
+        return approve ? await _deviceRequests.ApproveAsync(friend, cancellationToken).ConfigureAwait(false) : _deviceRequests.Reject(friend);
+    }
+
     /// <summary>The account's devices (<c>daemon.proto</c> ListDevices).</summary>
     public DeviceListResponse ListDevices()
     {
@@ -764,6 +946,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         await _presence.StartAsync(network, secrets, identity, ownRelays, cancellationToken).ConfigureAwait(false);
         await _watcher.StartAsync(secrets, identity, cancellationToken).ConfigureAwait(false);
         _copier.Start(secrets, identity);
+        _deviceRequests.Start(network, identity);
         await _sync.StartAsync(network, identity, _settings.Media, _watcher.InitialCheck, cancellationToken).ConfigureAwait(false);
         LogUnlocked(_logger, network.LocalEndpoint);
     }
@@ -771,6 +954,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private async Task StopNetworkAsync()
     {
         await _sync.StopAsync().ConfigureAwait(false);
+        _deviceRequests.Stop();
         await _copier.StopAsync().ConfigureAwait(false);
         await _watcher.StopAsync().ConfigureAwait(false);
         await _presence.StopAsync().ConfigureAwait(false);
@@ -783,6 +967,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _join?.Close();
         _join = null;
         _joinPassphrase = null;
+        _restore?.Dispose();
+        _restore = null;
         if (_networkEvents is not null)
         {
             await _networkEvents.CancelAsync().ConfigureAwait(false);
@@ -839,6 +1025,78 @@ public sealed partial class DaemonCore : IAsyncDisposable
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Writes a restored device's first state, as Init and pairing do: the device list in its own chain of <c>main</c>,
+    /// then the keys (the identity key too unless it stays offline), then the services start on the open network. The
+    /// friend flow then takes over as the new primary (new epochs, a rebuilt friend list if there's no self feed).
+    /// </summary>
+    private async Task FinishRestoreAsync(RestoreSession session, DeviceList list, CancellationToken cancellationToken)
+    {
+        DeviceSecrets secrets = _secrets ?? throw new InvalidOperationException("The network isn't open.");
+        using (Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed))
+        {
+            await _writer.PublishAsync(session.Identity, FeedName.Main, signer, [new FileWrite("devices.json", "state", list.StoredBytes)], cancellationToken).ConfigureAwait(false);
+        }
+
+        await Task.Run(() => _keys.CommitJoined(session.Identity, secrets, session.Passphrase, session.IdentityOffline ? [] : session.Seed), cancellationToken).ConfigureAwait(false);
+        LogRestored(_logger, session.Identity, list.Seq);
+        SetState(DaemonState.Starting);
+        try
+        {
+            await StartServicesAsync(secrets, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is NetworkException or IOException or InvalidOperationException)
+        {
+            await StopNetworkAsync().ConfigureAwait(false);
+            LogNetworkFailed(_logger, e);
+            SetState(DaemonState.Failed, $"Restored, but the network couldn't start: {e.Message}. Unlock to try again.");
+            return;
+        }
+
+        SetState(DaemonState.Running);
+    }
+
+    /// <summary>
+    /// Announces <paramref name="list"/> to a friend until it's accepted or refused: a held list that's the same or newer
+    /// (<c>DEVICES_CURRENT</c>) is merged in and the next version signed (and published, once this device runs).
+    /// </summary>
+    private async Task<(AnnounceOutcome Outcome, string Detail, DeviceList List)> AnnounceUntilSettledAsync(
+        RestoreSession session, DeviceList list, IdentityKey friend, IReadOnlyList<EndpointKey> endpoints, AddressHints hints, CancellationToken cancellationToken, bool publish = true)
+    {
+        INetworkTransport network = _network ?? throw new InvalidOperationException("The network isn't open.");
+        for (int round = 0; round < 4; round++)
+        {
+            (AnnounceOutcome outcome, DeviceList? current, string detail) = await Recovery.AnnounceAsync(network, list, friend, endpoints, hints, cancellationToken).ConfigureAwait(false);
+            if (outcome != AnnounceOutcome.Current || current is null)
+            {
+                LogAnnounced(_logger, friend, outcome, detail);
+                return (outcome, detail, list);
+            }
+
+            list = session.Next(publish ? [list, current] : [current]);
+            if (publish && _secrets is { } secrets)
+            {
+                using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
+                await _writer.PublishAsync(session.Identity, FeedName.Main, signer, [new FileWrite("devices.json", "state", list.StoredBytes)], cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return (AnnounceOutcome.Refused, "the device lists didn't settle", list);
+    }
+
+    private static void RefuseUnlessAccepted(AnnounceOutcome outcome, string detail)
+    {
+        switch (outcome)
+        {
+            case AnnounceOutcome.Accepted:
+                return;
+            case AnnounceOutcome.Unreachable:
+                throw new DaemonRefusedException(DaemonRefusal.Unavailable, $"The friend's devices couldn't be reached ({detail}).");
+            default:
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, $"The friend's device refused: {detail}");
         }
     }
 
@@ -1073,6 +1331,12 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Unlocked; the network runs as {Endpoint}.")]
     private static partial void LogUnlocked(ILogger logger, EndpointKey endpoint);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Restored {Identity} onto this device (device list version {Seq}).")]
+    private static partial void LogRestored(ILogger logger, IdentityKey identity, long seq);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Announced this device to {Friend}: {Outcome} {Detail}")]
+    private static partial void LogAnnounced(ILogger logger, IdentityKey friend, AnnounceOutcome outcome, string detail);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Paired into {Identity} as a {Role} device.")]
     private static partial void LogJoined(ILogger logger, IdentityKey identity, CoreRole role);
