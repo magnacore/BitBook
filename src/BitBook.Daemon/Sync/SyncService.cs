@@ -12,6 +12,7 @@ using BitBook.Core.State;
 using BitBook.Daemon.Friends;
 using BitBook.Daemon.Messaging;
 using BitBook.Net;
+using DeviceRole = BitBook.Core.Devices.DeviceRole;
 
 namespace BitBook.Daemon.Sync;
 

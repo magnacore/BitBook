@@ -208,7 +208,8 @@ public sealed class Invite
         return true;
     }
 
-    private static string? CheckName(string name)
+    /// <summary>A display name's rule (SPEC §6.5): 1 to 64 bytes of UTF-8. Returns the error, or <see langword="null"/>.</summary>
+    internal static string? CheckName(string name)
     {
         int bytes = Encoding.UTF8.GetByteCount(name);
         return bytes is >= 1 and <= MaxNameBytes ? null : "the name is 1 to 64 bytes of UTF-8 (SPEC §6.5)";
@@ -224,7 +225,8 @@ public sealed class Invite
         return addresses > AddressRules.MaxAddresses ? "an invite lists at most 16 addresses" : null;
     }
 
-    private static bool TryStrings(JsonObject o, string name, [NotNullWhen(true)] out List<string>? values)
+    /// <summary>Reads a field that must be a list of strings.</summary>
+    internal static bool TryStrings(JsonObject o, string name, [NotNullWhen(true)] out List<string>? values)
     {
         values = null;
         if (!o.TryGet(name, out JsonValue? value) || value is not JsonArray array || array.Items.Any(i => i is not JsonString))

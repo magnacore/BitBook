@@ -4,7 +4,6 @@ using System.Text;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core;
 using BitBook.Core.Crypto;
-using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
 using BitBook.Core.Keys;
@@ -14,6 +13,7 @@ using BitBook.Core.Records;
 using BitBook.Core.State;
 using BitBook.Daemon.Friends;
 using BitBook.Net;
+using DeviceRole = BitBook.Core.Devices.DeviceRole;
 
 namespace BitBook.Daemon.Publishing;
 
@@ -34,6 +34,7 @@ public sealed partial class Publisher : IAsyncDisposable
 {
     private readonly DaemonOptions _options;
     private readonly FeedWriter _writer;
+    private readonly Devices.OwnDevices _own;
     private readonly ContactStore _contacts;
     private readonly TimeProvider _clock;
     private readonly ILogger<Publisher> _logger;
@@ -41,8 +42,9 @@ public sealed partial class Publisher : IAsyncDisposable
     private Running? _running;
 
     /// <summary>Creates the publisher and subscribes it to the writer.</summary>
-    public Publisher(DaemonOptions options, FeedWriter writer, ContactStore contacts, TimeProvider clock, ILogger<Publisher> logger)
+    public Publisher(DaemonOptions options, FeedWriter writer, ContactStore contacts, Devices.OwnDevices own, TimeProvider clock, ILogger<Publisher> logger)
     {
+        _own = own ?? throw new ArgumentNullException(nameof(own));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         _contacts = contacts ?? throw new ArgumentNullException(nameof(contacts));
@@ -63,12 +65,7 @@ public sealed partial class Publisher : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(secrets);
         FolderLayout layout = new(_options.Folder, identity);
-        if (!FeedLoader.TryLoadDevices(layout, identity, out DeviceList? devices, out string? error))
-        {
-            throw new InvalidOperationException($"feeds/main/devices.json can't be used: {error}");
-        }
-
-        Running running = new(network, identity, layout, devices, Ed25519KeyPair.FromSeed(secrets.SigningSeed), maxAttachmentBytes, new CancellationTokenSource());
+        Running running = new(network, identity, layout, Ed25519KeyPair.FromSeed(secrets.SigningSeed), maxAttachmentBytes, new CancellationTokenSource());
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -268,7 +265,7 @@ public sealed partial class Publisher : IAsyncDisposable
     /// Finds an own, live record by its ULID in the own feeds (from their batches, without hashing them), then loads that
     /// feed for its current text and attachments. The view is <see langword="null"/> for a reaction.
     /// </summary>
-    private static async Task<(FeedName Feed, LoadedFeed Loaded, RecordView? View, string Path)> FindOwnAsync(Running running, Ulid id, CancellationToken cancellationToken)
+    private async Task<(FeedName Feed, LoadedFeed Loaded, RecordView? View, string Path)> FindOwnAsync(Running running, Ulid id, CancellationToken cancellationToken)
     {
         RecordKind[] kinds = [RecordKind.Post, RecordKind.Chat, RecordKind.Comment, RecordKind.Reaction];
         foreach (FeedName feed in FolderFeeds.Own(running.Layout).Where(f => f.Kind != FeedKind.Self))
@@ -285,7 +282,7 @@ public sealed partial class Publisher : IAsyncDisposable
                 continue;
             }
 
-            LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, running.Identity, feed, running.Devices, null, cancellationToken).ConfigureAwait(false);
+            LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, running.Identity, feed, _own.Current, null, cancellationToken).ConfigureAwait(false);
             RecordTarget key = new(running.Identity, id);
             if (loaded.Records.Deleted.Contains(key))
             {
@@ -497,7 +494,7 @@ public sealed partial class Publisher : IAsyncDisposable
 
         // Own full and node devices, plus the devices of every member who may read the feed (SPEC §9.4).
         EndpointKey self = running.Network.LocalEndpoint;
-        List<EndpointKey> bootstrap = [.. running.Devices.Devices.Where(d => !d.IsRevoked && d.Endpoint != self && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint)];
+        List<EndpointKey> bootstrap = [.. _own.Current.Devices.Where(d => !d.IsRevoked && d.Endpoint != self && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint)];
         foreach (IdentityKey member in audience.Members)
         {
             bootstrap.AddRange(_contacts.Get(member)?.Endpoints ?? []);
@@ -517,7 +514,7 @@ public sealed partial class Publisher : IAsyncDisposable
         {
             foreach (FeedName feed in FolderFeeds.Own(running.Layout))
             {
-                LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, running.Identity, feed, running.Devices, null, cancellationToken).ConfigureAwait(false);
+                LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, running.Identity, feed, _own.Current, null, cancellationToken).ConfigureAwait(false);
                 Key32 feedId = feed.FeedId(running.Identity);
                 foreach (FeedFile file in loaded.Files)
                 {
@@ -569,7 +566,7 @@ public sealed partial class Publisher : IAsyncDisposable
 
     /// <summary>Everything that exists only while the device is unlocked.</summary>
     private sealed record Running(
-        INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, DeviceList Devices, Ed25519KeyPair Signer, long MaxAttachmentBytes, CancellationTokenSource Stop)
+        INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, Ed25519KeyPair Signer, long MaxAttachmentBytes, CancellationTokenSource Stop)
     {
         public Dictionary<string, Key32> Topics { get; } = new(StringComparer.Ordinal);
 

@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.0-rc9** (2026-10-21; errata E1–E8, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
+**Version:** **1.0-rc10** (2026-10-21; errata E1–E9, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
   - role signing rights and a presence-only chain for `node` and `storage` devices (§3.2)
   - storage devices get mirror feeds only (§11.2)
@@ -361,6 +361,7 @@ A user can have any number of devices in use **at the same time**: desktops, lap
      "token": "<16 random bytes b64u>", "expires": "…" }
    ```
    The token expires after 10 minutes.
+   **Fields (normative, E9):** as for invites (§9.2): `d` is unpadded base64url of the canonical JSON, parsed strictly, and unknown fields MUST be ignored. `name` is the device's display name, 1 to 64 bytes of UTF-8. `endpoint`, `signing` and `kem` are N's `bbe1…`, `bbs1…` and `bbk1…` keys. `addrs` lists 0 to 16 direct addresses as `ip:port`. `token` is exactly 16 bytes, `expires` an RFC 3339 time. Readers MAY refuse a URI longer than 4096 characters. Test vectors: `encodings.json` → `pair`.
 2. E scans it, connects to N, and sends `DEVICE_CLAIM_REQUEST` with the token and its `identity` (§9.3).
 3. **Both screens show a 6-digit confirmation code**:
    ```
@@ -1208,3 +1209,4 @@ A defect that implementation exposes is fixed here, not by a version bump, until
 | E6 | 2026-09-25 | §15 | `bitbook.toml` had no valid ranges, no rule for bad or unknown keys, and didn't classify `retention.snapshot_interval_days`. Added the value table (device-local for the snapshot interval; `relays` defaults to none), refuse-to-start on invalid files, keep-and-warn for unknown keys, and ignore invalid `setting.set` values. Found while writing the settings loader (TODO 1.11). | no |
 | E7 | 2026-10-21 | §15 | E6 said an invalid `bitbook.toml` makes the daemon "refuse to start". It now starts only its local API, in a failed state that names the key, and never starts the network, so the user can see the problem in the GUI. Found while writing the daemon host (TODO 2.4). | no |
 | E8 | 2026-10-21 | §9.2 | The invite's fields had no rules: encoding, limits, an optional relay, unknown fields. They're now normative, with a valid invite and twelve invalid ones in `encodings.json`. Found while writing invites (TODO 2.5). | no (new vectors only) |
+| E9 | 2026-10-21 | §3.5 | The pairing offer's fields had no rules either. They now follow the invite's (E8), with a valid offer (matching the `pair_code` vector) and eleven invalid ones in `encodings.json`. Found while writing pairing (TODO 2.16a). | no (new vectors only) |

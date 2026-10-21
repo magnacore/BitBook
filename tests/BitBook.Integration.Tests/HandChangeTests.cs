@@ -189,6 +189,32 @@ public sealed class HandChangeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AFriendsFileRemovedByHandIsPurgedEvenIfTheIndexIsRebuiltFirst()
+    {
+        // The index may be rebuilt from the folder before the watcher looks (a sync, unlock); it must still remember the
+        // removed file, or the watcher wouldn't count it as removed and the next sync would fetch it back (a race found
+        // under load, TODO 2.16a). Bob's watcher waits 3 s here, so the rebuild surely comes first.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
+        (RunningDaemon bob, Status bobStatus) = await _world.PersonAsync("bob", "Bob", timings: World.Fast with { WatchQuiet = TimeSpan.FromSeconds(3) });
+        await World.MakeFriendsAsync(alice, bob, bobStatus, ct);
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Mine to forget" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
+
+        IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
+        string file = new FolderLayout(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity)).FileInFeed(aliceId, FeedName.Main, post.Path);
+        File.Delete(file);
+        bob.Core.Indexer.Queue(aliceId, FeedName.Main);
+        await World.EventuallyAsync(async () => !(await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
+        Assert.False(bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, post.Path)); // the watcher hasn't looked yet
+
+        await World.EventuallyAsync(() => Task.FromResult(bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, post.Path)), ct);
+        await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+        await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
     public async Task AttachmentsOverTheConfiguredLimitAreRefused()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

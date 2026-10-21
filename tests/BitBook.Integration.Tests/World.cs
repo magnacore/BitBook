@@ -96,12 +96,12 @@ internal sealed class World : IAsyncDisposable
         return (daemon, status);
     }
 
-    public async Task<RunningDaemon> RestartAsync(RunningDaemon daemon, string who)
+    public async Task<RunningDaemon> RestartAsync(RunningDaemon daemon, string who, string passphrase = Passphrase)
     {
         await daemon.DisposeAsync();
         _daemons.Remove(daemon);
         RunningDaemon restarted = await StartAsync(who);
-        await restarted.Client.UnlockAsync(new UnlockRequest { Passphrase = Passphrase }, cancellationToken: TestContext.Current.CancellationToken);
+        await restarted.Client.UnlockAsync(new UnlockRequest { Passphrase = passphrase }, cancellationToken: TestContext.Current.CancellationToken);
         return restarted;
     }
 

@@ -83,6 +83,49 @@ public sealed class KeyStore(DaemonOptions options)
         WriteNew(DeviceKeyFile, KeyFiles.CreateDeviceKeyFile(pending.Device, protection, machine));
     }
 
+    /// <summary>
+    /// Writes the keys of a device that joined an identity by pairing (SPEC §3.5): <c>identity.pub</c>, the device key,
+    /// and the identity key only if it was transferred. With it, the device key is protected by the identity, as after
+    /// Init; without it, by the passphrase set on this device.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The folder already has keys: they're never overwritten.</exception>
+    public void CommitJoined(IdentityKey identity, DeviceSecrets device, string passphrase, ReadOnlySpan<byte> identitySeed)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        ArgumentException.ThrowIfNullOrEmpty(passphrase);
+        EnsureNoKeys();
+        Directory.CreateDirectory(IdentityDirectory);
+        HashValue machine = MachineBinding.Compute(MachineBinding.ReadOsMachineId(), MachineBinding.LoadOrCreateInstallationId(options.InstallationIdPath));
+        bool holdsIdentity = !identitySeed.IsEmpty;
+        if (holdsIdentity)
+        {
+            WriteNew(IdentityKeyFile, KeyFiles.CreateIdentityKeyFile(identitySeed, passphrase, options.Kdf));
+        }
+
+        DeviceKeyProtection protection = holdsIdentity ? new DeviceKeyProtection.Identity(identitySeed) : new DeviceKeyProtection.Passphrase(passphrase, options.Kdf);
+        WriteNew(IdentityPublic, System.Text.Encoding.UTF8.GetBytes(identity + "\n"));
+        WriteNew(DeviceKeyFile, KeyFiles.CreateDeviceKeyFile(device, protection, machine));
+    }
+
+    /// <summary>Whether this device holds the identity key (it can add devices, SPEC §3.5).</summary>
+    public bool HoldsIdentityKey => File.Exists(IdentityKeyFile);
+
+    /// <summary>
+    /// Opens the identity key with the passphrase, to sign a new <c>devices.json</c>. The caller zeroes the seed.
+    /// Returns <see langword="null"/> for a wrong passphrase.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">This device doesn't hold the identity key.</exception>
+    public byte[]? OpenIdentitySeed(string passphrase)
+    {
+        ArgumentNullException.ThrowIfNull(passphrase);
+        if (!HoldsIdentityKey)
+        {
+            throw new InvalidOperationException("This device doesn't hold the identity key.");
+        }
+
+        return KeyFiles.TryOpenIdentityKeyFile(File.ReadAllBytes(IdentityKeyFile), passphrase, out byte[]? seed, out _) ? seed : null;
+    }
+
     /// <summary>Opens the device key with the passphrase, after checking the machine binding.</summary>
     public bool TryUnlock(string passphrase, out DeviceSecrets? secrets, out UnlockFailure failure)
     {

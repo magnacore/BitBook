@@ -17,6 +17,7 @@ using BitBook.Daemon.Invites;
 using BitBook.Daemon.Messaging;
 using BitBook.Daemon.Publishing;
 using BitBook.Net;
+using DeviceRole = BitBook.Core.Devices.DeviceRole;
 using CoreRecord = BitBook.Core.Records.Record;
 
 namespace BitBook.Daemon.Friends;
@@ -39,6 +40,7 @@ public sealed partial class FriendService : IAsyncDisposable
     private readonly DaemonOptions _options;
     private readonly KeyStore _keys;
     private readonly FeedWriter _writer;
+    private readonly Devices.OwnDevices _own;
     private readonly InviteStore _invites;
     private readonly ContactStore _contacts;
     private readonly RequestRouter _router;
@@ -52,8 +54,10 @@ public sealed partial class FriendService : IAsyncDisposable
     /// <summary>Creates the service; it works while <see cref="StartAsync"/> has run and <see cref="StopAsync"/> hasn't.</summary>
     public FriendService(
         DaemonOptions options, KeyStore keys, FeedWriter writer, InviteStore invites, ContactStore contacts, RequestRouter router, Networking.RelayRegistry relays, DaemonTimings timings,
-        TimeProvider clock, ILogger<FriendService> logger)
+        Devices.OwnDevices own, TimeProvider clock, ILogger<FriendService> logger)
     {
+        _own = own ?? throw new ArgumentNullException(nameof(own));
+        _own.Changed += (_, _) => _ = Task.Run(ReapplyNetworkAsync);
         _relays = relays ?? throw new ArgumentNullException(nameof(relays));
         _timings = timings ?? throw new ArgumentNullException(nameof(timings));
         _router = router ?? throw new ArgumentNullException(nameof(router));
@@ -80,11 +84,7 @@ public sealed partial class FriendService : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(secrets);
         IdentityKey identity = _keys.ReadIdentity() ?? throw new InvalidOperationException("The folder has no identity.");
         FolderLayout layout = new(_options.Folder, identity);
-        if (!FeedLoader.TryLoadDevices(layout, identity, out DeviceList? devices, out string? error))
-        {
-            throw new InvalidOperationException($"feeds/main/devices.json can't be used: {error}");
-        }
-
+        DeviceList devices = _own.Current;
         Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
         SelfFeedLog log = new(_options.Folder, identity, _writer, _clock);
         foreach (LoadProblem problem in await log.LoadAsync(devices, cancellationToken).ConfigureAwait(false))
@@ -92,7 +92,7 @@ public sealed partial class FriendService : IAsyncDisposable
             LogSelfProblem(_logger, problem.Path, problem.Reason);
         }
 
-        Running running = new(network, identity, layout, devices, signer, log, [.. ownRelays], new CancellationTokenSource());
+        Running running = new(network, identity, layout, signer, log, [.. ownRelays], new CancellationTokenSource());
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -583,7 +583,7 @@ public sealed partial class FriendService : IAsyncDisposable
             }
             else
             {
-                message = new FriendReject(running.Devices).ToBytes();
+                message = new FriendReject(_own.Current).ToBytes();
             }
         }
         finally
@@ -728,7 +728,7 @@ public sealed partial class FriendService : IAsyncDisposable
     /// </summary>
     private async Task ReconcileAudiencesAsync(Running running, CancellationToken cancellationToken)
     {
-        if (!StateRules.IsCurrentPrimary(new SigningKey(running.Signer.PublicKey), running.Devices))
+        if (!StateRules.IsCurrentPrimary(new SigningKey(running.Signer.PublicKey), _own.Current))
         {
             return;
         }
@@ -772,13 +772,44 @@ public sealed partial class FriendService : IAsyncDisposable
     }
 
     /// <summary>
+    /// A paired or revoked own device changes the peers (SPEC §3.5): applied at once, not at the next friend change.
+    /// </summary>
+    private async Task ReapplyNetworkAsync()
+    {
+        try
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_running is { } running)
+            {
+                await ApplyNetworkAsync(running, running.Stop.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception e) when (e is NetworkException or OperationCanceledException or InvalidOperationException)
+        {
+            LogPeersFailed(_logger, e);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
     /// The network follows the friend state (SPEC §11.1, §10.1): own devices and accepted friends' devices are the
     /// only peers, and the relays are the user's plus friends'.
     /// </summary>
     private async Task ApplyNetworkAsync(Running running, CancellationToken cancellationToken)
     {
         EndpointKey self = running.Network.LocalEndpoint;
-        List<Peer> peers = [.. running.Devices.Devices
+        List<Peer> peers = [.. _own.Current.Devices
             .Where(d => !d.IsRevoked && d.Endpoint != self)
             .Select(d => new Peer(d.Endpoint, d.Role is DeviceRole.Full or DeviceRole.Node ? PeerKind.OwnDevice : PeerKind.Peer))];
         List<Uri> relays = [];
@@ -805,7 +836,7 @@ public sealed partial class FriendService : IAsyncDisposable
         await _relays.SetAsync("friends", relays, cancellationToken).ConfigureAwait(false);
     }
 
-    private static Introduction OwnIntroduction(Running running)
+    private Introduction OwnIntroduction(Running running)
     {
         string path = running.Layout.FileInFeed(running.Identity, FeedName.Main, "profile.md");
         if (!File.Exists(path) || !RecordReader.TryRead(File.ReadAllBytes(path), out CoreRecord? record, out _) || record is not ProfileRecord profile)
@@ -813,7 +844,7 @@ public sealed partial class FriendService : IAsyncDisposable
             throw new DaemonRefusedException(DaemonRefusal.WrongState, "Set your name first (SetProfile): friends see it with your request.");
         }
 
-        return new Introduction(running.Devices, profile);
+        return new Introduction(_own.Current, profile);
     }
 
     private static Uri? OwnRelay(Running running, NetworkAddresses addresses)
@@ -852,6 +883,9 @@ public sealed partial class FriendService : IAsyncDisposable
         return _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
     }
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Updating the peers after an own device change failed.")]
+    private static partial void LogPeersFailed(ILogger logger, Exception exception);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Self feed: {Path} was refused: {Reason}")]
     private static partial void LogSelfProblem(ILogger logger, string path, string reason);
 
@@ -875,7 +909,7 @@ public sealed partial class FriendService : IAsyncDisposable
 
     /// <summary>Everything that exists only while the device is unlocked.</summary>
     private sealed record Running(
-        INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, DeviceList Devices, Ed25519KeyPair Signer, SelfFeedLog Log,
+        INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, Ed25519KeyPair Signer, SelfFeedLog Log,
         IReadOnlyList<Uri> OwnRelays, CancellationTokenSource Stop)
     {
         public Task? Retries { get; set; }

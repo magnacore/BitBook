@@ -187,7 +187,7 @@ public sealed class FeedSyncTests : IAsyncLifetime
         Ulid id = await PostAsync("Remove me by hand", ct);
         string path = RecordValidator.ExpectedPath(RecordKind.Post, id)!;
         DaemonOptions bobOptions = new(BobFolder, _root, "bitbook-net", Path.Combine(_root, "b.id"), new KdfSettings(2, 65536));
-        await using FeedIndexer indexer = new(bobOptions, _bobWriter, NullLogger<FeedIndexer>.Instance);
+        await using FeedIndexer indexer = new(bobOptions, _bobWriter, _purged, NullLogger<FeedIndexer>.Instance);
         await indexer.StartAsync(_bob, ct);
         FeedSync sync = new(bobOptions, _bobWriter, _purged, NullLogger<FeedSync>.Instance, indexer);
         await sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, [await ServeAndHeadAsync(FeedName.Main, ct)], _policy, ct);
