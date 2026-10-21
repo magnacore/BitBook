@@ -362,8 +362,16 @@ public static class FeedLoader
             return (null, null);
         }
 
-        HashValue hash = await Hashing.Blake3FileAsync(path, cancellationToken).ConfigureAwait(false);
-        MergedFile? match = sameSize.FirstOrDefault(v => v.Version.Hash == hash);
+        // A hash sequence's op carries the sequence hash, so such a file is hashed in parts too (SPEC §6.8).
+        BlobHasher hasher = new(sameSize.Any(v => v.Version.PartSize is not null));
+        BlobHashes hashes;
+        using (hasher)
+        {
+            hashes = await HashAsync(path, hasher, cancellationToken).ConfigureAwait(false);
+        }
+
+        HashValue hash = hashes.FileHash;
+        MergedFile? match = sameSize.FirstOrDefault(v => v.Version.Hash == (v.Version.PartSize is null ? hashes.FileHash : hashes.Hash));
         if (match is null)
         {
             problems.Add(new LoadProblem(relative, "hash matches no version the feed carries"));
@@ -371,6 +379,19 @@ public static class FeedLoader
         }
 
         return (match, new FeedFile(relative, hash, info.Length, FeedFiles.ToMilliseconds(info.LastWriteTimeUtc)));
+    }
+
+    private static async Task<BlobHashes> HashAsync(string path, BlobHasher hasher, CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[1024 * 1024];
+        await using FileStream stream = new(path, new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.Read, Options = FileOptions.Asynchronous | FileOptions.SequentialScan });
+        int read;
+        while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            hasher.Update(buffer.AsSpan(0, read));
+        }
+
+        return hasher.Finish();
     }
 
     private static Record? ReadRecord(FolderLayout layout, IdentityKey owner, FeedName feed, string path, DeviceList ownerDevices, Dictionary<IdentityKey, DeviceList> authors, ConcurrentBag<LoadProblem> problems)

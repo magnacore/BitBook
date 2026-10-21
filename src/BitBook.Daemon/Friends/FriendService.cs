@@ -43,7 +43,7 @@ public sealed partial class FriendService : IAsyncDisposable
     private Running? _running;
 
     /// <summary>Creates the service; it works while <see cref="StartAsync"/> has run and <see cref="StopAsync"/> hasn't.</summary>
-    public FriendService(DaemonOptions options, KeyStore keys, FeedWriter writer, InviteStore invites, TimeProvider clock, ILogger<FriendService> logger)
+    public FriendService(DaemonOptions options, KeyStore keys, FeedWriter writer, InviteStore invites, ContactStore contacts, TimeProvider clock, ILogger<FriendService> logger)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _keys = keys ?? throw new ArgumentNullException(nameof(keys));
@@ -51,7 +51,7 @@ public sealed partial class FriendService : IAsyncDisposable
         _invites = invites ?? throw new ArgumentNullException(nameof(invites));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _contacts = new ContactStore(options.Folder);
+        _contacts = contacts ?? throw new ArgumentNullException(nameof(contacts));
     }
 
     /// <summary>A friend's state changed, by this user's decision or the other side's message.</summary>

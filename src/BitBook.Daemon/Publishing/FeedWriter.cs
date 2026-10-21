@@ -7,23 +7,52 @@ using BitBook.Core.Manifests;
 
 namespace BitBook.Daemon.Publishing;
 
-/// <summary>A file a batch adds or replaces.</summary>
+/// <summary>A file a batch adds or replaces, from bytes in memory (records, state documents, events).</summary>
 /// <param name="Path">The feed path.</param>
 /// <param name="Kind">The op kind; it must match the path (SPEC §4.1).</param>
 /// <param name="Content">The file's bytes.</param>
 public sealed record FileWrite(string Path, string Kind, ReadOnlyMemory<byte> Content);
 
 /// <summary>
+/// A new content file already copied and hashed into <c>.local/tmp/</c> (<see cref="FeedWriter.NewTemporaryPath"/>):
+/// media too large to hold in memory. The writer moves it into place.
+/// </summary>
+/// <param name="Path">The feed path.</param>
+/// <param name="Kind">The op kind (<c>media</c>, <c>thumb</c>).</param>
+/// <param name="Source">The temporary file.</param>
+/// <param name="Hashes">Its hashes, from <see cref="BlobHasher"/>.</param>
+public sealed record StagedFile(string Path, string Kind, string Source, BlobHashes Hashes);
+
+/// <summary>A file a published batch added.</summary>
+/// <param name="Path">The feed path.</param>
+/// <param name="FullPath">Where it is on disk.</param>
+/// <param name="Hash">The blob hash the batch carries (a hash sequence's for large files).</param>
+/// <param name="IsSequence">Whether it's a hash sequence (over 256 MiB).</param>
+public sealed record PublishedFile(string Path, string FullPath, HashValue Hash, bool IsSequence);
+
+/// <summary>A batch that was just appended to one of this device's chains.</summary>
+/// <param name="Owner">The feed owner (this identity).</param>
+/// <param name="Feed">The feed.</param>
+/// <param name="Batch">The batch.</param>
+/// <param name="Head">The chain's new head.</param>
+/// <param name="BatchPath">The batch file (a raw blob itself, SPEC §8.1).</param>
+/// <param name="Files">The files it added.</param>
+public sealed record PublishedBatch(IdentityKey Owner, FeedName Feed, Batch Batch, Head Head, string BatchPath, IReadOnlyList<PublishedFile> Files);
+
+/// <summary>
 /// Appends batches to this device's chains (SPEC §8.1, §8.2): the folder's single writer (AGENTS.md → Parallelism).
 /// One batch at a time: the files first, then the batch, then the head, each written to a temporary file and moved
 /// into place, so a crash leaves at worst files that no batch carries yet (which the loader ignores) or a head one
-/// batch behind (the next batch follows the highest batch on disk).
+/// batch behind (the next batch follows the highest batch on disk). Observers (observer pattern) hear of every batch
+/// after the lock is released: the publisher adds its blobs and announces the head.
 /// </summary>
 /// <param name="folder">The BitBook folder.</param>
 /// <param name="clock">The clock for batch and head times.</param>
 public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Lock _observersLock = new();
+    private readonly List<Func<PublishedBatch, CancellationToken, Task>> _observers = [];
 
     /// <inheritdoc />
     public void Dispose()
@@ -31,28 +60,62 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         _gate.Dispose();
     }
 
+    /// <summary>Calls <paramref name="observer"/> after every published batch. It must not throw.</summary>
+    public void Subscribe(Func<PublishedBatch, CancellationToken, Task> observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        lock (_observersLock)
+        {
+            _observers.Add(observer);
+        }
+    }
+
+    /// <summary>A new temporary file name in <c>.local/tmp/</c>, on the folder's file system.</summary>
+    public string NewTemporaryPath()
+    {
+        string directory = Path.Combine(folder, ".local", "tmp");
+        Directory.CreateDirectory(directory);
+        return Path.Combine(directory, $"{Guid.NewGuid():N}.tmp");
+    }
+
     /// <summary>
-    /// Writes <paramref name="files"/> into an own feed and appends one batch carrying them to the chain of
-    /// <paramref name="signer"/>. Content paths must be new; state documents and <c>profile.md</c> are replaced.
+    /// Writes <paramref name="files"/> (and moves <paramref name="staged"/> files) into an own feed and appends one
+    /// batch carrying them to the chain of <paramref name="signer"/>. Content paths must be new; state documents and
+    /// <c>profile.md</c> are replaced.
     /// </summary>
     /// <exception cref="InvalidOperationException">A content path already exists, or this device's chain is damaged.</exception>
-    public async Task<Batch> PublishAsync(IdentityKey owner, FeedName feed, Ed25519KeyPair signer, IReadOnlyList<FileWrite> files, CancellationToken cancellationToken)
+    public async Task<PublishedBatch> PublishAsync(
+        IdentityKey owner, FeedName feed, Ed25519KeyPair signer, IReadOnlyList<FileWrite> files, CancellationToken cancellationToken, IReadOnlyList<StagedFile>? staged = null)
     {
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(signer);
         ArgumentNullException.ThrowIfNull(files);
+        PublishedBatch published;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return Publish(owner, feed, signer, files);
+            published = Publish(owner, feed, signer, files, staged ?? []);
         }
         finally
         {
             _gate.Release();
         }
+
+        Func<PublishedBatch, CancellationToken, Task>[] observers;
+        lock (_observersLock)
+        {
+            observers = [.. _observers];
+        }
+
+        foreach (Func<PublishedBatch, CancellationToken, Task> observer in observers)
+        {
+            await observer(published, cancellationToken).ConfigureAwait(false);
+        }
+
+        return published;
     }
 
-    private Batch Publish(IdentityKey owner, FeedName feed, Ed25519KeyPair signer, IReadOnlyList<FileWrite> files)
+    private PublishedBatch Publish(IdentityKey owner, FeedName feed, Ed25519KeyPair signer, IReadOnlyList<FileWrite> files, IReadOnlyList<StagedFile> staged)
     {
         FolderLayout layout = new(folder, owner);
         SigningKey signing = new(signer.PublicKey);
@@ -62,28 +125,65 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         long? lastSnapshot = ReadLastSnapshot(Path.Combine(chain, "head.json"));
 
         List<BatchOp> ops = [];
-        foreach (FileWrite file in files)
+        List<PublishedFile> added = [];
+        List<string> created = [];
+        try
         {
-            string path = layout.FileInFeed(owner, feed, file.Path);
-            bool replaceable = file.Kind is "state" or "profile";
-            if (!replaceable && File.Exists(path))
+            foreach (FileWrite file in files)
             {
-                throw new InvalidOperationException($"'{file.Path}' already exists, and content files are never replaced.");
+                string path = layout.FileInFeed(owner, feed, file.Path);
+                bool replaceable = file.Kind is "state" or "profile";
+                RefuseExistingContent(path, file.Path, replaceable);
+                WriteAtomically(path, file.Content.Span, replaceable);
+                if (!replaceable)
+                {
+                    created.Add(path);
+                }
+
+                HashValue hash = Hashing.Blake3(file.Content.Span);
+                ops.Add(new AddOp(file.Path, hash, file.Content.Length, file.Kind));
+                added.Add(new PublishedFile(file.Path, path, hash, false));
             }
 
-            WriteAtomically(path, file.Content.Span, replaceable);
-            ops.Add(new AddOp(file.Path, Hashing.Blake3(file.Content.Span), file.Content.Length, file.Kind));
+            foreach (StagedFile file in staged)
+            {
+                string path = layout.FileInFeed(owner, feed, file.Path);
+                RefuseExistingContent(path, file.Path, replaceable: false);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.Move(file.Source, path, overwrite: false);
+                created.Add(path);
+                ops.Add(new AddOp(file.Path, file.Hashes.Hash, file.Hashes.Size, file.Kind, file.Hashes.PartSize));
+                added.Add(new PublishedFile(file.Path, path, file.Hashes.Hash, file.Hashes.IsSequence));
+            }
+
+            DateTimeOffset now = clock.GetUtcNow();
+            Batch batch = Batch.Create(feed.FeedId(owner), owner, signer, seq + 1, prev, now, null, ops);
+            string batchPath = Path.Combine(batches, $"{batch.Seq.ToString(CultureInfo.InvariantCulture)}.json");
+            WriteAtomically(batchPath, batch.StoredBytes.Span, replace: false);
+            created.Clear(); // from here on, a batch carries them
+
+            string audience = layout.FileInFeed(owner, feed, "audience.json");
+            HashValue? audienceHash = File.Exists(audience) ? Hashing.Blake3(File.ReadAllBytes(audience)) : null;
+            Head head = Head.Create(batch, lastSnapshot, audienceHash, now, signer);
+            WriteAtomically(Path.Combine(chain, "head.json"), head.StoredBytes, replace: true);
+            return new PublishedBatch(owner, feed, batch, head, batchPath, added);
         }
+        finally
+        {
+            // A batch that failed before it was written leaves no orphan content behind: only files this call created.
+            foreach (string path in created)
+            {
+                File.Delete(path);
+            }
+        }
+    }
 
-        DateTimeOffset now = clock.GetUtcNow();
-        Batch batch = Batch.Create(feed.FeedId(owner), owner, signer, seq + 1, prev, now, null, ops);
-        WriteAtomically(Path.Combine(batches, $"{batch.Seq.ToString(CultureInfo.InvariantCulture)}.json"), batch.StoredBytes.Span, replace: false);
-
-        string audience = layout.FileInFeed(owner, feed, "audience.json");
-        HashValue? audienceHash = File.Exists(audience) ? Hashing.Blake3(File.ReadAllBytes(audience)) : null;
-        Head head = Head.Create(batch, lastSnapshot, audienceHash, now, signer);
-        WriteAtomically(Path.Combine(chain, "head.json"), head.StoredBytes, replace: true);
-        return batch;
+    private static void RefuseExistingContent(string path, string feedPath, bool replaceable)
+    {
+        if (!replaceable && File.Exists(path))
+        {
+            throw new InvalidOperationException($"'{feedPath}' already exists, and content files are never replaced.");
+        }
     }
 
     /// <summary>The highest batch of this chain on disk: its <c>seq</c> and hash, or 0 and no hash for a new chain.</summary>
@@ -130,9 +230,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
     private void WriteAtomically(string path, ReadOnlySpan<byte> content, bool replace)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string temporaryDirectory = Path.Combine(folder, ".local", "tmp");
-        Directory.CreateDirectory(temporaryDirectory);
-        string temporary = Path.Combine(temporaryDirectory, $"{Guid.NewGuid():N}.tmp");
+        string temporary = NewTemporaryPath();
         try
         {
             using (FileStream file = new(temporary, FileMode.CreateNew, FileAccess.Write))

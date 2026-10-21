@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Text;
+using BitBook.Contracts.Daemon.V1;
+using BitBook.Core;
+using BitBook.Core.Crypto;
+using BitBook.Core.Devices;
+using BitBook.Core.Encodings;
+using BitBook.Core.Feeds;
+using BitBook.Core.Keys;
+using BitBook.Core.Layout;
+using BitBook.Core.Messages;
+using BitBook.Core.Records;
+using BitBook.Core.State;
+using BitBook.Daemon.Friends;
+using BitBook.Net;
+
+namespace BitBook.Daemon.Publishing;
+
+/// <summary>A post that was published.</summary>
+/// <param name="Id">The record ULID.</param>
+/// <param name="Path">Its path in the feed.</param>
+/// <param name="Seq">The batch that carries it.</param>
+public sealed record PublishedPost(Ulid Id, string Path, long Seq);
+
+/// <summary>
+/// The publishing pipeline (TODO 2.7): create a record → sign it → stage its media → batch → head (through the
+/// <see cref="FeedWriter"/>) → add every new file and the batch to the blob store under its feed → <c>HEAD_ANNOUNCE</c>
+/// on the feed's gossip topic (SPEC §8, §9.4, §11.2). It observes every batch the writer appends, so friend events and
+/// audience changes are seeded and announced the same way. While running it keeps own feeds' gossip topics joined,
+/// and moves to a new topic when a feed's <c>topic_key</c> changes.
+/// </summary>
+public sealed partial class Publisher : IAsyncDisposable
+{
+    private readonly DaemonOptions _options;
+    private readonly FeedWriter _writer;
+    private readonly ContactStore _contacts;
+    private readonly TimeProvider _clock;
+    private readonly ILogger<Publisher> _logger;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private Running? _running;
+
+    /// <summary>Creates the publisher and subscribes it to the writer.</summary>
+    public Publisher(DaemonOptions options, FeedWriter writer, ContactStore contacts, TimeProvider clock, ILogger<Publisher> logger)
+    {
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        _contacts = contacts ?? throw new ArgumentNullException(nameof(contacts));
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _writer.Subscribe(OnPublishedAsync);
+    }
+
+    /// <summary>A batch was published while running (after its blobs were added and its head announced).</summary>
+    public event EventHandler<FeedPublished>? Published;
+
+    /// <summary>
+    /// Starts with an unlocked device: joins every own feed's gossip topic, and adds the files and batches of own feeds
+    /// to the blob store in the background (they may predate this run: the store is a cache, SPEC §4.2).
+    /// </summary>
+    public async Task StartAsync(INetworkTransport network, DeviceSecrets secrets, IdentityKey identity, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(secrets);
+        FolderLayout layout = new(_options.Folder, identity);
+        if (!FeedLoader.TryLoadDevices(layout, identity, out DeviceList? devices, out string? error))
+        {
+            throw new InvalidOperationException($"feeds/main/devices.json can't be used: {error}");
+        }
+
+        Running running = new(network, identity, layout, devices, Ed25519KeyPair.FromSeed(secrets.SigningSeed), new CancellationTokenSource());
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _running = running;
+            foreach (FeedName feed in OwnFeeds(layout, identity))
+            {
+                await JoinAsync(running, feed, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        running.Seeding = Task.Run(() => SeedAsync(running, running.Stop.Token), CancellationToken.None);
+    }
+
+    /// <summary>Stops: leaves the topics' state to the network (which is stopping), ends seeding, zeroes the key.</summary>
+    public async Task StopAsync()
+    {
+        Running? running;
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            running = _running;
+            _running = null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        if (running is null)
+        {
+            return;
+        }
+
+        await running.Stop.CancelAsync().ConfigureAwait(false);
+        if (running.Seeding is not null)
+        {
+            await running.Seeding.ConfigureAwait(false);
+        }
+
+        running.Stop.Dispose();
+        running.Signer.Dispose();
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync().ConfigureAwait(false);
+        _gate.Dispose();
+    }
+
+    /// <summary>
+    /// Publishes a post (SPEC §6.2) in <paramref name="audience"/> (<c>main</c> or an own <c>aud-*</c>): its
+    /// attachments are copied (never moved) into <c>media/YYYY/MM/&lt;ULID&gt;/</c>, hashed as they're copied.
+    /// </summary>
+    public async Task<PublishedPost> CreatePostAsync(string audience, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(attachmentFiles);
+        Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        FeedName feed = FeedName.TryParse(string.IsNullOrEmpty(audience) ? FeedName.Main.Name : audience, out FeedName? parsed)
+            && parsed.Kind is FeedKind.Main or FeedKind.Audience && File.Exists(running.Layout.FileInFeed(running.Identity, parsed, "audience.json"))
+            ? parsed
+            : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{audience}' isn't one of your feeds.");
+        body ??= string.Empty;
+        if (Encoding.UTF8.GetByteCount(body) > Limits.PostBodyBytes)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A post is at most 64 KiB of text.");
+        }
+
+        if (attachmentFiles.Count > Limits.AttachmentsPerRecord)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"A post has at most {Limits.AttachmentsPerRecord} attachments.");
+        }
+
+        if (body.Trim().Length == 0 && attachmentFiles.Count == 0)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A post needs text or an attachment.");
+        }
+
+        DateTimeOffset now = _clock.GetUtcNow();
+        Ulid id = Ulid.New(now);
+        List<StagedFile> staged = [];
+        List<string> temporaries = [];
+        try
+        {
+            List<Attachment> attachments = [];
+            HashSet<string> taken = [];
+            for (int i = 0; i < attachmentFiles.Count; i++)
+            {
+                string source = attachmentFiles[i];
+                if (!File.Exists(source))
+                {
+                    throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{source}' isn't a file.");
+                }
+
+                string path = FeedPaths.MediaPath(id, source);
+                if (!taken.Add(FeedPaths.UniquenessKey(path)))
+                {
+                    // Two attachments with the same name: number the later ones.
+                    path = FeedPaths.MediaPath(id, $"{i + 1}-{Path.GetFileName(source)}");
+                    taken.Add(FeedPaths.UniquenessKey(path));
+                }
+
+                string temporary = _writer.NewTemporaryPath();
+                temporaries.Add(temporary);
+                BlobHashes hashes = await BlobHasher.CopyAsync(source, temporary, cancellationToken).ConfigureAwait(false);
+                staged.Add(new StagedFile(path, "media", temporary, hashes));
+                attachments.Add(new Attachment(
+                    path, null, MediaTypes.FromFileName(source), hashes.Size, hashes.FileHash, hashes.IsSequence ? BlobKind.HashSeq : BlobKind.Raw, hashes.Hash, hashes.PartSize));
+            }
+
+            byte[] record = RecordWriter.Post(new RecordHeader(id, running.Identity, now), feed.Name, attachments, body, running.Signer);
+            string recordPath = RecordValidator.ExpectedPath(RecordKind.Post, id)!;
+            PublishedBatch published = await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite(recordPath, "post", record)], cancellationToken, staged)
+                .ConfigureAwait(false);
+            temporaries.Clear();
+            LogPosted(_logger, feed.Name, id);
+            return new PublishedPost(id, recordPath, published.Batch.Seq);
+        }
+        catch (IOException e)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"An attachment couldn't be read: {e.Message}");
+        }
+        finally
+        {
+            // Copies that never made it into a batch are removed; the user's own files were never touched.
+            foreach (string temporary in temporaries)
+            {
+                File.Delete(temporary);
+            }
+        }
+    }
+
+    /// <summary>
+    /// After every batch: its files and the batch itself go into the blob store under the feed (so the feed's readers
+    /// can fetch them), a new <c>topic_key</c> moves the feed to its new topic, and the head is announced.
+    /// </summary>
+    private async Task OnPublishedAsync(PublishedBatch published, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Running? running = _running;
+            if (running is null || published.Owner != running.Identity)
+            {
+                // Not running (Init): seeding at the next unlock picks these up.
+                return;
+            }
+
+            Key32 feedId = published.Feed.FeedId(published.Owner);
+            foreach (PublishedFile file in published.Files)
+            {
+                await AddBlobAsync(running, feedId, file.FullPath, file.Hash, file.IsSequence, cancellationToken).ConfigureAwait(false);
+            }
+
+            await AddBlobAsync(running, feedId, published.BatchPath, published.Batch.Hash, false, cancellationToken).ConfigureAwait(false);
+            if (published.Files.Any(f => f.Path == "audience.json"))
+            {
+                await JoinAsync(running, published.Feed, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (running.Topics.TryGetValue(published.Feed.Name, out Key32 topic))
+            {
+                await running.Network.BroadcastAsync(topic, new HeadAnnounce(published.Head).ToBytes(), cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception e) when (e is NetworkException or IOException)
+        {
+            // The batch is in the folder either way: seeding and anti-entropy (TODO 2.9) catch up.
+            LogAnnounceFailed(_logger, published.Feed.Name, published.Batch.Seq, e);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        Published?.Invoke(this, new FeedPublished { Feed = published.Feed.Name, Seq = (ulong)published.Batch.Seq });
+    }
+
+    /// <summary>Joins the feed's current topic (leaving its previous one), bootstrapping from its readers' devices.</summary>
+    private async Task JoinAsync(Running running, FeedName feed, CancellationToken cancellationToken)
+    {
+        string path = running.Layout.FileInFeed(running.Identity, feed, "audience.json");
+        if (!File.Exists(path) || !AudienceDocument.TryParse(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false), out AudienceDocument? audience, out _))
+        {
+            return;
+        }
+
+        Key32 topic = GossipTopic.Id(feed.FeedId(running.Identity), audience.TopicKey);
+        if (running.Topics.TryGetValue(feed.Name, out Key32 previous))
+        {
+            if (previous == topic)
+            {
+                return;
+            }
+
+            await running.Network.LeaveTopicAsync(previous, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Own full and node devices, plus the devices of every member who may read the feed (SPEC §9.4).
+        EndpointKey self = running.Network.LocalEndpoint;
+        List<EndpointKey> bootstrap = [.. running.Devices.Devices.Where(d => !d.IsRevoked && d.Endpoint != self && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint)];
+        foreach (IdentityKey member in audience.Members)
+        {
+            bootstrap.AddRange(_contacts.Get(member)?.Endpoints ?? []);
+        }
+
+        await running.Network.JoinTopicAsync(topic, bootstrap, cancellationToken).ConfigureAwait(false);
+        running.Topics[feed.Name] = topic;
+    }
+
+    /// <summary>
+    /// Adds every verified file and batch of the own feeds to the blob store, so readers can fetch what was published
+    /// before this run (Init's first batches, or a store that was cleared).
+    /// </summary>
+    private async Task SeedAsync(Running running, CancellationToken cancellationToken)
+    {
+        try
+        {
+            foreach (FeedName feed in OwnFeeds(running.Layout, running.Identity))
+            {
+                LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, running.Identity, feed, running.Devices, null, cancellationToken).ConfigureAwait(false);
+                Key32 feedId = feed.FeedId(running.Identity);
+                foreach (FeedFile file in loaded.Files)
+                {
+                    bool sequence = loaded.Merge.Files.TryGetValue(file.Path, out MergedFile? merged) && merged.Version.PartSize is not null;
+                    HashValue hash = merged?.Version.Hash ?? file.Hash;
+                    await AddBlobAsync(running, feedId, running.Layout.FileInFeed(running.Identity, feed, file.Path), hash, sequence, cancellationToken).ConfigureAwait(false);
+                }
+
+                string manifests = Path.Combine(running.Layout.FeedDirectory(running.Identity, feed), ".manifest");
+                foreach (string batch in Directory.Exists(manifests) ? Directory.EnumerateFiles(manifests, "*.json", SearchOption.AllDirectories).Where(f => Path.GetFileName(Path.GetDirectoryName(f)) == "batches") : [])
+                {
+                    await AddBlobAsync(running, feedId, batch, null, false, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Locked meanwhile.
+        }
+        catch (Exception e) when (e is NetworkException or IOException or InvalidOperationException)
+        {
+            LogSeedFailed(_logger, e);
+        }
+    }
+
+    private async Task AddBlobAsync(Running running, Key32 feedId, string path, HashValue? expected, bool sequence, CancellationToken cancellationToken)
+    {
+        AddedBlob added = sequence
+            ? await running.Network.AddChunkedAsync(path, feedId, cancellationToken).ConfigureAwait(false)
+            : await running.Network.AddFileAsync(path, feedId, cancellationToken).ConfigureAwait(false);
+        if (expected is HashValue hash && added.Hash != hash)
+        {
+            // The store and the batch disagree: readers would be refused this file. Never expected; logged loudly.
+            LogHashMismatch(_logger, path, hash, added.Hash);
+        }
+    }
+
+    /// <summary>Own feeds with a gossip topic: <c>main</c>, <c>self</c> and every <c>aud-*</c>.</summary>
+    private static IEnumerable<FeedName> OwnFeeds(FolderLayout layout, IdentityKey identity)
+    {
+        yield return FeedName.Main;
+        yield return FeedName.Self;
+        string feeds = Path.Combine(layout.Root, "feeds");
+        foreach (string directory in Directory.Exists(feeds) ? Directory.EnumerateDirectories(feeds, "aud-*").Order(StringComparer.Ordinal) : Enumerable.Empty<string>())
+        {
+            if (FeedName.TryParse(Path.GetFileName(directory), out FeedName? feed) && feed.Kind == FeedKind.Audience && layout.FeedDirectory(identity, feed) == directory)
+            {
+                yield return feed;
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Posted {Id} in {Feed}.")]
+    private static partial void LogPosted(ILogger logger, string feed, Ulid id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Batch {Seq} of {Feed} is written, but seeding or announcing it failed.")]
+    private static partial void LogAnnounceFailed(ILogger logger, string feed, long seq, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Seeding own feeds failed.")]
+    private static partial void LogSeedFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The blob store hashed {Path} as {Actual}, but the batch carries {Expected}.")]
+    private static partial void LogHashMismatch(ILogger logger, string path, HashValue expected, HashValue actual);
+
+    /// <summary>Everything that exists only while the device is unlocked.</summary>
+    private sealed record Running(INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, DeviceList Devices, Ed25519KeyPair Signer, CancellationTokenSource Stop)
+    {
+        public Dictionary<string, Key32> Topics { get; } = new(StringComparer.Ordinal);
+
+        public Task? Seeding { get; set; }
+    }
+}

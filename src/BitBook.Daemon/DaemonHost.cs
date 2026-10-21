@@ -27,7 +27,9 @@ public static class DaemonHost
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton(sp => new Invites.InviteStore(options.Folder, sp.GetRequiredService<TimeProvider>()));
             builder.Services.AddSingleton(sp => new Publishing.FeedWriter(options.Folder, sp.GetRequiredService<TimeProvider>()));
+            builder.Services.AddSingleton(new Friends.ContactStore(options.Folder));
             builder.Services.AddSingleton<Friends.FriendService>();
+            builder.Services.AddSingleton<Publishing.Publisher>();
             builder.Services.AddSingleton<INetworkFactory, SidecarNetworkFactory>();
             builder.Services.AddSingleton<DaemonCore>();
             builder.Services.AddGrpc();

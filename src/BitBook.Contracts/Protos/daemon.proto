@@ -81,6 +81,12 @@ service Daemon {
 
   // Lifts a block: the identity is neither friend nor blocked.
   rpc UnblockIdentity(FriendActionRequest) returns (FriendActionResponse);
+
+  // ---- Publishing (SPEC §6.2, §8, §9.4, TODO 2.7). Needs RUNNING. ----
+
+  // Publishes a post: the record, its attachments (copied into the feed, never moved), one batch, its blobs, and a
+  // HEAD_ANNOUNCE to the feed's readers.
+  rpc CreatePost(CreatePostRequest) returns (CreatePostResponse);
 }
 
 enum DaemonState {
@@ -275,6 +281,29 @@ message FriendChange {
   FriendState state = 2;
 }
 
+message CreatePostRequest {
+  // The feed: `main` (empty means main) or an own `aud-*`.
+  string audience = 1;
+  // Markdown, at most 64 KiB.
+  string body = 2;
+  // Files on this computer to attach (at most 32). They're copied; the originals stay where they are.
+  repeated string attachment_files = 3;
+}
+
+message CreatePostResponse {
+  // The post's ULID and its path in the feed.
+  string id = 1;
+  string path = 2;
+  // The batch that carries it.
+  uint64 seq = 3;
+}
+
+message FeedPublished {
+  // The own feed (`main`, `self`, `aud-*`) and the new batch's seq in this device's chain.
+  string feed = 1;
+  uint64 seq = 2;
+}
+
 message DaemonEvent {
   oneof kind {
     // The daemon's state changed.
@@ -285,6 +314,8 @@ message DaemonEvent {
     NetworkChange network = 3;
     // A friend request, decision or removal (from either side).
     FriendChange friend = 4;
+    // This device published a batch in an own feed.
+    FeedPublished published = 5;
   }
 }
 

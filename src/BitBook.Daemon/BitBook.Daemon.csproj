@@ -24,5 +24,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="BitBook.Daemon.Tests" />
+    <InternalsVisibleTo Include="BitBook.Integration.Tests" />
   </ItemGroup>
 </Project>
