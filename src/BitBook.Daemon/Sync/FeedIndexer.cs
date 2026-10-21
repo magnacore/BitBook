@@ -142,8 +142,23 @@ public sealed partial class FeedIndexer : IAsyncDisposable
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
-            LogIndexFailed(_logger, owner, feed.Name, e);
+            // Usually a file that moved while the feed was read (a sync or a hand change in progress): try again soon,
+            // a few times, so the index doesn't stay behind the folder.
+            int attempt = running.Retries.AddOrUpdate((owner, feed), 1, (_, n) => n + 1);
+            if (attempt <= 3)
+            {
+                Queue(owner, feed);
+            }
+            else
+            {
+                running.Retries.TryRemove((owner, feed), out _);
+                LogIndexFailed(_logger, owner, feed.Name, e);
+            }
+
+            return;
         }
+
+        running.Retries.TryRemove((owner, feed), out _);
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Indexing {Owner}'s {Feed} failed.")]
@@ -151,6 +166,8 @@ public sealed partial class FeedIndexer : IAsyncDisposable
 
     private sealed record Running(IdentityKey Identity, FolderLayout Layout, SqliteIndex Index, Channel<(IdentityKey, FeedName)> Queue, CancellationTokenSource Stop)
     {
+        public System.Collections.Concurrent.ConcurrentDictionary<(IdentityKey, FeedName), int> Retries { get; } = new();
+
         public Task? Worker { get; set; }
     }
 }

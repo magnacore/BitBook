@@ -75,20 +75,26 @@ public sealed class CommentFlowTests : IAsyncLifetime
         CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Opinions?" }, cancellationToken: ct);
         await World.EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
         CommentResponse rude = await bob.Client.CommentAsync(new CommentRequest { PostAuthor = aliceStatus.Identity, PostId = post.Id, Body = "Rude remark" }, cancellationToken: ct);
-        await World.EventuallyAsync(async () => (await CommentsAsync(alice, aliceStatus, post, ct)).Comments.Count == 1, ct);
 
-        // Alice deletes the copy by hand (TODO 2.8): someone else's record is removed from her feed, not "deleted".
+        // Wait for the copy in Alice's feed itself: her comment list may show Bob's outbox copy before that.
         IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
         string path = RecordValidator.ExpectedPath(RecordKind.Comment, Ulid.Parse(rude.Id))!;
-        File.Delete(new FolderLayout(alice.Options.Folder, aliceId).FileInFeed(aliceId, FeedName.Main, path));
-        await World.EventuallyAsync(async () => (await CommentsAsync(alice, aliceStatus, post, ct)).Comments.Count == 0, ct);
+        string copy = new FolderLayout(alice.Options.Folder, aliceId).FileInFeed(aliceId, FeedName.Main, path);
+        await World.EventuallyAsync(async () => File.Exists(copy) && (await CommentsAsync(alice, aliceStatus, post, ct)).Comments.Count == 1, ct);
+
+        // Alice deletes the copy by hand (TODO 2.8): someone else's record is removed from her feed, not "deleted".
+        File.Delete(copy);
+        await World.EventuallyAsync(async () => (await LoadAliceMainAsync(alice, aliceStatus, aliceId, ct)).Merge.Tombstones.Contains(path)
+            && (await CommentsAsync(alice, aliceStatus, post, ct)).Comments.Count == 0, ct);
 
         // Bob's outbox still has it, and syncs keep bringing it: it stays out.
         await alice.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
         await bob.Client.CommentAsync(new CommentRequest { PostAuthor = aliceStatus.Identity, PostId = post.Id, Body = "Sorry" }, cancellationToken: ct);
         await World.EventuallyAsync(async () => (await CommentsAsync(alice, aliceStatus, post, ct)).Comments.Count == 1, ct);
         Assert.Equal("Sorry", (await CommentsAsync(alice, aliceStatus, post, ct)).Comments.Single().Body.TrimEnd('\n'));
-        Assert.Empty((await LoadAliceMainAsync(alice, aliceStatus, aliceId, ct)).Problems);
+        // Her feed settles with the new copy and without the removed one (a copy may be mid-write when "Sorry" shows).
+        await World.EventuallyAsync(async () => await LoadAliceMainAsync(alice, aliceStatus, aliceId, ct) is { Problems.Count: 0 } main
+            && main.Merge.Tombstones.Contains(path) && main.Records.Comments.Count == 1, ct);
     }
 
     [Fact]

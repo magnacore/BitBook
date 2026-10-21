@@ -367,7 +367,15 @@ public static class FeedLoader
         BlobHashes hashes;
         using (hasher)
         {
-            hashes = await HashAsync(path, hasher, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                hashes = await HashAsync(path, hasher, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Gone while the feed was read (a write or a hand change in progress): reported as missing.
+                return (null, null);
+            }
         }
 
         HashValue hash = hashes.FileHash;
@@ -475,7 +483,17 @@ public static class FeedLoader
             return false;
         }
 
-        bytes = File.ReadAllBytes(path);
+        try
+        {
+            bytes = File.ReadAllBytes(path);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Gone while the feed was read: a feed may be loaded while the daemon writes it.
+            error = "missing";
+            return false;
+        }
+
         error = null;
         return true;
     }
