@@ -108,6 +108,96 @@ pub fn keys(a: &User, b: &User) -> Value {
     Value::obj(m)
 }
 
+/// The URI of an invite: `bitbook:invite?d=<base64url(JSON)>` (SPEC §9.2), with the JSON in canonical form.
+fn invite_uri(invite: &Value) -> String {
+    format!(
+        "bitbook:invite?d={}",
+        b64(jcs::canonical(invite).as_bytes())
+    )
+}
+
+/// An invite (SPEC §9.2) from A's laptop, and invites that MUST be rejected. Its token is the one the
+/// `friend_code` vector in `derive.json` uses, so the two fit together.
+fn invite(a: &User) -> Value {
+    let token: [u8; 16] = seed_n("A/invite-token");
+    let valid = Value::obj(vec![
+        ("format", jcs::int(1)),
+        ("type", s("invite")),
+        ("identity", s(a.bb())),
+        ("name", s(a.name)),
+        ("endpoints", Value::Arr(vec![s(a.devices[0].bbe())])),
+        (
+            "addrs",
+            jcs::strs(&["192.168.1.20:41641", "[2001:db8::7]:41641"]),
+        ),
+        ("relay", s("https://relay.example.org")),
+        ("token", s(b64(&token))),
+        ("expires", s("2026-09-26T10:00:00Z")),
+    ]);
+    let uri = invite_uri(&valid);
+    let invalid: Vec<(String, &str)> = vec![
+        (
+            invite_uri(&valid.with("type", s("pair"))),
+            "type is not invite",
+        ),
+        (
+            invite_uri(&valid.with("format", jcs::int(2))),
+            "format is not 1",
+        ),
+        (
+            invite_uri(&valid.with("token", s(b64(&token[..15])))),
+            "the token is not 16 bytes",
+        ),
+        (
+            invite_uri(&valid.with("endpoints", Value::Arr(vec![]))),
+            "no endpoints",
+        ),
+        (
+            invite_uri(&valid.with("identity", s(a.devices[0].bbe()))),
+            "identity is an endpoint key (wrong HRP)",
+        ),
+        (
+            invite_uri(&valid.with("name", s("x".repeat(65)))),
+            "name over 64 bytes (SPEC §6.5)",
+        ),
+        (
+            invite_uri(&valid.with("relay", s("http://relay.example.org"))),
+            "the relay is not https",
+        ),
+        (
+            invite_uri(&valid.with("addrs", jcs::strs(&["relay.example.org:443"]))),
+            "an address is not ip:port",
+        ),
+        (
+            invite_uri(&valid.with("expires", s("2026-09-26T10:00:00.5Z"))),
+            "expires is not second-precision RFC 3339",
+        ),
+        (invite_uri(&valid.without("token")), "the token is missing"),
+        (
+            uri.replacen("bitbook:invite?", "bitbook:pair?", 1),
+            "not an invite URI",
+        ),
+        (format!("{uri}="), "base64url with padding (SPEC §2.2)"),
+    ];
+    Value::obj(vec![
+        ("json", s(jcs::canonical(&valid))),
+        ("uri", s(uri)),
+        (
+            "with_unknown_field",
+            s(invite_uri(&valid.with("x_later", Value::Bool(true)))),
+        ),
+        (
+            "invalid",
+            Value::Arr(
+                invalid
+                    .into_iter()
+                    .map(|(u, why)| Value::obj(vec![("uri", s(u)), ("reason", s(why))]))
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
 /// `encodings.json`: bech32m, BIP39, ULID, base64url, hash and timestamp forms (SPEC §2.2).
 #[allow(clippy::too_many_lines)] // one flat list of vectors reads best
 pub fn encodings(a: &User) -> Value {
@@ -287,6 +377,7 @@ pub fn encodings(a: &User) -> Value {
         ),
     ));
     m.push(("base64url", Value::Arr(b64_cases)));
+    m.push(("invite", invite(a)));
     m.push((
         "hash_string",
         Value::obj(vec![

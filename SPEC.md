@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.0-rc8** (2026-10-21; errata E1–E7, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
+**Version:** **1.0-rc9** (2026-10-21; errata E1–E8, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
   - role signing rights and a presence-only chain for `node` and `storage` devices (§3.2)
   - storage devices get mirror feeds only (§11.2)
@@ -831,6 +831,13 @@ An invite is shown as a QR code containing the URI `bitbook:invite?d=<base64url(
 
 - The invite isn't signed. Its authenticity comes from the physical, face-to-face scan.
 - The token is single-use and stored in `.local/invites.json`. It expires after 24 hours by default.
+- **Fields (normative, E8):** `d` is unpadded base64url (§2.2) of a JSON object, written in canonical form (§2.4) and parsed strictly (no duplicate keys). Unknown fields MUST be ignored.
+  - `identity`: a `bb1…` key. `name`: 1 to 64 bytes of UTF-8, as a profile name (§6.5).
+  - `endpoints`: 1 to 16 `bbe1…` keys of the inviter's devices. `addrs`: 0 to 16 direct addresses as `ip:port` (IPv6 in brackets).
+  - `relay`: an `https://` URL, or `null` or absent when the inviter has none.
+  - `token`: exactly 16 bytes. `expires`: an RFC 3339 time (§2.2).
+  - Readers MAY refuse a URI longer than 4096 characters (a QR code can't carry much more).
+- Test vectors: `encodings.json` → `invite`.
 
 ### 9.3 Messages
 
@@ -1200,3 +1207,4 @@ A defect that implementation exposes is fixed here, not by a version bump, until
 | E5 | 2026-09-25 | §6.6 | An edit's `attachments` replaced the target's only "if present", but the front-matter subset has no empty list (§2.5), so no edit could remove the last attachment. An edit's `attachments` are now always the record's attachments after it, and an absent field means none, as for posts. Found while applying edits (TODO 1.10). | no (there's no edit vector) |
 | E6 | 2026-09-25 | §15 | `bitbook.toml` had no valid ranges, no rule for bad or unknown keys, and didn't classify `retention.snapshot_interval_days`. Added the value table (device-local for the snapshot interval; `relays` defaults to none), refuse-to-start on invalid files, keep-and-warn for unknown keys, and ignore invalid `setting.set` values. Found while writing the settings loader (TODO 1.11). | no |
 | E7 | 2026-10-21 | §15 | E6 said an invalid `bitbook.toml` makes the daemon "refuse to start". It now starts only its local API, in a failed state that names the key, and never starts the network, so the user can see the problem in the GUI. Found while writing the daemon host (TODO 2.4). | no |
+| E8 | 2026-10-21 | §9.2 | The invite's fields had no rules: encoding, limits, an optional relay, unknown fields. They're now normative, with a valid invite and twelve invalid ones in `encodings.json`. Found while writing invites (TODO 2.5). | no (new vectors only) |

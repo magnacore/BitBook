@@ -223,7 +223,9 @@ public sealed class InMemoryTransport : INetworkTransport
     public Task<NetworkAddresses> GetAddressesAsync(CancellationToken cancellationToken)
     {
         RequireStarted();
-        return Task.FromResult(new NetworkAddresses([$"memory:{LocalEndpoint}"], null));
+        // A loopback address in the same ip:port form the sidecar reports (an invite carries it, SPEC §9.2).
+        int port = 20000 + (LocalEndpoint.Key.Span[0] << 6) + (LocalEndpoint.Key.Span[1] & 63);
+        return Task.FromResult(new NetworkAddresses([$"127.0.0.1:{port}"], null));
     }
 
     /// <inheritdoc />

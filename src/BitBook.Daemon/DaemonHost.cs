@@ -24,6 +24,8 @@ public static class DaemonHost
             builder.Services.AddSingleton(options);
             builder.Services.AddSingleton(folderLock);
             builder.Services.AddSingleton<KeyStore>();
+            builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddSingleton(sp => new Invites.InviteStore(options.Folder, sp.GetRequiredService<TimeProvider>()));
             builder.Services.AddSingleton<INetworkFactory, SidecarNetworkFactory>();
             builder.Services.AddSingleton<DaemonCore>();
             builder.Services.AddGrpc();

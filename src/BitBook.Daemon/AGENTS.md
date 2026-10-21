@@ -15,6 +15,7 @@ Everything under `src/BitBook.Daemon/`. The API contract is `src/BitBook.Contrac
 - **States** (`DaemonCore`): `NO_IDENTITY` → `LOCKED` → `STARTING` → `RUNNING`, plus `MOVED_OR_COPIED` (the machine binding doesn't match: keys stay locked until the user decides, TODO 2.16e) and `FAILED` (with a plain-words `problem`). Transitions are serialized and each one is published on `WatchEvents`.
 - **Keys:** `KeyStore.Create` never overwrites (temporary file, then a no-overwrite move, mode 0600; the device key is written last because it marks the folder initialized). The recovery phrase is returned once and never stored. Unlocked device secrets live only while `RUNNING` and are zeroed on lock; the identity seed is zeroed right after use. Argon2id runs off the request thread, and a wrong passphrase adds a delay.
 - **Settings:** an invalid `bitbook.toml` puts the daemon in `FAILED`, naming the key; the network never starts on guessed settings (SPEC §15, E7).
+- **Invites (SPEC §9.2):** `InviteStore` keeps outstanding tokens in `.local/invites.json` (0600, replaced atomically, expired entries pruned on every change). A token is single-use: `TryConsume` removes it whatever the outcome. A damaged file is renamed `.damaged`, never deleted. `CreateInvite` needs `RUNNING`.
 - **The network** comes from `INetworkFactory` (strategy): `SidecarNetworkFactory` in production, an in-memory network in tests. The daemon checks the network runs as the device key's endpoint.
 
 ## Work Guidance

@@ -127,6 +127,35 @@ public sealed class DaemonTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task InvitesCarryThisDeviceAndOutliveARestart()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        RunningDaemon daemon = await StartAsync();
+        await daemon.Client.InitAsync(new InitRequest { Passphrase = Passphrase }, cancellationToken: ct);
+        RpcException locked = await Assert.ThrowsAsync<RpcException>(async () => await daemon.Client.CreateInviteAsync(new CreateInviteRequest { Name = "Alice" }, cancellationToken: ct));
+        Assert.Equal(StatusCode.FailedPrecondition, locked.StatusCode);
+
+        Status running = await daemon.Client.UnlockAsync(new UnlockRequest { Passphrase = Passphrase }, cancellationToken: ct);
+        InviteInfo info = await daemon.Client.CreateInviteAsync(new CreateInviteRequest { Name = "Alice", ValidSeconds = 3600 }, cancellationToken: ct);
+        Assert.True(BitBook.Core.Invites.Invite.TryParseUri(info.Uri, out BitBook.Core.Invites.Invite? invite, out string? error), error);
+        Assert.Equal((running.Identity, running.Endpoint, "Alice"), (invite.Identity.ToString(), invite.Endpoints.Single().ToString(), invite.Name));
+        Assert.Equal(info.Token, invite.TokenText);
+        Assert.NotEmpty(invite.Addresses);
+
+        Assert.Equal(StatusCode.InvalidArgument, (await Assert.ThrowsAsync<RpcException>(async () => await daemon.Client.CreateInviteAsync(new CreateInviteRequest { Name = "" }, cancellationToken: ct))).StatusCode);
+        Assert.Equal(StatusCode.InvalidArgument, (await Assert.ThrowsAsync<RpcException>(async () => await daemon.Client.CreateInviteAsync(new CreateInviteRequest { Name = "A", ValidSeconds = 10 }, cancellationToken: ct))).StatusCode);
+
+        // Outstanding invites outlive a daemon restart; a revoked one is gone.
+        InviteInfo second = await daemon.Client.CreateInviteAsync(new CreateInviteRequest { Name = "Alice" }, cancellationToken: ct);
+        await daemon.DisposeAsync();
+        _daemons.Remove(daemon);
+        RunningDaemon restarted = await StartAsync();
+        Assert.Equal(2, (await restarted.Client.ListInvitesAsync(new ListInvitesRequest(), cancellationToken: ct)).Invites.Count);
+        Assert.True((await restarted.Client.RevokeInviteAsync(new RevokeInviteRequest { Token = second.Token }, cancellationToken: ct)).Revoked);
+        Assert.Equal([info.Token], (await restarted.Client.ListInvitesAsync(new ListInvitesRequest(), cancellationToken: ct)).Invites.Select(i => i.Token));
+    }
+
+    [Fact]
     public async Task AnOfflineIdentityLeavesOnlyThePassphraseProtectedDeviceKey()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

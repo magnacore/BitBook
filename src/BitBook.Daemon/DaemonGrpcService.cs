@@ -67,6 +67,35 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
         }
     }
 
+    /// <inheritdoc />
+    public override Task<InviteInfo> CreateInvite(CreateInviteRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        TimeSpan? lifetime = request.ValidSeconds == 0 ? null : TimeSpan.FromSeconds(request.ValidSeconds);
+        return Refusals(async () => Info(await core.CreateInviteAsync(request.Name, lifetime, context.CancellationToken).ConfigureAwait(false)));
+    }
+
+    /// <inheritdoc />
+    public override Task<ListInvitesResponse> ListInvites(ListInvitesRequest request, ServerCallContext context)
+    {
+        ListInvitesResponse response = new();
+        response.Invites.AddRange(core.ListInvites().Select(Info));
+        return Task.FromResult(response);
+    }
+
+    /// <inheritdoc />
+    public override Task<RevokeInviteResponse> RevokeInvite(RevokeInviteRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Task.FromResult(new RevokeInviteResponse { Revoked = core.RevokeInvite(request.Token) });
+    }
+
+    private static InviteInfo Info(Invites.OutstandingInvite invite)
+    {
+        return new InviteInfo { Uri = invite.Uri, Token = invite.Token, Expires = Core.Encodings.Rfc3339.Format(invite.Expires) };
+    }
+
     private static async Task<T> Refusals<T>(Func<Task<T>> call)
     {
         try

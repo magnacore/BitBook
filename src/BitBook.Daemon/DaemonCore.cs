@@ -5,6 +5,8 @@ using System.Threading.Channels;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Crypto;
 using BitBook.Core.Encodings;
+using BitBook.Core.Invites;
+using BitBook.Daemon.Invites;
 using BitBook.Core.Keys;
 using BitBook.Core.Settings;
 using BitBook.Net;
@@ -50,6 +52,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
     private readonly DaemonOptions _options;
     private readonly FolderLock _folderLock;
+    private readonly InviteStore _invites;
+    private readonly TimeProvider _clock;
     private readonly KeyStore _keys;
     private readonly INetworkFactory _networks;
     private readonly ILogger<DaemonCore> _logger;
@@ -71,9 +75,13 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="folderLock">The folder lock; the core releases it last, after the network has stopped.</param>
     /// <param name="keys">The key store.</param>
     /// <param name="networks">Creates the network on unlock.</param>
+    /// <param name="invites">The outstanding invites.</param>
+    /// <param name="clock">The clock (tests set it).</param>
     /// <param name="logger">Logging.</param>
-    public DaemonCore(DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, ILogger<DaemonCore> logger)
+    public DaemonCore(DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, TimeProvider clock, ILogger<DaemonCore> logger)
     {
+        _invites = invites ?? throw new ArgumentNullException(nameof(invites));
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _folderLock = folderLock ?? throw new ArgumentNullException(nameof(folderLock));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _keys = keys ?? throw new ArgumentNullException(nameof(keys));
@@ -216,6 +224,46 @@ public sealed partial class DaemonCore : IAsyncDisposable
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// Makes a face-to-face invite (SPEC §9.2): this identity, this device's endpoint and direct addresses, its relay,
+    /// and a new single-use token, kept in <c>.local/invites.json</c>.
+    /// </summary>
+    public async Task<OutstandingInvite> CreateInviteAsync(string name, TimeSpan? lifetime, CancellationToken cancellationToken)
+    {
+        if (lifetime is TimeSpan l && (l < TimeSpan.FromMinutes(1) || l > TimeSpan.FromDays(30)))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "An invite is valid for 1 minute to 30 days.");
+        }
+
+        INetworkTransport network = _network is not null && _state == DaemonState.Running
+            ? _network
+            : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first: an invite carries this device's addresses.");
+        IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
+        NetworkAddresses addresses = await network.GetAddressesAsync(cancellationToken).ConfigureAwait(false);
+        Uri? relay = addresses.Relay ?? _settings!.Network.Relays.Select(r => new Uri(r)).FirstOrDefault();
+        try
+        {
+            Invite invite = Invite.Create(identity, name ?? string.Empty, [network.LocalEndpoint], [.. addresses.Direct.Take(16)], relay, _clock.GetUtcNow(), lifetime);
+            return _invites.Add(invite);
+        }
+        catch (ArgumentException e)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, e.Message);
+        }
+    }
+
+    /// <summary>The outstanding invites.</summary>
+    public IReadOnlyList<OutstandingInvite> ListInvites()
+    {
+        return _invites.List();
+    }
+
+    /// <summary>Withdraws an invite.</summary>
+    public bool RevokeInvite(string token)
+    {
+        return _invites.Revoke(token ?? string.Empty);
     }
 
     /// <summary>Events from the moment of this call.</summary>
