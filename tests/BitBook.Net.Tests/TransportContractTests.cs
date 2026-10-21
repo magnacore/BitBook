@@ -158,6 +158,16 @@ public abstract class TransportContractTests : IAsyncLifetime
         Assert.True(await WaitAsync(() => aliceEvents.Any<PeerDisconnected>(p => p.Endpoint == bob.Transport.LocalEndpoint), ct));
     }
 
+    [Fact]
+    public async Task ADisposedTransportRefusesCalls()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        TestNode node = await NodeAsync("a");
+        await node.Transport.DisposeAsync();
+        NetworkException error = await Assert.ThrowsAsync<NetworkException>(() => node.Transport.GetAddressesAsync(ct));
+        Assert.Equal(NetworkErrorKind.NotRunning, error.Kind);
+    }
+
     /// <summary>Creates and starts a device.</summary>
     protected abstract Task<TestNode> CreateNodeAsync(string name, CancellationToken cancellationToken);
 

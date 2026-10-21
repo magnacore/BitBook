@@ -11,5 +11,7 @@
   <ItemGroup>
     <!-- The daemon is the sidecar's client (sidecar.proto, ADR-0014). -->
     <Protobuf Include="Protos/sidecar.proto" GrpcServices="Client" />
+    <!-- The daemon serves it; the CLI, GUI and tests call it. -->
+    <Protobuf Include="Protos/daemon.proto" GrpcServices="Both" />
   </ItemGroup>
 </Project>

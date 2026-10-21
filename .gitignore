@@ -42,3 +42,6 @@ docs/test-vectors/generator/target/
 # Logs and temp
 *.log
 tmp/
+
+# Daemon tests' sockets (short paths: Unix sockets max out near 104 bytes); deleted after each test.
+tests/.run/

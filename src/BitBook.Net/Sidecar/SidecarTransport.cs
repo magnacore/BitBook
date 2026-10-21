@@ -20,6 +20,7 @@ public sealed partial class SidecarTransport : INetworkTransport
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(2);
 
     private readonly ISidecarLauncher _launcher;
+    private readonly bool _ownsLauncher;
     private readonly ILogger<SidecarTransport> _logger;
     private readonly SupervisorOptions _supervisor;
     private readonly EventHub _events = new();
@@ -33,10 +34,16 @@ public sealed partial class SidecarTransport : INetworkTransport
     private IncomingRequestHandler? _handler;
     private Task? _supervision;
     private int _restarts;
+    private int _disposed;
 
     /// <summary>Creates the transport. Nothing starts until <see cref="StartAsync"/>.</summary>
-    public SidecarTransport(ISidecarLauncher launcher, ILogger<SidecarTransport> logger, SupervisorOptions? supervisor = null)
+    /// <param name="launcher">Starts sidecars.</param>
+    /// <param name="logger">Logging.</param>
+    /// <param name="supervisor">Supervision timing (defaults if null).</param>
+    /// <param name="ownsLauncher">Dispose the launcher (if it's disposable) with the transport: it may hold a key copy.</param>
+    public SidecarTransport(ISidecarLauncher launcher, ILogger<SidecarTransport> logger, SupervisorOptions? supervisor = null, bool ownsLauncher = false)
     {
+        _ownsLauncher = ownsLauncher;
         _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _supervisor = supervisor ?? SupervisorOptions.Default;
@@ -304,9 +311,21 @@ public sealed partial class SidecarTransport : INetworkTransport
         return _events.SubscribeAsync(cancellationToken);
     }
 
-    /// <summary>Stops supervising, asks the sidecar to shut down, and waits for it to exit.</summary>
+    /// <summary>
+    /// Stops supervising, asks the sidecar to shut down, and waits for it to exit. Later calls fail with
+    /// <see cref="NetworkErrorKind.NotRunning"/>. Safe to call more than once.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1)
+        {
+            return;
+        }
+
+        // Callers waiting for (or holding) the old sidecar get NotRunning from now on.
+        TaskCompletionSource<Live> stopped = NewReady();
+        stopped.SetException(new NetworkException(NetworkErrorKind.NotRunning, "the network was stopped"));
+        Volatile.Write(ref _ready, stopped);
         await _lifetime.CancelAsync().ConfigureAwait(false);
         if (_supervision is not null)
         {
@@ -328,9 +347,12 @@ public sealed partial class SidecarTransport : INetworkTransport
             await live.StopAsync().ConfigureAwait(false);
         }
 
-        _ready.TrySetException(new NetworkException(NetworkErrorKind.NotRunning, "the network was stopped"));
         _lifetime.Dispose();
         _gate.Dispose();
+        if (_ownsLauncher && _launcher is IDisposable owned)
+        {
+            owned.Dispose();
+        }
     }
 
     // ---- Lifecycle ----
@@ -342,9 +364,9 @@ public sealed partial class SidecarTransport : INetworkTransport
 
     private async Task<Live> ReadyAsync(CancellationToken cancellationToken)
     {
-        if (_options is null)
+        if (_options is null || Volatile.Read(ref _disposed) == 1)
         {
-            throw new NetworkException(NetworkErrorKind.NotRunning, "the network isn't started");
+            throw new NetworkException(NetworkErrorKind.NotRunning, _options is null ? "the network isn't started" : "the network was stopped");
         }
 
         return await Volatile.Read(ref _ready).Task.WaitAsync(cancellationToken).ConfigureAwait(false);

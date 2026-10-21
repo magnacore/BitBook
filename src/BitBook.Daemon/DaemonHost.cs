@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+
+namespace BitBook.Daemon;
+
+/// <summary>
+/// Builds the daemon: the folder lock first (so a second daemon can never touch the first one's socket), then
+/// the private runtime directory, the gRPC API on the folder's Unix socket (SPEC §11.5), and the core.
+/// </summary>
+public static class DaemonHost
+{
+    /// <summary>Builds the host. Tests replace <see cref="INetworkFactory"/> through <paramref name="configure"/>.</summary>
+    /// <exception cref="InvalidOperationException">Another daemon runs for this folder, or the runtime directory isn't private.</exception>
+    public static WebApplication Build(DaemonOptions options, Action<IServiceCollection>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        FolderLock folderLock = FolderLock.Acquire(options.Folder);
+        try
+        {
+            PrepareSocket(options);
+            WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
+            builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(options.SocketPath, listen => listen.Protocols = HttpProtocols.Http2));
+            builder.Services.AddSingleton(options);
+            builder.Services.AddSingleton(folderLock);
+            builder.Services.AddSingleton<KeyStore>();
+            builder.Services.AddSingleton<INetworkFactory, SidecarNetworkFactory>();
+            builder.Services.AddSingleton<DaemonCore>();
+            builder.Services.AddGrpc();
+            configure?.Invoke(builder.Services);
+
+            WebApplication app = builder.Build();
+
+            // Create the core now: it reads the folder's state, and owns (and finally releases) the folder lock.
+            app.Services.GetRequiredService<DaemonCore>();
+            app.MapGrpcService<DaemonGrpcService>();
+            app.Lifetime.ApplicationStarted.Register(() =>
+            {
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(options.SocketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                }
+            });
+            app.Lifetime.ApplicationStopped.Register(() => File.Delete(options.SocketPath));
+            return app;
+        }
+        catch
+        {
+            folderLock.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Private directories (0700) and no stale socket. The socket lives in the daemon's own directory for this
+    /// folder, and this process holds the folder lock, so anything left there is a crashed run's leftover.
+    /// </summary>
+    private static void PrepareSocket(DaemonOptions options)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("The daemon's named pipe comes with TODO 2.4b.");
+        }
+
+        string own = Path.GetDirectoryName(options.SocketPath)!;
+        foreach (string directory in new[] { options.RuntimeDirectory, own })
+        {
+            Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            UnixFileMode others = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+            if ((File.GetUnixFileMode(directory) & others) != 0)
+            {
+                throw new InvalidOperationException($"{directory} must be private to this user (mode 0700).");
+            }
+        }
+
+        // File.Delete removes a leftover socket (or a link itself, never its target).
+        File.Delete(options.SocketPath);
+    }
+}

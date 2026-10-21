@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The daemon API: GUI and CLI (clients) <-> bitbookd (server), TODO 2.4, completed in TODO 4.1.
+//
+// TRANSPORT (SPEC §11.5)
+// - A Unix domain socket only the same OS user can open: a 0700 directory, a 0600 socket. Its path is derived
+//   from the folder (`BitBook.Contracts.DaemonEndpoint.SocketPath`), so every client finds the daemon of its
+//   folder, and several folders can run side by side. Windows uses a named pipe (TODO 2.4b).
+// - No token: GUI and CLI run as the user. Plugins never use this socket; each has its own socket and token
+//   (docs/design/plugin-api.md §5), and sandboxed plugins can't see this one.
+//
+// VERSIONING
+// - Package v1 grows only by adding fields, RPCs and enum values. `GetStatus.api_version` says which revision
+//   the daemon speaks.
+//
+// ERRORS
+// - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
+//   a reason. PERMISSION_DENIED: a wrong passphrase. ALREADY_EXISTS: Init on a folder that has keys.
+
+syntax = "proto3";
+
+package bitbook.daemon.v1;
+
+option csharp_namespace = "BitBook.Contracts.Daemon.V1";
+
+service Daemon {
+  // Where the daemon stands. Always answers, in every state.
+  rpc GetStatus(GetStatusRequest) returns (Status);
+
+  // Creates a new identity in an empty folder (SPEC §3.1, §3.4): the identity and device keys, and
+  // `identity/identity.pub`. Returns the recovery phrase once; it's never stored. Never overwrites keys.
+  rpc Init(InitRequest) returns (InitResponse);
+
+  // Unlocks the device key with the passphrase and starts the network.
+  rpc Unlock(UnlockRequest) returns (Status);
+
+  // Stops the network and forgets the keys (zeroed in memory). The folder stays as it is.
+  rpc Lock(LockRequest) returns (Status);
+
+  // Stops the daemon.
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+
+  // Events from now on: state changes and network events. Nothing is replayed; call GetStatus after subscribing.
+  rpc WatchEvents(WatchEventsRequest) returns (stream DaemonEvent);
+}
+
+enum DaemonState {
+  DAEMON_STATE_UNSPECIFIED = 0;
+  // The folder has no keys: create an identity (Init), or pair or restore (TODO 2.16).
+  DAEMON_STATE_NO_IDENTITY = 1;
+  // Keys exist and are locked: Unlock.
+  DAEMON_STATE_LOCKED = 2;
+  // Unlocking or starting the network.
+  DAEMON_STATE_STARTING = 3;
+  // Unlocked, and the network is up.
+  DAEMON_STATE_RUNNING = 4;
+  // The device key belongs to another computer or user account: the folder was moved or copied (SPEC §3.7).
+  // The keys stay locked until the user decides (TODO 2.16e).
+  DAEMON_STATE_MOVED_OR_COPIED = 5;
+  // Something needs attention; see `problem`.
+  DAEMON_STATE_FAILED = 6;
+}
+
+message GetStatusRequest {}
+
+message Status {
+  DaemonState state = 1;
+  // The BitBook folder.
+  string folder = 2;
+  // The identity (bech32m `bb1…`), once the folder has one.
+  string identity = 3;
+  // This device's endpoint (bech32m `bbe1…`), while running.
+  string endpoint = 4;
+  // The daemon's version, and the API revision it speaks (1 here).
+  string daemon_version = 5;
+  uint32 api_version = 6;
+  // How many times the network was restarted since unlock.
+  uint32 network_restarts = 7;
+  // In FAILED: what's wrong, in plain words.
+  string problem = 8;
+}
+
+message InitRequest {
+  // The passphrase that protects the keys (SPEC §3.4). NFC-normalized by the daemon.
+  string passphrase = 1;
+  // Keep the identity key on this device (the default). If false, only the recovery phrase holds it
+  // ("identity offline"), and the device key is protected by the passphrase directly.
+  bool identity_offline = 2;
+}
+
+message InitResponse {
+  // The identity (bech32m).
+  string identity = 1;
+  // The 24-word recovery phrase. Shown once; the daemon doesn't keep it.
+  string recovery_phrase = 2;
+}
+
+message UnlockRequest {
+  string passphrase = 1;
+}
+
+message LockRequest {}
+
+message ShutdownRequest {}
+
+message ShutdownResponse {}
+
+message WatchEventsRequest {}
+
+message DaemonEvent {
+  oneof kind {
+    // The daemon's state changed.
+    Status status_changed = 1;
+    // A peer connected or disconnected (bech32m endpoint).
+    PeerChange peer = 2;
+    // The network was restarted after a crash; or it stopped for good.
+    NetworkChange network = 3;
+  }
+}
+
+message PeerChange {
+  string endpoint = 1;
+  bool connected = 2;
+}
+
+message NetworkChange {
+  // How many restarts so far.
+  uint32 restarts = 1;
+  // Set when the network stopped for good.
+  string failure = 2;
+}

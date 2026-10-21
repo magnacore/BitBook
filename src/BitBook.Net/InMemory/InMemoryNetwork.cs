@@ -34,7 +34,13 @@ public sealed class InMemoryNetwork(int seed = 1)
     /// <param name="stagingDirectory">Where hash sequences are reassembled.</param>
     public InMemoryTransport CreateTransport(string folderRoot, string stagingDirectory)
     {
-        return new InMemoryTransport(this, new EndpointKey(new Key32(RandomNumberGenerator.GetBytes(32))), folderRoot, stagingDirectory);
+        return CreateTransport(folderRoot, stagingDirectory, new EndpointKey(new Key32(RandomNumberGenerator.GetBytes(32))));
+    }
+
+    /// <summary>Creates a transport (not yet started) with a given endpoint, for example the one a device key derives.</summary>
+    public InMemoryTransport CreateTransport(string folderRoot, string stagingDirectory, EndpointKey endpoint)
+    {
+        return new InMemoryTransport(this, endpoint, folderRoot, stagingDirectory);
     }
 
     internal Lock Sync => _sync;
@@ -160,6 +166,7 @@ public sealed class InMemoryTransport : INetworkTransport
     private readonly Dictionary<EndpointKey, Queue<DateTime>> _strangers = [];
     private IncomingRequestHandler? _handler;
     private bool _started;
+    private bool _disposed;
 
     internal InMemoryTransport(InMemoryNetwork network, EndpointKey endpoint, string folderRoot, string stagingDirectory)
     {
@@ -523,20 +530,21 @@ public sealed class InMemoryTransport : INetworkTransport
         return Events.SubscribeAsync(cancellationToken);
     }
 
-    /// <summary>Takes the device off the network.</summary>
+    /// <summary>Takes the device off the network for good: later calls fail with <see cref="NetworkErrorKind.NotRunning"/>.</summary>
     public ValueTask DisposeAsync()
     {
-        if (_started)
+        if (_started && !_disposed)
         {
             _network.SetOnline(this, false);
         }
 
+        _disposed = true;
         return ValueTask.CompletedTask;
     }
 
     private void RequireStarted()
     {
-        if (!_started)
+        if (!_started || _disposed)
         {
             throw new NetworkException(NetworkErrorKind.NotRunning, "the network isn't started");
         }
