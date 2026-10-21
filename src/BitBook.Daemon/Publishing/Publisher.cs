@@ -57,7 +57,7 @@ public sealed partial class Publisher : IAsyncDisposable
     /// Starts with an unlocked device: joins every own feed's gossip topic, and adds the files and batches of own feeds
     /// to the blob store in the background (they may predate this run: the store is a cache, SPEC §4.2).
     /// </summary>
-    public async Task StartAsync(INetworkTransport network, DeviceSecrets secrets, IdentityKey identity, CancellationToken cancellationToken)
+    public async Task StartAsync(INetworkTransport network, DeviceSecrets secrets, IdentityKey identity, long maxAttachmentBytes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(secrets);
@@ -67,7 +67,7 @@ public sealed partial class Publisher : IAsyncDisposable
             throw new InvalidOperationException($"feeds/main/devices.json can't be used: {error}");
         }
 
-        Running running = new(network, identity, layout, devices, Ed25519KeyPair.FromSeed(secrets.SigningSeed), new CancellationTokenSource());
+        Running running = new(network, identity, layout, devices, Ed25519KeyPair.FromSeed(secrets.SigningSeed), maxAttachmentBytes, new CancellationTokenSource());
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -164,6 +164,12 @@ public sealed partial class Publisher : IAsyncDisposable
                 if (!File.Exists(source))
                 {
                     throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{source}' isn't a file.");
+                }
+
+                if (new FileInfo(source).Length > running.MaxAttachmentBytes)
+                {
+                    // The author-side limit (SPEC §14, media.max_attachment_mb, 2 GiB by default).
+                    throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{Path.GetFileName(source)}' is larger than {running.MaxAttachmentBytes / 1024 / 1024} MiB.");
                 }
 
                 string path = FeedPaths.MediaPath(id, source);
@@ -358,7 +364,8 @@ public sealed partial class Publisher : IAsyncDisposable
     private static partial void LogHashMismatch(ILogger logger, string path, HashValue expected, HashValue actual);
 
     /// <summary>Everything that exists only while the device is unlocked.</summary>
-    private sealed record Running(INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, DeviceList Devices, Ed25519KeyPair Signer, CancellationTokenSource Stop)
+    private sealed record Running(
+        INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, DeviceList Devices, Ed25519KeyPair Signer, long MaxAttachmentBytes, CancellationTokenSource Stop)
     {
         public Dictionary<string, Key32> Topics { get; } = new(StringComparer.Ordinal);
 

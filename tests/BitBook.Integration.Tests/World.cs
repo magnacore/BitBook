@@ -13,6 +13,7 @@ using BitBook.Daemon.Friends;
 using BitBook.Daemon.Invites;
 using BitBook.Daemon.Publishing;
 using BitBook.Daemon.Tests;
+using BitBook.Daemon.Watching;
 using BitBook.Net.InMemory;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -99,6 +100,11 @@ internal sealed class World : IAsyncDisposable
                 sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<FriendService>>())
             {
                 RetryInterval = retry ?? TimeSpan.FromMinutes(1),
+            });
+            services.AddSingleton(sp => new FolderWatcher(
+                sp.GetRequiredService<DaemonOptions>(), sp.GetRequiredService<FeedWriter>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<FolderWatcher>>())
+            {
+                Quiet = TimeSpan.FromMilliseconds(200),
             });
         });
         await app.StartAsync(TestContext.Current.CancellationToken);

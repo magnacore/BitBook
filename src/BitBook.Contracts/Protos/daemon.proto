@@ -304,6 +304,36 @@ message FeedPublished {
   uint64 seq = 2;
 }
 
+enum HandChangeKind {
+  HAND_CHANGE_KIND_UNSPECIFIED = 0;
+  // A record's text was edited: a new edit record was published, and the signed original put back.
+  HAND_CHANGE_KIND_EDITED = 1;
+  // A record was deleted: a delete record was published, and its media moved to .local/trash/.
+  HAND_CHANGE_KIND_DELETED = 2;
+  // An attachment was deleted: the post was edited without it.
+  HAND_CHANGE_KIND_ATTACHMENT_REMOVED = 3;
+  // An attachment was changed: the post was edited to carry the changed file instead.
+  HAND_CHANGE_KIND_ATTACHMENT_REPLACED = 4;
+  // profile.md was edited: a new profile version was published.
+  HAND_CHANGE_KIND_PROFILE_UPDATED = 5;
+  // A file that can't be changed by hand was put back (a state document, an event, an edit or delete record).
+  HAND_CHANGE_KIND_RESTORED = 6;
+  // A file couldn't be interpreted or put back: the changed copy is in .local/quarantine/ (see detail).
+  HAND_CHANGE_KIND_SET_ASIDE = 7;
+  // A file of a friend's feed was removed by hand: a local purge, never fetched again.
+  HAND_CHANGE_KIND_PURGED = 8;
+}
+
+message HandChange {
+  // The feed directory, relative to the folder (for example `feeds/main`).
+  string feed = 1;
+  // The file's path in the feed.
+  string path = 2;
+  HandChangeKind kind = 3;
+  // In plain words, for SET_ASIDE especially.
+  string detail = 4;
+}
+
 message DaemonEvent {
   oneof kind {
     // The daemon's state changed.
@@ -316,6 +346,8 @@ message DaemonEvent {
     FriendChange friend = 4;
     // This device published a batch in an own feed.
     FeedPublished published = 5;
+    // A file in the folder was changed by hand, and what the daemon did about it (SPEC §4.2).
+    HandChange hand_change = 6;
   }
 }
 

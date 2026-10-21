@@ -81,11 +81,13 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
     /// <summary>
     /// Writes <paramref name="files"/> (and moves <paramref name="staged"/> files) into an own feed and appends one
     /// batch carrying them to the chain of <paramref name="signer"/>. Content paths must be new; state documents and
-    /// <c>profile.md</c> are replaced.
+    /// <c>profile.md</c> are replaced. Each of <paramref name="removals"/> (content paths) gets a <c>remove</c> op, and
+    /// its file, if still there, is moved to <c>.local/trash/</c>, never deleted.
     /// </summary>
     /// <exception cref="InvalidOperationException">A content path already exists, or this device's chain is damaged.</exception>
     public async Task<PublishedBatch> PublishAsync(
-        IdentityKey owner, FeedName feed, Ed25519KeyPair signer, IReadOnlyList<FileWrite> files, CancellationToken cancellationToken, IReadOnlyList<StagedFile>? staged = null)
+        IdentityKey owner, FeedName feed, Ed25519KeyPair signer, IReadOnlyList<FileWrite> files, CancellationToken cancellationToken,
+        IReadOnlyList<StagedFile>? staged = null, IReadOnlyList<string>? removals = null)
     {
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(signer);
@@ -94,7 +96,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            published = Publish(owner, feed, signer, files, staged ?? []);
+            published = Publish(owner, feed, signer, files, staged ?? [], removals ?? []);
         }
         finally
         {
@@ -115,7 +117,68 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         return published;
     }
 
-    private PublishedBatch Publish(IdentityKey owner, FeedName feed, Ed25519KeyPair signer, IReadOnlyList<FileWrite> files, IReadOnlyList<StagedFile> staged)
+    /// <summary>
+    /// Puts back the file a batch carries at <paramref name="path"/> (hand-edited or deleted), from the copy kept in
+    /// <c>.local/originals/</c>. Returns whether a copy was there.
+    /// </summary>
+    public async Task<bool> RestoreAsync(IdentityKey owner, FeedName feed, string path, HashValue hash, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        byte[]? original = TryReadOriginal(hash);
+        if (original is null)
+        {
+            return false;
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            WriteAtomically(new FolderLayout(folder, owner).FileInFeed(owner, feed, path), original, replace: true);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Keeps a copy of a small published file in <c>.local/originals/&lt;hash&gt;</c> (content-addressed, a cache), so a
+    /// hand-edited signed file can be put back as it was (SPEC §2.5 rule 5). Idempotent.
+    /// </summary>
+    public void KeepOriginal(ReadOnlySpan<byte> content)
+    {
+        string path = OriginalPath(Hashing.Blake3(content));
+        if (File.Exists(path))
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string temporary = NewTemporaryPath();
+        File.WriteAllBytes(temporary, content.ToArray());
+        File.Move(temporary, path, overwrite: true);
+    }
+
+    /// <summary>The kept copy of a file with this hash, if any (and if it still hashes right).</summary>
+    public byte[]? TryReadOriginal(HashValue hash)
+    {
+        string path = OriginalPath(hash);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        byte[] bytes = File.ReadAllBytes(path);
+        return Hashing.Blake3(bytes) == hash ? bytes : null;
+    }
+
+    private string OriginalPath(HashValue hash)
+    {
+        return Path.Combine(folder, ".local", "originals", hash.ToHex());
+    }
+
+    private PublishedBatch Publish(IdentityKey owner, FeedName feed, Ed25519KeyPair signer, IReadOnlyList<FileWrite> files, IReadOnlyList<StagedFile> staged, IReadOnlyList<string> removals)
     {
         FolderLayout layout = new(folder, owner);
         SigningKey signing = new(signer.PublicKey);
@@ -127,6 +190,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         List<BatchOp> ops = [];
         List<PublishedFile> added = [];
         List<string> created = [];
+        List<(string Path, string Source)> moved = [];
         try
         {
             foreach (FileWrite file in files)
@@ -135,6 +199,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 bool replaceable = file.Kind is "state" or "profile";
                 RefuseExistingContent(path, file.Path, replaceable);
                 WriteAtomically(path, file.Content.Span, replaceable);
+                KeepOriginal(file.Content.Span);
                 if (!replaceable)
                 {
                     created.Add(path);
@@ -151,31 +216,62 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 RefuseExistingContent(path, file.Path, replaceable: false);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.Move(file.Source, path, overwrite: false);
-                created.Add(path);
+                moved.Add((path, file.Source));
                 ops.Add(new AddOp(file.Path, file.Hashes.Hash, file.Hashes.Size, file.Kind, file.Hashes.PartSize));
                 added.Add(new PublishedFile(file.Path, path, file.Hashes.Hash, file.Hashes.IsSequence));
+            }
+
+            foreach (string removal in removals)
+            {
+                ops.Add(new RemoveOp(removal));
             }
 
             DateTimeOffset now = clock.GetUtcNow();
             Batch batch = Batch.Create(feed.FeedId(owner), owner, signer, seq + 1, prev, now, null, ops);
             string batchPath = Path.Combine(batches, $"{batch.Seq.ToString(CultureInfo.InvariantCulture)}.json");
             WriteAtomically(batchPath, batch.StoredBytes.Span, replace: false);
+            KeepOriginal(batch.StoredBytes.Span);
             created.Clear(); // from here on, a batch carries them
+            moved.Clear();
 
             string audience = layout.FileInFeed(owner, feed, "audience.json");
             HashValue? audienceHash = File.Exists(audience) ? Hashing.Blake3(File.ReadAllBytes(audience)) : null;
             Head head = Head.Create(batch, lastSnapshot, audienceHash, now, signer);
             WriteAtomically(Path.Combine(chain, "head.json"), head.StoredBytes, replace: true);
+            foreach (string removal in removals)
+            {
+                Trash(layout.FileInFeed(owner, feed, removal), feed, removal, now);
+            }
+
             return new PublishedBatch(owner, feed, batch, head, batchPath, added);
         }
         finally
         {
-            // A batch that failed before it was written leaves no orphan content behind: only files this call created.
+            // A batch that failed before it was written leaves no orphan content behind: files this call wrote are
+            // deleted, and files it moved in go back where they came from.
             foreach (string path in created)
             {
                 File.Delete(path);
             }
+
+            foreach ((string path, string source) in moved)
+            {
+                File.Move(path, source, overwrite: false);
+            }
         }
+    }
+
+    /// <summary>Moves a removed file to <c>.local/trash/&lt;time&gt;/&lt;feed&gt;/&lt;path&gt;</c>: removed from the feed, not lost.</summary>
+    private void Trash(string path, FeedName feed, string feedPath, DateTimeOffset now)
+    {
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        string target = Path.Combine(folder, ".local", "trash", now.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture), feed.Name, feedPath.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.Move(path, File.Exists(target) ? target + "." + Guid.NewGuid().ToString("N")[..8] : target);
     }
 
     private static void RefuseExistingContent(string path, string feedPath, bool replaceable)
