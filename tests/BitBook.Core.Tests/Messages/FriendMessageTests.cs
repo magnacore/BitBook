@@ -70,6 +70,25 @@ public sealed class FriendMessageTests
         Assert.False(readReject.IsSentBy(BobDevices.Devices[0].Endpoint));
     }
 
+    [Fact]
+    public void AnAnnouncementAndTheCurrentListRoundTripAndAreVerified()
+    {
+        Assert.True(Message.TryParse(new DeviceAnnounce(AliceDevices).ToBytes(), out JsonObject? message, out string? type, out string? error), error);
+        Assert.Equal(MessageTypes.DeviceAnnounce, type);
+        Assert.True(DeviceAnnounce.TryRead(message, out DeviceAnnounce? announce, out error), error);
+        Assert.Equal(AliceDevices.StoredBytes.ToArray(), announce.Devices.StoredBytes.ToArray());
+
+        Assert.True(Message.TryParse(new DevicesCurrent(BobDevices).ToBytes(), out message, out type, out error), error);
+        Assert.Equal(MessageTypes.DevicesCurrent, type);
+        Assert.True(DevicesCurrent.TryRead(message, out DevicesCurrent? current, out error), error);
+        Assert.Equal(BobDevices.Seq, current.Devices.Seq);
+
+        // A list whose signature fails is refused (the seq changed after signing).
+        JsonObject devices = (JsonObject)StrictJson.Parse(AliceDevices.StoredBytes.Span);
+        Assert.False(DeviceAnnounce.TryRead(new JsonObject([new("devices", devices.With("seq", new JsonInt(99)))]), out _, out _));
+        Assert.False(DevicesCurrent.TryRead(new JsonObject([]), out _, out _));
+    }
+
     public static TheoryData<string> BadRequests() =>
     [
         "short token", "no token", "tampered devices", "devices of another identity", "no profile", "not a profile",

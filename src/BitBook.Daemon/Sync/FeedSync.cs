@@ -78,8 +78,8 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
     /// <param name="cancellationToken">Cancels the sync.</param>
     /// <param name="meshProviders">Mutual friends' or own devices that may serve this feed too (SPEC §11.3), tried after the owner's.</param>
     /// <param name="bootstrapFrom">
-    /// Own devices to find an unknown owner's device list in <c>main</c> with. Only own devices: anyone else could serve
-    /// an older, validly signed list from before a revocation.
+    /// Own devices, or the owner's own, to find an unknown owner's device list in <c>main</c> with. Nobody else: a
+    /// third party could serve an older, validly signed list from before a revocation.
     /// </param>
     public async Task<SyncResult> SyncAsync(
         INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, DeviceList? knownDevices, IReadOnlyList<Head> heads, MediaPolicy policy, CancellationToken cancellationToken,

@@ -94,8 +94,9 @@ public sealed partial class AccessControl
     }
 
     /// <summary>
-    /// Grants a held friend's feed for mesh serving (SPEC §11.3): to own <c>full</c>/<c>node</c> devices, and to the
-    /// devices of its audience's members who are this user's friends, only while that audience allows mesh.
+    /// Grants a held friend's feed for mesh serving (SPEC §11.3): to own <c>full</c>/<c>node</c> devices, to the
+    /// devices of its audience's members who are this user's friends, only while that audience allows mesh, and to the
+    /// owner's own devices (they fetch it back after a recovery, SPEC §3.6).
     /// </summary>
     public async Task GrantReceivedAsync(INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, CancellationToken cancellationToken)
     {
@@ -114,6 +115,12 @@ public sealed partial class AccessControl
         foreach (IdentityKey member in friends.Where(f => MeshRules.MayServe(audience, feed, f, requesterIsFriend: true)))
         {
             readers.AddRange(_contacts.Get(member)?.Devices.Devices.Where(d => !d.IsRevoked && d.Role != DeviceRole.Storage).Select(d => d.Endpoint) ?? []);
+        }
+
+        // The owner's own devices may always fetch their feed back from here (recovery, SPEC §3.6 step 4).
+        if (friends.Contains(owner))
+        {
+            readers.AddRange(_contacts.Get(owner)?.Devices.Devices.Where(d => !d.IsRevoked && d.Role != DeviceRole.Storage).Select(d => d.Endpoint) ?? []);
         }
 
         try

@@ -43,6 +43,7 @@ public sealed partial class SyncService : IAsyncDisposable
     private readonly AccessControl _access;
     private readonly Publishing.CommentCopier _copier;
     private readonly Devices.OwnDevices _own;
+    private readonly Devices.RecoverySources _sources;
     private readonly ILogger<SyncService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Running? _running;
@@ -50,8 +51,9 @@ public sealed partial class SyncService : IAsyncDisposable
     /// <summary>Creates the service.</summary>
     public SyncService(
         DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, AccessControl access, Publishing.CommentCopier copier,
-        Devices.OwnDevices own, DaemonTimings timings, ILogger<SyncService> logger)
+        Devices.OwnDevices own, Devices.RecoverySources sources, DaemonTimings timings, ILogger<SyncService> logger)
     {
+        _sources = sources ?? throw new ArgumentNullException(nameof(sources));
         _own = own ?? throw new ArgumentNullException(nameof(own));
         _own.Changed += (_, _) =>
         {
@@ -205,6 +207,19 @@ public sealed partial class SyncService : IAsyncDisposable
                 }
             }
         }
+        else if (query.Owner == asker && !ownDevice)
+        {
+            // A friend's own feeds, held here, back to that friend's devices: a recovered device restores from them
+            // (SPEC §3.6 step 4). Only what this device was served in the first place is held.
+            foreach (FeedName feed in FolderFeeds.Received(running.Layout).Where(r => r.Owner == asker).Select(r => r.Feed))
+            {
+                Key32 feedId = feed.FeedId(asker);
+                if (query.Feeds is null || query.Feeds.Contains(feedId))
+                {
+                    feeds.Add(new FeedHeads(feed, feedId, ReadHeads(running.Layout.FeedDirectory(asker, feed))));
+                }
+            }
+        }
         else if (query.Owner == running.Identity)
         {
             foreach (FeedName feed in FolderFeeds.Own(running.Layout))
@@ -283,7 +298,70 @@ public sealed partial class SyncService : IAsyncDisposable
             }
         }
 
+        if (MissesOwnChains(running))
+        {
+            await RestoreFromFriendsAsync(running, cancellationToken).ConfigureAwait(false);
+        }
+
         return reached;
+    }
+
+    /// <summary>
+    /// Whether the own <c>main</c> lacks the chain of a listed own device: a recovery (SPEC §3.6), or a device that
+    /// hasn't heard from another one yet. Friends hold copies, so they're asked too.
+    /// </summary>
+    private bool MissesOwnChains(Running running)
+    {
+        DeviceList devices;
+        try
+        {
+            devices = _own.Current;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+
+        string manifests = Path.Combine(running.Layout.FeedDirectory(running.Identity, FeedName.Main), ".manifest");
+        return devices.Devices.Any(d => !d.IsRevoked && d.Endpoint != running.Network.LocalEndpoint && d.Role != DeviceRole.Storage
+            && !File.Exists(Path.Combine(manifests, d.Signing.ToString(), "head.json")));
+    }
+
+    /// <summary>
+    /// Asks friends for this identity's feeds they hold (SPEC §3.6 step 4: a recovered device restores its history from
+    /// friends' copies): every accepted friend with a contact, and every recovery source.
+    /// </summary>
+    private async Task RestoreFromFriendsAsync(Running running, CancellationToken cancellationToken)
+    {
+        List<(IdentityKey Friend, IReadOnlyList<EndpointKey> Endpoints, AddressHints Hints)> friends = [];
+        foreach (IdentityKey friend in _friends.AcceptedFriends())
+        {
+            if (_contacts.Get(friend) is { } contact)
+            {
+                friends.Add((friend, contact.Endpoints, new AddressHints(contact.Addresses, contact.Relay)));
+            }
+        }
+
+        friends.AddRange(_sources.List().Where(s => friends.All(f => f.Friend != s.Identity)).Select(s => (s.Identity, s.Endpoints, s.Hints)));
+        byte[] query = new HeadsQuery(running.Identity, null).ToBytes();
+        foreach ((IdentityKey friend, IReadOnlyList<EndpointKey> endpoints, AddressHints hints) in friends)
+        {
+            foreach (EndpointKey endpoint in endpoints)
+            {
+                HeadsReply? reply = await RequestHeadsAsync(running, endpoint, query, running.Identity, friend, hints, cancellationToken).ConfigureAwait(false);
+                if (reply is null)
+                {
+                    continue;
+                }
+
+                foreach (FeedHeads feed in reply.Feeds.Where(f => f.Name.Kind is FeedKind.Main or FeedKind.Audience or FeedKind.ChatOutbox).OrderBy(f => f.Name.Kind == FeedKind.Main ? 0 : 1))
+                {
+                    await SyncFeedAsync(running, running.Identity, feed.Name, feed.Heads, cancellationToken, endpoints).ConfigureAwait(false);
+                }
+
+                break;
+            }
+        }
     }
 
     /// <summary>The other own devices that hold and serve feeds (<c>full</c> and <c>node</c>), never this one.</summary>
@@ -337,6 +415,12 @@ public sealed partial class SyncService : IAsyncDisposable
             endpoints = contact.Endpoints;
             hints = new AddressHints(contact.Addresses, contact.Relay);
         }
+        else if (via == owner && _sources.Get(owner) is { } source)
+        {
+            // A friend met again after a recovery: reached through their invite until their device list is known.
+            endpoints = source.Endpoints;
+            hints = source.Hints;
+        }
         else
         {
             return false;
@@ -361,7 +445,8 @@ public sealed partial class SyncService : IAsyncDisposable
             foreach (FeedHeads feed in reply.Feeds.Where(f => f.Name.Kind is FeedKind.Main or FeedKind.Audience || (f.Name.Kind == FeedKind.ChatOutbox && f.Name.Recipient == running.Identity))
                 .OrderBy(f => f.Name.Kind == FeedKind.Main ? 0 : 1))
             {
-                await SyncFeedAsync(running, owner, feed.Name, feed.Heads, cancellationToken).ConfigureAwait(false);
+                // The owner's own devices may tell their device list; nobody else may (see FeedSync's bootstrap).
+                await SyncFeedAsync(running, owner, feed.Name, feed.Heads, cancellationToken, endpoints, ownerServed: via == owner).ConfigureAwait(false);
             }
 
             return true;
@@ -464,7 +549,15 @@ public sealed partial class SyncService : IAsyncDisposable
         await _access.GrantReceivedAsync(running.Network, running.Identity, owner, feed, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task SyncFeedAsync(Running running, IdentityKey owner, FeedName feed, IReadOnlyList<Head> heads, CancellationToken cancellationToken)
+    /// <param name="running">The running state.</param>
+    /// <param name="owner">The feed's owner.</param>
+    /// <param name="feed">The feed.</param>
+    /// <param name="heads">The heads to reach.</param>
+    /// <param name="cancellationToken">Cancels the sync.</param>
+    /// <param name="from">Devices that answered with these heads, so they hold the feed.</param>
+    /// <param name="ownerServed">Whether <paramref name="from"/> are the owner's own devices (they may tell their device list).</param>
+    private async Task SyncFeedAsync(
+        Running running, IdentityKey owner, FeedName feed, IReadOnlyList<Head> heads, CancellationToken cancellationToken, IReadOnlyList<EndpointKey>? from = null, bool ownerServed = false)
     {
         try
         {
@@ -479,9 +572,10 @@ public sealed partial class SyncService : IAsyncDisposable
         {
             bool own = owner == running.Identity;
             IReadOnlyList<EndpointKey> ownDevices = OwnEndpoints(running);
-            List<EndpointKey> meshProviders = own ? [] : [.. MeshPeers(running, owner, feed).SelectMany(p => _contacts.Get(p)?.Endpoints ?? []), .. ownDevices];
+            List<EndpointKey> meshProviders = own ? [.. from ?? []] : [.. MeshPeers(running, owner, feed).SelectMany(p => _contacts.Get(p)?.Endpoints ?? []), .. ownDevices, .. from ?? []];
+            List<EndpointKey>? bootstrapFrom = own ? null : [.. ownDevices, .. ownerServed ? from ?? [] : []];
             SyncResult result = await _sync.SyncAsync(
-                running.Network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, heads, running.Policy, cancellationToken, meshProviders, own ? null : ownDevices).ConfigureAwait(false);
+                running.Network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, heads, running.Policy, cancellationToken, meshProviders, bootstrapFrom).ConfigureAwait(false);
             if (own)
             {
                 // Seeding, grants, topics, the index and the self feed follow through the writer's observers.

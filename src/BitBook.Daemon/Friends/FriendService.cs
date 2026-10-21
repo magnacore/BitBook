@@ -41,6 +41,7 @@ public sealed partial class FriendService : IAsyncDisposable
     private readonly KeyStore _keys;
     private readonly FeedWriter _writer;
     private readonly Devices.OwnDevices _own;
+    private readonly Devices.RecoverySources _sources;
     private readonly InviteStore _invites;
     private readonly ContactStore _contacts;
     private readonly RequestRouter _router;
@@ -54,8 +55,9 @@ public sealed partial class FriendService : IAsyncDisposable
     /// <summary>Creates the service; it works while <see cref="StartAsync"/> has run and <see cref="StopAsync"/> hasn't.</summary>
     public FriendService(
         DaemonOptions options, KeyStore keys, FeedWriter writer, InviteStore invites, ContactStore contacts, RequestRouter router, Networking.RelayRegistry relays, DaemonTimings timings,
-        Devices.OwnDevices own, TimeProvider clock, ILogger<FriendService> logger)
+        Devices.OwnDevices own, Devices.RecoverySources sources, TimeProvider clock, ILogger<FriendService> logger)
     {
+        _sources = sources ?? throw new ArgumentNullException(nameof(sources));
         _own = own ?? throw new ArgumentNullException(nameof(own));
         _own.Changed += (_, _) => _ = Task.Run(ReapplyNetworkAsync);
         _relays = relays ?? throw new ArgumentNullException(nameof(relays));
@@ -66,8 +68,9 @@ public sealed partial class FriendService : IAsyncDisposable
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         _writer.Subscribe((published, unused) =>
         {
-            // Another own device's decisions (SPEC §7.5): the self feed is folded again.
-            if (published.FromOtherDevice && published.Feed.Kind == FeedKind.Self)
+            // Another own device's decisions (SPEC §7.5), or own audiences restored from elsewhere (SPEC §3.6): the self feed
+            // is folded again, and the primary reconciles.
+            if (published.FromOtherDevice && (published.Feed.Kind == FeedKind.Self || published.Files.Any(f => f.Path == "audience.json")))
             {
                 _ = Task.Run(ReloadSelfAsync, CancellationToken.None);
             }
@@ -107,6 +110,9 @@ public sealed partial class FriendService : IAsyncDisposable
         try
         {
             _running = running;
+
+            // A new primary (a recovered or promoted device) takes over the shared state at once (SPEC §3.2.1).
+            await ReconcileAudiencesAsync(running, cancellationToken).ConfigureAwait(false);
             await ApplyNetworkAsync(running, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -773,11 +779,13 @@ public sealed partial class FriendService : IAsyncDisposable
     /// </summary>
     private async Task ReconcileAudiencesAsync(Running running, CancellationToken cancellationToken)
     {
-        if (!StateRules.IsCurrentPrimary(new SigningKey(running.Signer.PublicKey), _own.Current))
+        SigningKey self = new(running.Signer.PublicKey);
+        if (!StateRules.IsCurrentPrimary(self, _own.Current))
         {
             return;
         }
 
+        await RebuildSelfFromAudienceAsync(running, cancellationToken).ConfigureAwait(false);
         SelfState state = running.Log.State;
         Dictionary<string, IReadOnlyList<IdentityKey>> wanted = new(StringComparer.Ordinal)
         {
@@ -802,8 +810,10 @@ public sealed partial class FriendService : IAsyncDisposable
                 continue;
             }
 
+            // A new primary continues the seq and starts a new epoch (SPEC §3.2.1), even with the same members.
             HashSet<IdentityKey> now = [.. members];
-            if (now.SetEquals(current.Members))
+            bool takeover = current.State.Signer != self;
+            if (!takeover && now.SetEquals(current.Members))
             {
                 continue;
             }
@@ -811,9 +821,69 @@ public sealed partial class FriendService : IAsyncDisposable
             bool removed = current.Members.Any(m => !now.Contains(m));
             AudienceDocument next = AudienceDocument.Create(
                 name, running.Identity, current.State.Seq + 1, _clock.GetUtcNow(), now, current.Mesh,
-                removed ? current.Epoch + 1 : current.Epoch, removed ? new Key32(RandomNumberGenerator.GetBytes(Key32.Length)) : current.TopicKey, running.Signer);
+                removed || takeover ? current.Epoch + 1 : current.Epoch, removed ? new Key32(RandomNumberGenerator.GetBytes(Key32.Length)) : current.TopicKey, running.Signer);
             await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite("audience.json", "state", next.State.StoredBytes)], cancellationToken).ConfigureAwait(false);
         }
+
+        await TakeOverSelfAudienceAsync(running, self, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The self feed's <c>audience.json</c> under this primary (SPEC §3.2.1, §3.6 step 4): continued at the next
+    /// <c>seq</c> if another device signed it (its epoch stays 0, SPEC §7.3), or started with a new topic key if there's
+    /// none (a recovery without an own node).
+    /// </summary>
+    private async Task TakeOverSelfAudienceAsync(Running running, SigningKey self, CancellationToken cancellationToken)
+    {
+        string path = running.Layout.FileInFeed(running.Identity, FeedName.Self, "audience.json");
+        AudienceDocument? current = File.Exists(path) && AudienceDocument.TryParse(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false), out AudienceDocument? held, out _)
+            ? held
+            : null;
+        if (current is not null && current.State.Signer == self)
+        {
+            return;
+        }
+
+        AudienceDocument next = current is null
+            ? AudienceDocument.Create(FeedName.Self.Name, running.Identity, 1, _clock.GetUtcNow(), [], false, 0, new Key32(RandomNumberGenerator.GetBytes(Key32.Length)), running.Signer)
+            : AudienceDocument.Create(FeedName.Self.Name, running.Identity, current.State.Seq + 1, _clock.GetUtcNow(), [], false, 0, current.TopicKey, running.Signer);
+        await _writer.PublishAsync(running.Identity, FeedName.Self, running.Signer, [new FileWrite("audience.json", "state", next.State.StoredBytes)], cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A recovered primary with no self feed (no own node to restore it from, SPEC §3.6 step 4) rebuilds the friend list
+    /// from <c>main</c>'s <c>audience.json</c>: a <c>friend.accepted</c> event for every member.
+    /// </summary>
+    private async Task RebuildSelfFromAudienceAsync(Running running, CancellationToken cancellationToken)
+    {
+        SelfState state = running.Log.State;
+        if (state.Friends.Count > 0 || state.PendingIn.Count > 0 || state.PendingOut.Count > 0 || state.Unknown.Count > 0)
+        {
+            return;
+        }
+
+        string path = running.Layout.FileInFeed(running.Identity, FeedName.Main, "audience.json");
+        if (!File.Exists(path) || !AudienceDocument.TryParse(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false), out AudienceDocument? audience, out _)
+            || audience.Members.Count == 0)
+        {
+            return;
+        }
+
+        foreach (IdentityKey member in audience.Members)
+        {
+            string profile = running.Layout.FileInFeed(member, FeedName.Main, "profile.md");
+            string name = File.Exists(profile) && RecordReader.TryRead(await File.ReadAllBytesAsync(profile, cancellationToken).ConfigureAwait(false), out CoreRecord? record, out _)
+                && record is ProfileRecord p ? p.Name : member.ToString();
+            JsonObject body = new([
+                new("identity", new JsonString(member.ToString())),
+                new("name", new JsonString(name)),
+                new("relay", JsonNull.Instance),
+                new("audiences", new JsonArray([new JsonString(FeedName.Main.Name)])),
+            ]);
+            await running.Log.AppendAsync(SelfEventNames.Accepted, body, running.Signer, cancellationToken).ConfigureAwait(false);
+        }
+
+        LogSelfRebuilt(_logger, audience.Members.Count);
     }
 
     /// <summary>
@@ -845,6 +915,8 @@ public sealed partial class FriendService : IAsyncDisposable
                 LogSelfProblem(_logger, problem.Path, problem.Reason);
             }
 
+            await ReconcileAudiencesAsync(running, running.Stop.Token).ConfigureAwait(false);
+            await ApplyNetworkAsync(running, running.Stop.Token).ConfigureAwait(false);
             SelfState after = running.Log.State;
             foreach (IdentityKey identity in after.Friends.Keys.Union(after.PendingIn.Keys).Union(after.PendingOut.Keys))
             {
@@ -855,9 +927,6 @@ public sealed partial class FriendService : IAsyncDisposable
                     changes.Add(new FriendChange { Identity = identity.ToString(), State = now });
                 }
             }
-
-            await ReconcileAudiencesAsync(running, running.Stop.Token).ConfigureAwait(false);
-            await ApplyNetworkAsync(running, running.Stop.Token).ConfigureAwait(false);
         }
         catch (Exception e) when (e is NetworkException or OperationCanceledException or InvalidOperationException or IOException)
         {
@@ -888,6 +957,12 @@ public sealed partial class FriendService : IAsyncDisposable
         }
 
         return state.PendingIn.ContainsKey(identity) ? FriendState.PendingIn : state.PendingOut.ContainsKey(identity) ? FriendState.PendingOut : FriendState.None;
+    }
+
+    /// <summary>Applies the peers again (after a recovery source was added).</summary>
+    public Task RefreshPeersAsync()
+    {
+        return ReapplyNetworkAsync();
     }
 
     /// <summary>
@@ -948,6 +1023,20 @@ public sealed partial class FriendService : IAsyncDisposable
             if (relay is not null && !relays.Contains(relay))
             {
                 relays.Add(relay);
+            }
+        }
+
+        // Friends met again after a recovery (SPEC §3.6), reached through their invite until their contact exists; never
+        // one this user has since removed or blocked.
+        foreach (Devices.RecoverySource source in _sources.List())
+        {
+            if (!running.Log.State.Friends.TryGetValue(source.Identity, out FriendView? decided) || decided.Status == FriendStatus.Accepted)
+            {
+                peers.AddRange(source.Endpoints.Select(e => new Peer(e, PeerKind.Peer)));
+                foreach (EndpointKey endpoint in source.Endpoints)
+                {
+                    await running.Network.AddAddressHintsAsync(endpoint, source.Hints, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
 
@@ -1030,6 +1119,9 @@ public sealed partial class FriendService : IAsyncDisposable
     private static partial void LogRetryFailed(ILogger logger, Exception exception);
 
     /// <summary>Everything that exists only while the device is unlocked.</summary>
+    [LoggerMessage(Level = LogLevel.Information, Message = "Rebuilt the friend list from main's audience: {Count} friends.")]
+    private static partial void LogSelfRebuilt(ILogger logger, int count);
+
     private sealed record Running(
         INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, Ed25519KeyPair Signer, SelfFeedLog Log,
         IReadOnlyList<Uri> OwnRelays, CancellationTokenSource Stop)
