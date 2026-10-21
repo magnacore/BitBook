@@ -132,6 +132,64 @@ public sealed class KeyStore(DaemonOptions options)
     /// <summary>Opens the device key with the passphrase, after checking the machine binding.</summary>
     public bool TryUnlock(string passphrase, out DeviceSecrets? secrets, out UnlockFailure failure)
     {
+        return TryOpen(passphrase, checkMachine: true, out secrets, out failure);
+    }
+
+    /// <summary>
+    /// "I moved this folder here" (SPEC §3.7): once the passphrase opens the keys, the device key is bound to this machine
+    /// (only its unencrypted binding changes, written to a new file and moved over the old one). Then unlock as usual.
+    /// </summary>
+    public bool TryRebind(string passphrase, out UnlockFailure failure)
+    {
+        if (!TryOpen(passphrase, checkMachine: false, out DeviceSecrets? secrets, out failure))
+        {
+            return false;
+        }
+
+        secrets!.Dispose();
+        HashValue here = MachineBinding.Compute(MachineBinding.ReadOsMachineId(), MachineBinding.LoadOrCreateInstallationId(options.InstallationIdPath));
+        byte[] rebound = KeyFiles.WithMachine(File.ReadAllBytes(DeviceKeyFile), here);
+        string temporary = DeviceKeyFile + ".new";
+        File.Delete(temporary);
+        FileStreamOptions create = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            create.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        using (FileStream file = new(temporary, create))
+        {
+            file.Write(rebound);
+            file.Flush(flushToDisk: true);
+        }
+
+        File.Move(temporary, DeviceKeyFile, overwrite: true);
+        return true;
+    }
+
+    /// <summary>Whether the passphrase opens this folder's keys, wherever they're bound ("I copied it": the user proves the folder is theirs).</summary>
+    public bool CanOpen(string passphrase, out UnlockFailure failure)
+    {
+        bool opened = TryOpen(passphrase, checkMachine: false, out DeviceSecrets? secrets, out failure);
+        secrets?.Dispose();
+        return opened;
+    }
+
+    /// <summary>
+    /// "I copied it to add this machine" (SPEC §3.7): the copied keys belong to the original device, so this folder must
+    /// never use them. <c>identity/</c> is moved to <c>.local/quarantine/copied-keys-*</c> (not deleted), and the device
+    /// then pairs with new keys. Returns where they went.
+    /// </summary>
+    public string SetAsideCopiedKeys(DateTimeOffset now)
+    {
+        string aside = Path.Combine(options.Folder, ".local", "quarantine", $"copied-keys-{now:yyyyMMdd'T'HHmmss'Z'}-{Guid.NewGuid().ToString("N")[..8]}");
+        Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
+        Directory.Move(IdentityDirectory, aside);
+        return aside;
+    }
+
+    private bool TryOpen(string passphrase, bool checkMachine, out DeviceSecrets? secrets, out UnlockFailure failure)
+    {
         ArgumentNullException.ThrowIfNull(passphrase);
         secrets = null;
         failure = UnlockFailure.Damaged;
@@ -148,7 +206,7 @@ public sealed class KeyStore(DaemonOptions options)
         }
 
         HashValue here = MachineBinding.Compute(MachineBinding.ReadOsMachineId(), MachineBinding.LoadOrCreateInstallationId(options.InstallationIdPath));
-        if (bound != here)
+        if (checkMachine && bound != here)
         {
             // Never unlock keys that may be running elsewhere (invariant 4): the user decides first.
             failure = UnlockFailure.MovedOrCopied;
