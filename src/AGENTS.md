@@ -49,10 +49,10 @@ Every project under `src/`, except where a child AGENTS.md below takes over. Rep
 | Path | Covers |
 |---|---|
 | [BitBook.Core/AGENTS.md](BitBook.Core/AGENTS.md) | Protocol core: namespaces, crypto and strictness rules, vector-first testing |
+| [BitBook.Daemon/AGENTS.md](BitBook.Daemon/AGENTS.md) | `bitbookd`: folder lock, private API socket, state machine, key handling |
 | [BitBook.Net/AGENTS.md](BitBook.Net/AGENTS.md) | Network boundary: no generated types leak, wanted-state replay, supervision, contract-tested fake |
 | [BitBook.Index/AGENTS.md](BitBook.Index/AGENTS.md) | SQLite index: a rebuildable cache, one writer, one copy per record, safe search |
 | [BitBook.App/AGENTS.md](BitBook.App/AGENTS.md) | Shared UI: platform-neutral rules, platform services, adaptive layouts |
 
 Planned children, created when their rules become concrete:
-- `BitBook.Daemon/` (single writer, API versioning)
 - `BitBook.Plugins.Host/` (plugin security)

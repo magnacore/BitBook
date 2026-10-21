@@ -24,6 +24,7 @@ Every test project under `tests/`. Rust tests live next to the Rust code in `nat
 - **Coverage:** every test project references coverlet.MTP (`tests/Directory.Build.props`). `build.sh` fails if `BitBook.Core` line coverage drops below 90%. Values the Rust generator can't produce come from an independent tool, recorded in the test with its source.
 - Fuzz signed formats **structure-aware**: mutate the parsed tree and re-sign it with the vector keys (`StructuredFuzzTests`), because byte mutations stop at the signature. Give each fuzz a floor on accepted inputs, so it can't silently test nothing.
 - **Contract tests** run one abstract test class against every implementation of an interface (`TransportContractTests`: the real sidecar and the in-memory fake), so a fake can't drift from the real thing.
+- `BitBook.Daemon.Tests` keep their sockets in the git-ignored `tests/.run/` (socket paths max out near 104 bytes; the test output folder is too deep), and delete them after each test.
 - `BitBook.Net.Tests` launch the real sidecar binary from `native/bitbook-net/target/debug/` (`./build.sh dotnet` builds it first; `BITBOOK_NET_BIN` overrides).
 - Sync logic is tested against the in-memory fake transport. Multi-daemon scenarios go in `BitBook.Integration.Tests`.
 

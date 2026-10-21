@@ -15,7 +15,8 @@ public sealed class LicenseHeaderTests
 
     private static readonly HashSet<string> IgnoredDirectories = new(StringComparer.Ordinal)
     {
-        "bin", "obj", "target", ".git",
+        // Build output, and test scratch (generated user files, not source).
+        "bin", "obj", "target", ".git", ".run",
     };
 
     [Fact]
