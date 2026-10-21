@@ -460,6 +460,18 @@ public sealed partial class DaemonCore : IAsyncDisposable
         return response;
     }
 
+    /// <summary>Edits an own record (<c>daemon.proto</c> EditRecord).</summary>
+    public Task<PublishedPost> EditAsync(Ulid id, string body, IReadOnlyList<string> keep, IReadOnlyList<string> add, CancellationToken cancellationToken)
+    {
+        return _state == DaemonState.Running ? _publisher.EditAsync(id, body, keep, add, cancellationToken) : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+    }
+
+    /// <summary>Deletes an own record (<c>daemon.proto</c> DeleteRecord).</summary>
+    public Task<PublishedPost> DeleteAsync(Ulid id, CancellationToken cancellationToken)
+    {
+        return _state == DaemonState.Running ? _publisher.DeleteAsync(id, cancellationToken) : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+    }
+
     private void RequireOwnOrFriend(RecordTarget post)
     {
         ArgumentNullException.ThrowIfNull(post);

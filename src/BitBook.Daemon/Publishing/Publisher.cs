@@ -179,6 +179,132 @@ public sealed partial class Publisher : IAsyncDisposable
         return PublishRecordAsync(running, feed, RecordKind.Reaction, "reaction", reaction!, [], extra, (header, _) => RecordWriter.Reaction(header, post, reaction!, running.Signer), cancellationToken);
     }
 
+    /// <summary>
+    /// Edits an own post, chat message or comment (SPEC §6.6): a new <c>edit</c> record in the feed that holds it, whose
+    /// body replaces the record's, and whose attachments are its complete list after the edit (E5): the kept ones (by
+    /// path) and new files. Attachments no longer listed leave the feed (to <c>.local/trash/</c>). An edit of a comment on
+    /// a friend's post travels through the outbox like the comment did.
+    /// </summary>
+    public async Task<PublishedPost> EditAsync(Ulid id, string body, IReadOnlyList<string> keepAttachments, IReadOnlyList<string> addFiles, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(keepAttachments);
+        ArgumentNullException.ThrowIfNull(addFiles);
+        Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        (FeedName feed, LoadedFeed loaded, RecordView? view, _) = await FindOwnAsync(running, id, cancellationToken).ConfigureAwait(false);
+        if (view is null)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Reactions can't be edited; delete it and react again.");
+        }
+
+        List<string> unknown = [.. keepAttachments.Where(k => view.Attachments.All(a => a.Path != k))];
+        if (unknown.Count > 0)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{unknown[0]}' isn't one of its attachments.");
+        }
+
+        body ??= string.Empty;
+        if (Encoding.UTF8.GetByteCount(body) > Limits.PostBodyBytes)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A post or message is at most 64 KiB of text.");
+        }
+
+        List<Attachment> kept = [.. view.Attachments.Where(a => keepAttachments.Contains(a.Path))];
+        if (kept.Count + addFiles.Count > Limits.AttachmentsPerRecord)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"At most {Limits.AttachmentsPerRecord} attachments.");
+        }
+
+        List<string> removals = [.. view.Attachments.Except(kept).SelectMany(a => a.Thumb is null ? [a.Path] : new[] { a.Path, a.Thumb })
+            .Where(loaded.Merge.Files.ContainsKey)];
+        DateTimeOffset now = _clock.GetUtcNow();
+        Ulid editId = Ulid.New(now);
+        List<StagedFile> staged = [];
+        List<string> temporaries = [];
+        try
+        {
+            IReadOnlyCollection<string> taken = [.. loaded.Merge.Files.Keys, .. loaded.Merge.Tombstones];
+            List<Attachment> added = await StageAsync(running, view.Record.Id, addFiles, taken, staged, temporaries, cancellationToken).ConfigureAwait(false);
+            byte[] edit = RecordWriter.Edit(new RecordHeader(editId, running.Identity, now), view.Key, [.. kept, .. added], body, running.Signer);
+            string path = RecordValidator.ExpectedPath(RecordKind.Edit, editId)!;
+            PublishedBatch published = await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite(path, "edit", edit)], cancellationToken, staged, removals)
+                .ConfigureAwait(false);
+            temporaries.Clear();
+            return new PublishedPost(editId, path, published.Batch.Seq);
+        }
+        catch (IOException e)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"An attachment couldn't be read: {e.Message}");
+        }
+        finally
+        {
+            foreach (string temporary in temporaries)
+            {
+                File.Delete(temporary);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Deletes an own post, chat message, comment or reaction (SPEC §6.6; un-reacting is deleting the reaction): a
+    /// <c>delete</c> record in the feed that holds it, and the record and its media leave that feed (to
+    /// <c>.local/trash/</c>). Friends who hold a copy remove it too.
+    /// </summary>
+    public async Task<PublishedPost> DeleteAsync(Ulid id, CancellationToken cancellationToken)
+    {
+        Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        (FeedName feed, LoadedFeed loaded, _, string path) = await FindOwnAsync(running, id, cancellationToken).ConfigureAwait(false);
+        string media = $"media/{FeedPaths.YearMonth(id)}/{id}/";
+        List<string> removals = [path, .. loaded.Merge.Files.Keys.Where(p => p.StartsWith(media, StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
+        DateTimeOffset now = _clock.GetUtcNow();
+        Ulid deleteId = Ulid.New(now);
+        byte[] delete = RecordWriter.Delete(new RecordHeader(deleteId, running.Identity, now), new RecordTarget(running.Identity, id), running.Signer);
+        string deletePath = RecordValidator.ExpectedPath(RecordKind.Delete, deleteId)!;
+        PublishedBatch published = await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite(deletePath, "delete", delete)], cancellationToken, removals: removals)
+            .ConfigureAwait(false);
+        return new PublishedPost(deleteId, deletePath, published.Batch.Seq);
+    }
+
+    /// <summary>
+    /// Finds an own, live record by its ULID in the own feeds (from their batches, without hashing them), then loads that
+    /// feed for its current text and attachments. The view is <see langword="null"/> for a reaction.
+    /// </summary>
+    private static async Task<(FeedName Feed, LoadedFeed Loaded, RecordView? View, string Path)> FindOwnAsync(Running running, Ulid id, CancellationToken cancellationToken)
+    {
+        RecordKind[] kinds = [RecordKind.Post, RecordKind.Chat, RecordKind.Comment, RecordKind.Reaction];
+        foreach (FeedName feed in FolderFeeds.Own(running.Layout).Where(f => f.Kind != FeedKind.Self))
+        {
+            FeedMergeResult merged = FeedChains.MergeOwn(running.Layout, feed);
+            if (kinds.Any(k => merged.Tombstones.Contains(RecordValidator.ExpectedPath(k, id)!)))
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "It's already deleted.");
+            }
+
+            string? path = kinds.Select(k => RecordValidator.ExpectedPath(k, id)!).FirstOrDefault(merged.Files.ContainsKey);
+            if (path is null)
+            {
+                continue;
+            }
+
+            LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, running.Identity, feed, running.Devices, null, cancellationToken).ConfigureAwait(false);
+            RecordTarget key = new(running.Identity, id);
+            if (loaded.Records.Deleted.Contains(key))
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "It's already deleted.");
+            }
+
+            RecordView? view = loaded.Records.Posts.Concat(loaded.Records.Chats).Concat(loaded.Records.Comments).FirstOrDefault(v => v.Key == key);
+            if (view is null && !loaded.Records.Reactions.Any(r => r.Author == running.Identity && r.Id == id))
+            {
+                // Someone else's comment copied into an own feed, or a record that didn't verify: not this user's to change.
+                break;
+            }
+
+            return (feed, loaded, view, path);
+        }
+
+        throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "There's no such post, message, comment or reaction of yours.");
+    }
+
     /// <summary>Where a comment or reaction on <paramref name="post"/> is written, and what the first one there needs.</summary>
     private (FeedName Feed, IReadOnlyList<FileWrite> Extra) Destination(Running running, RecordTarget post)
     {
@@ -238,38 +364,7 @@ public sealed partial class Publisher : IAsyncDisposable
         List<string> temporaries = [];
         try
         {
-            List<Attachment> attachments = [];
-            HashSet<string> taken = [];
-            for (int i = 0; i < attachmentFiles.Count; i++)
-            {
-                string source = attachmentFiles[i];
-                if (!File.Exists(source))
-                {
-                    throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{source}' isn't a file.");
-                }
-
-                if (new FileInfo(source).Length > running.MaxAttachmentBytes)
-                {
-                    // The author-side limit (SPEC §14, media.max_attachment_mb, 2 GiB by default).
-                    throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{Path.GetFileName(source)}' is larger than {running.MaxAttachmentBytes / 1024 / 1024} MiB.");
-                }
-
-                string path = FeedPaths.MediaPath(id, source);
-                if (!taken.Add(FeedPaths.UniquenessKey(path)))
-                {
-                    // Two attachments with the same name: number the later ones.
-                    path = FeedPaths.MediaPath(id, $"{i + 1}-{Path.GetFileName(source)}");
-                    taken.Add(FeedPaths.UniquenessKey(path));
-                }
-
-                string temporary = _writer.NewTemporaryPath();
-                temporaries.Add(temporary);
-                BlobHashes hashes = await BlobHasher.CopyAsync(source, temporary, cancellationToken).ConfigureAwait(false);
-                staged.Add(new StagedFile(path, "media", temporary, hashes));
-                attachments.Add(new Attachment(
-                    path, null, MediaTypes.FromFileName(source), hashes.Size, hashes.FileHash, hashes.IsSequence ? BlobKind.HashSeq : BlobKind.Raw, hashes.Hash, hashes.PartSize));
-            }
-
+            List<Attachment> attachments = await StageAsync(running, id, attachmentFiles, [], staged, temporaries, cancellationToken).ConfigureAwait(false);
             byte[] record = write(new RecordHeader(id, running.Identity, now), attachments);
             string recordPath = RecordValidator.ExpectedPath(kind, id)!;
             PublishedBatch published = await _writer.PublishAsync(running.Identity, feed, running.Signer, [.. extra, new FileWrite(recordPath, kindName, record)], cancellationToken, staged)
@@ -290,6 +385,48 @@ public sealed partial class Publisher : IAsyncDisposable
                 File.Delete(temporary);
             }
         }
+    }
+
+    /// <summary>
+    /// Copies attachments (never moving them) into <c>.local/tmp/</c>, hashed as they're copied, for the media folder of
+    /// record <paramref name="owner"/>: <c>media/YYYY/MM/&lt;ULID&gt;/&lt;name&gt;</c>, numbered when a name is taken
+    /// (by this call or by <paramref name="taken"/>, the paths the feed already has or had).
+    /// </summary>
+    private async Task<List<Attachment>> StageAsync(
+        Running running, Ulid owner, IReadOnlyList<string> files, IReadOnlyCollection<string> taken, List<StagedFile> staged, List<string> temporaries, CancellationToken cancellationToken)
+    {
+        List<Attachment> attachments = [];
+        HashSet<string> used = [.. taken.Select(FeedPaths.UniquenessKey)];
+        for (int i = 0; i < files.Count; i++)
+        {
+            string source = files[i];
+            if (!File.Exists(source))
+            {
+                throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{source}' isn't a file.");
+            }
+
+            if (new FileInfo(source).Length > running.MaxAttachmentBytes)
+            {
+                // The author-side limit (SPEC §14, media.max_attachment_mb, 2 GiB by default).
+                throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{Path.GetFileName(source)}' is larger than {running.MaxAttachmentBytes / 1024 / 1024} MiB.");
+            }
+
+            string path = FeedPaths.MediaPath(owner, source);
+            for (int n = i + 1; !used.Add(FeedPaths.UniquenessKey(path)); n++)
+            {
+                // A name already taken: number this one.
+                path = FeedPaths.MediaPath(owner, $"{n}-{Path.GetFileName(source)}");
+            }
+
+            string temporary = _writer.NewTemporaryPath();
+            temporaries.Add(temporary);
+            BlobHashes hashes = await BlobHasher.CopyAsync(source, temporary, cancellationToken).ConfigureAwait(false);
+            staged.Add(new StagedFile(path, "media", temporary, hashes));
+            attachments.Add(new Attachment(
+                path, null, MediaTypes.FromFileName(source), hashes.Size, hashes.FileHash, hashes.IsSequence ? BlobKind.HashSeq : BlobKind.Raw, hashes.Hash, hashes.PartSize));
+        }
+
+        return attachments;
     }
 
     /// <summary>
