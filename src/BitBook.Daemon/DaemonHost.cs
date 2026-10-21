@@ -19,7 +19,13 @@ public static class DaemonHost
         try
         {
             PrepareSocket(options);
-            WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
+            // No configuration file is watched: the daemon is configured by its options and bitbook.toml only, and a watched
+            // appsettings.json would hold an inotify instance (a per-user limit of 128 on Linux) for nothing.
+            WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
+            {
+                ContentRootPath = AppContext.BaseDirectory,
+                Args = ["--hostBuilder:reloadConfigOnChange=false"],
+            });
             builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(options.SocketPath, listen => listen.Protocols = HttpProtocols.Http2));
             builder.Services.AddSingleton(options);
             builder.Services.AddSingleton(folderLock);

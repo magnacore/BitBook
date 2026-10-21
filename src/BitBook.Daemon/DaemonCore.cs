@@ -148,6 +148,9 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
     }
 
+    /// <summary>The indexer (tests).</summary>
+    internal Sync.FeedIndexer Indexer => _indexer;
+
     /// <summary>The file watcher (tests).</summary>
     internal Watching.FolderWatcher Watcher => _watcher;
 

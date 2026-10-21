@@ -48,7 +48,15 @@ public sealed record SyncResult(int NewBatches, int Files, int Waiting, IReadOnl
 /// uses), merge, then fetch what the media policy wants — records and state documents always — verifying each file
 /// against its batch before it's stored through the folder's writer. Local purges are never fetched again.
 /// </summary>
-public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, PurgeList purged, ILogger<FeedSync> logger)
+/// <param name="options">The daemon's options.</param>
+/// <param name="writer">The folder's writer.</param>
+/// <param name="purged">Local purges, never fetched.</param>
+/// <param name="logger">Logging.</param>
+/// <param name="indexer">
+/// The index, if running: a file it saw here that's now gone was removed by hand, and waits for the file watcher's
+/// verdict (a purge) instead of being fetched again (SPEC §13).
+/// </param>
+public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, PurgeList purged, ILogger<FeedSync> logger, FeedIndexer? indexer = null)
 {
     private static readonly TimeSpan FetchTimeout = TimeSpan.FromMinutes(10);
 
@@ -138,10 +146,12 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         List<string> placedPaths = [];
         int placed = 0;
         int waiting = 0;
+        HashSet<string> wasHere = indexer is null ? [] : [.. (await indexer.FilesAsync(owner, feed, cancellationToken).ConfigureAwait(false) ?? []).Select(f => f.Path)];
         foreach (MergedFile file in merged.Files.Values.OrderBy(f => f.Path, StringComparer.Ordinal))
         {
             string path = layout.FileInFeed(owner, feed, file.Path);
-            if (purged.IsPurged(owner, feed, file.Path) || await HasAsync(path, file.Version, cancellationToken).ConfigureAwait(false))
+            if (purged.IsPurged(owner, feed, file.Path) || (wasHere.Contains(file.Path) && !File.Exists(path))
+                || await HasAsync(path, file.Version, cancellationToken).ConfigureAwait(false))
             {
                 continue;
             }

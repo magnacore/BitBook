@@ -75,7 +75,7 @@ public sealed class HandChangeTests : IAsyncLifetime
         string media = (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments.Single().Path;
 
         File.Delete(PathOf(alice, status, post.Path));
-        await World.EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Deleted.Any(d => d.Id.ToString() == post.Id), ct);
+        await World.EventuallyAsync(async () => await LoadAsync(alice, status, ct) is { Problems.Count: 0 } settled && settled.Records.Deleted.Any(d => d.Id.ToString() == post.Id), ct);
         LoadedFeed main = await LoadAsync(alice, status, ct);
         Assert.Empty(main.Problems);
         Assert.Empty(main.Missing);

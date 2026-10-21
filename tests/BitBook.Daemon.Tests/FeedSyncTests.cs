@@ -181,6 +181,31 @@ public sealed class FeedSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AFileRemovedByHandIsNotFetchedAgainWhileThePurgeIsDecided()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Ulid id = await PostAsync("Remove me by hand", ct);
+        string path = RecordValidator.ExpectedPath(RecordKind.Post, id)!;
+        DaemonOptions bobOptions = new(BobFolder, _root, "bitbook-net", Path.Combine(_root, "b.id"), new KdfSettings(2, 65536));
+        await using FeedIndexer indexer = new(bobOptions, _bobWriter, NullLogger<FeedIndexer>.Instance);
+        await indexer.StartAsync(_bob, ct);
+        FeedSync sync = new(bobOptions, _bobWriter, _purged, NullLogger<FeedSync>.Instance, indexer);
+        await sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, [await ServeAndHeadAsync(FeedName.Main, ct)], _policy, ct);
+        indexer.Queue(_alice.Identity, FeedName.Main);
+        DateTime deadline = DateTime.UtcNow.AddSeconds(15);
+        while ((await indexer.FilesAsync(_alice.Identity, FeedName.Main, ct))?.Any(f => f.Path == path) != true)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the index never saw the post");
+            await Task.Delay(50, ct);
+        }
+
+        // The person deletes it; the next sync (before the watcher has decided) must not bring it back.
+        File.Delete(Path.Combine(CopyDirectory(), path));
+        await sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, [await ServeAndHeadAsync(FeedName.Main, ct)], _policy, ct);
+        Assert.False(File.Exists(Path.Combine(CopyDirectory(), path)));
+    }
+
+    [Fact]
     public async Task AHashSequenceIsReassembledAndCheckedBeforeItLands()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

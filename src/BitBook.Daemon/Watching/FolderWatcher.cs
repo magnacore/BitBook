@@ -197,11 +197,15 @@ public sealed partial class FolderWatcher : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Marks every feed for a check. Even a full check waits out the quiet period: an editor may be in the middle of
+    /// saving, and a half-written file must never be taken for what the person meant.
+    /// </summary>
     private void TouchAll(Running running, bool full = false)
     {
         foreach (FeedTarget target in Targets(running))
         {
-            running.Dirty[target.Key] = (full ? DateTimeOffset.MinValue : _clock.GetUtcNow(), full);
+            running.Dirty[target.Key] = (_clock.GetUtcNow(), full);
         }
     }
 
@@ -296,9 +300,12 @@ public sealed partial class FolderWatcher : IAsyncDisposable
             if (!full && baseline is not null)
             {
                 FeedDrift drift = FolderReconciler.Compare(baseline, FolderReconciler.Scan(directory));
-                if (drift.Removed.Count == 0 && drift.Changed.Count == 0)
+
+                // In an own feed, a new file is this daemon's own write (already in the baseline) or a stray nobody vouches
+                // for. In a friend's feed the baseline is the index, which leaves out a file that failed verification: a
+                // file changed by hand there looks "new", so any difference is looked at.
+                if (target.Role == FeedRole.Received ? !drift.IsDirty : drift.Removed.Count == 0 && drift.Changed.Count == 0)
                 {
-                    // Only new files: this daemon's own writes (already in the baseline) or strays nobody vouches for.
                     return;
                 }
             }
@@ -430,7 +437,7 @@ public sealed partial class FolderWatcher : IAsyncDisposable
             return true;
         }
 
-        (string currentBody, IReadOnlyList<Attachment> attachments) = Effective(running, target, loaded, rootRecord);
+        (string currentBody, IReadOnlyList<Attachment> attachments) = Effective(loaded, rootRecord);
         if (body != currentBody)
         {
             await PublishEditAsync(running, target, root, attachments, body, [], [], cancellationToken).ConfigureAwait(false);
@@ -735,12 +742,14 @@ public sealed partial class FolderWatcher : IAsyncDisposable
     /// A record's current text and attachments: its latest own edit's (by ULID), else its own (SPEC §6.6, E5). Edits are
     /// read from the verified edit files on disk, because the record itself may be the file that was changed.
     /// </summary>
-    private static (string Body, IReadOnlyList<Attachment> Attachments) Effective(Running running, FeedTarget target, LoadedFeed loaded, CoreRecord root)
+    private (string Body, IReadOnlyList<Attachment> Attachments) Effective(LoadedFeed loaded, CoreRecord root)
     {
+        // Edits come from the kept originals by the hash their batch carries, never from disk: the file on disk may be
+        // the one just changed by hand, and its text isn't the record's.
         RecordTarget key = new(root.Author, root.Id);
-        EditRecord? latest = loaded.Files
-            .Where(f => loaded.Merge.Files.TryGetValue(f.Path, out MergedFile? m) && m.Version.Kind == "edit")
-            .Select(f => RecordReader.TryRead(File.ReadAllBytes(running.Layout.FileInFeed(target.Owner, target.Feed, f.Path)), out CoreRecord? r, out _) ? r : null)
+        EditRecord? latest = loaded.Merge.Files.Values
+            .Where(m => m.Version.Kind == "edit")
+            .Select(m => ReadOriginal(m.Version.Hash))
             .OfType<EditRecord>()
             .Where(e => e.Target == key && e.Author == root.Author)
             .MaxBy(e => e.Id);

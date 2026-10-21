@@ -37,6 +37,9 @@ internal sealed class World : IAsyncDisposable
         AntiEntropy = TimeSpan.FromSeconds(2),
         AntiEntropyJitter = TimeSpan.FromMilliseconds(200),
         PresenceInterval = TimeSpan.FromSeconds(1),
+
+        // File-system events are only a trigger; the full check is the guarantee, so tests hold even without events.
+        FullCheck = TimeSpan.FromSeconds(5),
     };
 
     public string Root { get; } = TestHost.NewScratch();
