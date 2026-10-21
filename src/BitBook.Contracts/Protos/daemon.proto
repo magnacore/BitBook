@@ -103,6 +103,18 @@ service Daemon {
 
   // One conversation, both directions, newest first, from the index.
   rpc Chat(ChatRequest) returns (ChatResponse);
+
+  // ---- Comments and reactions (SPEC §6.4, TODO 2.14). Need RUNNING. ----
+
+  // Comments on an own or a friend's post. On a friend's post it travels through the outbox to them, and appears for
+  // everyone who sees the post once their device has copied it into their feed.
+  rpc Comment(CommentRequest) returns (CommentResponse);
+
+  // Reacts to an own or a friend's post, delivered like a comment.
+  rpc React(ReactRequest) returns (CommentResponse);
+
+  // A post's live comments, oldest first, and its reactions, from the index.
+  rpc Comments(CommentsRequest) returns (CommentsResponse);
 }
 
 enum DaemonState {
@@ -377,6 +389,49 @@ message ChatMessage {
 
 message ChatResponse {
   repeated ChatMessage messages = 1;
+}
+
+message CommentRequest {
+  // The post: its author (bech32m) and ULID.
+  string post_author = 1;
+  string post_id = 2;
+  // Markdown, at most 64 KiB.
+  string body = 3;
+}
+
+message ReactRequest {
+  string post_author = 1;
+  string post_id = 2;
+  // One emoji or a short word, at most 32 bytes.
+  string reaction = 3;
+}
+
+message CommentResponse {
+  // The new record's ULID.
+  string id = 1;
+}
+
+message CommentsRequest {
+  string post_author = 1;
+  string post_id = 2;
+}
+
+message PostComment {
+  string author = 1;
+  string author_name = 2;
+  string id = 3;
+  string body = 4;
+  bool edited = 5;
+}
+
+message PostReaction {
+  string reaction = 1;
+  uint32 count = 2;
+}
+
+message CommentsResponse {
+  repeated PostComment comments = 1;
+  repeated PostReaction reactions = 2;
 }
 
 message SyncNowRequest {}

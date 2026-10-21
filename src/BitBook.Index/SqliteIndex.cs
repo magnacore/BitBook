@@ -18,7 +18,14 @@ namespace BitBook.Index;
 /// </summary>
 public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
 {
-    private const string LiveFilter = "NOT EXISTS (SELECT 1 FROM deletions d WHERE d.author = r.author AND d.id = r.id)";
+    private const string LiveFilter = "NOT EXISTS (SELECT 1 FROM deletions d WHERE d.author = r.author AND d.id = r.id) AND " + NotRemoved;
+
+    /// <summary>
+    /// A comment or reaction (row <c>r</c>) that the feed holding its post removed is hidden, wherever else it's held
+    /// (SPEC §6.4: the post author decides what their feed carries).
+    /// </summary>
+    private const string NotRemoved = "NOT EXISTS (SELECT 1 FROM removals x JOIN records p ON p.feed_key = x.feed_key AND p.kind = 'post' "
+        + "WHERE p.author = r.target_author AND p.id = r.target_id AND x.kind = r.kind AND x.id = r.id)";
 
     /// <summary>
     /// One row per (author, id): the copy with the latest edit, then the lowest feed key. {0} is the filter and {1}
@@ -28,14 +35,18 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
         SELECT rec, owner, name, kind, author, id, body, edit_id, author_name, comments, reactions FROM (
             SELECT r.rec, f.owner, f.name, r.kind, r.author, r.id, r.body, r.edit_id, p.name AS author_name,
                 (SELECT COUNT(DISTINCT c.author || ' ' || c.id) FROM records c WHERE c.kind = 'comment' AND c.target_author = r.author AND c.target_id = r.id
-                    AND NOT EXISTS (SELECT 1 FROM deletions d WHERE d.author = c.author AND d.id = c.id)) AS comments,
+                    AND NOT EXISTS (SELECT 1 FROM deletions d WHERE d.author = c.author AND d.id = c.id)
+                    AND NOT EXISTS (SELECT 1 FROM removals x WHERE x.feed_key = r.feed_key AND x.kind = 'comment' AND x.id = c.id)) AS comments,
                 (SELECT COUNT(DISTINCT c.author || ' ' || c.id) FROM records c WHERE c.kind = 'reaction' AND c.target_author = r.author AND c.target_id = r.id
-                    AND NOT EXISTS (SELECT 1 FROM deletions d WHERE d.author = c.author AND d.id = c.id)) AS reactions,
+                    AND NOT EXISTS (SELECT 1 FROM deletions d WHERE d.author = c.author AND d.id = c.id)
+                    AND NOT EXISTS (SELECT 1 FROM removals x WHERE x.feed_key = r.feed_key AND x.kind = 'reaction' AND x.id = c.id)) AS reactions,
                 ROW_NUMBER() OVER (PARTITION BY r.author, r.id ORDER BY COALESCE(r.edit_id, '') DESC, r.feed_key) AS copy
             FROM records r
             JOIN feeds f ON f.feed_key = r.feed_key
             LEFT JOIN profiles p ON p.owner = r.author
             WHERE {0} AND NOT EXISTS (SELECT 1 FROM deletions d WHERE d.author = r.author AND d.id = r.id)
+                AND NOT EXISTS (SELECT 1 FROM removals x JOIN records rp ON rp.feed_key = x.feed_key AND rp.kind = 'post'
+                    WHERE rp.author = r.target_author AND rp.id = r.target_id AND x.kind = r.kind AND x.id = r.id)
         ) WHERE copy = 1 ORDER BY {1} LIMIT $limit
         """;
 
@@ -120,7 +131,9 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
                 }
             }
 
-            await ExecuteAsync(tx, "DELETE FROM records WHERE feed_key = $key; DELETE FROM files WHERE feed_key = $key; DELETE FROM deletions WHERE feed_key = $key;", cancellationToken, ("$key", key)).ConfigureAwait(false);
+            await ExecuteAsync(
+                tx, "DELETE FROM records WHERE feed_key = $key; DELETE FROM files WHERE feed_key = $key; DELETE FROM deletions WHERE feed_key = $key; DELETE FROM removals WHERE feed_key = $key;",
+                cancellationToken, ("$key", key)).ConfigureAwait(false);
             await UpsertFeedAsync(tx, snapshot.Owner, snapshot.Feed, DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
 
             Dictionary<string, FeedFile> files = snapshot.Files.ToDictionary(f => f.Path, StringComparer.Ordinal);
@@ -152,6 +165,17 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
             foreach (ReactionRecord reaction in records.Reactions)
             {
                 await InsertRecordAsync(tx, key, "reaction", new RecordTarget(reaction.Author, reaction.Id), reaction.Target, reaction.Reaction, string.Empty, null, cancellationToken).ConfigureAwait(false);
+            }
+
+            foreach (string removed in snapshot.Removed ?? [])
+            {
+                // Removed comments and reactions, by their ULID (the file name): comments/YYYY/MM/<ULID>.md.
+                string? kind = removed.StartsWith("comments/", StringComparison.Ordinal) ? "comment" : removed.StartsWith("reactions/", StringComparison.Ordinal) ? "reaction" : null;
+                if (kind is not null && Ulid.TryParse(System.IO.Path.GetFileNameWithoutExtension(removed), out Ulid id))
+                {
+                    await ExecuteAsync(tx, "INSERT OR IGNORE INTO removals (feed_key, kind, id) VALUES ($key, $kind, $id)", cancellationToken,
+                        ("$key", key), ("$kind", kind), ("$id", id.ToString())).ConfigureAwait(false);
+                }
             }
 
             foreach (RecordTarget deleted in records.Deleted)

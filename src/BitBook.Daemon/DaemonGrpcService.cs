@@ -216,6 +216,43 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
         return Refusals(() => core.ChatAsync(Identity(request.Friend), (int)request.Limit, request.Before, context.CancellationToken));
     }
 
+    /// <inheritdoc />
+    public override Task<CommentResponse> Comment(CommentRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () => new CommentResponse
+        {
+            Id = (await core.CommentAsync(Post(request.PostAuthor, request.PostId), request.Body, context.CancellationToken).ConfigureAwait(false)).Id.ToString(),
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<CommentResponse> React(ReactRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () => new CommentResponse
+        {
+            Id = (await core.ReactAsync(Post(request.PostAuthor, request.PostId), request.Reaction, context.CancellationToken).ConfigureAwait(false)).Id.ToString(),
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<CommentsResponse> Comments(CommentsRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.CommentsAsync(Post(request.PostAuthor, request.PostId), context.CancellationToken));
+    }
+
+    private static Core.Records.RecordTarget Post(string author, string id)
+    {
+        return Core.Encodings.Ulid.TryParse(id, out Core.Encodings.Ulid ulid)
+            ? new Core.Records.RecordTarget(Identity(author), ulid)
+            : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "post_id must be a ULID.");
+    }
+
     private static Core.Encodings.IdentityKey Identity(string text)
     {
         return Core.Encodings.IdentityKey.TryParse(text, out Core.Encodings.IdentityKey identity)
