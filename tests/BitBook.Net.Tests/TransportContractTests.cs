@@ -159,6 +159,15 @@ public abstract class TransportContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DirectAddressesAreIpAndPort()
+    {
+        TestNode node = await NodeAsync("a");
+        NetworkAddresses addresses = await node.Transport.GetAddressesAsync(TestContext.Current.CancellationToken);
+        Assert.NotEmpty(addresses.Direct);
+        Assert.All(addresses.Direct, a => Assert.True(System.Net.IPEndPoint.TryParse(a, out System.Net.IPEndPoint? ip) && ip.Port != 0 && ip.ToString() == a, a));
+    }
+
+    [Fact]
     public async Task ADisposedTransportRefusesCalls()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

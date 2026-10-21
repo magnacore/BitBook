@@ -42,6 +42,17 @@ service Daemon {
 
   // Events from now on: state changes and network events. Nothing is replayed; call GetStatus after subscribing.
   rpc WatchEvents(WatchEventsRequest) returns (stream DaemonEvent);
+
+  // ---- Invites (SPEC §9.2, TODO 2.5) ----
+
+  // Makes a face-to-face invite with a single-use token. Needs RUNNING (it carries this device's addresses).
+  rpc CreateInvite(CreateInviteRequest) returns (InviteInfo);
+
+  // The outstanding, unexpired invites, newest first.
+  rpc ListInvites(ListInvitesRequest) returns (ListInvitesResponse);
+
+  // Withdraws an invite: its token stops working.
+  rpc RevokeInvite(RevokeInviteRequest) returns (RevokeInviteResponse);
 }
 
 enum DaemonState {
@@ -106,6 +117,37 @@ message ShutdownRequest {}
 message ShutdownResponse {}
 
 message WatchEventsRequest {}
+
+message CreateInviteRequest {
+  // The name the friend sees (1 to 64 bytes of UTF-8).
+  string name = 1;
+  // How long it's valid, in seconds: 60 to 2592000 (30 days). 0 means 24 hours.
+  uint32 valid_seconds = 2;
+}
+
+message InviteInfo {
+  // `bitbook:invite?d=…`: show it as a QR code.
+  string uri = 1;
+  // The single-use token (base64url): it identifies the invite.
+  string token = 2;
+  // When it expires (RFC 3339).
+  string expires = 3;
+}
+
+message ListInvitesRequest {}
+
+message ListInvitesResponse {
+  repeated InviteInfo invites = 1;
+}
+
+message RevokeInviteRequest {
+  string token = 1;
+}
+
+message RevokeInviteResponse {
+  // Whether it was outstanding.
+  bool revoked = 1;
+}
 
 message DaemonEvent {
   oneof kind {
