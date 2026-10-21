@@ -169,6 +169,14 @@ service Daemon {
 
   // Approves (or declines) a friend's new devices: approved ones may reach this device and fetch their feeds back.
   rpc DecideDeviceRequest(DecideDeviceRequestRequest) returns (DecideDeviceRequestResponse);
+
+  // ---- Moved or copied folders (SPEC §3.7, TODO 2.16e) ----
+
+  // In MOVED_OR_COPIED (the keys are bound to another computer or user account), the user's answer; the passphrase must
+  // open the keys. MOVED: the keys are bound to this computer and unlocked (RUNNING); the old copy must never run again.
+  // COPIED: the copied keys belong to the original device and are set aside (with the copied invites); this folder then
+  // pairs as a new device (PAIRING, as after StartJoin), keeping its history.
+  rpc ResolveMoveOrCopy(ResolveMoveOrCopyRequest) returns (Status);
 }
 
 enum DaemonState {
@@ -333,6 +341,21 @@ message DecideDeviceRequestRequest {
 message DecideDeviceRequestResponse {
   // Whether a request was waiting.
   bool decided = 1;
+}
+
+enum FolderOrigin {
+  FOLDER_ORIGIN_UNSPECIFIED = 0;
+  // "I moved this folder here."
+  FOLDER_ORIGIN_MOVED = 1;
+  // "I copied it to add this machine."
+  FOLDER_ORIGIN_COPIED = 2;
+}
+
+message ResolveMoveOrCopyRequest {
+  FolderOrigin origin = 1;
+  string passphrase = 2;
+  // COPIED: this device's name in devices.json.
+  string device_name = 3;
 }
 
 message DeviceRequestChange {

@@ -307,6 +307,19 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     }
 
     /// <inheritdoc />
+    public override Task<Status> ResolveMoveOrCopy(ResolveMoveOrCopyRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => request.Origin switch
+        {
+            FolderOrigin.Moved => core.ResolveMoveOrCopyAsync(true, request.Passphrase, null, context.CancellationToken),
+            FolderOrigin.Copied => core.ResolveMoveOrCopyAsync(false, request.Passphrase, request.DeviceName.Length == 0 ? null : request.DeviceName, context.CancellationToken),
+            _ => throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Say whether the folder was moved or copied."),
+        });
+    }
+
+    /// <inheritdoc />
     public override Task<Status> Restore(RestoreRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);

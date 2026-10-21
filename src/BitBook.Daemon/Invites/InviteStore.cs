@@ -77,6 +77,24 @@ public sealed class InviteStore
         }
     }
 
+    /// <summary>
+    /// Forgets every outstanding invite, moving the file to <paramref name="aside"/> (never deleted): a copied folder's
+    /// tokens would otherwise be accepted on both machines (SPEC §3.7).
+    /// </summary>
+    public void SetAside(string aside)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(aside);
+        lock (_lock)
+        {
+            _invites.Clear();
+            if (File.Exists(_path))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
+                File.Move(_path, aside);
+            }
+        }
+    }
+
     /// <summary>Withdraws an invite. Returns whether it was outstanding.</summary>
     public bool Revoke(string token)
     {

@@ -303,6 +303,61 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The user's answer for a folder whose keys are bound to another machine (SPEC §3.7, <c>daemon.proto</c>
+    /// ResolveMoveOrCopy); the passphrase must open the keys either way. "Moved": the keys are bound to this machine and
+    /// unlocked (the old copy must never run again). "Copied": the copied keys are the original device's, so they're set
+    /// aside with the copied invites, and this folder pairs as a new device (<c>PAIRING</c>), keeping its history.
+    /// </summary>
+    public async Task<Status> ResolveMoveOrCopyAsync(bool moved, string passphrase, string? deviceName, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_state != DaemonState.MovedOrCopied)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "Only a folder moved or copied from another computer needs this.");
+            }
+
+            (bool opened, UnlockFailure failure) = await Task.Run(
+                () => moved
+                    ? (_keys.TryRebind(passphrase ?? string.Empty, out UnlockFailure f), f)
+                    : (_keys.CanOpen(passphrase ?? string.Empty, out UnlockFailure g), g),
+                cancellationToken).ConfigureAwait(false);
+            if (!opened)
+            {
+                await RefuseUnlockAsync(failure, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (moved)
+            {
+                LogMoved(_logger);
+                SetState(DaemonState.Locked);
+            }
+            else
+            {
+                string keys = _keys.SetAsideCopiedKeys(_clock.GetUtcNow());
+                SetAsideCopiedInvites();
+                LogCopied(_logger, keys);
+                SetState(DaemonState.NoIdentity);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return moved
+            ? await UnlockAsync(passphrase!, cancellationToken).ConfigureAwait(false)
+            : await StartJoinAsync(passphrase!, deviceName, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Copied invite tokens would be accepted on both machines: they're set aside, never used here.</summary>
+    private void SetAsideCopiedInvites()
+    {
+        _invites.SetAside(Path.Combine(_options.Folder, ".local", "quarantine", $"copied-invites-{_clock.GetUtcNow():yyyyMMdd'T'HHmmss'Z'}-{Guid.NewGuid().ToString("N")[..8]}.json"));
+    }
+
     /// <summary>Stops the network and forgets the keys (<c>daemon.proto</c> Lock).</summary>
     public async Task<Status> LockAsync(CancellationToken cancellationToken)
     {
@@ -1002,7 +1057,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
                 return "this device stopped pairing";
             }
 
-            SetAsideInterruptedInit();
+            SetAsideInterruptedInit(keep: pair.Identity);
             using (Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed))
             {
                 await _writer.PublishAsync(pair.Identity, FeedName.Main, signer, [new FileWrite("devices.json", "state", pair.Devices.StoredBytes)], cancellationToken).ConfigureAwait(false);
@@ -1296,10 +1351,18 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// Feeds without keys are what an interrupted Init leaves (the first batches are written before the keys). They're
     /// moved to <c>.local/quarantine/</c>, never deleted, so the new identity starts clean.
     /// </summary>
-    private void SetAsideInterruptedInit()
+    /// <param name="keep">
+    /// Feeds of this identity stay (a copied folder that pairs as a new device keeps its history, SPEC §3.7).
+    /// </param>
+    private void SetAsideInterruptedInit(IdentityKey? keep = null)
     {
         string feeds = Path.Combine(_options.Folder, "feeds");
         if (!Directory.Exists(feeds) || !Directory.EnumerateFileSystemEntries(feeds).Any())
+        {
+            return;
+        }
+
+        if (keep is IdentityKey identity && FeedLoader.TryLoadDevices(new FolderLayout(_options.Folder, identity), identity, out _, out _))
         {
             return;
         }
@@ -1331,6 +1394,12 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Unlocked; the network runs as {Endpoint}.")]
     private static partial void LogUnlocked(ILogger logger, EndpointKey endpoint);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The folder was moved here: its keys are now bound to this computer.")]
+    private static partial void LogMoved(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The folder was copied here: the original device's keys were set aside to {Path}; this device pairs with new keys.")]
+    private static partial void LogCopied(ILogger logger, string path);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restored {Identity} onto this device (device list version {Seq}).")]
     private static partial void LogRestored(ILogger logger, IdentityKey identity, long seq);

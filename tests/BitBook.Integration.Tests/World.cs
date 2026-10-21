@@ -125,9 +125,9 @@ internal sealed class World : IAsyncDisposable
     }
 
     /// <summary>Starts a stopped device again and unlocks it.</summary>
-    public async Task<RunningDaemon> StartAgainAsync(string who, string passphrase = Passphrase)
+    public async Task<RunningDaemon> StartAgainAsync(string who, string passphrase = Passphrase, string? machine = null)
     {
-        RunningDaemon restarted = await StartAsync(who);
+        RunningDaemon restarted = await StartAsync(who, machine);
         await restarted.Client.UnlockAsync(new UnlockRequest { Passphrase = passphrase }, cancellationToken: TestContext.Current.CancellationToken);
         return restarted;
     }
@@ -141,10 +141,11 @@ internal sealed class World : IAsyncDisposable
         return restarted;
     }
 
-    public async Task<RunningDaemon> StartAsync(string who)
+    /// <summary>Starts <paramref name="who"/>'s daemon; <paramref name="machine"/> names another installation (a move or copy, SPEC §3.7).</summary>
+    public async Task<RunningDaemon> StartAsync(string who, string? machine = null)
     {
         string folder = Path.Combine(Root, who);
-        DaemonOptions options = new(folder, Path.Combine(Root, "r"), "bitbook-net", Path.Combine(Root, $"{who}.id"), FastKdf);
+        DaemonOptions options = new(folder, Path.Combine(Root, "r"), "bitbook-net", Path.Combine(Root, $"{machine ?? who}.id"), FastKdf);
         WebApplication app = DaemonHost.Build(options, services =>
         {
             services.AddSingleton<INetworkFactory>(new InMemoryNetworkFactory(Network, folder));
