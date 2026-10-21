@@ -5,9 +5,11 @@
 //! depend on the filesystem. Physical disk use additionally depends on reflink support: btrfs, XFS
 //! and APFS make copies nearly free, and ext4 and NTFS don't.
 
+mod common;
+use common::Scratch;
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use iroh_blobs::api::blobs::{AddPathOptions, ExportMode, ExportOptions, ImportMode};
 use iroh_blobs::store::fs::FsStore;
@@ -18,11 +20,8 @@ type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 const MIB: usize = 1024 * 1024;
 
 /// A fresh directory under Cargo's per-target temporary folder, inside the repository.
-fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("storage").join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("create scratch dir");
-    dir
+fn scratch(name: &str) -> Scratch {
+    Scratch::new(&format!("storage-{name}"))
 }
 
 /// Deterministic pseudo-random bytes (xorshift64), so blobs don't compress or deduplicate.

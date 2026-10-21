@@ -3,6 +3,8 @@
 //! the API on the socket, and an exit as soon as stdin closes, because that means the daemon is gone.
 #![cfg(unix)]
 
+mod common;
+use common::Scratch;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -24,10 +26,8 @@ impl Drop for Reaper {
     }
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let dir =
-        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("process-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn scratch(name: &str) -> Scratch {
+    let dir = Scratch::new(&format!("process-{name}"));
     std::fs::create_dir_all(dir.join("run")).expect("scratch");
     std::fs::set_permissions(dir.join("run"), std::fs::Permissions::from_mode(0o700)).expect("0700");
     dir

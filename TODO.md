@@ -579,6 +579,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-09-25 | 1.14 ✅ `FeedLoader` rebuilds feeds from the folder, verifying everything; the index rebuilds from a folder to identical content. coverlet.MTP (D11) gate in `build.sh`: Core 92.6%. **Stage 1 complete; its exit criterion is met.** Next: Stage 2. |
 | 2026-09-26 | Plan: desktop first, Android after (owner). TODO 5.10 becomes the one-click friend-group node. |
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
+| 2026-10-21 | Disk clean-up (owner request): the repo was ~21 GB, almost all Rust build output and test leftovers. `cargo clean`, sidecar tests now delete their scratch (`tests/common::Scratch`), and dependencies build without debug info: a full build now leaves ~4 GB. |
 | 2026-10-20 | 2.3 ✅ `BitBook.Net`: the supervised sidecar transport with replay, and a contract-tested in-memory transport. A kill-and-restart test found and fixed a sidecar durability bug (store commit before success). |
 | 2026-10-20 | 2.2 ✅ production sidecar (ADR-0014), D12 added. The V2 trace on the production node: no n0 traffic, no mDNS announcement on untrusted networks. 2.2b (Windows pipe, macOS and Windows gateway) waits for the CI matrix. |
 

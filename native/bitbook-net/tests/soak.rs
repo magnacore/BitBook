@@ -12,6 +12,8 @@
 //! - **c:** the receiver process is **killed with SIGKILL** mid-write (twice), and the store must survive
 //! - **d:** a hash sequence of 32 MiB parts fetched in parallel from 3 providers (`Split` + `Shuffled`)
 
+mod common;
+use common::Scratch;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr};
@@ -53,11 +55,8 @@ fn soak_bytes() -> u64 {
         * MIB
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("soak").join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("create scratch dir");
-    dir
+fn scratch(name: &str) -> Scratch {
+    Scratch::new(&format!("soak-{name}"))
 }
 
 /// Writes `len` pseudo-random bytes (xorshift64) in 8 MiB chunks.

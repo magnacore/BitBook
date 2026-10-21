@@ -29,6 +29,15 @@ public sealed class RealRestartTests : IAsyncLifetime
         {
             launcher.Dispose();
         }
+
+        try
+        {
+            Directory.Delete(_directory, recursive: true);
+        }
+        catch (IOException)
+        {
+            // A sidecar may still be releasing a file; the next build cleans the output folder anyway.
+        }
     }
 
     [Fact]
