@@ -133,7 +133,10 @@ public sealed class HandChangeTests : IAsyncLifetime
         byte[] audienceBytes = await File.ReadAllBytesAsync(audience, ct);
         byte[] devicesBytes = await File.ReadAllBytesAsync(devices, ct);
 
-        await File.WriteAllTextAsync(audience, "{\"members\":[\"everyone\"]}", ct);
+        // Saved the way editors do (a new file moved over the old), so the watcher never sees it half-written.
+        string edited = Path.Combine(_world.Root, "audience.edited");
+        await File.WriteAllTextAsync(edited, "{\"members\":[\"everyone\"]}", ct);
+        File.Move(edited, audience, overwrite: true);
         File.Delete(devices);
         await World.EventuallyAsync(() => Task.FromResult(File.Exists(devices) && File.ReadAllBytes(audience).SequenceEqual(audienceBytes)), ct);
         Assert.Equal(devicesBytes, await File.ReadAllBytesAsync(devices, ct));

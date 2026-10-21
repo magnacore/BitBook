@@ -9,6 +9,7 @@ using BitBook.Core.Formats;
 using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
 using BitBook.Core.Records;
+using BitBook.Core.SelfFeed;
 using BitBook.Core.State;
 using BitBook.Daemon.Publishing;
 using BitBook.Daemon.Watching;
@@ -60,19 +61,29 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
 {
     private static readonly TimeSpan FetchTimeout = TimeSpan.FromMinutes(10);
 
+    /// <summary>How far back a chain is walked for its newest <c>devices.json</c> (a bound against endless chains).</summary>
+    private const int MaxBootstrapBatches = 100_000;
+
     /// <summary>Syncs <paramref name="owner"/>'s <paramref name="feed"/> up to <paramref name="heads"/>.</summary>
     /// <param name="network">The network.</param>
     /// <param name="self">This identity (the folder's owner).</param>
     /// <param name="owner">The friend.</param>
     /// <param name="feed">Their feed.</param>
-    /// <param name="knownDevices">Their device list as known from the friend flow, until their <c>devices.json</c> is held.</param>
+    /// <param name="knownDevices">
+    /// Their device list as known from the friend flow, until their <c>devices.json</c> is held. Without either, <c>main</c>
+    /// bootstraps it from the feed itself (a device paired after the friendship began, SPEC §3.5).
+    /// </param>
     /// <param name="heads">The heads to reach.</param>
     /// <param name="policy">The media policy.</param>
     /// <param name="cancellationToken">Cancels the sync.</param>
-    /// <param name="meshProviders">Mutual friends' devices that may serve this feed too (SPEC §11.3), tried after the owner's.</param>
+    /// <param name="meshProviders">Mutual friends' or own devices that may serve this feed too (SPEC §11.3), tried after the owner's.</param>
+    /// <param name="bootstrapFrom">
+    /// Own devices to find an unknown owner's device list in <c>main</c> with. Only own devices: anyone else could serve
+    /// an older, validly signed list from before a revocation.
+    /// </param>
     public async Task<SyncResult> SyncAsync(
         INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, DeviceList? knownDevices, IReadOnlyList<Head> heads, MediaPolicy policy, CancellationToken cancellationToken,
-        IReadOnlyList<EndpointKey>? meshProviders = null)
+        IReadOnlyList<EndpointKey>? meshProviders = null, IReadOnlyList<EndpointKey>? bootstrapFrom = null)
     {
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(feed);
@@ -81,12 +92,26 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         FolderLayout layout = new(options.Folder, self);
         List<string> problems = [];
         DeviceList? devices = Newest(FeedLoader.TryLoadDevices(layout, owner, out DeviceList? held, out _) ? held : null, knownDevices);
+        EndpointKey here = network.LocalEndpoint;
+        if (devices is null && feed.Kind == FeedKind.Main && bootstrapFrom is { Count: > 0 })
+        {
+            devices = await BootstrapDevicesAsync(network, [.. bootstrapFrom.Where(e => e != here)], owner, feed.FeedId(owner), heads, cancellationToken).ConfigureAwait(false);
+        }
+
         if (devices is null || devices.Identity != owner)
         {
             return new SyncResult(0, 0, 0, ["no device list for the owner"], []);
         }
 
+        // An own feed comes from the other own devices; this device's own chain is never taken from anyone (SPEC §3.7).
+        SigningKey? thisDevice = owner == self ? devices.FindByEndpoint(here)?.Signing : null;
+        if (owner == self && thisDevice is null)
+        {
+            return new SyncResult(0, 0, 0, ["this device isn't in its own device list"], []);
+        }
+
         IReadOnlyList<EndpointKey> providers = [.. devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint), .. meshProviders ?? []];
+        providers = [.. providers.Where(e => e != here).Distinct()];
         Key32 feedId = feed.FeedId(owner);
         string directory = layout.FeedDirectory(owner, feed);
 
@@ -108,7 +133,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         }
 
         List<ReceivedChain> received = [];
-        foreach (Head head in heads)
+        foreach (Head head in heads.Where(h => h.Signer != thisDevice))
         {
             string? refused = CheckHead(head, feedId, owner, devices);
             if (refused is not null)
@@ -220,7 +245,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         List<string> removals = [.. merged.Tombstones.Where(p => File.Exists(layout.FileInFeed(owner, feed, p)))];
         if (received.Count > 0 || small.Count > 0 || staged.Count > 0 || removals.Count > 0)
         {
-            await writer.StoreReceivedAsync(self, owner, feed, small, staged, received, removals, cancellationToken).ConfigureAwait(false);
+            await writer.StoreReceivedAsync(self, owner, feed, small, staged, received, removals, cancellationToken, thisDevice).ConfigureAwait(false);
         }
 
         foreach (string problem in problems)
@@ -238,6 +263,51 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
     }
 
     /// <summary>The head's binding (SPEC §8.4 step 1): this feed, this owner, a device of the owner.</summary>
+    /// <summary>
+    /// The owner's device list, found in their <c>main</c> feed when nothing is known yet: each head's chain is walked
+    /// back to its newest <c>devices.json</c>, which is trusted only for its identity signature (SPEC §3.2), whoever
+    /// served it. The chains are then fetched and verified as usual against the newest list found.
+    /// </summary>
+    private static async Task<DeviceList?> BootstrapDevicesAsync(
+        INetworkTransport network, IReadOnlyList<EndpointKey> providers, IdentityKey owner, Key32 feedId, IReadOnlyList<Head> heads, CancellationToken cancellationToken)
+    {
+        DeviceList? best = null;
+        foreach (Head head in heads.Where(h => h.Owner == owner && h.Feed == feedId))
+        {
+            HashValue? next = head.BatchHash;
+            for (int walked = 0; next is HashValue hash && walked < MaxBootstrapBatches; walked++)
+            {
+                try
+                {
+                    byte[] bytes = await network.FetchBytesAsync(hash, providers, Limits.BatchBytes, cancellationToken).ConfigureAwait(false);
+                    if (Hashing.Blake3(bytes) != hash || !Batch.TryParse(bytes, out Batch? batch, out _) || batch.Signer != head.Signer)
+                    {
+                        break;
+                    }
+
+                    if (batch.Ops.OfType<AddOp>().LastOrDefault(op => op.Path == "devices.json") is AddOp found)
+                    {
+                        byte[] list = await network.FetchBytesAsync(found.Hash, providers, Limits.MessageBytes, cancellationToken).ConfigureAwait(false);
+                        if (Hashing.Blake3(list) == found.Hash && DeviceList.TryParse(list, out DeviceList? parsed, out _) && parsed.Identity == owner)
+                        {
+                            best = Newest(best, parsed);
+                        }
+
+                        break;
+                    }
+
+                    next = batch.Prev;
+                }
+                catch (NetworkException)
+                {
+                    break;
+                }
+            }
+        }
+
+        return best;
+    }
+
     private static string? CheckHead(Head head, Key32 feedId, IdentityKey owner, DeviceList devices)
     {
         if (head.Feed != feedId || head.Owner != owner)
@@ -377,7 +447,9 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             }
         }
 
-        return (best, best is null ? invalid : null);
+        // With a version held, an unreachable other one is most likely an older version nobody keeps any more (replaced
+        // state documents leave the blob stores): not a problem, and a newer one is tried again at the next sync.
+        return (best, best is null && current is null ? invalid : null);
     }
 
     /// <summary>
@@ -413,6 +485,11 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
                 return PresenceDocument.TryParse(bytes, out PresenceDocument? presence, out string? presenceError) ? presence.CheckBinding(devices, op.Path) : presenceError;
             case "state" when op.Path.StartsWith("authors/", StringComparison.Ordinal):
                 return DeviceList.TryParse(bytes, out _, out string? authorError) ? null : authorError;
+            case "event":
+                // Self events (SPEC §7.5): signed by an own device of the owner.
+                return feed.Kind != FeedKind.Self ? "an event outside the self feed"
+                    : !SelfEvent.TryParse(bytes, out SelfEvent? selfEvent, out string? eventError) ? eventError
+                    : devices.FindBySigning(selfEvent.Signer) is null ? "an event not signed by an own device" : null;
             default:
                 return null;
         }

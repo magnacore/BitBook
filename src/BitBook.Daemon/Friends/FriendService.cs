@@ -64,6 +64,16 @@ public sealed partial class FriendService : IAsyncDisposable
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _keys = keys ?? throw new ArgumentNullException(nameof(keys));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        _writer.Subscribe((published, unused) =>
+        {
+            // Another own device's decisions (SPEC §7.5): the self feed is folded again.
+            if (published.FromOtherDevice && published.Feed.Kind == FeedKind.Self)
+            {
+                _ = Task.Run(ReloadSelfAsync, CancellationToken.None);
+            }
+
+            return Task.CompletedTask;
+        });
         _invites = invites ?? throw new ArgumentNullException(nameof(invites));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -163,6 +173,41 @@ public sealed partial class FriendService : IAsyncDisposable
     public bool IsInAudience(string audience, IdentityKey identity)
     {
         return _running?.Log.State.Audiences.TryGetValue(audience, out IReadOnlyList<IdentityKey>? members) == true && members.Contains(identity);
+    }
+
+    /// <summary>
+    /// Takes a friend's newer verified device list (a device they paired or revoked, SPEC §3.5 step 6), from their
+    /// <c>main</c> feed: their contact follows it, created from it if this device has none yet (a device paired after
+    /// the friendship began, which knows the friend only from the self feed), and so do the network's peers. Returns
+    /// whether anything changed.
+    /// </summary>
+    public async Task<bool> UpdateDevicesAsync(DeviceList devices, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(devices);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_running is not { } running || !running.Log.State.Friends.TryGetValue(devices.Identity, out FriendView? friend) || friend.Status != FriendStatus.Accepted)
+            {
+                return false;
+            }
+
+            Contact? contact = _contacts.Get(devices.Identity);
+            if (contact is not null && (contact.Devices.PayloadHash == devices.PayloadHash || DeviceListRules.Winner(contact.Devices, devices) != devices))
+            {
+                return false;
+            }
+
+            Uri? relay = friend.Relay is string r && AddressRules.CheckRelay(r) is null ? new Uri(r) : null;
+            _contacts.Save(contact is null ? new Contact(devices, [], relay, PendingDelivery.None) : contact with { Devices = devices });
+            await ApplyNetworkAsync(running, cancellationToken).ConfigureAwait(false);
+            LogDevicesUpdated(_logger, devices.Identity, devices.Seq);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <summary>The accepted friend one of whose devices is <paramref name="endpoint"/>, if any.</summary>
@@ -772,6 +817,80 @@ public sealed partial class FriendService : IAsyncDisposable
     }
 
     /// <summary>
+    /// Folds the self feed again after another own device's events were stored (SPEC §7.5), then brings audiences (if
+    /// primary) and the network in line, and tells clients about every friend whose state changed.
+    /// </summary>
+    private async Task ReloadSelfAsync()
+    {
+        List<FriendChange> changes = [];
+        try
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_running is not { } running)
+            {
+                return;
+            }
+
+            SelfState before = running.Log.State;
+            foreach (LoadProblem problem in await running.Log.LoadAsync(_own.Current, running.Stop.Token).ConfigureAwait(false))
+            {
+                LogSelfProblem(_logger, problem.Path, problem.Reason);
+            }
+
+            SelfState after = running.Log.State;
+            foreach (IdentityKey identity in after.Friends.Keys.Union(after.PendingIn.Keys).Union(after.PendingOut.Keys))
+            {
+                FriendState was = StateOf(before, identity);
+                FriendState now = StateOf(after, identity);
+                if (was != now)
+                {
+                    changes.Add(new FriendChange { Identity = identity.ToString(), State = now });
+                }
+            }
+
+            await ReconcileAudiencesAsync(running, running.Stop.Token).ConfigureAwait(false);
+            await ApplyNetworkAsync(running, running.Stop.Token).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is NetworkException or OperationCanceledException or InvalidOperationException or IOException)
+        {
+            LogPeersFailed(_logger, e);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        foreach (FriendChange change in changes)
+        {
+            Changed?.Invoke(this, change);
+        }
+    }
+
+    private static FriendState StateOf(SelfState state, IdentityKey identity)
+    {
+        if (state.Friends.TryGetValue(identity, out FriendView? friend) && friend.Status != FriendStatus.None)
+        {
+            return friend.Status switch
+            {
+                FriendStatus.Accepted => FriendState.Accepted,
+                FriendStatus.Rejected => FriendState.Rejected,
+                FriendStatus.Removed => FriendState.Removed,
+                _ => FriendState.Blocked,
+            };
+        }
+
+        return state.PendingIn.ContainsKey(identity) ? FriendState.PendingIn : state.PendingOut.ContainsKey(identity) ? FriendState.PendingOut : FriendState.None;
+    }
+
+    /// <summary>
     /// A paired or revoked own device changes the peers (SPEC §3.5): applied at once, not at the next friend change.
     /// </summary>
     private async Task ReapplyNetworkAsync()
@@ -882,6 +1001,9 @@ public sealed partial class FriendService : IAsyncDisposable
     {
         return _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Identity}'s devices are now at version {Seq}.")]
+    private static partial void LogDevicesUpdated(ILogger logger, IdentityKey identity, long seq);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Updating the peers after an own device change failed.")]
     private static partial void LogPeersFailed(ILogger logger, Exception exception);
