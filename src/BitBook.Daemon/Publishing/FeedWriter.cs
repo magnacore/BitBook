@@ -43,7 +43,14 @@ public sealed record PublishedFile(string Path, string FullPath, HashValue Hash,
 /// <param name="Head">The chain's new head.</param>
 /// <param name="BatchPath">The batch file (a raw blob itself, SPEC §8.1).</param>
 /// <param name="Files">The files it added.</param>
-public sealed record PublishedBatch(IdentityKey Owner, FeedName Feed, Batch Batch, Head Head, string BatchPath, IReadOnlyList<PublishedFile> Files);
+public sealed record PublishedBatch(IdentityKey Owner, FeedName Feed, Batch Batch, Head Head, string BatchPath, IReadOnlyList<PublishedFile> Files)
+{
+    /// <summary>
+    /// Whether another own device wrote it and this device stored it (SPEC §3.5): seeded, granted and indexed alike, but
+    /// not this device's publication.
+    /// </summary>
+    public bool FromOtherDevice { get; init; }
+}
 
 /// <summary>
 /// Appends batches to this device's chains (SPEC §8.1, §8.2): the folder's single writer (AGENTS.md → Parallelism).
@@ -160,33 +167,46 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
     }
 
     /// <summary>
-    /// Stores verified data of a friend's feed (SPEC §8.4 step 5: only after verification): small files from memory,
+    /// Stores verified data of a received feed (SPEC §8.4 step 5: only after verification): small files from memory,
     /// reassembled hash sequences moved in from staging, then each chain's new batches and head. The owner's removals
     /// delete those files here: the author asked for it (SPEC §13). Raw media the sidecar placed itself is already there.
+    /// <para>
+    /// An own feed receives another own device's chains (SPEC §3.5, §7.5): never this device's own chain
+    /// (<paramref name="thisDevice"/>), removals go to <c>.local/trash/</c> as for own removals, small files are kept as
+    /// originals, and observers hear of every stored batch (<see cref="PublishedBatch.FromOtherDevice"/>), so seeding,
+    /// grants, topics, the index and the watcher follow as for this device's own batches.
+    /// </para>
     /// </summary>
-    /// <exception cref="ArgumentException"><paramref name="owner"/> is this folder's own identity: received data never lands in an own feed.</exception>
+    /// <exception cref="ArgumentException">An own feed without <paramref name="thisDevice"/>, or a chain of this device.</exception>
     public async Task StoreReceivedAsync(
         IdentityKey self, IdentityKey owner, FeedName feed, IReadOnlyList<FileWrite> files, IReadOnlyList<StagedFile> staged, IReadOnlyList<ReceivedChain> chains, IReadOnlyList<string> removals,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, SigningKey? thisDevice = null)
     {
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(staged);
         ArgumentNullException.ThrowIfNull(chains);
         ArgumentNullException.ThrowIfNull(removals);
-        if (owner == self)
+        bool own = owner == self;
+        if (own && (thisDevice is not SigningKey mine || chains.Any(c => c.Head.Signer == mine)))
         {
-            throw new ArgumentException("Received data is stored under feeds/peers/, never in an own feed.", nameof(owner));
+            throw new ArgumentException("An own feed receives only other own devices' chains, never this device's.", nameof(chains));
         }
 
         FolderLayout layout = new(folder, self);
+        List<PublishedBatch> stored = [];
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         Interlocked.Increment(ref _version);
         try
         {
+            DateTimeOffset now = clock.GetUtcNow();
             foreach (FileWrite file in files)
             {
                 WriteAtomically(layout.FileInFeed(owner, feed, file.Path), file.Content.Span, replace: true);
+                if (own)
+                {
+                    KeepOriginal(file.Content.Span);
+                }
             }
 
             foreach (StagedFile file in staged)
@@ -206,6 +226,16 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                     {
                         WriteAtomically(path, batch.StoredBytes.Span, replace: false);
                     }
+
+                    if (own)
+                    {
+                        KeepOriginal(batch.StoredBytes.Span);
+                        stored.Add(new PublishedBatch(owner, feed, batch, chain.Head, path, [.. batch.Ops.OfType<AddOp>()
+                            .Select(op => (Op: op, Full: layout.FileInFeed(owner, feed, op.Path)))
+                            .Where(f => IsVersionOnDisk(f.Full, f.Op))
+                            .Select(f => new PublishedFile(f.Op.Path, f.Full, f.Op.Hash, f.Op.PartSize is not null))])
+                        { FromOtherDevice = true });
+                    }
                 }
 
                 WriteAtomically(Path.Combine(directory, "head.json"), chain.Head.StoredBytes, replace: true);
@@ -213,13 +243,35 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
 
             foreach (string removal in removals)
             {
-                File.Delete(layout.FileInFeed(owner, feed, removal));
+                string path = layout.FileInFeed(owner, feed, removal);
+                if (own)
+                {
+                    Trash(path, feed, removal, now);
+                }
+                else
+                {
+                    File.Delete(path);
+                }
             }
         }
         finally
         {
             Interlocked.Increment(ref _version);
             _gate.Release();
+        }
+
+        Func<PublishedBatch, CancellationToken, Task>[] observers;
+        lock (_observersLock)
+        {
+            observers = [.. _observers];
+        }
+
+        foreach (PublishedBatch batch in stored)
+        {
+            foreach (Func<PublishedBatch, CancellationToken, Task> observer in observers)
+            {
+                await observer(batch, cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
@@ -353,6 +405,20 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         string target = Path.Combine(folder, ".local", "trash", now.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture), feed.Name, feedPath.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         File.Move(path, File.Exists(target) ? target + "." + Guid.NewGuid().ToString("N")[..8] : target);
+    }
+
+    /// <summary>
+    /// Whether the file on disk is the version <paramref name="op"/> added: always for a content path (never replaced), and
+    /// for a state document only if no later version replaced it (they're small, so they're hashed).
+    /// </summary>
+    private static bool IsVersionOnDisk(string path, AddOp op)
+    {
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        return FeedPaths.IsContentKind(op.Kind) || Hashing.Blake3(File.ReadAllBytes(path)) == op.Hash;
     }
 
     private static void RefuseExistingContent(string path, string feedPath, bool replaceable)

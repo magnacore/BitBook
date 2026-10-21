@@ -96,6 +96,37 @@ internal sealed class World : IAsyncDisposable
         return (daemon, status);
     }
 
+    /// <summary><paramref name="existing"/>'s user pairs a new device <paramref name="who"/> (SPEC §3.5), confirming both codes.</summary>
+    public async Task<(RunningDaemon Daemon, Status Status)> PairAsync(RunningDaemon existing, string who, string deviceName, string passphrase = Passphrase, DaemonTimings? timings = null)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        _timings[who] = timings ?? Fast;
+        RunningDaemon device = await StartAsync(who);
+        Status pairing = await device.Client.StartJoinAsync(new StartJoinRequest { Passphrase = passphrase, DeviceName = deviceName }, cancellationToken: ct);
+        Task<AddDeviceResponse> adding = existing.Client.AddDeviceAsync(new AddDeviceRequest { PairingUri = pairing.Pairing.Uri, Passphrase = Passphrase }, cancellationToken: ct).ResponseAsync;
+        await EventuallyAsync(async () => (await device.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).Pairing?.Code.Length > 0, ct);
+        await device.Client.ConfirmJoinAsync(new ConfirmJoinRequest { CodesMatch = true }, cancellationToken: ct);
+        await adding;
+        Status status = new();
+        await EventuallyAsync(async () => (status = await device.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).State == DaemonState.Running, ct);
+        return (device, status);
+    }
+
+    /// <summary>Stops a daemon (its folder stays): the device is offline until <see cref="RestartAsync"/>.</summary>
+    public async Task StopAsync(RunningDaemon daemon)
+    {
+        await daemon.DisposeAsync();
+        _daemons.Remove(daemon);
+    }
+
+    /// <summary>Starts a stopped device again and unlocks it.</summary>
+    public async Task<RunningDaemon> StartAgainAsync(string who, string passphrase = Passphrase)
+    {
+        RunningDaemon restarted = await StartAsync(who);
+        await restarted.Client.UnlockAsync(new UnlockRequest { Passphrase = passphrase }, cancellationToken: TestContext.Current.CancellationToken);
+        return restarted;
+    }
+
     public async Task<RunningDaemon> RestartAsync(RunningDaemon daemon, string who, string passphrase = Passphrase)
     {
         await daemon.DisposeAsync();

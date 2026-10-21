@@ -232,6 +232,59 @@ public sealed class FeedSyncTests : IAsyncLifetime
         Assert.Equal(hashes.Size, new FileInfo(Path.Combine(CopyDirectory(), media)).Length);
     }
 
+    [Fact]
+    public async Task AnUnknownOwnersDeviceListIsBootstrappedFromTheirMainFeed()
+    {
+        // A device paired after the friendship began knows the friend only from the self feed (SPEC §3.5): their
+        // identity-signed devices.json is found in their main feed, then everything is verified against it.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await PostAsync("Hello", ct);
+        Head head = await ServeAndHeadAsync(FeedName.Main, ct);
+
+        SyncResult blind = await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, null, [head], _policy, ct);
+        Assert.Contains("no device list for the owner", blind.Problems);
+
+        // Only main carries a device list: another feed of an unknown owner isn't bootstrapped.
+        Assert.Contains("no device list for the owner", (await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Self, null, [head], _policy, ct, bootstrapFrom: [_aliceNet.LocalEndpoint])).Problems);
+
+        // A mutual friend's copy is never used to find the list (it could be an old one from before a revocation).
+        Assert.Contains("no device list for the owner", (await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, null, [head], _policy, ct, [_aliceNet.LocalEndpoint])).Problems);
+
+        SyncResult result = await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, null, [head], _policy, ct, bootstrapFrom: [_aliceNet.LocalEndpoint]);
+        Assert.Empty(result.Problems);
+        FolderLayout bobLayout = new(BobFolder, _bob);
+        Assert.True(FeedLoader.TryLoadDevices(bobLayout, _alice.Identity, out DeviceList? held, out _));
+        Assert.Equal(_aliceDevices.StoredBytes.ToArray(), held.StoredBytes.ToArray());
+        LoadedFeed loaded = await FeedLoader.LoadAsync(bobLayout, _alice.Identity, FeedName.Main, held, null, ct);
+        Assert.Empty(loaded.Problems);
+        Assert.Single(loaded.Records.Posts);
+
+    }
+
+    [Fact]
+    public async Task AnOwnFeedNeverTakesThisDevicesOwnChain()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Head head = await ServeAndHeadAsync(FeedName.Main, ct);
+        (SigningKey signer, List<Batch> batches) = Assert.Single(FeedChains.ReadHeld(new FolderLayout(AliceFolder, _alice.Identity).FeedDirectory(_alice.Identity, FeedName.Main)));
+        ReceivedChain chain = new(batches, head);
+
+        // Stored into Bob's folder as if Bob were another device of Alice's: allowed for others' chains only.
+        await Assert.ThrowsAsync<ArgumentException>(() => _bobWriter.StoreReceivedAsync(_alice.Identity, _alice.Identity, FeedName.Main, [], [], [chain], [], ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => _bobWriter.StoreReceivedAsync(_alice.Identity, _alice.Identity, FeedName.Main, [], [], [chain], [], ct, signer));
+        Assert.False(Directory.Exists(Path.Combine(BobFolder, "feeds", "main", ".manifest")));
+
+        List<PublishedBatch> heard = [];
+        _bobWriter.Subscribe((published, _) =>
+        {
+            heard.Add(published);
+            return Task.CompletedTask;
+        });
+        using Ed25519KeyPair other = Ed25519KeyPair.Generate();
+        await _bobWriter.StoreReceivedAsync(_alice.Identity, _alice.Identity, FeedName.Main, [], [], [chain], [], ct, new SigningKey(other.PublicKey));
+        Assert.True(Assert.Single(heard).FromOtherDevice);
+    }
+
     private async Task<Ulid> PostAsync(string body, CancellationToken ct)
     {
         Ulid id = Ulid.New(DateTimeOffset.UtcNow);

@@ -469,7 +469,10 @@ public sealed partial class Publisher : IAsyncDisposable
             _gate.Release();
         }
 
-        Published?.Invoke(this, new FeedPublished { Feed = published.Feed.Name, Seq = (ulong)published.Batch.Seq });
+        if (!published.FromOtherDevice)
+        {
+            Published?.Invoke(this, new FeedPublished { Feed = published.Feed.Name, Seq = (ulong)published.Batch.Seq });
+        }
     }
 
     /// <summary>Joins the feed's current topic (leaving its previous one), bootstrapping from its readers' devices.</summary>

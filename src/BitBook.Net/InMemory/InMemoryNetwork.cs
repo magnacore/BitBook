@@ -195,6 +195,15 @@ public sealed class InMemoryTransport : INetworkTransport
 
     internal HashSet<Key32> Topics { get; } = [];
 
+    /// <summary>Whether this transport has joined <paramref name="topicId"/> (tests wait for it: gossip reaches joined members only).</summary>
+    public bool HasJoined(Key32 topicId)
+    {
+        lock (_network.Sync)
+        {
+            return Topics.Contains(topicId);
+        }
+    }
+
     internal EventHub Events { get; } = new();
 
     /// <inheritdoc />

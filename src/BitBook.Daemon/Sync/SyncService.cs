@@ -17,10 +17,12 @@ using DeviceRole = BitBook.Core.Devices.DeviceRole;
 namespace BitBook.Daemon.Sync;
 
 /// <summary>
-/// Keeps friends' feeds in sync (SPEC §9.3, §9.4, TODO 2.9):
+/// Keeps friends' feeds, and own feeds across own devices, in sync (SPEC §3.5, §7.5, §9.3, §9.4, TODO 2.9, 2.16b–c):
 /// <list type="bullet">
 /// <item>answers <c>HEADS_QUERY</c> with the heads of own feeds the asker may read (the audience; the self feed only
-/// for own devices);</item>
+/// for own devices), and of held friends' feeds as the mesh allows (own devices get all of them);</item>
+/// <item>asks own <c>full</c>/<c>node</c> devices for every own feed each round, when one connects, and on their
+/// announcements, and takes every chain but this device's own;</item>
 /// <item>asks each friend for their heads (<c>feeds: null</c>, so new feeds are learned) right after they become a
 /// friend, when one of their devices connects, and every 5 minutes ± 60 s (anti-entropy: gossip is best effort);</item>
 /// <item>follows friends' gossip topics and syncs on every verified <c>HEAD_ANNOUNCE</c>;</item>
@@ -40,6 +42,7 @@ public sealed partial class SyncService : IAsyncDisposable
     private readonly RequestRouter _router;
     private readonly AccessControl _access;
     private readonly Publishing.CommentCopier _copier;
+    private readonly Devices.OwnDevices _own;
     private readonly ILogger<SyncService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Running? _running;
@@ -47,8 +50,18 @@ public sealed partial class SyncService : IAsyncDisposable
     /// <summary>Creates the service.</summary>
     public SyncService(
         DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, AccessControl access, Publishing.CommentCopier copier,
-        DaemonTimings timings, ILogger<SyncService> logger)
+        Devices.OwnDevices own, DaemonTimings timings, ILogger<SyncService> logger)
     {
+        _own = own ?? throw new ArgumentNullException(nameof(own));
+        _own.Changed += (_, _) =>
+        {
+            if (_running is { } running)
+            {
+                // A paired device may read friends' feeds through this one, and may hold own chains this one lacks.
+                _ = Task.Run(() => GrantHeldAsync(running, running.Stop.Token), CancellationToken.None);
+                _ = Task.Run(() => QueryOwnAsync(running, running.Stop.Token), CancellationToken.None);
+            }
+        };
         _copier = copier ?? throw new ArgumentNullException(nameof(copier));
         _access = access ?? throw new ArgumentNullException(nameof(access));
         ArgumentNullException.ThrowIfNull(timings);
@@ -144,6 +157,7 @@ public sealed partial class SyncService : IAsyncDisposable
 
     private async Task<int> SyncAllAsync(Running running, CancellationToken cancellationToken)
     {
+        await QueryOwnAsync(running, cancellationToken).ConfigureAwait(false);
         int reached = 0;
         foreach (IdentityKey friend in _friends.AcceptedFriends())
         {
@@ -175,9 +189,13 @@ public sealed partial class SyncService : IAsyncDisposable
         List<FeedHeads> feeds = [];
         if (query.Owner != running.Identity && query.Owner != asker)
         {
-            // Someone else's feed, held here: served only as the mesh allows (SPEC §11.3); own devices get everything.
+            // Someone else's feed, held here: served only as the mesh allows (SPEC §11.3); own devices get everything,
+            // the friend's chat outbox to this user included (SPEC §7.4: conversations continue on every own device).
             bool askerIsFriend = _friends.AcceptedFriends().Contains(asker);
-            foreach (FeedName feed in HeldFeeds(running, query.Owner))
+            IEnumerable<FeedName> held = ownDevice
+                ? FolderFeeds.Received(running.Layout).Where(r => r.Owner == query.Owner).Select(r => r.Feed)
+                : HeldFeeds(running, query.Owner);
+            foreach (FeedName feed in held)
             {
                 Key32 feedId = feed.FeedId(query.Owner);
                 if ((query.Feeds is null || query.Feeds.Contains(feedId))
@@ -238,45 +256,110 @@ public sealed partial class SyncService : IAsyncDisposable
             }
         }
 
-        return false;
+        // Last, own devices: they hold the friend's feeds too, and a newly paired device learns the friend's devices there.
+        return await AskAsync(running, friend, running.Identity, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Asks <paramref name="via"/>'s devices for <paramref name="owner"/>'s heads, and syncs what it answers.</summary>
-    private async Task<bool> AskAsync(Running running, IdentityKey owner, IdentityKey via, CancellationToken cancellationToken)
+    /// <summary>
+    /// Asks every other own <c>full</c>/<c>node</c> device for the heads of every own feed, and syncs each feed it
+    /// answers (SPEC §3.5 step 7, §7.5). Every device is asked: each may hold chains the others lack.
+    /// </summary>
+    private async Task<bool> QueryOwnAsync(Running running, CancellationToken cancellationToken)
     {
-        Contact? contact = _contacts.Get(via);
-        if (contact is null)
+        bool reached = false;
+        byte[] query = new HeadsQuery(running.Identity, null).ToBytes();
+        foreach (EndpointKey endpoint in OwnEndpoints(running))
         {
-            return false;
-        }
-
-        byte[] query = new HeadsQuery(owner, null).ToBytes();
-        foreach (EndpointKey endpoint in contact.Endpoints)
-        {
-            HeadsReply? reply;
-            try
-            {
-                byte[] bytes = await running.Network.RequestAsync(endpoint, query, new AddressHints(contact.Addresses, contact.Relay), QueryTimeout, cancellationToken).ConfigureAwait(false);
-                reply = Message.TryParse(bytes, out JsonObject? message, out string? type, out _) && type == HeadsReply.Type
-                    && HeadsReply.TryRead(message, owner, out HeadsReply? parsed, out _) ? parsed : null;
-            }
-            catch (NetworkException e)
-            {
-                LogUnreachable(_logger, via, e.Message);
-                continue;
-            }
-            catch (OperationCanceledException)
-            {
-                return false;
-            }
-
+            HeadsReply? reply = await RequestHeadsAsync(running, endpoint, query, running.Identity, running.Identity, null, cancellationToken).ConfigureAwait(false);
             if (reply is null)
             {
                 continue;
             }
 
+            reached = true;
+            foreach (FeedHeads feed in reply.Feeds.OrderBy(f => f.Name.Kind == FeedKind.Main ? 0 : 1))
+            {
+                await SyncFeedAsync(running, running.Identity, feed.Name, feed.Heads, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return reached;
+    }
+
+    /// <summary>The other own devices that hold and serve feeds (<c>full</c> and <c>node</c>), never this one.</summary>
+    private IReadOnlyList<EndpointKey> OwnEndpoints(Running running)
+    {
+        DeviceList devices;
+        try
+        {
+            devices = _own.Current;
+        }
+        catch (InvalidOperationException)
+        {
+            return []; // locked meanwhile
+        }
+
+        return [.. devices.Devices.Where(d => !d.IsRevoked && d.Endpoint != running.Network.LocalEndpoint && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint)];
+    }
+
+    /// <summary>One <c>HEADS_QUERY</c>: the parsed reply, or <see langword="null"/> if the device couldn't answer.</summary>
+    private async Task<HeadsReply?> RequestHeadsAsync(
+        Running running, EndpointKey endpoint, byte[] query, IdentityKey owner, IdentityKey via, AddressHints? hints, CancellationToken cancellationToken)
+    {
+        try
+        {
+            byte[] bytes = await running.Network.RequestAsync(endpoint, query, hints, QueryTimeout, cancellationToken).ConfigureAwait(false);
+            return Message.TryParse(bytes, out JsonObject? message, out string? type, out _) && type == HeadsReply.Type
+                && HeadsReply.TryRead(message, owner, out HeadsReply? parsed, out _) ? parsed : null;
+        }
+        catch (NetworkException e)
+        {
+            LogUnreachable(_logger, via, e.Message);
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Asks <paramref name="via"/>'s devices for <paramref name="owner"/>'s heads, and syncs what it answers.</summary>
+    private async Task<bool> AskAsync(Running running, IdentityKey owner, IdentityKey via, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<EndpointKey> endpoints;
+        AddressHints? hints = null;
+        if (via == running.Identity)
+        {
+            endpoints = OwnEndpoints(running);
+        }
+        else if (_contacts.Get(via) is { } contact)
+        {
+            endpoints = contact.Endpoints;
+            hints = new AddressHints(contact.Addresses, contact.Relay);
+        }
+        else
+        {
+            return false;
+        }
+
+        byte[] query = new HeadsQuery(owner, null).ToBytes();
+        foreach (EndpointKey endpoint in endpoints)
+        {
+            HeadsReply? reply = await RequestHeadsAsync(running, endpoint, query, owner, via, hints, cancellationToken).ConfigureAwait(false);
+            if (reply is null)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
             // Their main and audience feeds, and their chat outbox to this user (SPEC §7.4); never someone else's chat.
-            foreach (FeedHeads feed in reply.Feeds.Where(f => f.Name.Kind is FeedKind.Main or FeedKind.Audience || (f.Name.Kind == FeedKind.ChatOutbox && f.Name.Recipient == running.Identity)))
+            // Main first: it carries their devices.json, which the other feeds are verified with.
+            foreach (FeedHeads feed in reply.Feeds.Where(f => f.Name.Kind is FeedKind.Main or FeedKind.Audience || (f.Name.Kind == FeedKind.ChatOutbox && f.Name.Recipient == running.Identity))
+                .OrderBy(f => f.Name.Kind == FeedKind.Main ? 0 : 1))
             {
                 await SyncFeedAsync(running, owner, feed.Name, feed.Heads, cancellationToken).ConfigureAwait(false);
             }
@@ -394,9 +477,25 @@ public sealed partial class SyncService : IAsyncDisposable
 
         try
         {
-            List<EndpointKey> meshProviders = [.. MeshPeers(running, owner, feed).SelectMany(p => _contacts.Get(p)?.Endpoints ?? [])];
+            bool own = owner == running.Identity;
+            IReadOnlyList<EndpointKey> ownDevices = OwnEndpoints(running);
+            List<EndpointKey> meshProviders = own ? [] : [.. MeshPeers(running, owner, feed).SelectMany(p => _contacts.Get(p)?.Endpoints ?? []), .. ownDevices];
             SyncResult result = await _sync.SyncAsync(
-                running.Network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, heads, running.Policy, cancellationToken, meshProviders).ConfigureAwait(false);
+                running.Network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, heads, running.Policy, cancellationToken, meshProviders, own ? null : ownDevices).ConfigureAwait(false);
+            if (own)
+            {
+                // Seeding, grants, topics, the index and the self feed follow through the writer's observers.
+                return;
+            }
+
+            if (feed.Kind == FeedKind.Main && FeedLoader.TryLoadDevices(running.Layout, owner, out DeviceList? devices, out _)
+                && await _friends.UpdateDevicesAsync(devices, cancellationToken).ConfigureAwait(false))
+            {
+                // The friend's new device may read own feeds and held ones (SPEC §11.2).
+                await _access.GrantAsync(running.Network, running.Identity, null, cancellationToken).ConfigureAwait(false);
+                _ = Task.Run(() => GrantHeldAsync(running, running.Stop.Token), CancellationToken.None);
+            }
+
             if (result.Changed)
             {
                 _indexer.Queue(owner, feed);
@@ -476,6 +575,9 @@ public sealed partial class SyncService : IAsyncDisposable
                     case PeerConnected connected when _friends.FriendOf(connected.Endpoint) is IdentityKey friend:
                         _ = Task.Run(() => QueryFriendAsync(running, friend, running.Stop.Token), CancellationToken.None);
                         break;
+                    case PeerConnected connected when OwnEndpoints(running).Contains(connected.Endpoint):
+                        _ = Task.Run(() => QueryOwnAsync(running, running.Stop.Token), CancellationToken.None);
+                        break;
                     case NetworkRestarted:
                         // Events may have been missed: ask everyone again (SPEC §9.4).
                         _ = Task.Run(() => SyncAllAsync(running, running.Stop.Token), CancellationToken.None);
@@ -498,8 +600,24 @@ public sealed partial class SyncService : IAsyncDisposable
             followed = running.Topics.Values.Cast<(Key32 Topic, IdentityKey Owner, FeedName Feed)?>().FirstOrDefault(t => t!.Value.Topic == gossip.TopicId);
         }
 
-        if (followed is not { } f || !HeadAnnounce.TryParse(gossip.Message.Span, out HeadAnnounce? announce, out _)
-            || announce.Head.Owner != f.Owner || announce.Head.Feed != f.Feed.FeedId(f.Owner))
+        if (!HeadAnnounce.TryParse(gossip.Message.Span, out HeadAnnounce? announce, out _))
+        {
+            return;
+        }
+
+        if (announce.Head.Owner == running.Identity)
+        {
+            // Another own device's batch, announced on an own feed's topic (joined by the publisher): fetch it from them.
+            FeedName? own = FolderFeeds.Own(running.Layout).FirstOrDefault(n => n.FeedId(running.Identity) == announce.Head.Feed);
+            if (own is not null)
+            {
+                _ = Task.Run(() => SyncFeedAsync(running, running.Identity, own, [announce.Head], running.Stop.Token), CancellationToken.None);
+            }
+
+            return;
+        }
+
+        if (followed is not { } f || announce.Head.Owner != f.Owner || announce.Head.Feed != f.Feed.FeedId(f.Owner))
         {
             return;
         }
