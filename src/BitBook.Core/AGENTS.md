@@ -12,7 +12,7 @@ The protocol core: encodings, cryptography, signed formats, keys, and (from TODO
 
 - **Namespaces:**
   - `Encodings`: `Key32`, typed keys, bech32m, base64url, hash and signature strings, ULID, RFC 3339
-  - `Crypto`: `DomainTags`, hashing, Ed25519, X25519, codes, Argon2id, XChaCha20-Poly1305
+  - `Crypto`: `DomainTags`, hashing (`BlobHasher`: a file's `file_hash` and hash-sequence hash in one pass), Ed25519, X25519, codes, Argon2id, XChaCha20-Poly1305
   - `Formats`: the JSON model, `StrictJson`, `Jcs`, `SignedJson`, `FrontMatter`, `SignedRecord`
   - `Keys`: the recovery phrase, machine binding, key files
   - `Devices`: `devices.json`, claims, succession and merge rules, the key-uniqueness registry
@@ -23,7 +23,7 @@ The protocol core: encodings, cryptography, signed formats, keys, and (from TODO
   - `Manifests`: batches, heads, snapshot manifests, `ChainState` (linking and forks) and `BatchRules` (role rights, revocation, feed binding)
   - `Settings`: `bitbook.toml` (`BitBookSettings` with the defaults, and `SettingsFile`: strict parse, shared overrides and comment-preserving write-back)
   - `Invites`: the face-to-face invite (SPEC §9.2): create, strict URI parse, canonical JSON
-  - `Messages`: `bitbook/1` messages (SPEC §9.1, §9.3): the envelope, error codes, the stranger-allowed list, the friend messages (verifying their embedded `devices.json` and `profile.md`), and `AddressRules` shared with invites
+  - `Messages`: `bitbook/1` messages (SPEC §9.1, §9.3): the envelope, error codes, the stranger-allowed list, the friend messages (verifying their embedded `devices.json` and `profile.md`), and `AddressRules` shared with invites; gossip (`GossipTopic.Id`, `HEAD_ANNOUNCE`)
   - `Feeds`: `FeedMerge` (the union of chains: content, tombstones, conflicts, origin revocation), `StateResolver` (current state versions), `FeedRecords` (edits and deletes applied) and `FeedLoader` (rebuild a feed from its folder, verifying everything again; `FeedFile`, `FeedFiles.Scan`)
 
   (The folder isn't called `Encoding`, because a `BitBook.Core.Encoding` namespace would shadow `System.Text.Encoding`.)

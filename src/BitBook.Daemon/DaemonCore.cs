@@ -63,6 +63,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly InviteStore _invites;
     private readonly FeedWriter _writer;
     private readonly FriendService _friends;
+    private readonly Publisher _publisher;
     private readonly TimeProvider _clock;
     private readonly KeyStore _keys;
     private readonly INetworkFactory _networks;
@@ -88,16 +89,19 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="invites">The outstanding invites.</param>
     /// <param name="writer">The folder's single writer.</param>
     /// <param name="friends">The friend flow, started and stopped with the network.</param>
+    /// <param name="publisher">The publishing pipeline, started and stopped with the network.</param>
     /// <param name="clock">The clock (tests set it).</param>
     /// <param name="logger">Logging.</param>
     public DaemonCore(
-        DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, TimeProvider clock,
-        ILogger<DaemonCore> logger)
+        DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
+        TimeProvider clock, ILogger<DaemonCore> logger)
     {
         _invites = invites ?? throw new ArgumentNullException(nameof(invites));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         _friends = friends ?? throw new ArgumentNullException(nameof(friends));
         _friends.Changed += (_, change) => Publish(new DaemonEvent { Friend = change });
+        _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
+        _publisher.Published += (_, published) => Publish(new DaemonEvent { Published = published });
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _folderLock = folderLock ?? throw new ArgumentNullException(nameof(folderLock));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -306,6 +310,14 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
     }
 
+    /// <summary>Publishes a post (<c>daemon.proto</c> CreatePost).</summary>
+    public Task<PublishedPost> CreatePostAsync(string audience, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken)
+    {
+        return _state == DaemonState.Running
+            ? _publisher.CreatePostAsync(audience, body, attachmentFiles, cancellationToken)
+            : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+    }
+
     /// <summary>The friend flow (SPEC §9.3); it works while running.</summary>
     public FriendService Friends => _friends;
 
@@ -393,6 +405,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
             throw new InvalidOperationException("The network runs with another endpoint key than this device's.");
         }
 
+        // The publisher first: starting the friend flow may publish (audience reconciliation), and that's announced.
+        await _publisher.StartAsync(_network, secrets, _keys.ReadIdentity() ?? throw new InvalidOperationException("The folder has no identity."), cancellationToken).ConfigureAwait(false);
         await _friends.StartAsync(_network, secrets, [.. _settings.Network.Relays.Select(r => new Uri(r))], cancellationToken).ConfigureAwait(false);
         LogUnlocked(_logger, _network.LocalEndpoint);
     }
@@ -400,6 +414,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private async Task StopNetworkAsync()
     {
         await _friends.StopAsync().ConfigureAwait(false);
+        await _publisher.StopAsync().ConfigureAwait(false);
         if (_networkEvents is not null)
         {
             await _networkEvents.CancelAsync().ConfigureAwait(false);

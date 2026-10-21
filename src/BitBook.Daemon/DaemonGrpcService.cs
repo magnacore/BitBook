@@ -169,6 +169,18 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
         });
     }
 
+    /// <inheritdoc />
+    public override Task<CreatePostResponse> CreatePost(CreatePostRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () =>
+        {
+            Publishing.PublishedPost post = await core.CreatePostAsync(request.Audience, request.Body, [.. request.AttachmentFiles], context.CancellationToken).ConfigureAwait(false);
+            return new CreatePostResponse { Id = post.Id.ToString(), Path = post.Path, Seq = (ulong)post.Seq };
+        });
+    }
+
     private static Core.Encodings.IdentityKey Identity(string text)
     {
         return Core.Encodings.IdentityKey.TryParse(text, out Core.Encodings.IdentityKey identity)
