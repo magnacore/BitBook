@@ -186,7 +186,7 @@ public sealed partial class SyncService : IAsyncDisposable
         }
         else if (query.Owner == running.Identity)
         {
-            foreach (FeedName feed in OwnFeeds(running.Layout))
+            foreach (FeedName feed in FolderFeeds.Own(running.Layout))
             {
                 Key32 feedId = feed.FeedId(running.Identity);
                 if ((query.Feeds is null || query.Feeds.Contains(feedId)) && await MayReadAsync(running, feed, asker, ownDevice, cancellationToken).ConfigureAwait(false))
@@ -272,7 +272,8 @@ public sealed partial class SyncService : IAsyncDisposable
                 continue;
             }
 
-            foreach (FeedHeads feed in reply.Feeds.Where(f => f.Name.Kind is FeedKind.Main or FeedKind.Audience))
+            // Their main and audience feeds, and their chat outbox to this user (SPEC §7.4); never someone else's chat.
+            foreach (FeedHeads feed in reply.Feeds.Where(f => f.Name.Kind is FeedKind.Main or FeedKind.Audience || (f.Name.Kind == FeedKind.ChatOutbox && f.Name.Recipient == running.Identity)))
             {
                 await SyncFeedAsync(running, owner, feed.Name, feed.Heads, cancellationToken).ConfigureAwait(false);
             }
@@ -299,20 +300,10 @@ public sealed partial class SyncService : IAsyncDisposable
             : [];
     }
 
-    /// <summary>Every friend feed held here.</summary>
+    /// <summary>Every friend feed held here, their chat outboxes to this user included.</summary>
     private static IEnumerable<(IdentityKey Owner, FeedName Feed)> AllHeld(Running running)
     {
-        string peers = Path.Combine(running.Layout.Root, "feeds", "peers");
-        foreach (string directory in Directory.Exists(peers) ? Directory.EnumerateDirectories(peers) : [])
-        {
-            if (IdentityKey.TryParse(Path.GetFileName(directory), out IdentityKey owner) && owner != running.Identity)
-            {
-                foreach (FeedName feed in HeldFeeds(running, owner))
-                {
-                    yield return (owner, feed);
-                }
-            }
-        }
+        return FolderFeeds.Received(running.Layout);
     }
 
     /// <summary>Grants every held friend feed for mesh serving.</summary>
@@ -537,20 +528,6 @@ public sealed partial class SyncService : IAsyncDisposable
         }
 
         return heads;
-    }
-
-    private static IEnumerable<FeedName> OwnFeeds(FolderLayout layout)
-    {
-        yield return FeedName.Main;
-        yield return FeedName.Self;
-        string feeds = Path.Combine(layout.Root, "feeds");
-        foreach (string directory in Directory.Exists(feeds) ? Directory.EnumerateDirectories(feeds, "aud-*") : [])
-        {
-            if (FeedName.TryParse(Path.GetFileName(directory), out FeedName? feed) && feed.Kind == FeedKind.Audience)
-            {
-                yield return feed;
-            }
-        }
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "{Friend} unreachable: {Reason}")]

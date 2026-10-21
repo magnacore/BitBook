@@ -377,6 +377,47 @@ public sealed partial class DaemonCore : IAsyncDisposable
         return response;
     }
 
+    /// <summary>Sends a chat message to an accepted friend (<c>daemon.proto</c> SendChat).</summary>
+    public Task<PublishedPost> SendChatAsync(IdentityKey friend, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken)
+    {
+        if (_state != DaemonState.Running)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        }
+
+        return _friends.AcceptedFriends().Contains(friend)
+            ? _publisher.SendChatAsync(friend, body, attachmentFiles, cancellationToken)
+            : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Messages go to friends only.");
+    }
+
+    /// <summary>One conversation, both directions, newest first (<c>daemon.proto</c> Chat).</summary>
+    public async Task<ChatResponse> ChatAsync(IdentityKey friend, int limit, string before, CancellationToken cancellationToken)
+    {
+        Index.IIndexReader reader = _state == DaemonState.Running && _indexer.Reader is { } r ? r : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        IdentityKey self = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
+        Ulid? cursor = null;
+        if (!string.IsNullOrEmpty(before))
+        {
+            cursor = Ulid.TryParse(before, out Ulid parsed) ? parsed : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "before must be a ULID.");
+        }
+
+        ChatResponse response = new();
+        foreach (Index.IndexedRecord message in await reader.ChatAsync(self, friend, limit is < 1 or > 500 ? 50 : limit, cursor, cancellationToken).ConfigureAwait(false))
+        {
+            response.Messages.Add(new ChatMessage
+            {
+                Author = message.Key.Author.ToString(),
+                Id = message.Key.Id.ToString(),
+                Body = message.Body,
+                Edited = message.Edited,
+                Attachments = (uint)message.Attachments.Count,
+                AttachmentsHere = (uint)message.Attachments.Count(a => a.State == Index.MediaState.Present),
+            });
+        }
+
+        return response;
+    }
+
     /// <summary>Asks every friend for heads now (<c>daemon.proto</c> SyncNow).</summary>
     public Task<int> SyncNowAsync(CancellationToken cancellationToken)
     {

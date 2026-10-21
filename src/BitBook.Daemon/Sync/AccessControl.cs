@@ -65,7 +65,7 @@ public sealed partial class AccessControl
 
         EndpointKey self = network.LocalEndpoint;
         List<EndpointKey> ownReaders = [.. own.Devices.Where(d => !d.IsRevoked && d.Endpoint != self && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint)];
-        foreach (FeedName feed in only is null ? OwnFeeds(layout) : [only])
+        foreach (FeedName feed in only is null ? FolderFeeds.Own(layout) : [only])
         {
             List<EndpointKey> readers = [.. ownReaders];
             if (feed.Kind != FeedKind.Self)
@@ -123,20 +123,6 @@ public sealed partial class AccessControl
         catch (NetworkException e)
         {
             LogGrantFailed(_logger, $"{owner}/{feed.Name}", e);
-        }
-    }
-
-    private static IEnumerable<FeedName> OwnFeeds(FolderLayout layout)
-    {
-        yield return FeedName.Main;
-        yield return FeedName.Self;
-        string feeds = Path.Combine(layout.Root, "feeds");
-        foreach (string directory in Directory.Exists(feeds) ? Directory.EnumerateDirectories(feeds, "aud-*") : [])
-        {
-            if (FeedName.TryParse(Path.GetFileName(directory), out FeedName? feed) && feed.Kind == FeedKind.Audience)
-            {
-                yield return feed;
-            }
         }
     }
 

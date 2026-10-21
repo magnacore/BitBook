@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 2** (networking and sync): next is 2.13 (chats). SPEC is at 1.0-rc9 (errata E1–E8): implementation-found defects become errata (SPEC §17.4). Stage 1 is complete. The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 2** (networking and sync): next is 2.14 (comments and reactions). SPEC is at 1.0-rc9 (errata E1–E8): implementation-found defects become errata (SPEC §17.4). Stage 1 is complete. The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -286,7 +286,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [ ] 2.11c **Duplicate-device detection** (SPEC §3.7): compare `instance` and `time` of a presence for this device's own endpoint, and refuse batches in its own chain it didn't write. It needs own-device sync (2.16b) to ever see such a document.
 - [x] 2.12 Mutual-friend mesh serving, respecting the `mesh` flag (SPEC §11.3). `MeshRules`: a friend's feed is served through this device only to a friend of this user who is in that feed's verified `audience.json` with `mesh: true` (never the self feed or chat outboxes). `SyncService` answers `HEADS_QUERY` about held friends' feeds by those rules, asks mutual friends in the audience when the owner can't be reached, and fetches from them too; received files and batches are seeded in the blob store under their feed, and `AccessControl` grants them to the same readers, again after every sync and friend change. Integration: Carol gets Alice's post from Bob while Alice is offline, verified as Alice's; Dave, Bob's friend outside Alice's audience, gets neither heads nor blobs. 5 mutations each fail a test. — done 2026-10-21
 - [ ] 2.12b **Audience management**: create and delete `aud-*` feeds, add and remove members (`audience.*` self events, already folded), and the per-feed `mesh` choice, with an API. **SPEC gap:** nothing records the user's `mesh` choice (no self event or shared setting); `main` starts with `mesh: true`. Decide with an erratum before building it.
-- [ ] 2.13 Chats: two outbox feeds per friend, merged into a conversation view (SPEC §7.4).
+- [x] 2.13 Chats: two outbox feeds per friend, merged into a conversation view (SPEC §7.4). `SendChat` writes a chat record in the own outbox `chat-<friend>` (`chats/<friend>/out`), creating it with its `audience.json` (only the friend, no mesh, epoch 0) on the first message; the friend's outbox to this user is fetched into `chats/<friend>/in` like any feed. `Chat` shows both directions, newest first, from the index. Outboxes are granted, announced, answered for (`HEADS_QUERY`) and indexed through one feed list (`FolderFeeds`), and never mesh-served. Messages go to friends only. 4 mutations each fail a test (the chat mesh guard by the unit test: an outbox's audience is its recipient alone, so the integration test can't tell). Own devices replicating both outboxes comes with 2.16c, editing and deleting messages with 2.15. — done 2026-10-21
 - [ ] 2.14 Comments and reactions: delivered via the chat outbox, then copied into the author's feed, along with `authors/<identity>.json` (SPEC §6.4).
 - [ ] 2.15 Edits and deletes (SPEC §6.6).
 - [ ] 2.16 Multi-device (SPEC §3.5–3.7):
@@ -593,6 +593,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
 | 2026-10-21 | 2.4 ✅ the daemon host, its API on a private socket, the folder lock, identity creation and unlock. Erratum E7 (SPEC 1.0-rc8). |
 | 2026-10-21 | 2.5 ✅ invites: the URI format, the daemon's single-use token store and its API. Erratum E8 (SPEC 1.0-rc9). |
+| 2026-10-21 | 2.13 ✅ chats: two outboxes per friendship, one conversation, readable only by the two people, never passed on. |
 | 2026-10-21 | 2.12 ✅ mesh: friends who may both read a feed share it with each other, so a post reaches you through a mutual friend while its author is offline. Someone outside the audience gets nothing. Audience management and the mesh choice recorded as 2.12b (with a SPEC gap). |
 | 2026-10-21 | 2.11 ✅ presence: devices publish where they can be reached (friends only), at every start and on moves at most every 5 minutes; friends' presence becomes address hints and relays. Two gaps recorded: DHT bootstrap from friends (2.11b) and duplicate-device detection (2.11c). |
 | 2026-10-21 | 2.9 + 2.10 ✅ receiving friends' feeds: heads by query, by gossip and every 5 minutes, verified batches and files, media by policy, the index and a timeline; grants follow audiences. The tests caught received files being written into the own feed before any data was at risk. |
