@@ -12,6 +12,7 @@ using BitBook.Net;
 using BitBook.Net.InMemory;
 using Grpc.Core;
 using Microsoft.Extensions.DependencyInjection;
+using DeviceRole = BitBook.Core.Devices.DeviceRole;
 using Status = BitBook.Contracts.Daemon.V1.Status;
 
 namespace BitBook.Integration.Tests;

@@ -198,6 +198,84 @@ fn invite(a: &User) -> Value {
     ])
 }
 
+/// The URI of a pairing offer: `bitbook:pair?d=<base64url(JSON)>` (SPEC §3.5), with the JSON in canonical form.
+fn pair_uri(offer: &Value) -> String {
+    format!("bitbook:pair?d={}", b64(jcs::canonical(offer).as_bytes()))
+}
+
+/// A pairing offer (SPEC §3.5, E9) shown by A's Pi node, and offers that MUST be rejected. Its token and keys are
+/// the ones the `pair_code` vector in `derive.json` uses, so the two fit together.
+fn pair(a: &User) -> Value {
+    let n = a.device("pi");
+    let token: [u8; 16] = seed_n("A/pair-token");
+    let valid = Value::obj(vec![
+        ("format", jcs::int(1)),
+        ("type", s("pair")),
+        ("name", s(n.name)),
+        ("endpoint", s(n.bbe())),
+        ("signing", s(n.bbs())),
+        ("kem", s(n.bbk())),
+        ("addrs", jcs::strs(&["192.168.1.30:41641"])),
+        ("token", s(b64(&token))),
+        ("expires", s("2026-09-25T14:42:00Z")),
+    ]);
+    let uri = pair_uri(&valid);
+    let invalid: Vec<(String, &str)> = vec![
+        (
+            pair_uri(&valid.with("type", s("invite"))),
+            "type is not pair",
+        ),
+        (
+            pair_uri(&valid.with("format", jcs::int(2))),
+            "format is not 1",
+        ),
+        (
+            pair_uri(&valid.with("token", s(b64(&token[..15])))),
+            "the token is not 16 bytes",
+        ),
+        (
+            pair_uri(&valid.with("endpoint", s(n.bbs()))),
+            "endpoint is a signing key (wrong HRP)",
+        ),
+        (
+            pair_uri(&valid.with("name", s("x".repeat(65)))),
+            "name over 64 bytes",
+        ),
+        (pair_uri(&valid.with("name", s(""))), "an empty name"),
+        (
+            pair_uri(&valid.with("addrs", jcs::strs(&["node.local:41641"]))),
+            "an address is not ip:port",
+        ),
+        (
+            pair_uri(&valid.with("expires", s("2026-09-25 14:42:00"))),
+            "expires is not RFC 3339",
+        ),
+        (pair_uri(&valid.without("kem")), "the KEM key is missing"),
+        (
+            uri.replacen("bitbook:pair?", "bitbook:invite?", 1),
+            "not a pairing URI",
+        ),
+        (format!("{uri}="), "base64url with padding (SPEC §2.2)"),
+    ];
+    Value::obj(vec![
+        ("json", s(jcs::canonical(&valid))),
+        ("uri", s(uri)),
+        (
+            "with_unknown_field",
+            s(pair_uri(&valid.with("x_later", Value::Bool(true)))),
+        ),
+        (
+            "invalid",
+            Value::Arr(
+                invalid
+                    .into_iter()
+                    .map(|(u, why)| Value::obj(vec![("uri", s(u)), ("reason", s(why))]))
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
 /// `encodings.json`: bech32m, BIP39, ULID, base64url, hash and timestamp forms (SPEC §2.2).
 #[allow(clippy::too_many_lines)] // one flat list of vectors reads best
 pub fn encodings(a: &User) -> Value {
@@ -378,6 +456,7 @@ pub fn encodings(a: &User) -> Value {
     ));
     m.push(("base64url", Value::Arr(b64_cases)));
     m.push(("invite", invite(a)));
+    m.push(("pair", pair(a)));
     m.push((
         "hash_string",
         Value::obj(vec![

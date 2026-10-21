@@ -23,4 +23,14 @@ public static class ConfirmationCode
         byte[] input = [.. inviter.Key.Span, .. invitee.Key.Span, .. token];
         return SixDigits(Hashing.DeriveKey(DomainTags.FriendCode, input));
     }
+
+    /// <summary>
+    /// The pairing code (SPEC §3.5): both devices show it, and the new device answers the claim request only after the
+    /// user confirmed it matches, so a photographed pairing QR code can't be claimed by someone else's identity.
+    /// </summary>
+    public static string Pair(IdentityKey identity, EndpointKey endpoint, SigningKey signing, KemKey kem, ReadOnlySpan<byte> token)
+    {
+        byte[] input = [.. identity.Key.Span, .. endpoint.Key.Span, .. signing.Key.Span, .. kem.Key.Span, .. token];
+        return SixDigits(Hashing.DeriveKey(DomainTags.PairCode, input));
+    }
 }

@@ -265,6 +265,53 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
         return Refusals(async () => new CommentResponse { Id = (await core.DeleteAsync(Id(request.Id), context.CancellationToken).ConfigureAwait(false)).Id.ToString() });
     }
 
+    /// <inheritdoc />
+    public override Task<Status> StartJoin(StartJoinRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.StartJoinAsync(request.Passphrase, request.DeviceName.Length == 0 ? null : request.DeviceName, context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<Status> ConfirmJoin(ConfirmJoinRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.ConfirmJoinAsync(request.CodesMatch, context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<Status> CancelJoin(CancelJoinRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.CancelJoinAsync(context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<DevicePreview> PreviewDevice(PreviewDeviceRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Refusals(() => Task.FromResult(core.PreviewDevice(request.PairingUri)));
+    }
+
+    /// <inheritdoc />
+    public override Task<AddDeviceResponse> AddDevice(AddDeviceRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () => new AddDeviceResponse
+        {
+            Device = await core.AddDeviceAsync(request.PairingUri, request.Role, request.Passphrase, request.CanAddDevices, context.CancellationToken).ConfigureAwait(false),
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<DeviceListResponse> ListDevices(ListDevicesRequest request, ServerCallContext context)
+    {
+        return Refusals(() => Task.FromResult(core.ListDevices()));
+    }
+
     private static Core.Encodings.Ulid Id(string id)
     {
         return Core.Encodings.Ulid.TryParse(id, out Core.Encodings.Ulid ulid) ? ulid : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "id must be a ULID.");

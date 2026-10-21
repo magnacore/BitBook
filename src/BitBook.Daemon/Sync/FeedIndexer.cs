@@ -13,18 +13,22 @@ namespace BitBook.Daemon.Sync;
 /// <summary>
 /// Keeps <c>.local/index.db</c> (a cache, SPEC §4.2) in line with the folder: a feed is loaded and verified again
 /// with <see cref="FeedLoader"/> and replaced whole in the index (rows are a function of the feed). Requests are queued
-/// and coalesced, and one worker writes: the index's single writer (AGENTS.md → Parallelism).
+/// and coalesced, and one worker writes: the index's single writer (AGENTS.md → Parallelism). In a friend's feed, a
+/// file the index had that's now missing from the folder stays listed until the watcher purged it: the index is the
+/// evidence that it was there, so a sync doesn't fetch back what the user removed by hand.
 /// </summary>
 public sealed partial class FeedIndexer : IAsyncDisposable
 {
     private readonly DaemonOptions _options;
     private readonly ILogger<FeedIndexer> _logger;
+    private readonly Watching.PurgeList _purged;
     private Running? _running;
 
     /// <summary>Creates the indexer; own batches queue their feed.</summary>
-    public FeedIndexer(DaemonOptions options, FeedWriter writer, ILogger<FeedIndexer> logger)
+    public FeedIndexer(DaemonOptions options, FeedWriter writer, Watching.PurgeList purged, ILogger<FeedIndexer> logger)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _purged = purged ?? throw new ArgumentNullException(nameof(purged));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         (writer ?? throw new ArgumentNullException(nameof(writer))).Subscribe((published, _) =>
         {
@@ -137,7 +141,16 @@ public sealed partial class FeedIndexer : IAsyncDisposable
             }
 
             LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, owner, feed, devices, null, cancellationToken).ConfigureAwait(false);
-            await running.Index.ReplaceFeedAsync(FeedSnapshot.From(loaded), cancellationToken).ConfigureAwait(false);
+            FeedSnapshot snapshot = FeedSnapshot.From(loaded);
+            if (owner != running.Identity && loaded.Missing.Count > 0)
+            {
+                // Removed by hand and not yet purged by the watcher: keep the evidence (see the class summary).
+                HashSet<string> missing = [.. loaded.Missing];
+                IReadOnlyList<FeedFile> held = await running.Index.FilesAsync(owner, feed, cancellationToken).ConfigureAwait(false);
+                snapshot = snapshot with { Files = [.. snapshot.Files, .. held.Where(f => missing.Contains(f.Path) && !_purged.IsPurged(owner, feed, f.Path))] };
+            }
+
+            await running.Index.ReplaceFeedAsync(snapshot, cancellationToken).ConfigureAwait(false);
             Updated?.Invoke(this, new FeedUpdated { Owner = owner.ToString(), Feed = feed.Name, Posts = (uint)loaded.Records.Posts.Count });
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)

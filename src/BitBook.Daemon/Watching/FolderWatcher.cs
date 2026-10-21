@@ -37,6 +37,7 @@ public sealed partial class FolderWatcher : IAsyncDisposable
 {
     private readonly DaemonOptions _options;
     private readonly FeedWriter _writer;
+    private readonly Devices.OwnDevices _own;
     private readonly Sync.FeedIndexer _indexer;
     private readonly TimeProvider _clock;
     private readonly ILogger<FolderWatcher> _logger;
@@ -47,8 +48,9 @@ public sealed partial class FolderWatcher : IAsyncDisposable
     /// Creates the watcher and subscribes it to the writer (own batches update its baselines). Friends' feeds use the
     /// index as their baseline: what was there when the feed was last indexed.
     /// </summary>
-    public FolderWatcher(DaemonOptions options, FeedWriter writer, Sync.FeedIndexer indexer, PurgeList purged, DaemonTimings timings, TimeProvider clock, ILogger<FolderWatcher> logger)
+    public FolderWatcher(DaemonOptions options, FeedWriter writer, Sync.FeedIndexer indexer, PurgeList purged, Devices.OwnDevices own, DaemonTimings timings, TimeProvider clock, ILogger<FolderWatcher> logger)
     {
+        _own = own ?? throw new ArgumentNullException(nameof(own));
         ArgumentNullException.ThrowIfNull(timings);
         Quiet = timings.WatchQuiet;
         FullCheckInterval = timings.FullCheck;
@@ -81,12 +83,7 @@ public sealed partial class FolderWatcher : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(secrets);
         FolderLayout layout = new(_options.Folder, identity);
-        if (!FeedLoader.TryLoadDevices(layout, identity, out DeviceList? devices, out string? error))
-        {
-            throw new InvalidOperationException($"feeds/main/devices.json can't be used: {error}");
-        }
-
-        Running running = new(identity, layout, devices, Ed25519KeyPair.FromSeed(secrets.SigningSeed), new CancellationTokenSource());
+        Running running = new(identity, layout, Ed25519KeyPair.FromSeed(secrets.SigningSeed), new CancellationTokenSource());
         foreach (string root in new[] { "feeds", "chats" })
         {
             string directory = Path.Combine(_options.Folder, root);
@@ -310,7 +307,7 @@ public sealed partial class FolderWatcher : IAsyncDisposable
                 }
             }
 
-            DeviceList? ownerDevices = target.Owner == running.Identity ? running.Devices : PeerDevices(running, target.Owner);
+            DeviceList? ownerDevices = target.Owner == running.Identity ? _own.Current : PeerDevices(running, target.Owner);
             if (ownerDevices is null)
             {
                 return;
@@ -869,7 +866,7 @@ public sealed partial class FolderWatcher : IAsyncDisposable
     private sealed record FeedTarget(string Key, IdentityKey Owner, FeedName Feed, FeedRole Role);
 
     /// <summary>Everything that exists only while the device is unlocked.</summary>
-    private sealed record Running(IdentityKey Identity, FolderLayout Layout, DeviceList Devices, Ed25519KeyPair Signer, CancellationTokenSource Stop)
+    private sealed record Running(IdentityKey Identity, FolderLayout Layout, Ed25519KeyPair Signer, CancellationTokenSource Stop)
     {
         public List<FileSystemWatcher> Watchers { get; } = [];
 

@@ -40,8 +40,14 @@ public static class MessageTypes
     /// <summary>Pairing: the new device's claim is requested.</summary>
     public const string DeviceClaimRequest = "DEVICE_CLAIM_REQUEST";
 
+    /// <summary>Pairing: the new device's answer to a claim request.</summary>
+    public const string DeviceClaim = "DEVICE_CLAIM";
+
     /// <summary>Pairing: the new device list is delivered.</summary>
     public const string DevicePair = "DEVICE_PAIR";
+
+    /// <summary>Pairing: the new device took the device list (no fields).</summary>
+    public const string PairAck = "PAIR_ACK";
 
     /// <summary>The only messages a stranger (an endpoint not on the allowlist) may send (SPEC §9.3).</summary>
     public static IReadOnlySet<string> StrangerAllowed { get; } = new HashSet<string>(StringComparer.Ordinal)

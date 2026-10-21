@@ -4,17 +4,22 @@ using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Crypto;
+using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Invites;
 using BitBook.Core.Keys;
 using BitBook.Core.Layout;
+using BitBook.Core.Messages;
 using BitBook.Core.Records;
 using BitBook.Core.Settings;
+using BitBook.Daemon.Devices;
 using BitBook.Daemon.Friends;
 using BitBook.Daemon.Invites;
 using BitBook.Daemon.Publishing;
 using BitBook.Net;
 using CoreRecord = BitBook.Core.Records.Record;
+using CoreRole = BitBook.Core.Devices.DeviceRole;
+using DeviceRole = BitBook.Contracts.Daemon.V1.DeviceRole;
 
 namespace BitBook.Daemon;
 
@@ -72,6 +77,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly Networking.RelayRegistry _relays;
     private readonly Presence.PresenceService _presence;
     private readonly CommentCopier _copier;
+    private readonly OwnDevices _own;
+    private readonly DeviceAdder _adder;
     private readonly TimeProvider _clock;
     private readonly KeyStore _keys;
     private readonly INetworkFactory _networks;
@@ -87,6 +94,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private INetworkTransport? _network;
     private CancellationTokenSource? _networkEvents;
     private int _restarts;
+    private JoinSession? _join;
+    private string? _joinPassphrase;
     private int _disposed;
 
     /// <summary>Creates the core and reads the folder's state and settings.</summary>
@@ -106,13 +115,17 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="relays">The network's relays, merged from every source.</param>
     /// <param name="presence">This device's presence, and friends'.</param>
     /// <param name="copier">Copies friends' comments and reactions into own feeds.</param>
+    /// <param name="own">The own device list while running.</param>
+    /// <param name="adder">Adds devices to this account (pairing, existing device's side).</param>
     /// <param name="clock">The clock (tests set it).</param>
     /// <param name="logger">Logging.</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
         Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync,
-        Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, TimeProvider clock, ILogger<DaemonCore> logger)
+        Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, OwnDevices own, DeviceAdder adder, TimeProvider clock, ILogger<DaemonCore> logger)
     {
+        _own = own ?? throw new ArgumentNullException(nameof(own));
+        _adder = adder ?? throw new ArgumentNullException(nameof(adder));
         _invites = invites ?? throw new ArgumentNullException(nameof(invites));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         _friends = friends ?? throw new ArgumentNullException(nameof(friends));
@@ -160,12 +173,16 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <summary>The current status.</summary>
     public Status GetStatus()
     {
+        JoinSession? join = _join;
         return new Status
         {
             State = _state,
             Folder = _options.Folder,
             Identity = _keys.ReadIdentity()?.ToString() ?? string.Empty,
-            Endpoint = _state == DaemonState.Running && _network is not null ? _network.LocalEndpoint.ToString() : string.Empty,
+            Endpoint = _state is DaemonState.Running or DaemonState.Pairing && _network is not null ? _network.LocalEndpoint.ToString() : string.Empty,
+            Pairing = _state == DaemonState.Pairing && join is not null
+                ? new Pairing { Uri = join.Offer.ToUri(), Expires = Rfc3339.Format(join.Offer.Expires), Identity = join.ClaimedBy?.ToString() ?? string.Empty, Code = join.Code ?? string.Empty }
+                : null,
             DaemonVersion = typeof(DaemonCore).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0",
             ApiVersion = ApiVersion,
             NetworkRestarts = (uint)Volatile.Read(ref _restarts),
@@ -510,6 +527,145 @@ public sealed partial class DaemonCore : IAsyncDisposable
         return _invites.Revoke(token ?? string.Empty);
     }
 
+    /// <summary>
+    /// Starts joining an existing account (SPEC §3.5, <c>daemon.proto</c> StartJoin): new device keys, in memory only,
+    /// the network with this device's endpoint, and a pairing offer that answers only pairing messages. Nothing is
+    /// written until an existing device delivered the device list.
+    /// </summary>
+    public async Task<Status> StartJoinAsync(string passphrase, string? deviceName, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(passphrase))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A passphrase is needed to protect this device's keys.");
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_state != DaemonState.NoIdentity)
+            {
+                throw new DaemonRefusedException(
+                    _keys.HasIdentity ? DaemonRefusal.AlreadyExists : DaemonRefusal.WrongState,
+                    _keys.HasIdentity ? "This folder already has an identity." : $"The daemon is {_state}.");
+            }
+
+            DeviceSecrets secrets = DeviceSecrets.Generate();
+            SetState(DaemonState.Starting);
+            try
+            {
+                await OpenNetworkAsync(secrets, cancellationToken).ConfigureAwait(false);
+                NetworkAddresses addresses = await _network!.GetAddressesAsync(cancellationToken).ConfigureAwait(false);
+                using Ed25519KeyPair endpoint = Ed25519KeyPair.FromSeed(secrets.EndpointSeed);
+                using Ed25519KeyPair signing = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
+                PairOffer offer = PairOffer.Create(
+                    Publishing.Genesis.DeviceName(deviceName ?? Environment.MachineName), new EndpointKey(endpoint.PublicKey), new SigningKey(signing.PublicKey),
+                    new KemKey(X25519.PublicKeyFromSecret(secrets.KemSecret)), [.. addresses.Direct.Take(16)], _clock.GetUtcNow());
+                JoinSession join = new(offer, secrets, _clock, CompleteJoinAsync);
+                join.Claimed += (_, _) => Publish(new DaemonEvent { StatusChanged = GetStatus() });
+                _join = join;
+                _joinPassphrase = passphrase;
+                _network.SetRequestHandler(join.HandleAsync);
+                _ = Task.Run(() => ExpireJoinAsync(join), CancellationToken.None);
+            }
+            catch (Exception e) when (e is NetworkException or IOException or InvalidOperationException)
+            {
+                await StopNetworkAsync().ConfigureAwait(false);
+                SetState(DaemonState.NoIdentity);
+                throw new DaemonRefusedException(DaemonRefusal.Unavailable, $"The network couldn't start: {e.Message}");
+            }
+
+            SetState(DaemonState.Pairing);
+            return GetStatus();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The new device's user compared the codes (<c>daemon.proto</c> ConfirmJoin). A mismatch withdraws the offer,
+    /// since another account may have scanned it.
+    /// </summary>
+    public async Task<Status> ConfirmJoinAsync(bool codesMatch, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            JoinSession join = _state == DaemonState.Pairing && _join is not null ? _join : throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device isn't pairing.");
+            if (!join.Decide(codesMatch))
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, join.ClaimedBy is null ? "No device has scanned the pairing code yet." : "The codes were already confirmed.");
+            }
+
+            if (!codesMatch)
+            {
+                await EndJoinAsync("The codes didn't match, so the pairing code was withdrawn.").ConfigureAwait(false);
+            }
+
+            return GetStatus();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Withdraws the pairing offer (<c>daemon.proto</c> CancelJoin).</summary>
+    public async Task<Status> CancelJoinAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_state == DaemonState.Pairing)
+            {
+                await EndJoinAsync(string.Empty).ConfigureAwait(false);
+            }
+
+            return GetStatus();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>The device a pairing code would add, and the code to compare (<c>daemon.proto</c> PreviewDevice).</summary>
+    public DevicePreview PreviewDevice(string pairingUri)
+    {
+        IdentityKey identity = _state == DaemonState.Running && _keys.ReadIdentity() is IdentityKey i ? i : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        PairOffer offer = ReadOffer(pairingUri);
+        return new DevicePreview { Name = offer.Name, Endpoint = offer.Endpoint.ToString(), Code = offer.ConfirmationCodeFor(identity), Expires = Rfc3339.Format(offer.Expires) };
+    }
+
+    /// <summary>Adds the device of a scanned pairing code (<c>daemon.proto</c> AddDevice).</summary>
+    public async Task<DeviceInfo> AddDeviceAsync(string pairingUri, DeviceRole role, string passphrase, bool canAddDevices, CancellationToken cancellationToken)
+    {
+        INetworkTransport network = _state == DaemonState.Running && _network is not null ? _network : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        DeviceSecrets secrets = _secrets ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
+        PairOffer offer = ReadOffer(pairingUri);
+        CoreRole coreRole = role switch
+        {
+            DeviceRole.Unspecified or DeviceRole.Full => CoreRole.Full,
+            DeviceRole.Node => CoreRole.Node,
+            DeviceRole.Storage => CoreRole.Storage,
+            _ => throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Unknown role."),
+        };
+        DeviceEntry entry = await _adder.AddAsync(network, secrets, identity, offer, coreRole, passphrase, canAddDevices, cancellationToken).ConfigureAwait(false);
+        return ToInfo(entry, _own.Current, network.LocalEndpoint);
+    }
+
+    /// <summary>The account's devices (<c>daemon.proto</c> ListDevices).</summary>
+    public DeviceListResponse ListDevices()
+    {
+        INetworkTransport network = _state == DaemonState.Running && _network is not null ? _network : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        DeviceList devices = _own.Current;
+        DeviceListResponse response = new() { Seq = (ulong)devices.Seq };
+        response.Devices.AddRange(devices.Devices.Select(d => ToInfo(d, devices, network.LocalEndpoint)));
+        return response;
+    }
+
     /// <summary>Events from the moment of this call.</summary>
     public IAsyncEnumerable<DaemonEvent> WatchAsync(CancellationToken cancellationToken)
     {
@@ -570,6 +726,13 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
     private async Task StartNetworkAsync(DeviceSecrets secrets, CancellationToken cancellationToken)
     {
+        await OpenNetworkAsync(secrets, cancellationToken).ConfigureAwait(false);
+        await StartServicesAsync(secrets, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Starts the network with this device's endpoint key, and nothing else yet (pairing needs only this).</summary>
+    private async Task OpenNetworkAsync(DeviceSecrets secrets, CancellationToken cancellationToken)
+    {
         _secrets = secrets;
         _network = _networks.Create(secrets.EndpointSeed);
         _networkEvents = new CancellationTokenSource();
@@ -581,21 +744,28 @@ public sealed partial class DaemonCore : IAsyncDisposable
         {
             throw new InvalidOperationException("The network runs with another endpoint key than this device's.");
         }
+    }
+
+    /// <summary>Starts every service on the open network, for the folder's identity.</summary>
+    private async Task StartServicesAsync(DeviceSecrets secrets, CancellationToken cancellationToken)
+    {
+        INetworkTransport network = _network ?? throw new InvalidOperationException("The network isn't open.");
 
         // The publisher first: starting the friend flow may publish (audience reconciliation), and that's announced.
         IdentityKey identity = _keys.ReadIdentity() ?? throw new InvalidOperationException("The folder has no identity.");
-        _network.SetRequestHandler(_router.HandleAsync);
+        _own.Load(identity);
+        network.SetRequestHandler(_router.HandleAsync);
         await _indexer.StartAsync(identity, cancellationToken).ConfigureAwait(false);
         List<Uri> ownRelays = [.. _settings!.Network.Relays.Select(r => new Uri(r))];
-        await _relays.AttachAsync(_network, ownRelays, cancellationToken).ConfigureAwait(false);
-        await _publisher.StartAsync(_network, secrets, identity, (long)_settings!.Media.MaxAttachmentMb * 1024 * 1024, cancellationToken).ConfigureAwait(false);
-        await _access.StartAsync(_network, identity, cancellationToken).ConfigureAwait(false);
-        await _friends.StartAsync(_network, secrets, ownRelays, cancellationToken).ConfigureAwait(false);
-        await _presence.StartAsync(_network, secrets, identity, ownRelays, cancellationToken).ConfigureAwait(false);
+        await _relays.AttachAsync(network, ownRelays, cancellationToken).ConfigureAwait(false);
+        await _publisher.StartAsync(network, secrets, identity, (long)_settings!.Media.MaxAttachmentMb * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+        await _access.StartAsync(network, identity, cancellationToken).ConfigureAwait(false);
+        await _friends.StartAsync(network, secrets, ownRelays, cancellationToken).ConfigureAwait(false);
+        await _presence.StartAsync(network, secrets, identity, ownRelays, cancellationToken).ConfigureAwait(false);
         await _watcher.StartAsync(secrets, identity, cancellationToken).ConfigureAwait(false);
         _copier.Start(secrets, identity);
-        await _sync.StartAsync(_network, identity, _settings.Media, _watcher.InitialCheck, cancellationToken).ConfigureAwait(false);
-        LogUnlocked(_logger, _network.LocalEndpoint);
+        await _sync.StartAsync(network, identity, _settings.Media, _watcher.InitialCheck, cancellationToken).ConfigureAwait(false);
+        LogUnlocked(_logger, network.LocalEndpoint);
     }
 
     private async Task StopNetworkAsync()
@@ -609,6 +779,10 @@ public sealed partial class DaemonCore : IAsyncDisposable
         await _publisher.StopAsync().ConfigureAwait(false);
         _relays.Detach();
         await _indexer.StopAsync().ConfigureAwait(false);
+        _own.Unload();
+        _join?.Close();
+        _join = null;
+        _joinPassphrase = null;
         if (_networkEvents is not null)
         {
             await _networkEvents.CancelAsync().ConfigureAwait(false);
@@ -625,6 +799,135 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _secrets?.Dispose();
         _secrets = null;
         Volatile.Write(ref _restarts, 0);
+    }
+
+    /// <summary>
+    /// Takes a verified <c>DEVICE_PAIR</c> (called by the join session before it acknowledges): the device list goes
+    /// into this device's own chain of <c>main</c> first, then the keys are written, as after Init, so a folder with
+    /// keys always has its device list. The services then start on the same network, so the acknowledgement gets out.
+    /// </summary>
+    private async Task<string?> CompleteJoinAsync(DevicePair pair, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_state != DaemonState.Pairing || _secrets is not { } secrets || _joinPassphrase is not { } passphrase)
+            {
+                return "this device stopped pairing";
+            }
+
+            SetAsideInterruptedInit();
+            using (Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed))
+            {
+                await _writer.PublishAsync(pair.Identity, FeedName.Main, signer, [new FileWrite("devices.json", "state", pair.Devices.StoredBytes)], cancellationToken).ConfigureAwait(false);
+            }
+
+            // Argon2id is CPU-heavy: keep it off the network's thread.
+            await Task.Run(() => _keys.CommitJoined(pair.Identity, secrets, passphrase, pair.IdentitySeed), cancellationToken).ConfigureAwait(false);
+            LogJoined(_logger, pair.Identity, pair.Role);
+            _join = null;
+            _joinPassphrase = null;
+            SetState(DaemonState.Starting);
+            _ = Task.Run(FinishJoinAsync, CancellationToken.None);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            LogJoinFailed(_logger, e);
+            return "the new device couldn't store the device list or its keys";
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Starts the services after pairing, on the network that paired.</summary>
+    private async Task FinishJoinAsync()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_state != DaemonState.Starting || _secrets is not { } secrets)
+            {
+                return;
+            }
+
+            try
+            {
+                await StartServicesAsync(secrets, CancellationToken.None).ConfigureAwait(false);
+                SetState(DaemonState.Running);
+            }
+            catch (Exception e) when (e is NetworkException or IOException or InvalidOperationException)
+            {
+                await StopNetworkAsync().ConfigureAwait(false);
+                LogNetworkFailed(_logger, e);
+                SetState(DaemonState.Failed, $"Paired, but the network couldn't start: {e.Message}. Unlock to try again.");
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Withdraws the offer when it expires unused.</summary>
+    private async Task ExpireJoinAsync(JoinSession join)
+    {
+        TimeSpan left = join.Offer.Expires - _clock.GetUtcNow();
+        if (left > TimeSpan.Zero)
+        {
+            await Task.Delay(left, _clock).ConfigureAwait(false);
+        }
+
+        try
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            return; // the daemon stopped meanwhile
+        }
+
+        try
+        {
+            if (_join == join && _state == DaemonState.Pairing)
+            {
+                await EndJoinAsync("The pairing code expired.").ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Ends pairing without an identity: the network stops and the new keys are forgotten (never written).</summary>
+    private async Task EndJoinAsync(string problem)
+    {
+        await StopNetworkAsync().ConfigureAwait(false);
+        SetState(DaemonState.NoIdentity, problem);
+    }
+
+    private static PairOffer ReadOffer(string? uri)
+    {
+        return PairOffer.TryParseUri(uri?.Trim(), out PairOffer? offer, out string? error)
+            ? offer
+            : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"That isn't a valid pairing code: {error}.");
+    }
+
+    private static DeviceInfo ToInfo(DeviceEntry entry, DeviceList list, EndpointKey self)
+    {
+        return new DeviceInfo
+        {
+            Name = entry.Name,
+            Endpoint = entry.Endpoint.ToString(),
+            Role = entry.Role switch { CoreRole.Node => DeviceRole.Node, CoreRole.Storage => DeviceRole.Storage, _ => DeviceRole.Full },
+            Primary = entry.Endpoint == list.Primary,
+            Revoked = entry.IsRevoked,
+            ThisDevice = entry.Endpoint == self,
+            Added = Rfc3339.Format(entry.Added),
+        };
     }
 
     private async Task ForwardNetworkEventsAsync(IAsyncEnumerable<NetworkEvent> events)
@@ -770,6 +1073,12 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Unlocked; the network runs as {Endpoint}.")]
     private static partial void LogUnlocked(ILogger logger, EndpointKey endpoint);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Paired into {Identity} as a {Role} device.")]
+    private static partial void LogJoined(ILogger logger, IdentityKey identity, CoreRole role);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Storing the paired device list or keys failed.")]
+    private static partial void LogJoinFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The network couldn't start.")]
     private static partial void LogNetworkFailed(ILogger logger, Exception exception);

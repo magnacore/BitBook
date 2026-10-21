@@ -123,6 +123,32 @@ service Daemon {
 
   // Deletes an own post, chat message, comment or reaction (deleting a reaction un-reacts). Friends remove it too.
   rpc DeleteRecord(DeleteRecordRequest) returns (CommentResponse);
+
+  // ---- Devices (SPEC §3.5, TODO 2.16a) ----
+
+  // On a new device (NO_IDENTITY): makes its device keys and shows a pairing code (`bitbook:pair?d=…`, valid 10
+  // minutes) for an existing device of the account to scan. The state becomes PAIRING, and Status.pairing holds the
+  // code; once a device scanned it, also the account and the 6-digit code to compare. Nothing is written until the
+  // pairing completes.
+  rpc StartJoin(StartJoinRequest) returns (Status);
+
+  // On the new device: the user compared the 6-digit codes. If they match, the existing device may add this one, and
+  // once it has, the state becomes RUNNING. If not, the pairing code is withdrawn (back to NO_IDENTITY).
+  rpc ConfirmJoin(ConfirmJoinRequest) returns (Status);
+
+  // On the new device: withdraws the pairing code (back to NO_IDENTITY).
+  rpc CancelJoin(CancelJoinRequest) returns (Status);
+
+  // On an existing device (RUNNING): the device a scanned pairing code would add, and the 6-digit code to compare.
+  rpc PreviewDevice(PreviewDeviceRequest) returns (DevicePreview);
+
+  // On an existing device that holds the identity key (RUNNING), after the user compared the codes: adds the device,
+  // waiting while its user confirms the code there. Signs devices.json with the identity key (opened with the
+  // passphrase for this only), delivers it, and publishes it. UNAVAILABLE if the new device can't be reached.
+  rpc AddDevice(AddDeviceRequest) returns (AddDeviceResponse);
+
+  // This account's devices (devices.json). Needs RUNNING.
+  rpc ListDevices(ListDevicesRequest) returns (DeviceListResponse);
 }
 
 enum DaemonState {
@@ -140,6 +166,8 @@ enum DaemonState {
   DAEMON_STATE_MOVED_OR_COPIED = 5;
   // Something needs attention; see `problem`.
   DAEMON_STATE_FAILED = 6;
+  // A new device shows its pairing code (StartJoin); see `pairing`.
+  DAEMON_STATE_PAIRING = 7;
 }
 
 message GetStatusRequest {}
@@ -159,6 +187,93 @@ message Status {
   uint32 network_restarts = 7;
   // In FAILED: what's wrong, in plain words.
   string problem = 8;
+  // In PAIRING: the pairing code, and the code to compare once a device scanned it.
+  Pairing pairing = 9;
+}
+
+message Pairing {
+  // `bitbook:pair?d=…`: show it as a QR code.
+  string uri = 1;
+  // When it expires (RFC 3339).
+  string expires = 2;
+  // The account (bech32m `bb1…`) whose device scanned it; empty until one did.
+  string identity = 3;
+  // The 6-digit code to compare with the existing device's screen; empty until a device scanned it.
+  string code = 4;
+}
+
+enum DeviceRole {
+  DEVICE_ROLE_UNSPECIFIED = 0;
+  // A normal device: reads and writes everything.
+  DEVICE_ROLE_FULL = 1;
+  // An always-on node: stores and serves the account's feeds, never authors content.
+  DEVICE_ROLE_NODE = 2;
+  // Stores encrypted mirror feeds only (not supported yet).
+  DEVICE_ROLE_STORAGE = 3;
+}
+
+message StartJoinRequest {
+  // The passphrase that protects this device's keys (SPEC §3.4).
+  string passphrase = 1;
+  // This device's name in devices.json (for example "Work laptop"). Defaults to "This computer".
+  string device_name = 2;
+}
+
+message ConfirmJoinRequest {
+  // Whether the 6-digit codes on both screens match.
+  bool codes_match = 1;
+}
+
+message CancelJoinRequest {}
+
+message PreviewDeviceRequest {
+  string pairing_uri = 1;
+}
+
+message DevicePreview {
+  // The new device's name and endpoint (bech32m `bbe1…`).
+  string name = 1;
+  string endpoint = 2;
+  // The 6-digit code the new device shows once asked.
+  string code = 3;
+  // When the pairing code expires (RFC 3339).
+  string expires = 4;
+}
+
+message AddDeviceRequest {
+  string pairing_uri = 1;
+  // FULL (the default when unspecified) or NODE.
+  DeviceRole role = 2;
+  // Opens the identity key, to sign the new device list.
+  string passphrase = 3;
+  // "This device can add devices": the identity key goes to the new device too, protected by its passphrase.
+  bool can_add_devices = 4;
+}
+
+message AddDeviceResponse {
+  DeviceInfo device = 1;
+}
+
+message ListDevicesRequest {}
+
+message DeviceInfo {
+  string name = 1;
+  // bech32m `bbe1…`.
+  string endpoint = 2;
+  DeviceRole role = 3;
+  // Signs the account's shared state documents (SPEC §3.2.1).
+  bool primary = 4;
+  bool revoked = 5;
+  // The device this daemon runs on.
+  bool this_device = 6;
+  // When it was added (RFC 3339).
+  string added = 7;
+}
+
+message DeviceListResponse {
+  // devices.json's seq.
+  uint64 seq = 1;
+  repeated DeviceInfo devices = 2;
 }
 
 message InitRequest {

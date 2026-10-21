@@ -44,6 +44,29 @@ public sealed record DeviceClaim(SignatureValue BySigningKey, SignatureValue ByE
         return new DeviceClaim(signingKey.Sign(DomainTags.DeviceClaim, payload), endpointKey.Sign(DomainTags.DeviceClaim, payload));
     }
 
+    /// <summary>The claim as written in <c>devices.json</c> and <c>DEVICE_CLAIM</c>: <c>{ "signing": …, "endpoint": … }</c>.</summary>
+    public JsonObject ToJson()
+    {
+        return new JsonObject([
+            new("signing", new JsonString(BySigningKey.ToString())),
+            new("endpoint", new JsonString(ByEndpointKey.ToString())),
+        ]);
+    }
+
+    /// <summary>Reads a claim object (its signatures are checked by <see cref="Verify"/>).</summary>
+    public static bool TryRead(JsonValue? value, [NotNullWhen(true)] out DeviceClaim? claim)
+    {
+        claim = null;
+        if (value is not JsonObject c || !SignatureValue.TryParse(c.GetString("signing"), out SignatureValue bySigning)
+            || !SignatureValue.TryParse(c.GetString("endpoint"), out SignatureValue byEndpoint))
+        {
+            return false;
+        }
+
+        claim = new DeviceClaim(bySigning, byEndpoint);
+        return true;
+    }
+
     /// <summary>Verifies both signatures for this identity and these keys.</summary>
     public bool Verify(IdentityKey identity, EndpointKey endpoint, SigningKey signing, KemKey kem)
     {
@@ -194,10 +217,7 @@ public sealed class DeviceList
             new("kem", new JsonString(d.Kem.ToString())),
             new("role", new JsonString(RoleName(d.Role))),
             new("added", new JsonString(Rfc3339.Format(d.Added))),
-            new("claim", new JsonObject([
-                new("signing", new JsonString(d.Claim.BySigningKey.ToString())),
-                new("endpoint", new JsonString(d.Claim.ByEndpointKey.ToString())),
-            ])),
+            new("claim", d.Claim.ToJson()),
         ];
         if (d.Revoked is DeviceRevocation r)
         {
@@ -209,6 +229,18 @@ public sealed class DeviceList
         }
 
         return new JsonObject(members);
+    }
+
+    /// <summary>A role as written (<c>full</c>, <c>node</c> or <c>storage</c>), or <see langword="null"/>.</summary>
+    internal static DeviceRole? ParseRole(string? name)
+    {
+        return name switch
+        {
+            "full" => DeviceRole.Full,
+            "node" => DeviceRole.Node,
+            "storage" => DeviceRole.Storage,
+            _ => null,
+        };
     }
 
     internal static string RoleName(DeviceRole role)
@@ -323,28 +355,19 @@ public sealed class DeviceList
             return false;
         }
 
-        DeviceRole? role = e.GetString("role") switch
-        {
-            "full" => DeviceRole.Full,
-            "node" => DeviceRole.Node,
-            "storage" => DeviceRole.Storage,
-            _ => null,
-        };
+        DeviceRole? role = ParseRole(e.GetString("role"));
         if (role is null)
         {
             error = $"device '{name}' has an unknown role";
             return false;
         }
 
-        if (!e.TryGet("claim", out JsonValue? claimValue) || claimValue is not JsonObject c
-            || !SignatureValue.TryParse(c.GetString("signing"), out SignatureValue bySigning)
-            || !SignatureValue.TryParse(c.GetString("endpoint"), out SignatureValue byEndpoint))
+        if (!e.TryGet("claim", out JsonValue? claimValue) || !DeviceClaim.TryRead(claimValue, out DeviceClaim? claim))
         {
             error = $"device '{name}' has no claim";
             return false;
         }
 
-        DeviceClaim claim = new(bySigning, byEndpoint);
         if (!claim.Verify(identity, endpoint, signing, kem))
         {
             error = $"device '{name}' has an invalid claim for this identity (SPEC §3.2)";

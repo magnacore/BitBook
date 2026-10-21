@@ -64,7 +64,9 @@ public sealed class EditDeleteFlowTests : IAsyncLifetime
 
         await alice.Client.DeleteRecordAsync(new DeleteRecordRequest { Id = message.Id }, cancellationToken: ct);
         await World.EventuallyAsync(async () => (await ChatAtAsync(bob, aliceStatus, ct)).Count == 0, ct);
-        Assert.Empty(await ChatAtAsync(alice, bobStatus, ct));
+
+        // Alice's own index follows her delete in the background too.
+        await World.EventuallyAsync(async () => (await ChatAtAsync(alice, bobStatus, ct)).Count == 0, ct);
     }
 
     [Fact]

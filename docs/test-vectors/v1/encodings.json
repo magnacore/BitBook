@@ -223,6 +223,57 @@
       }
     ]
   },
+  "pair": {
+    "json": "{\"addrs\":[\"192.168.1.30:41641\"],\"endpoint\":\"bbe1n6ckq4nfmza4nm7rq7gdlhmu37epnpc9hy49gdst8ek82mk9azxqr579d2\",\"expires\":\"2026-09-25T14:42:00Z\",\"format\":1,\"kem\":\"bbk1xteet4f477s3cqc56wc97x4hhye4kg4sflssqphg9ej0e224cpgs2dug9s\",\"name\":\"Pi node\",\"signing\":\"bbs1ukkat86gw75r4ehmwwuah7lqulrz9pmgw5jzyxg48zz2l4n0w7kqm6spne\",\"token\":\"BNBHVVqtwTDWVVJQTTZ3gg\",\"type\":\"pair\"}",
+    "uri": "bitbook:pair?d=eyJhZGRycyI6WyIxOTIuMTY4LjEuMzA6NDE2NDEiXSwiZW5kcG9pbnQiOiJiYmUxbjZja3E0bmZtemE0bm03cnE3Z2RsaG11MzdlcG5wYzloeTQ5Z2RzdDhlazgybWs5YXp4cXI1NzlkMiIsImV4cGlyZXMiOiIyMDI2LTA5LTI1VDE0OjQyOjAwWiIsImZvcm1hdCI6MSwia2VtIjoiYmJrMXh0ZWV0NGY0NzdzM2NxYzU2d2M5N3g0aGh5ZTRrZzRzZmxzc3FwaGc5ZWowZTIyNGNwZ3MyZHVnOXMiLCJuYW1lIjoiUGkgbm9kZSIsInNpZ25pbmciOiJiYnMxdWtrYXQ4Nmd3NzVyNGVobXd3dWFoN2xxdWxyejlwbWd3NWp6eXhnNDh6ejJsNG4wdzdrcW02c3BuZSIsInRva2VuIjoiQk5CSFZWcXR3VERXVlZKUVRUWjNnZyIsInR5cGUiOiJwYWlyIn0",
+    "with_unknown_field": "bitbook:pair?d=eyJhZGRycyI6WyIxOTIuMTY4LjEuMzA6NDE2NDEiXSwiZW5kcG9pbnQiOiJiYmUxbjZja3E0bmZtemE0bm03cnE3Z2RsaG11MzdlcG5wYzloeTQ5Z2RzdDhlazgybWs5YXp4cXI1NzlkMiIsImV4cGlyZXMiOiIyMDI2LTA5LTI1VDE0OjQyOjAwWiIsImZvcm1hdCI6MSwia2VtIjoiYmJrMXh0ZWV0NGY0NzdzM2NxYzU2d2M5N3g0aGh5ZTRrZzRzZmxzc3FwaGc5ZWowZTIyNGNwZ3MyZHVnOXMiLCJuYW1lIjoiUGkgbm9kZSIsInNpZ25pbmciOiJiYnMxdWtrYXQ4Nmd3NzVyNGVobXd3dWFoN2xxdWxyejlwbWd3NWp6eXhnNDh6ejJsNG4wdzdrcW02c3BuZSIsInRva2VuIjoiQk5CSFZWcXR3VERXVlZKUVRUWjNnZyIsInR5cGUiOiJwYWlyIiwieF9sYXRlciI6dHJ1ZX0",
+    "invalid": [
+      {
+        "uri": "bitbook:pair?d=eyJhZGRycyI6WyIxOTIuMTY4LjEuMzA6NDE2NDEiXSwiZW5kcG9pbnQiOiJiYmUxbjZja3E0bmZtemE0bm03cnE3Z2RsaG11MzdlcG5wYzloeTQ5Z2RzdDhlazgybWs5YXp4cXI1NzlkMiIsImV4cGlyZXMiOiIyMDI2LTA5LTI1VDE0OjQyOjAwWiIsImZvcm1hdCI6MSwia2VtIjoiYmJrMXh0ZWV0NGY0NzdzM2NxYzU2d2M5N3g0aGh5ZTRrZzRzZmxzc3FwaGc5ZWowZTIyNGNwZ3MyZHVnOXMiLCJuYW1lIjoiUGkgbm9kZSIsInNpZ25pbmciOiJiYnMxdWtrYXQ4Nmd3NzVyNGVobXd3dWFoN2xxdWxyejlwbWd3NWp6eXhnNDh6ejJsNG4wdzdrcW02c3BuZSIsInRva2VuIjoiQk5CSFZWcXR3VERXVlZKUVRUWjNnZyIsInR5cGUiOiJpbnZpdGUifQ",
+        "reason": "type is not pair"
+      },
+      {
+        "uri": "bitbook:pair?d=eyJhZGRycyI6WyIxOTIuMTY4LjEuMzA6NDE2NDEiXSwiZW5kcG9pbnQiOiJiYmUxbjZja3E0bmZtemE0bm03cnE3Z2RsaG11MzdlcG5wYzloeTQ5Z2RzdDhlazgybWs5YXp4cXI1NzlkMiIsImV4cGlyZXMiOiIyMDI2LTA5LTI1VDE0OjQyOjAwWiIsImZvcm1hdCI6Miwia2VtIjoiYmJrMXh0ZWV0NGY0NzdzM2NxYzU2d2M5N3g0aGh5ZTRrZzRzZmxzc3FwaGc5ZWowZTIyNGNwZ3MyZHVnOXMiLCJuYW1lIjoiUGkgbm9kZSIsInNpZ25pbmciOiJiYnMxdWtrYXQ4Nmd3NzVyNGVobXd3dWFoN2xxdWxyejlwbWd3NWp6eXhnNDh6ejJsNG4wdzdrcW02c3BuZSIsInRva2VuIjoiQk5CSFZWcXR3VERXVlZKUVRUWjNnZyIsInR5cGUiOiJwYWlyIn0",
+        "reason": "format is not 1"
+      },
+      {
+        "uri": "bitbook:pair?d=eyJhZGRycyI6WyIxOTIuMTY4LjEuMzA6NDE2NDEiXSwiZW5kcG9pbnQiOiJiYmUxbjZja3E0bmZtemE0bm03cnE3Z2RsaG11MzdlcG5wYzloeTQ5Z2RzdDhlazgybWs5YXp4cXI1NzlkMiIsImV4cGlyZXMiOiIyMDI2LTA5LTI1VDE0OjQyOjAwWiIsImZvcm1hdCI6MSwia2VtIjoiYmJrMXh0ZWV0NGY0NzdzM2NxYzU2d2M5N3g0aGh5ZTRrZzRzZmxzc3FwaGc5ZWowZTIyNGNwZ3MyZHVnOXMiLCJuYW1lIjoiUGkgbm9kZSIsInNpZ25pbmciOiJiYnMxdWtrYXQ4Nmd3NzVyNGVobXd3dWFoN2xxdWxyejlwbWd3NWp6eXhnNDh6ejJsNG4wdzdrcW02c3BuZSIsInRva2VuIjoiQk5CSFZWcXR3VERXVlZKUVRUWjMiLCJ0eXBlIjoicGFpciJ9",
+        "reason": "the token is not 16 bytes"
+      },
+      {
+        "uri": "bitbook:pair?d=eyJhZGRycyI6WyIxOTIuMTY4LjEuMzA6NDE2NDEiXSwiZW5kcG9pbnQiOiJiYnMxdWtrYXQ4Nmd3NzVyNGVobXd3dWFoN2xxdWxyejlwbWd3NWp6eXhnNDh6ejJsNG4wdzdrcW02c3BuZSIsImV4cGlyZXMiOiIyMDI2LTA5LTI1VDE0OjQyOjAwWiIsImZvcm1hdCI6MSwia2VtIjoiYmJrMXh0ZWV0NGY0NzdzM2NxYzU2d2M5N3g0aGh5ZTRrZzRzZmxzc3FwaGc5ZWowZTIyNGNwZ3MyZHVnOXMiLCJuYW1lIjoiUGkgbm9kZSIsInNpZ25pbmciOiJiYnMxdWtrYXQ4Nmd3NzVyNGVobXd3dWFoN2xxdWxyejlwbWd3NWp6eXhnNDh6ejJsNG4wdzdrcW02c3BuZSIsInRva2VuIjoiQk5CSFZWcXR3VERXVlZKUVRUWjNnZyIsInR5cGUiOiJwYWlyIn0",
+        "reason": "endpoint is a signing key (wrong HRP)"
+      },
+      {
+        "uri": "bitbook:pair?d=eyJhZGRycyI6WyIxOTIuMTY4LjEuMzA6NDE2NDEiXSwiZW5kcG9pbnQiOiJiYmUxbjZja3E0bmZtemE0bm03cnE3Z2RsaG11MzdlcG5wYzloeTQ5Z2RzdDhlazgybWs5YXp4cXI1NzlkMiIsImV4cGlyZXMiOiIyMDI2LTA5LTI1VDE0OjQyOjAwWiIsImZvcm1hdCI6MSwia2VtIjoiYmJrMXh0ZWV0NGY0NzdzM2NxYzU2d2M5N3g0aGh5ZTRrZzRzZmxzc3FwaGc5ZWowZTIyNGNwZ3MyZHVnOXMiLCJuYW1lIjoieHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgiLCJzaWduaW5nIjoiYmJzMXVra2F0ODZndzc1cjRlaG13d3VhaDdscXVscno5cG1ndzVqenl4ZzQ4enoybDRuMHc3a3FtNnNwbmUiLCJ0b2tlbiI6IkJOQkhWVnF0d1REV1ZWSlFUVFozZ2ciLCJ0eXBlIjoicGFpciJ9",
+        "reason": "name over 64 bytes"
+      },
+      {
+        "uri": "bitbook:pair?d=eyJhZGRycyI6WyIxOTIuMTY4LjEuMzA6NDE2NDEiXSwiZW5kcG9pbnQiOiJiYmUxbjZja3E0bmZtemE0bm03cnE3Z2RsaG11MzdlcG5wYzloeTQ5Z2RzdDhlazgybWs5YXp4cXI1NzlkMiIsImV4cGlyZXMiOiIyMDI2LTA5LTI1VDE0OjQyOjAwWiIsImZvcm1hdCI6MSwia2VtIjoiYmJrMXh0ZWV0NGY0NzdzM2NxYzU2d2M5N3g0aGh5ZTRrZzRzZmxzc3FwaGc5ZWowZTIyNGNwZ3MyZHVnOXMiLCJuYW1lIjoiIiwic2lnbmluZyI6ImJiczF1a2thdDg2Z3c3NXI0ZWhtd3d1YWg3bHF1bHJ6OXBtZ3c1anp5eGc0OHp6Mmw0bjB3N2txbTZzcG5lIiwidG9rZW4iOiJCTkJIVlZxdHdURFdWVkpRVFRaM2dnIiwidHlwZSI6InBhaXIifQ",
+        "reason": "an empty name"
+      },
+      {
+        "uri": "bitbook:pair?d=eyJhZGRycyI6WyJub2RlLmxvY2FsOjQxNjQxIl0sImVuZHBvaW50IjoiYmJlMW42Y2txNG5mbXphNG5tN3JxN2dkbGhtdTM3ZXBucGM5aHk0OWdkc3Q4ZWs4Mm1rOWF6eHFyNTc5ZDIiLCJleHBpcmVzIjoiMjAyNi0wOS0yNVQxNDo0MjowMFoiLCJmb3JtYXQiOjEsImtlbSI6ImJiazF4dGVldDRmNDc3czNjcWM1NndjOTd4NGhoeWU0a2c0c2Zsc3NxcGhnOWVqMGUyMjRjcGdzMmR1ZzlzIiwibmFtZSI6IlBpIG5vZGUiLCJzaWduaW5nIjoiYmJzMXVra2F0ODZndzc1cjRlaG13d3VhaDdscXVscno5cG1ndzVqenl4ZzQ4enoybDRuMHc3a3FtNnNwbmUiLCJ0b2tlbiI6IkJOQkhWVnF0d1REV1ZWSlFUVFozZ2ciLCJ0eXBlIjoicGFpciJ9",
+        "reason": "an address is not ip:port"
+      },
+      {
+        "uri": "bitbook:pair?d=eyJhZGRycyI6WyIxOTIuMTY4LjEuMzA6NDE2NDEiXSwiZW5kcG9pbnQiOiJiYmUxbjZja3E0bmZtemE0bm03cnE3Z2RsaG11MzdlcG5wYzloeTQ5Z2RzdDhlazgybWs5YXp4cXI1NzlkMiIsImV4cGlyZXMiOiIyMDI2LTA5LTI1IDE0OjQyOjAwIiwiZm9ybWF0IjoxLCJrZW0iOiJiYmsxeHRlZXQ0ZjQ3N3MzY3FjNTZ3Yzk3eDRoaHllNGtnNHNmbHNzcXBoZzllajBlMjI0Y3BnczJkdWc5cyIsIm5hbWUiOiJQaSBub2RlIiwic2lnbmluZyI6ImJiczF1a2thdDg2Z3c3NXI0ZWhtd3d1YWg3bHF1bHJ6OXBtZ3c1anp5eGc0OHp6Mmw0bjB3N2txbTZzcG5lIiwidG9rZW4iOiJCTkJIVlZxdHdURFdWVkpRVFRaM2dnIiwidHlwZSI6InBhaXIifQ",
+        "reason": "expires is not RFC 3339"
+      },
+      {
+        "uri": "bitbook:pair?d=eyJhZGRycyI6WyIxOTIuMTY4LjEuMzA6NDE2NDEiXSwiZW5kcG9pbnQiOiJiYmUxbjZja3E0bmZtemE0bm03cnE3Z2RsaG11MzdlcG5wYzloeTQ5Z2RzdDhlazgybWs5YXp4cXI1NzlkMiIsImV4cGlyZXMiOiIyMDI2LTA5LTI1VDE0OjQyOjAwWiIsImZvcm1hdCI6MSwibmFtZSI6IlBpIG5vZGUiLCJzaWduaW5nIjoiYmJzMXVra2F0ODZndzc1cjRlaG13d3VhaDdscXVscno5cG1ndzVqenl4ZzQ4enoybDRuMHc3a3FtNnNwbmUiLCJ0b2tlbiI6IkJOQkhWVnF0d1REV1ZWSlFUVFozZ2ciLCJ0eXBlIjoicGFpciJ9",
+        "reason": "the KEM key is missing"
+      },
+      {
+        "uri": "bitbook:invite?d=eyJhZGRycyI6WyIxOTIuMTY4LjEuMzA6NDE2NDEiXSwiZW5kcG9pbnQiOiJiYmUxbjZja3E0bmZtemE0bm03cnE3Z2RsaG11MzdlcG5wYzloeTQ5Z2RzdDhlazgybWs5YXp4cXI1NzlkMiIsImV4cGlyZXMiOiIyMDI2LTA5LTI1VDE0OjQyOjAwWiIsImZvcm1hdCI6MSwia2VtIjoiYmJrMXh0ZWV0NGY0NzdzM2NxYzU2d2M5N3g0aGh5ZTRrZzRzZmxzc3FwaGc5ZWowZTIyNGNwZ3MyZHVnOXMiLCJuYW1lIjoiUGkgbm9kZSIsInNpZ25pbmciOiJiYnMxdWtrYXQ4Nmd3NzVyNGVobXd3dWFoN2xxdWxyejlwbWd3NWp6eXhnNDh6ejJsNG4wdzdrcW02c3BuZSIsInRva2VuIjoiQk5CSFZWcXR3VERXVlZKUVRUWjNnZyIsInR5cGUiOiJwYWlyIn0",
+        "reason": "not a pairing URI"
+      },
+      {
+        "uri": "bitbook:pair?d=eyJhZGRycyI6WyIxOTIuMTY4LjEuMzA6NDE2NDEiXSwiZW5kcG9pbnQiOiJiYmUxbjZja3E0bmZtemE0bm03cnE3Z2RsaG11MzdlcG5wYzloeTQ5Z2RzdDhlazgybWs5YXp4cXI1NzlkMiIsImV4cGlyZXMiOiIyMDI2LTA5LTI1VDE0OjQyOjAwWiIsImZvcm1hdCI6MSwia2VtIjoiYmJrMXh0ZWV0NGY0NzdzM2NxYzU2d2M5N3g0aGh5ZTRrZzRzZmxzc3FwaGc5ZWowZTIyNGNwZ3MyZHVnOXMiLCJuYW1lIjoiUGkgbm9kZSIsInNpZ25pbmciOiJiYnMxdWtrYXQ4Nmd3NzVyNGVobXd3dWFoN2xxdWxyejlwbWd3NWp6eXhnNDh6ejJsNG4wdzdrcW02c3BuZSIsInRva2VuIjoiQk5CSFZWcXR3VERXVlZKUVRUWjNnZyIsInR5cGUiOiJwYWlyIn0=",
+        "reason": "base64url with padding (SPEC §2.2)"
+      }
+    ]
+  },
   "hash_string": {
     "input_utf8": "BitBook",
     "value": "blake3:034fd89373f07b51f7f967c24f7d04b728595d3c1204694d02132910a49726e2"

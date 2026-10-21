@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Core.Devices;
+using BitBook.Core.Encodings;
+using BitBook.Core.Feeds;
+using BitBook.Core.Layout;
+using BitBook.Daemon.Publishing;
+
+namespace BitBook.Daemon.Devices;
+
+/// <summary>
+/// The user's current <c>devices.json</c> (SPEC §3.2) while running: loaded at unlock, and read again whenever a batch
+/// of <c>main</c> carries a new one (a paired or revoked device), so every service verifies and connects with the
+/// same, newest list. <see cref="Changed"/> tells the services that follow it (peers, grants, topics).
+/// </summary>
+public sealed class OwnDevices
+{
+    private readonly DaemonOptions _options;
+    private readonly Lock _lock = new();
+    private (IdentityKey Identity, DeviceList Devices)? _current;
+
+    /// <summary>Creates the provider; own <c>devices.json</c> publications reload it.</summary>
+    public OwnDevices(DaemonOptions options, FeedWriter writer)
+    {
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        (writer ?? throw new ArgumentNullException(nameof(writer))).Subscribe((published, _) =>
+        {
+            if (_current is { } current && published.Owner == current.Identity && published.Feed.Kind == FeedKind.Main && published.Files.Any(f => f.Path == "devices.json"))
+            {
+                Reload();
+            }
+
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>The own device list changed (after <see cref="Reload"/> found a newer one).</summary>
+    public event EventHandler<DeviceList>? Changed;
+
+    /// <summary>The current list.</summary>
+    /// <exception cref="InvalidOperationException">Not running.</exception>
+    public DeviceList Current => _current?.Devices ?? throw new InvalidOperationException("The own device list is loaded only while running.");
+
+    /// <summary>Loads the list of <paramref name="identity"/> at unlock.</summary>
+    /// <exception cref="InvalidOperationException">The folder has no valid own <c>devices.json</c>.</exception>
+    public DeviceList Load(IdentityKey identity)
+    {
+        FolderLayout layout = new(_options.Folder, identity);
+        if (!FeedLoader.TryLoadDevices(layout, identity, out DeviceList? devices, out string? error))
+        {
+            throw new InvalidOperationException($"feeds/main/devices.json can't be used: {error}");
+        }
+
+        lock (_lock)
+        {
+            _current = (identity, devices);
+        }
+
+        return devices;
+    }
+
+    /// <summary>
+    /// Reads <c>devices.json</c> again (after an own or a synced batch of <c>main</c>), and raises <see cref="Changed"/>
+    /// if it's another version. An unreadable file keeps the list held.
+    /// </summary>
+    public void Reload()
+    {
+        DeviceList? changed = null;
+        lock (_lock)
+        {
+            if (_current is { } current && FeedLoader.TryLoadDevices(new FolderLayout(_options.Folder, current.Identity), current.Identity, out DeviceList? devices, out _)
+                && devices.PayloadHash != current.Devices.PayloadHash)
+            {
+                _current = (current.Identity, devices);
+                changed = devices;
+            }
+        }
+
+        if (changed is not null)
+        {
+            Changed?.Invoke(this, changed);
+        }
+    }
+
+    /// <summary>Forgets the list (locked).</summary>
+    public void Unload()
+    {
+        lock (_lock)
+        {
+            _current = null;
+        }
+    }
+}

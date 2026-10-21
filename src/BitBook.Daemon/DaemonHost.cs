@@ -47,6 +47,8 @@ public static class DaemonHost
             builder.Services.AddSingleton<Networking.RelayRegistry>();
             builder.Services.AddSingleton<Presence.PresenceService>();
             builder.Services.AddSingleton<Publishing.CommentCopier>();
+            builder.Services.AddSingleton<Devices.OwnDevices>();
+            builder.Services.AddSingleton<Devices.DeviceAdder>();
             builder.Services.AddSingleton<INetworkFactory, SidecarNetworkFactory>();
             builder.Services.AddSingleton<DaemonCore>();
             builder.Services.AddGrpc();
