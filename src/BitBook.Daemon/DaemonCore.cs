@@ -64,6 +64,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly FeedWriter _writer;
     private readonly FriendService _friends;
     private readonly Publisher _publisher;
+    private readonly Watching.FolderWatcher _watcher;
     private readonly TimeProvider _clock;
     private readonly KeyStore _keys;
     private readonly INetworkFactory _networks;
@@ -90,11 +91,12 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="writer">The folder's single writer.</param>
     /// <param name="friends">The friend flow, started and stopped with the network.</param>
     /// <param name="publisher">The publishing pipeline, started and stopped with the network.</param>
+    /// <param name="watcher">The file watcher, started last and stopped first.</param>
     /// <param name="clock">The clock (tests set it).</param>
     /// <param name="logger">Logging.</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
-        TimeProvider clock, ILogger<DaemonCore> logger)
+        Watching.FolderWatcher watcher, TimeProvider clock, ILogger<DaemonCore> logger)
     {
         _invites = invites ?? throw new ArgumentNullException(nameof(invites));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
@@ -102,6 +104,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _friends.Changed += (_, change) => Publish(new DaemonEvent { Friend = change });
         _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
         _publisher.Published += (_, published) => Publish(new DaemonEvent { Published = published });
+        _watcher = watcher ?? throw new ArgumentNullException(nameof(watcher));
+        _watcher.Changed += (_, change) => Publish(new DaemonEvent { HandChange = change });
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _folderLock = folderLock ?? throw new ArgumentNullException(nameof(folderLock));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -120,6 +124,9 @@ public sealed partial class DaemonCore : IAsyncDisposable
             _state = keys.HasIdentity ? DaemonState.Locked : DaemonState.NoIdentity;
         }
     }
+
+    /// <summary>The file watcher (tests).</summary>
+    internal Watching.FolderWatcher Watcher => _watcher;
 
     /// <summary>The network while running (tests).</summary>
     internal INetworkTransport? Network => _network;
@@ -406,13 +413,16 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
 
         // The publisher first: starting the friend flow may publish (audience reconciliation), and that's announced.
-        await _publisher.StartAsync(_network, secrets, _keys.ReadIdentity() ?? throw new InvalidOperationException("The folder has no identity."), cancellationToken).ConfigureAwait(false);
+        IdentityKey identity = _keys.ReadIdentity() ?? throw new InvalidOperationException("The folder has no identity.");
+        await _publisher.StartAsync(_network, secrets, identity, (long)_settings!.Media.MaxAttachmentMb * 1024 * 1024, cancellationToken).ConfigureAwait(false);
         await _friends.StartAsync(_network, secrets, [.. _settings.Network.Relays.Select(r => new Uri(r))], cancellationToken).ConfigureAwait(false);
+        await _watcher.StartAsync(secrets, identity, cancellationToken).ConfigureAwait(false);
         LogUnlocked(_logger, _network.LocalEndpoint);
     }
 
     private async Task StopNetworkAsync()
     {
+        await _watcher.StopAsync().ConfigureAwait(false);
         await _friends.StopAsync().ConfigureAwait(false);
         await _publisher.StopAsync().ConfigureAwait(false);
         if (_networkEvents is not null)

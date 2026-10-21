@@ -30,6 +30,7 @@ public static class DaemonHost
             builder.Services.AddSingleton(new Friends.ContactStore(options.Folder));
             builder.Services.AddSingleton<Friends.FriendService>();
             builder.Services.AddSingleton<Publishing.Publisher>();
+            builder.Services.AddSingleton<Watching.FolderWatcher>();
             builder.Services.AddSingleton<INetworkFactory, SidecarNetworkFactory>();
             builder.Services.AddSingleton<DaemonCore>();
             builder.Services.AddGrpc();

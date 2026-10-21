@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Text;
+using BitBook.Contracts.Daemon.V1;
+using BitBook.Core.Devices;
+using BitBook.Core.Encodings;
+using BitBook.Core.Feeds;
+using BitBook.Core.Layout;
+using BitBook.Core.Records;
+using BitBook.Daemon.Tests;
+using Grpc.Core;
+using Status = BitBook.Contracts.Daemon.V1.Status;
+
+namespace BitBook.Integration.Tests;
+
+/// <summary>
+/// Hand changes in the folder (SPEC §4.2, TODO 2.8): what a person does to the files with an editor or a file manager
+/// becomes properly signed edits and deletes in their own feeds, local purges in friends' feeds, and everything else is
+/// put back. After each change the folder must verify again with no problems.
+/// </summary>
+[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+public sealed class HandChangeTests : IAsyncLifetime
+{
+    private readonly World _world = new();
+
+    public ValueTask InitializeAsync()
+    {
+        return _world.InitializeAsync();
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        return _world.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task EditingAPostByHandPublishesAnEditAndPutsTheOriginalBack()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
+        using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        AsyncServerStreamingCall<DaemonEvent> events = alice.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Hello\n" }, cancellationToken: ct);
+        string file = PathOf(alice, status, post.Path);
+        byte[] original = await File.ReadAllBytesAsync(file, ct);
+
+        // An editor saving the usual way: a new file renamed over the old one.
+        string text = Encoding.UTF8.GetString(original).Replace("Hello\n", "Hello again\n", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(file + ".swp", text, ct);
+        File.Move(file + ".swp", file, overwrite: true);
+
+        await World.EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.SingleOrDefault()?.Body == "Hello again\n", ct);
+        LoadedFeed main = await LoadAsync(alice, status, ct);
+        Assert.Empty(main.Problems);
+        Assert.NotNull(main.Records.Posts.Single().LatestEdit);
+        Assert.Equal(original, await File.ReadAllBytesAsync(file, ct)); // the signed original is back
+        Assert.Equal(HandChangeKind.Edited, (await NextHandChangeAsync(events, watching.Token)).Kind);
+        await watching.CancelAsync();
+
+        // Editing the edit file edits the post again; an unreadable edit is set aside, never lost.
+        string editFile = PathOf(alice, status, main.Merge.Files.Keys.Single(p => p.StartsWith("edits/", StringComparison.Ordinal)));
+        await File.WriteAllTextAsync(editFile, Encoding.UTF8.GetString(await File.ReadAllBytesAsync(editFile, ct)).Replace("Hello again", "Third time", StringComparison.Ordinal), ct);
+        await World.EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.Single().Body == "Third time\n", ct);
+        await File.WriteAllTextAsync(file, "---\nkind: post\nThis front matter never ends", ct);
+        await World.EventuallyAsync(async () => File.ReadAllBytes(file).SequenceEqual(original) && (await LoadAsync(alice, status, ct)).Problems.Count == 0, ct);
+        Assert.Contains(Directory.GetFiles(Quarantine(alice), "*.md", SearchOption.AllDirectories), f => File.ReadAllText(f).Contains("never ends", StringComparison.Ordinal));
+        Assert.Equal("Third time\n", (await LoadAsync(alice, status, ct)).Records.Posts.Single().Body);
+    }
+
+    [Fact]
+    public async Task DeletingAPostPublishesADeleteAndMovesItsMediaToTrash()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Gone soon", AttachmentFiles = { await PhotoAsync("photo.jpg", 1, ct) } }, cancellationToken: ct);
+        string media = (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments.Single().Path;
+
+        File.Delete(PathOf(alice, status, post.Path));
+        await World.EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Deleted.Any(d => d.Id.ToString() == post.Id), ct);
+        LoadedFeed main = await LoadAsync(alice, status, ct);
+        Assert.Empty(main.Problems);
+        Assert.Empty(main.Missing);
+        Assert.Empty(main.Records.Posts);
+        Assert.Contains(post.Path, main.Merge.Tombstones);
+        Assert.False(File.Exists(PathOf(alice, status, media)));
+        Assert.Single(Directory.GetFiles(Path.Combine(alice.Options.Folder, ".local", "trash"), "photo.jpg", SearchOption.AllDirectories)); // removed, not lost
+    }
+
+    [Fact]
+    public async Task RemovingOrChangingAnAttachmentEditsItsPost()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
+        await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Two photos", AttachmentFiles = { await PhotoAsync("one.jpg", 1, ct), await PhotoAsync("two.jpg", 2, ct) } }, cancellationToken: ct);
+        IReadOnlyList<Attachment> before = (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments;
+
+        File.Delete(PathOf(alice, status, before[0].Path));
+        await World.EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments.Count == 1, ct);
+
+        // A photo cropped in place: the post now carries the cropped file, under a new name.
+        byte[] cropped = [.. Enumerable.Range(0, 5_000).Select(i => (byte)(i % 7))];
+        await File.WriteAllBytesAsync(PathOf(alice, status, before[1].Path), cropped, ct);
+        await World.EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments.Single().Path.EndsWith("edited-two.jpg", StringComparison.Ordinal), ct);
+        LoadedFeed main = await LoadAsync(alice, status, ct);
+        Assert.Empty(main.Problems);
+        Attachment now = main.Records.Posts.Single().Attachments.Single();
+        Assert.Equal((5_000L, "Two photos"), (now.Size, main.Records.Posts.Single().Body));
+        Assert.Equal(cropped, await File.ReadAllBytesAsync(PathOf(alice, status, now.Path), ct));
+        Assert.False(File.Exists(PathOf(alice, status, before[1].Path)));
+    }
+
+    [Fact]
+    public async Task EditingTheProfileByHandPublishesTheNextVersion()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
+        string file = PathOf(alice, status, "profile.md");
+        string text = (await File.ReadAllTextAsync(file, ct)).Replace("name: Alice", "name: Alicia", StringComparison.Ordinal) + "I like boats.\n";
+        await File.WriteAllTextAsync(file, text, ct);
+
+        await World.EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Profile?.Name == "Alicia", ct);
+        LoadedFeed main = await LoadAsync(alice, status, ct);
+        Assert.Empty(main.Problems);
+        Assert.Equal((2L, "I like boats.\n"), (main.Profile!.Seq, main.Profile.Common.Body));
+    }
+
+    [Fact]
+    public async Task StateFilesArePutBackAndTheChangedCopySetAside()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
+        string audience = PathOf(alice, status, "audience.json");
+        string devices = PathOf(alice, status, "devices.json");
+        byte[] audienceBytes = await File.ReadAllBytesAsync(audience, ct);
+        byte[] devicesBytes = await File.ReadAllBytesAsync(devices, ct);
+
+        await File.WriteAllTextAsync(audience, "{\"members\":[\"everyone\"]}", ct);
+        File.Delete(devices);
+        await World.EventuallyAsync(() => Task.FromResult(File.Exists(devices) && File.ReadAllBytes(audience).SequenceEqual(audienceBytes)), ct);
+        Assert.Equal(devicesBytes, await File.ReadAllBytesAsync(devices, ct));
+        Assert.Empty((await LoadAsync(alice, status, ct)).Problems);
+        Assert.Contains(Directory.GetFiles(Quarantine(alice), "audience.json", SearchOption.AllDirectories), f => File.ReadAllText(f).Contains("everyone", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ChangesMadeWhileLockedAreHandledAtUnlock()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
+        CreatePostResponse kept = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Keep me\n" }, cancellationToken: ct);
+        CreatePostResponse dropped = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Drop me" }, cancellationToken: ct);
+        await alice.Client.LockAsync(new LockRequest(), cancellationToken: ct);
+
+        string file = PathOf(alice, status, kept.Path);
+        await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file, ct)).Replace("Keep me", "Kept, and changed", StringComparison.Ordinal), ct);
+        File.Delete(PathOf(alice, status, dropped.Path));
+        await alice.Client.UnlockAsync(new UnlockRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
+
+        await World.EventuallyAsync(async () => await LoadAsync(alice, status, ct) is { Problems.Count: 0, Missing.Count: 0 } main
+            && main.Records.Posts.SingleOrDefault()?.Body == "Kept, and changed\n", ct);
+    }
+
+    [Fact]
+    public async Task FilesRemovedFromAFriendsFeedArePurgedLocally()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
+        CreatePostResponse one = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "One" }, cancellationToken: ct);
+        CreatePostResponse two = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Two" }, cancellationToken: ct);
+
+        // Bob's copy of Alice's main feed, as the fetch pipeline (TODO 2.9) will place it.
+        IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
+        FolderLayout bobLayout = new(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity));
+        string copy = bobLayout.FeedDirectory(aliceId, FeedName.Main);
+        CopyDirectory(new FolderLayout(alice.Options.Folder, aliceId).FeedDirectory(aliceId, FeedName.Main), copy);
+        await bob.Core.Watcher.CheckAllNowAsync(ct);
+        long bobBatches = Directory.GetFiles(Path.Combine(bob.Options.Folder, "feeds", "main", ".manifest"), "*.json", SearchOption.AllDirectories).Length;
+
+        File.Delete(bobLayout.FileInFeed(aliceId, FeedName.Main, one.Path));
+        await File.WriteAllTextAsync(bobLayout.FileInFeed(aliceId, FeedName.Main, two.Path), "my own notes", ct);
+        await World.EventuallyAsync(() => Task.FromResult(
+            bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, one.Path) && bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, two.Path)), ct);
+        Assert.False(File.Exists(bobLayout.FileInFeed(aliceId, FeedName.Main, two.Path)));
+        Assert.Contains(Directory.GetFiles(Quarantine(bob), "*.md", SearchOption.AllDirectories), f => File.ReadAllText(f) == "my own notes");
+        Assert.Equal(bobBatches, Directory.GetFiles(Path.Combine(bob.Options.Folder, "feeds", "main", ".manifest"), "*.json", SearchOption.AllDirectories).Length); // local only
+        Assert.True(File.Exists(Path.Combine(bob.Options.Folder, ".local", "purged.json")));
+    }
+
+    [Fact]
+    public async Task AttachmentsOverTheConfiguredLimitAreRefused()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, _) = await _world.PersonAsync("alice", "Alice");
+        string settings = Path.Combine(alice.Options.Folder, "bitbook.toml");
+        await File.WriteAllTextAsync(settings, (await File.ReadAllTextAsync(settings, ct)).Replace("max_attachment_mb = 2048", "max_attachment_mb = 1", StringComparison.Ordinal), ct);
+        alice = await _world.RestartAsync(alice, "alice");
+
+        string big = Path.Combine(_world.Root, "big.bin");
+        await using (FileStream file = new(big, FileMode.CreateNew))
+        {
+            file.SetLength((1024 * 1024) + 1);
+        }
+
+        RpcException refused = await Assert.ThrowsAsync<RpcException>(async () => await alice.Client.CreatePostAsync(new CreatePostRequest { AttachmentFiles = { big } }, cancellationToken: ct));
+        Assert.Equal(StatusCode.InvalidArgument, refused.StatusCode);
+        Assert.Contains("1 MiB", refused.Status.Detail, StringComparison.Ordinal);
+    }
+
+    private async Task<string> PhotoAsync(string name, int seed, CancellationToken ct)
+    {
+        string directory = Path.Combine(_world.Root, "photos", seed.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, name);
+        await File.WriteAllBytesAsync(path, [.. Enumerable.Range(0, 20_000).Select(i => (byte)((i * seed) % 251))], ct);
+        return path;
+    }
+
+    private static string PathOf(RunningDaemon daemon, Status status, string feedPath)
+    {
+        IdentityKey identity = IdentityKey.Parse(status.Identity);
+        return new FolderLayout(daemon.Options.Folder, identity).FileInFeed(identity, FeedName.Main, feedPath);
+    }
+
+    private static string Quarantine(RunningDaemon daemon)
+    {
+        return Path.Combine(daemon.Options.Folder, ".local", "quarantine");
+    }
+
+    private static async Task<LoadedFeed> LoadAsync(RunningDaemon daemon, Status status, CancellationToken ct)
+    {
+        IdentityKey identity = IdentityKey.Parse(status.Identity);
+        FolderLayout layout = new(daemon.Options.Folder, identity);
+        return FeedLoader.TryLoadDevices(layout, identity, out DeviceList? devices, out string? error)
+            ? await FeedLoader.LoadAsync(layout, identity, FeedName.Main, devices, null, ct)
+            : throw new InvalidOperationException(error);
+    }
+
+    private static async Task<HandChange> NextHandChangeAsync(AsyncServerStreamingCall<DaemonEvent> events, CancellationToken ct)
+    {
+        await foreach (DaemonEvent item in events.ResponseStream.ReadAllAsync(ct))
+        {
+            if (item.HandChange is not null)
+            {
+                return item.HandChange;
+            }
+        }
+
+        throw new InvalidOperationException("The event stream ended.");
+    }
+
+    private static void CopyDirectory(string from, string to)
+    {
+        foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            string target = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+    }
+}
