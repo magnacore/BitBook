@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-using System.Net.Sockets;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Crypto;
 using BitBook.Core.Encodings;
@@ -9,7 +8,6 @@ using BitBook.Net.InMemory;
 using Grpc.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Hosting;
-using Grpc.Net.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Status = BitBook.Contracts.Daemon.V1.Status;
 
@@ -26,14 +24,7 @@ public sealed class DaemonTests : IAsyncLifetime
 
     public DaemonTests()
     {
-        // Short paths: a Unix socket path has at most ~104 bytes (tests/.run/ is git-ignored).
-        DirectoryInfo? repo = new(AppContext.BaseDirectory);
-        while (repo is not null && !File.Exists(Path.Combine(repo.FullName, "BitBook.slnx")))
-        {
-            repo = repo.Parent;
-        }
-
-        _root = Path.Combine(repo!.FullName, "tests", ".run", Guid.NewGuid().ToString("N")[..6]);
+        _root = TestHost.NewScratch();
     }
 
     private string Folder => Path.Combine(_root, "BitBook");
@@ -287,64 +278,6 @@ public sealed class DaemonTests : IAsyncLifetime
         RunningDaemon daemon = new(app);
         _daemons.Add(daemon);
         return daemon;
-    }
-
-    /// <summary>The in-memory network, with the endpoint the device key derives (as the sidecar would).</summary>
-    private sealed class InMemoryNetworkFactory(InMemoryNetwork network, string folder) : INetworkFactory
-    {
-        public INetworkTransport Create(ReadOnlySpan<byte> endpointSeed)
-        {
-            using Ed25519KeyPair endpoint = Ed25519KeyPair.FromSeed(endpointSeed);
-            return network.CreateTransport(folder, Path.Combine(folder, ".local", "staging"), new EndpointKey(endpoint.PublicKey));
-        }
-    }
-
-    /// <summary>A started daemon and a client on its socket.</summary>
-    private sealed class RunningDaemon : IAsyncDisposable
-    {
-        private readonly GrpcChannel _channel;
-        private bool _disposed;
-
-        public RunningDaemon(WebApplication app)
-        {
-            App = app;
-            Options = app.Services.GetRequiredService<DaemonOptions>();
-            Core = app.Services.GetRequiredService<DaemonCore>();
-            string socket = Options.SocketPath;
-            SocketsHttpHandler handler = new()
-            {
-                ConnectCallback = async (_, token) =>
-                {
-                    Socket unix = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-                    await unix.ConnectAsync(new UnixDomainSocketEndPoint(socket), token);
-                    return new NetworkStream(unix, ownsSocket: true);
-                },
-            };
-            _channel = GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = handler });
-            Client = new Contracts.Daemon.V1.Daemon.DaemonClient(_channel);
-        }
-
-        public WebApplication App { get; }
-
-        public DaemonOptions Options { get; }
-
-        public DaemonCore Core { get; }
-
-        public Contracts.Daemon.V1.Daemon.DaemonClient Client { get; }
-
-        public async ValueTask DisposeAsync()
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            _channel.Dispose();
-            await App.StopAsync();
-            // The container disposes the core (stopping the network) and the folder lock.
-            await App.DisposeAsync();
-        }
     }
 }
 

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Diagnostics.CodeAnalysis;
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
+using BitBook.Core.Messages;
 
 namespace BitBook.Core.Invites;
 
@@ -25,7 +25,6 @@ public sealed class Invite
 
     private const int MaxNameBytes = 64;
     private const int MaxEndpoints = 16;
-    private const int MaxAddresses = 16;
     private const int TokenBytes = 16;
 
     private Invite(IdentityKey identity, string name, IReadOnlyList<EndpointKey> endpoints, IReadOnlyList<string> addresses, Uri? relay, byte[] token, DateTimeOffset expires)
@@ -70,8 +69,8 @@ public sealed class Invite
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentNullException.ThrowIfNull(addresses);
-        string? error = CheckName(name) ?? CheckCounts(endpoints.Count, addresses.Count) ?? addresses.Select(CheckAddress).FirstOrDefault(e => e is not null)
-            ?? (relay is null ? null : CheckRelay(relay.OriginalString));
+        string? error = CheckName(name) ?? CheckCounts(endpoints.Count, addresses.Count) ?? addresses.Select(AddressRules.CheckAddress).FirstOrDefault(e => e is not null)
+            ?? (relay is null ? null : AddressRules.CheckRelay(relay.OriginalString));
         if (error is not null)
         {
             throw new ArgumentException(error);
@@ -175,7 +174,7 @@ public sealed class Invite
             endpoints.Add(endpoint);
         }
 
-        error = CheckCounts(endpoints.Count, addresses.Count) ?? addresses.Select(CheckAddress).FirstOrDefault(e => e is not null);
+        error = CheckCounts(endpoints.Count, addresses.Count) ?? addresses.Select(AddressRules.CheckAddress).FirstOrDefault(e => e is not null);
         if (error is not null)
         {
             return false;
@@ -184,7 +183,7 @@ public sealed class Invite
         Uri? relay = null;
         if (o.TryGet("relay", out JsonValue? relayValue) && relayValue is not JsonNull)
         {
-            if (relayValue is not JsonString relayText || CheckRelay(relayText.Value) is not null)
+            if (relayValue is not JsonString relayText || AddressRules.CheckRelay(relayText.Value) is not null)
             {
                 error = "the relay must be an https:// URL or null";
                 return false;
@@ -222,22 +221,7 @@ public sealed class Invite
             return "an invite lists 1 to 16 endpoints";
         }
 
-        return addresses > MaxAddresses ? "an invite lists at most 16 addresses" : null;
-    }
-
-    /// <summary>An address must be <c>ip:port</c> in its canonical spelling (IPv6 in brackets).</summary>
-    private static string? CheckAddress(string address)
-    {
-        return IPEndPoint.TryParse(address, out IPEndPoint? endpoint) && endpoint.Port != 0 && endpoint.ToString() == address
-            ? null
-            : $"'{address}' isn't an ip:port address";
-    }
-
-    private static string? CheckRelay(string text)
-    {
-        return Uri.TryCreate(text, UriKind.Absolute, out Uri? uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
-            ? null
-            : "the relay must be an https:// URL";
+        return addresses > AddressRules.MaxAddresses ? "an invite lists at most 16 addresses" : null;
     }
 
     private static bool TryStrings(JsonObject o, string name, [NotNullWhen(true)] out List<string>? values)

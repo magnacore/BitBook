@@ -91,6 +91,14 @@ public sealed class CryptoVectorTests
     }
 
     [Fact]
+    public void TheFriendCodeTakesInviterInviteeAndToken()
+    {
+        JsonElement c = Derive.GetProperty("friend_code");
+        byte[] token = Base64Url.Decode(c.Str("token_b64u"));
+        Assert.Equal(c.Str("code"), ConfirmationCode.Friend(IdentityKey.Parse(c.Str("inviter")), IdentityKey.Parse(c.Str("invitee")), token));
+    }
+
+    [Fact]
     public void EveryDocumentSignatureVerifiesStrictly()
     {
         int verified = 0;

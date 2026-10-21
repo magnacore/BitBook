@@ -21,7 +21,7 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return Refusals(() => core.InitAsync(request.Passphrase, request.IdentityOffline, context.CancellationToken));
+        return Refusals(() => core.InitAsync(request.Passphrase, request.IdentityOffline, request.Name, request.DeviceName.Length == 0 ? null : request.DeviceName, context.CancellationToken));
     }
 
     /// <inheritdoc />
@@ -91,6 +91,91 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
         return Task.FromResult(new RevokeInviteResponse { Revoked = core.RevokeInvite(request.Token) });
     }
 
+    /// <inheritdoc />
+    public override Task<SetProfileResponse> SetProfile(SetProfileRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () =>
+        {
+            await core.SetProfileAsync(request.Name, request.Bio, context.CancellationToken).ConfigureAwait(false);
+            return new SetProfileResponse();
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<SendFriendRequestResponse> SendFriendRequest(SendFriendRequestRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.Friends.SendRequestAsync(request.InviteUri, context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<FriendList> ListFriends(ListFriendsRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.Friends.ListAsync(context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<FriendActionResponse> AcceptFriend(AcceptFriendRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () => new FriendActionResponse
+        {
+            Delivered = await core.Friends.AcceptAsync(Identity(request.Identity), [.. request.Audiences], context.CancellationToken).ConfigureAwait(false),
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<FriendActionResponse> RejectFriend(FriendActionRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () => new FriendActionResponse { Delivered = await core.Friends.RejectAsync(Identity(request.Identity), context.CancellationToken).ConfigureAwait(false) });
+    }
+
+    /// <inheritdoc />
+    public override Task<FriendActionResponse> RemoveFriend(FriendActionRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () => new FriendActionResponse { Delivered = await core.Friends.RemoveAsync(Identity(request.Identity), context.CancellationToken).ConfigureAwait(false) });
+    }
+
+    /// <inheritdoc />
+    public override Task<FriendActionResponse> BlockIdentity(FriendActionRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () =>
+        {
+            await core.Friends.BlockAsync(Identity(request.Identity), context.CancellationToken).ConfigureAwait(false);
+            return new FriendActionResponse();
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<FriendActionResponse> UnblockIdentity(FriendActionRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () =>
+        {
+            await core.Friends.UnblockAsync(Identity(request.Identity), context.CancellationToken).ConfigureAwait(false);
+            return new FriendActionResponse();
+        });
+    }
+
+    private static Core.Encodings.IdentityKey Identity(string text)
+    {
+        return Core.Encodings.IdentityKey.TryParse(text, out Core.Encodings.IdentityKey identity)
+            ? identity
+            : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That isn't an identity (bb1…).");
+    }
+
     private static InviteInfo Info(Invites.OutstandingInvite invite)
     {
         return new InviteInfo { Uri = invite.Uri, Token = invite.Token, Expires = Core.Encodings.Rfc3339.Format(invite.Expires) };
@@ -109,6 +194,7 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
                 DaemonRefusal.WrongPassphrase => StatusCode.PermissionDenied,
                 DaemonRefusal.AlreadyExists => StatusCode.AlreadyExists,
                 DaemonRefusal.InvalidArgument => StatusCode.InvalidArgument,
+                DaemonRefusal.Unavailable => StatusCode.Unavailable,
                 _ => StatusCode.FailedPrecondition,
             };
             throw new RpcException(new Grpc.Core.Status(code, e.Message));

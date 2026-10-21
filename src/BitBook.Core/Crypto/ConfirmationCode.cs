@@ -14,4 +14,13 @@ public static class ConfirmationCode
         uint value = BinaryPrimitives.ReadUInt32BigEndian(derived.Span) % 1_000_000;
         return value.ToString("D6", CultureInfo.InvariantCulture);
     }
+
+    /// <summary>
+    /// The friend confirmation code (SPEC §9.3, THREAT_MODEL A2): both people compare it before the inviter approves.
+    /// </summary>
+    public static string Friend(IdentityKey inviter, IdentityKey invitee, ReadOnlySpan<byte> token)
+    {
+        byte[] input = [.. inviter.Key.Span, .. invitee.Key.Span, .. token];
+        return SixDigits(Hashing.DeriveKey(DomainTags.FriendCode, input));
+    }
 }

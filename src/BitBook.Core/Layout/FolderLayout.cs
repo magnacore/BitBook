@@ -39,7 +39,7 @@ public sealed class FolderLayout(string root, IdentityKey owner)
 
     /// <summary>
     /// The directory of a feed: own feeds under <c>feeds/</c> (own chat outboxes under <c>chats/&lt;friend&gt;/out/</c>),
-    /// friends' feeds under <c>peers/&lt;identity&gt;/</c> (their outbox to us under <c>chats/&lt;friend&gt;/in/</c>).
+    /// friends' feeds under <c>feeds/peers/&lt;identity&gt;/</c> (their outbox to us under <c>chats/&lt;friend&gt;/in/</c>, SPEC §4.1).
     /// </summary>
     public string FeedDirectory(IdentityKey feedOwner, FeedName feed)
     {
@@ -59,7 +59,7 @@ public sealed class FolderLayout(string root, IdentityKey owner)
             throw new ArgumentException("A chat outbox between two other people isn't stored in this folder.", nameof(feed));
         }
 
-        return feedOwner == Owner ? Under($"feeds/{feed.Name}") : Under($"peers/{feedOwner}/{feed.Name}");
+        return feedOwner == Owner ? Under($"feeds/{feed.Name}") : Under($"feeds/peers/{feedOwner}/{feed.Name}");
     }
 
     /// <summary>The full path of a file in a feed, after checking the feed path (SPEC §4.1).</summary>

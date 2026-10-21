@@ -47,46 +47,40 @@ public sealed class KeyStore(DaemonOptions options)
     }
 
     /// <summary>
-    /// Creates a new identity: the identity seed (also the BIP39 entropy), its key file unless
-    /// <paramref name="identityOffline"/>, new device keys protected by the identity (or by the passphrase when the
-    /// identity is offline), and <c>identity.pub</c>. Returns the identity and its recovery phrase.
+    /// Creates a new identity in memory: the identity seed (also the BIP39 entropy), its recovery phrase and new device
+    /// keys. Nothing is written until <see cref="Commit"/>, so the first batch can be published in between.
     /// </summary>
     /// <exception cref="InvalidOperationException">The folder already has keys: they're never overwritten.</exception>
-    public (IdentityKey Identity, string RecoveryPhrase) Create(string passphrase, bool identityOffline)
+    public PendingIdentity Prepare(string passphrase, bool identityOffline)
     {
         ArgumentException.ThrowIfNullOrEmpty(passphrase);
-        if (HasIdentity || File.Exists(IdentityKeyFile) || File.Exists(IdentityPublic))
-        {
-            throw new InvalidOperationException("This folder already has keys.");
-        }
+        EnsureNoKeys();
+        return new PendingIdentity(RandomNumberGenerator.GetBytes(32), DeviceSecrets.Generate(), passphrase, identityOffline);
+    }
 
+    /// <summary>
+    /// Writes a prepared identity: the identity key file unless it's offline, the device key protected by the
+    /// identity (or by the passphrase when the identity is offline), and <c>identity.pub</c>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The folder already has keys: they're never overwritten.</exception>
+    public void Commit(PendingIdentity pending)
+    {
+        ArgumentNullException.ThrowIfNull(pending);
+        EnsureNoKeys();
         Directory.CreateDirectory(IdentityDirectory);
-        byte[] seed = RandomNumberGenerator.GetBytes(32);
-        try
-        {
-            using Ed25519KeyPair identityKey = Ed25519KeyPair.FromSeed(seed);
-            IdentityKey identity = new(identityKey.PublicKey);
-            string phrase = RecoveryPhrase.FromEntropy(seed);
-            HashValue machine = MachineBinding.Compute(MachineBinding.ReadOsMachineId(), MachineBinding.LoadOrCreateInstallationId(options.InstallationIdPath));
-            using DeviceSecrets secrets = DeviceSecrets.Generate();
-            DeviceKeyProtection protection = identityOffline
-                ? new DeviceKeyProtection.Passphrase(passphrase, options.Kdf)
-                : new DeviceKeyProtection.Identity(seed);
+        HashValue machine = MachineBinding.Compute(MachineBinding.ReadOsMachineId(), MachineBinding.LoadOrCreateInstallationId(options.InstallationIdPath));
+        DeviceKeyProtection protection = pending.IdentityOffline
+            ? new DeviceKeyProtection.Passphrase(pending.Passphrase, options.Kdf)
+            : new DeviceKeyProtection.Identity(pending.Seed);
 
-            // The device key goes last: its presence is what marks the folder as initialized.
-            if (!identityOffline)
-            {
-                WriteNew(IdentityKeyFile, KeyFiles.CreateIdentityKeyFile(seed, passphrase, options.Kdf));
-            }
-
-            WriteNew(IdentityPublic, System.Text.Encoding.UTF8.GetBytes(identity + "\n"));
-            WriteNew(DeviceKeyFile, KeyFiles.CreateDeviceKeyFile(secrets, protection, machine));
-            return (identity, phrase);
-        }
-        finally
+        // The device key goes last: its presence is what marks the folder as initialized.
+        if (!pending.IdentityOffline)
         {
-            CryptographicOperations.ZeroMemory(seed);
+            WriteNew(IdentityKeyFile, KeyFiles.CreateIdentityKeyFile(pending.Seed, pending.Passphrase, options.Kdf));
         }
+
+        WriteNew(IdentityPublic, System.Text.Encoding.UTF8.GetBytes(pending.Identity + "\n"));
+        WriteNew(DeviceKeyFile, KeyFiles.CreateDeviceKeyFile(pending.Device, protection, machine));
     }
 
     /// <summary>Opens the device key with the passphrase, after checking the machine binding.</summary>
@@ -161,6 +155,14 @@ public sealed class KeyStore(DaemonOptions options)
         }
     }
 
+    private void EnsureNoKeys()
+    {
+        if (HasIdentity || File.Exists(IdentityKeyFile) || File.Exists(IdentityPublic))
+        {
+            throw new InvalidOperationException("This folder already has keys.");
+        }
+    }
+
     /// <summary>Writes a new file: to a temporary name, then moved into place without overwriting anything.</summary>
     private static void WriteNew(string path, byte[] content)
     {
@@ -179,5 +181,52 @@ public sealed class KeyStore(DaemonOptions options)
         }
 
         File.Move(temporary, path, overwrite: false);
+    }
+}
+
+/// <summary>
+/// A new identity not yet written (<see cref="KeyStore.Prepare"/>): its keys live only here, and are zeroed on
+/// dispose.
+/// </summary>
+public sealed class PendingIdentity : IDisposable
+{
+    private readonly byte[] _seed;
+
+    internal PendingIdentity(byte[] seed, DeviceSecrets device, string passphrase, bool identityOffline)
+    {
+        _seed = seed;
+        Device = device;
+        Passphrase = passphrase;
+        IdentityOffline = identityOffline;
+        IdentityKeyPair = Ed25519KeyPair.FromSeed(seed);
+        Identity = new IdentityKey(IdentityKeyPair.PublicKey);
+        RecoveryPhrase = Core.Keys.RecoveryPhrase.FromEntropy(seed);
+    }
+
+    /// <summary>The identity.</summary>
+    public IdentityKey Identity { get; }
+
+    /// <summary>The 24-word recovery phrase: shown once, never stored.</summary>
+    public string RecoveryPhrase { get; }
+
+    /// <summary>The identity key, to sign the first <c>devices.json</c>.</summary>
+    public Ed25519KeyPair IdentityKeyPair { get; }
+
+    /// <summary>This device's new secrets.</summary>
+    public DeviceSecrets Device { get; }
+
+    /// <summary>Whether only the recovery phrase will hold the identity key.</summary>
+    public bool IdentityOffline { get; }
+
+    internal string Passphrase { get; }
+
+    internal ReadOnlySpan<byte> Seed => _seed;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        CryptographicOperations.ZeroMemory(_seed);
+        IdentityKeyPair.Dispose();
+        Device.Dispose();
     }
 }
