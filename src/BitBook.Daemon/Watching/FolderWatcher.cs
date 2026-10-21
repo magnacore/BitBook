@@ -37,33 +37,44 @@ public sealed partial class FolderWatcher : IAsyncDisposable
 {
     private readonly DaemonOptions _options;
     private readonly FeedWriter _writer;
+    private readonly Sync.FeedIndexer _indexer;
     private readonly TimeProvider _clock;
     private readonly ILogger<FolderWatcher> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Running? _running;
 
-    /// <summary>Creates the watcher and subscribes it to the writer (own batches update its baselines).</summary>
-    public FolderWatcher(DaemonOptions options, FeedWriter writer, TimeProvider clock, ILogger<FolderWatcher> logger)
+    /// <summary>
+    /// Creates the watcher and subscribes it to the writer (own batches update its baselines). Friends' feeds use the
+    /// index as their baseline: what was there when the feed was last indexed.
+    /// </summary>
+    public FolderWatcher(DaemonOptions options, FeedWriter writer, Sync.FeedIndexer indexer, PurgeList purged, DaemonTimings timings, TimeProvider clock, ILogger<FolderWatcher> logger)
     {
+        ArgumentNullException.ThrowIfNull(timings);
+        Quiet = timings.WatchQuiet;
+        FullCheckInterval = timings.FullCheck;
+        Purged = purged ?? throw new ArgumentNullException(nameof(purged));
+        _indexer = indexer ?? throw new ArgumentNullException(nameof(indexer));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        Purged = new PurgeList(options.Folder);
         _writer.Subscribe(OnPublishedAsync);
     }
 
     /// <summary>A hand change was handled.</summary>
     public event EventHandler<HandChange>? Changed;
 
+    /// <summary>Completes once every feed was checked after unlock, so local purges are known before anything is fetched.</summary>
+    public Task InitialCheck => _running?.Ready.Task ?? Task.CompletedTask;
+
     /// <summary>Friends' files purged by hand.</summary>
     public PurgeList Purged { get; }
 
     /// <summary>How long a feed must be quiet before its changes are handled (an editor's save is several writes).</summary>
-    public TimeSpan Quiet { get; init; } = TimeSpan.FromSeconds(2);
+    public TimeSpan Quiet { get; }
 
     /// <summary>How often every feed is checked in full anyway (file-system events can be lost or unavailable).</summary>
-    public TimeSpan FullCheckInterval { get; init; } = TimeSpan.FromMinutes(10);
+    public TimeSpan FullCheckInterval { get; }
 
     /// <summary>Starts watching with an unlocked device, checking every feed once.</summary>
     public async Task StartAsync(DeviceSecrets secrets, IdentityKey identity, CancellationToken cancellationToken)
@@ -118,7 +129,6 @@ public sealed partial class FolderWatcher : IAsyncDisposable
             _gate.Release();
         }
 
-        TouchAll(running, full: true);
         running.Loop = Task.Run(() => LoopAsync(running, running.Stop.Token), CancellationToken.None);
     }
 
@@ -165,10 +175,14 @@ public sealed partial class FolderWatcher : IAsyncDisposable
     }
 
     /// <summary>Checks every feed now, fully (tests and the unlock check use this path too).</summary>
-    internal async Task CheckAllNowAsync(CancellationToken cancellationToken)
+    internal Task CheckAllNowAsync(CancellationToken cancellationToken)
     {
-        Running running = _running ?? throw new InvalidOperationException("Not running.");
-        foreach (FeedTarget target in Targets(running))
+        return CheckAllAsync(_running ?? throw new InvalidOperationException("Not running."), cancellationToken);
+    }
+
+    private async Task CheckAllAsync(Running running, CancellationToken cancellationToken)
+    {
+        foreach (FeedTarget target in Targets(running).ToList())
         {
             await CheckAsync(running, target, full: true, cancellationToken).ConfigureAwait(false);
         }
@@ -195,6 +209,24 @@ public sealed partial class FolderWatcher : IAsyncDisposable
     {
         TimeSpan tick = Quiet / 4 > TimeSpan.FromMilliseconds(20) ? Quiet / 4 : TimeSpan.FromMilliseconds(20);
         DateTimeOffset nextFull = _clock.GetUtcNow() + FullCheckInterval;
+        try
+        {
+            // First, everything that changed while the daemon wasn't watching (SPEC §4.2).
+            await CheckAllAsync(running, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            LogLoopFailed(_logger, e);
+        }
+        finally
+        {
+            running.Ready.TrySetResult();
+        }
+
         while (!cancellationToken.IsCancellationRequested)
         {
             try
@@ -249,8 +281,19 @@ public sealed partial class FolderWatcher : IAsyncDisposable
                 return;
             }
 
+            // A check must not overlap a write: what it sees would be half a batch (FeedWriter.Version).
+            long version = _writer.Version;
+            if (version % 2 != 0)
+            {
+                running.Dirty[target.Key] = (_clock.GetUtcNow(), full);
+                return;
+            }
+
             string directory = Path.Combine(_options.Folder, target.Key);
-            if (!full && running.Baselines.TryGetValue(target.Key, out IReadOnlyList<FeedFile>? baseline))
+            IReadOnlyList<FeedFile>? baseline = target.Role == FeedRole.Received
+                ? await _indexer.FilesAsync(target.Owner, target.Feed, cancellationToken).ConfigureAwait(false)
+                : running.Baselines.GetValueOrDefault(target.Key);
+            if (!full && baseline is not null)
             {
                 FeedDrift drift = FolderReconciler.Compare(baseline, FolderReconciler.Scan(directory));
                 if (drift.Removed.Count == 0 && drift.Changed.Count == 0)
@@ -267,11 +310,17 @@ public sealed partial class FolderWatcher : IAsyncDisposable
             }
 
             LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, target.Owner, target.Feed, ownerDevices, null, cancellationToken).ConfigureAwait(false);
+            if (_writer.Version != version)
+            {
+                running.Dirty[target.Key] = (_clock.GetUtcNow(), full);
+                return;
+            }
+
             bool acted = target.Role switch
             {
                 FeedRole.OwnIntents => await HandleOwnAsync(running, target, loaded, intents: true, cancellationToken).ConfigureAwait(false),
                 FeedRole.OwnRestoreOnly => await HandleOwnAsync(running, target, loaded, intents: false, cancellationToken).ConfigureAwait(false),
-                _ => HandleReceived(running, target, loaded),
+                _ => HandleReceived(running, target, loaded, baseline),
             };
             running.Baselines[target.Key] = loaded.Files;
             if (acted)
@@ -548,11 +597,18 @@ public sealed partial class FolderWatcher : IAsyncDisposable
     }
 
     /// <summary>A friend's file was removed or changed by hand: a local purge (the changed copy is set aside).</summary>
-    private bool HandleReceived(Running running, FeedTarget target, LoadedFeed loaded)
+    /// <summary>
+    /// A friend's file removed or changed by hand: a local purge. Only files that were there (the index's last view)
+    /// count as removed, never media that wasn't downloaded yet, and nothing the owner removed (no longer expected).
+    /// </summary>
+    private bool HandleReceived(Running running, FeedTarget target, LoadedFeed loaded, IReadOnlyList<FeedFile>? indexed)
     {
         bool acted = false;
-        IEnumerable<string> changed = loaded.Problems.Select(p => p.Path).Distinct(StringComparer.Ordinal).Where(p => IsExpected(loaded, p));
-        foreach (string path in loaded.Missing.Concat(changed))
+        HashSet<string> wasThere = indexed is null ? [] : [.. indexed.Select(f => f.Path)];
+        IEnumerable<string> removed = loaded.Missing.Where(wasThere.Contains);
+        IEnumerable<string> changed = loaded.Problems.Select(p => p.Path).Distinct(StringComparer.Ordinal)
+            .Where(p => IsExpected(loaded, p) && File.Exists(running.Layout.FileInFeed(target.Owner, target.Feed, p)));
+        foreach (string path in removed.Concat(changed).Distinct(StringComparer.Ordinal))
         {
             string full = running.Layout.FileInFeed(target.Owner, target.Feed, path);
             if (File.Exists(full))
@@ -566,6 +622,7 @@ public sealed partial class FolderWatcher : IAsyncDisposable
             if (Purged.Add(target.Owner, target.Feed, path))
             {
                 Raise(target, path, HandChangeKind.Purged, string.Empty);
+                _indexer.Queue(target.Owner, target.Feed); // the index drops it, and with it this baseline entry
             }
         }
 
@@ -812,6 +869,8 @@ public sealed partial class FolderWatcher : IAsyncDisposable
         public ConcurrentDictionary<string, IReadOnlyList<FeedFile>> Baselines { get; } = new(StringComparer.Ordinal);
 
         public HashSet<string> GaveUp { get; } = new(StringComparer.Ordinal);
+
+        public TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task? Loop { get; set; }
     }

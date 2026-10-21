@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Threading.Channels;
+using BitBook.Contracts.Daemon.V1;
+using BitBook.Core.Devices;
+using BitBook.Core.Encodings;
+using BitBook.Core.Feeds;
+using BitBook.Core.Layout;
+using BitBook.Daemon.Publishing;
+using BitBook.Index;
+
+namespace BitBook.Daemon.Sync;
+
+/// <summary>
+/// Keeps <c>.local/index.db</c> (a cache, SPEC §4.2) in line with the folder: a feed is loaded and verified again
+/// with <see cref="FeedLoader"/> and replaced whole in the index (rows are a function of the feed). Requests are queued
+/// and coalesced, and one worker writes: the index's single writer (AGENTS.md → Parallelism).
+/// </summary>
+public sealed partial class FeedIndexer : IAsyncDisposable
+{
+    private readonly DaemonOptions _options;
+    private readonly ILogger<FeedIndexer> _logger;
+    private Running? _running;
+
+    /// <summary>Creates the indexer; own batches queue their feed.</summary>
+    public FeedIndexer(DaemonOptions options, FeedWriter writer, ILogger<FeedIndexer> logger)
+    {
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        (writer ?? throw new ArgumentNullException(nameof(writer))).Subscribe((published, _) =>
+        {
+            if (published.Feed.Kind is FeedKind.Main or FeedKind.Audience)
+            {
+                Queue(published.Owner, published.Feed);
+            }
+
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>A feed was indexed again.</summary>
+    public event EventHandler<FeedUpdated>? Updated;
+
+    /// <summary>The index, while running.</summary>
+    public IIndexReader? Reader => _running?.Index;
+
+    /// <summary>Opens the index and queues every feed in the folder.</summary>
+    public async Task StartAsync(IdentityKey identity, CancellationToken cancellationToken)
+    {
+        SqliteIndex index = await SqliteIndex.OpenAsync(Path.Combine(_options.Folder, ".local", "index.db"), cancellationToken).ConfigureAwait(false);
+        Running running = new(identity, new FolderLayout(_options.Folder, identity), index, Channel.CreateUnbounded<(IdentityKey, FeedName)>(), new CancellationTokenSource());
+        _running = running;
+        Queue(identity, FeedName.Main);
+        string peers = Path.Combine(_options.Folder, "feeds", "peers");
+        foreach (string owner in Directory.Exists(peers) ? Directory.EnumerateDirectories(peers) : [])
+        {
+            foreach (string feed in IdentityKey.TryParse(Path.GetFileName(owner), out IdentityKey friend) ? Directory.EnumerateDirectories(owner) : [])
+            {
+                if (FeedName.TryParse(Path.GetFileName(feed), out FeedName? name))
+                {
+                    Queue(friend, name);
+                }
+            }
+        }
+
+        running.Worker = Task.Run(() => WorkAsync(running, running.Stop.Token), CancellationToken.None);
+    }
+
+    /// <summary>Stops the worker and closes the index.</summary>
+    public async Task StopAsync()
+    {
+        Running? running = Interlocked.Exchange(ref _running, null);
+        if (running is null)
+        {
+            return;
+        }
+
+        running.Queue.Writer.TryComplete();
+        await running.Stop.CancelAsync().ConfigureAwait(false);
+        if (running.Worker is not null)
+        {
+            await running.Worker.ConfigureAwait(false);
+        }
+
+        running.Stop.Dispose();
+        await running.Index.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync()
+    {
+        return new ValueTask(StopAsync());
+    }
+
+    /// <summary>Asks for a feed to be indexed again soon.</summary>
+    public void Queue(IdentityKey owner, FeedName feed)
+    {
+        _running?.Queue.Writer.TryWrite((owner, feed));
+    }
+
+    /// <summary>The files indexed for a feed: what was in the folder when it was last indexed.</summary>
+    public async Task<IReadOnlyList<FeedFile>?> FilesAsync(IdentityKey owner, FeedName feed, CancellationToken cancellationToken)
+    {
+        Running? running = _running;
+        return running is null ? null : await running.Index.FilesAsync(owner, feed, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task WorkAsync(Running running, CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (await running.Queue.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                // Coalesce: a burst of changes to one feed is indexed once.
+                await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken).ConfigureAwait(false);
+                HashSet<(IdentityKey, FeedName)> due = [];
+                while (running.Queue.Reader.TryRead(out (IdentityKey, FeedName) item))
+                {
+                    due.Add(item);
+                }
+
+                foreach ((IdentityKey owner, FeedName feed) in due)
+                {
+                    await IndexAsync(running, owner, feed, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopping.
+        }
+    }
+
+    private async Task IndexAsync(Running running, IdentityKey owner, FeedName feed, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (!FeedLoader.TryLoadDevices(running.Layout, owner, out DeviceList? devices, out _))
+            {
+                return;
+            }
+
+            LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, owner, feed, devices, null, cancellationToken).ConfigureAwait(false);
+            await running.Index.ReplaceFeedAsync(FeedSnapshot.From(loaded), cancellationToken).ConfigureAwait(false);
+            Updated?.Invoke(this, new FeedUpdated { Owner = owner.ToString(), Feed = feed.Name, Posts = (uint)loaded.Records.Posts.Count });
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            LogIndexFailed(_logger, owner, feed.Name, e);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Indexing {Owner}'s {Feed} failed.")]
+    private static partial void LogIndexFailed(ILogger logger, IdentityKey owner, string feed, Exception exception);
+
+    private sealed record Running(IdentityKey Identity, FolderLayout Layout, SqliteIndex Index, Channel<(IdentityKey, FeedName)> Queue, CancellationTokenSource Stop)
+    {
+        public Task? Worker { get; set; }
+    }
+}

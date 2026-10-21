@@ -160,29 +160,32 @@ public sealed class HandChangeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task FilesRemovedFromAFriendsFeedArePurgedLocally()
+    public async Task FilesRemovedFromAFriendsFeedArePurgedLocallyAndNeverFetchedAgain()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
         CreatePostResponse one = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "One" }, cancellationToken: ct);
         CreatePostResponse two = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Two" }, cancellationToken: ct);
 
-        // Bob's copy of Alice's main feed, as the fetch pipeline (TODO 2.9) will place it.
+        // Bob's device receives Alice's posts (TODO 2.9) and indexes them.
+        await World.EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Count(p => p.FeedOwner == aliceStatus.Identity) == 2, ct);
         IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
         FolderLayout bobLayout = new(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity));
-        string copy = bobLayout.FeedDirectory(aliceId, FeedName.Main);
-        CopyDirectory(new FolderLayout(alice.Options.Folder, aliceId).FeedDirectory(aliceId, FeedName.Main), copy);
-        await bob.Core.Watcher.CheckAllNowAsync(ct);
         long bobBatches = Directory.GetFiles(Path.Combine(bob.Options.Folder, "feeds", "main", ".manifest"), "*.json", SearchOption.AllDirectories).Length;
 
         File.Delete(bobLayout.FileInFeed(aliceId, FeedName.Main, one.Path));
         await File.WriteAllTextAsync(bobLayout.FileInFeed(aliceId, FeedName.Main, two.Path), "my own notes", ct);
         await World.EventuallyAsync(() => Task.FromResult(
             bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, one.Path) && bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, two.Path)), ct);
-        Assert.False(File.Exists(bobLayout.FileInFeed(aliceId, FeedName.Main, two.Path)));
         Assert.Contains(Directory.GetFiles(Quarantine(bob), "*.md", SearchOption.AllDirectories), f => File.ReadAllText(f) == "my own notes");
-        Assert.Equal(bobBatches, Directory.GetFiles(Path.Combine(bob.Options.Folder, "feeds", "main", ".manifest"), "*.json", SearchOption.AllDirectories).Length); // local only
         Assert.True(File.Exists(Path.Combine(bob.Options.Folder, ".local", "purged.json")));
+
+        // Local only: Bob published nothing, and syncing again never brings the purged posts back.
+        await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+        await World.EventuallyAsync(async () => !(await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.FeedOwner == aliceStatus.Identity), ct);
+        Assert.False(File.Exists(bobLayout.FileInFeed(aliceId, FeedName.Main, one.Path)));
+        Assert.False(File.Exists(bobLayout.FileInFeed(aliceId, FeedName.Main, two.Path)));
+        Assert.Equal(bobBatches, Directory.GetFiles(Path.Combine(bob.Options.Folder, "feeds", "main", ".manifest"), "*.json", SearchOption.AllDirectories).Length);
     }
 
     [Fact]
@@ -245,15 +248,5 @@ public sealed class HandChangeTests : IAsyncLifetime
         }
 
         throw new InvalidOperationException("The event stream ended.");
-    }
-
-    private static void CopyDirectory(string from, string to)
-    {
-        foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
-        {
-            string target = Path.Combine(to, Path.GetRelativePath(from, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target);
-        }
     }
 }

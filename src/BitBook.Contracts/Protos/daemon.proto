@@ -87,6 +87,14 @@ service Daemon {
   // Publishes a post: the record, its attachments (copied into the feed, never moved), one batch, its blobs, and a
   // HEAD_ANNOUNCE to the feed's readers.
   rpc CreatePost(CreatePostRequest) returns (CreatePostResponse);
+
+  // ---- Reading (TODO 2.9; completed in 4.1). Needs RUNNING. ----
+
+  // Posts of every feed (own and friends'), newest first, from the index.
+  rpc Timeline(TimelineRequest) returns (TimelineResponse);
+
+  // Asks friends for their latest heads now, instead of waiting for the next round (SPEC §9.4 anti-entropy).
+  rpc SyncNow(SyncNowRequest) returns (SyncNowResponse);
 }
 
 enum DaemonState {
@@ -298,6 +306,51 @@ message CreatePostResponse {
   uint64 seq = 3;
 }
 
+message TimelineRequest {
+  // At most this many posts (1 to 500; 0 means 50).
+  uint32 limit = 1;
+  // Only posts older than this ULID (paging); empty for the newest.
+  string before = 2;
+}
+
+message TimelinePost {
+  // The feed it's in: its owner and name.
+  string feed_owner = 1;
+  string feed = 2;
+  // The author and the post's ULID.
+  string author = 3;
+  string id = 4;
+  // The author's profile name, if known.
+  string author_name = 5;
+  // The current text (the latest edit applied), and whether an edit is in effect.
+  string body = 6;
+  bool edited = 7;
+  // Attachments, and how many of them are on this device.
+  uint32 attachments = 8;
+  uint32 attachments_here = 9;
+  uint32 comments = 10;
+  uint32 reactions = 11;
+}
+
+message TimelineResponse {
+  repeated TimelinePost posts = 1;
+}
+
+message SyncNowRequest {}
+
+message SyncNowResponse {
+  // How many friends answered.
+  uint32 friends_reached = 1;
+}
+
+message FeedUpdated {
+  // The feed's owner and name, after it was indexed again.
+  string owner = 1;
+  string feed = 2;
+  // Its live posts.
+  uint32 posts = 3;
+}
+
 message FeedPublished {
   // The own feed (`main`, `self`, `aud-*`) and the new batch's seq in this device's chain.
   string feed = 1;
@@ -348,6 +401,8 @@ message DaemonEvent {
     FeedPublished published = 5;
     // A file in the folder was changed by hand, and what the daemon did about it (SPEC §4.2).
     HandChange hand_change = 6;
+    // A feed (own or a friend's) changed and was indexed again.
+    FeedUpdated feed_updated = 7;
   }
 }
 

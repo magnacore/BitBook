@@ -65,6 +65,10 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly FriendService _friends;
     private readonly Publisher _publisher;
     private readonly Watching.FolderWatcher _watcher;
+    private readonly Messaging.RequestRouter _router;
+    private readonly Sync.AccessControl _access;
+    private readonly Sync.FeedIndexer _indexer;
+    private readonly Sync.SyncService _sync;
     private readonly TimeProvider _clock;
     private readonly KeyStore _keys;
     private readonly INetworkFactory _networks;
@@ -91,12 +95,17 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="writer">The folder's single writer.</param>
     /// <param name="friends">The friend flow, started and stopped with the network.</param>
     /// <param name="publisher">The publishing pipeline, started and stopped with the network.</param>
-    /// <param name="watcher">The file watcher, started last and stopped first.</param>
+    /// <param name="watcher">The file watcher.</param>
+    /// <param name="router">Routes incoming <c>bitbook/1</c> messages to the services.</param>
+    /// <param name="access">Who may download own feeds' blobs.</param>
+    /// <param name="indexer">The index.</param>
+    /// <param name="sync">Friends' feeds, started last and stopped first.</param>
     /// <param name="clock">The clock (tests set it).</param>
     /// <param name="logger">Logging.</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
-        Watching.FolderWatcher watcher, TimeProvider clock, ILogger<DaemonCore> logger)
+        Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync, TimeProvider clock,
+        ILogger<DaemonCore> logger)
     {
         _invites = invites ?? throw new ArgumentNullException(nameof(invites));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
@@ -106,6 +115,11 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _publisher.Published += (_, published) => Publish(new DaemonEvent { Published = published });
         _watcher = watcher ?? throw new ArgumentNullException(nameof(watcher));
         _watcher.Changed += (_, change) => Publish(new DaemonEvent { HandChange = change });
+        _router = router ?? throw new ArgumentNullException(nameof(router));
+        _access = access ?? throw new ArgumentNullException(nameof(access));
+        _indexer = indexer ?? throw new ArgumentNullException(nameof(indexer));
+        _indexer.Updated += (_, updated) => Publish(new DaemonEvent { FeedUpdated = updated });
+        _sync = sync ?? throw new ArgumentNullException(nameof(sync));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _folderLock = folderLock ?? throw new ArgumentNullException(nameof(folderLock));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -325,6 +339,44 @@ public sealed partial class DaemonCore : IAsyncDisposable
             : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
     }
 
+    /// <summary>Posts of every feed, newest first, from the index (<c>daemon.proto</c> Timeline).</summary>
+    public async Task<TimelineResponse> TimelineAsync(int limit, string before, CancellationToken cancellationToken)
+    {
+        Index.IIndexReader reader = _state == DaemonState.Running && _indexer.Reader is { } r ? r : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        Ulid? cursor = null;
+        if (!string.IsNullOrEmpty(before))
+        {
+            cursor = Ulid.TryParse(before, out Ulid parsed) ? parsed : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "before must be a ULID.");
+        }
+
+        TimelineResponse response = new();
+        foreach (Index.IndexedRecord post in await reader.TimelineAsync(limit is < 1 or > 500 ? 50 : limit, cursor, cancellationToken).ConfigureAwait(false))
+        {
+            response.Posts.Add(new TimelinePost
+            {
+                FeedOwner = post.FeedOwner.ToString(),
+                Feed = post.Feed.Name,
+                Author = post.Key.Author.ToString(),
+                Id = post.Key.Id.ToString(),
+                AuthorName = post.AuthorName ?? string.Empty,
+                Body = post.Body,
+                Edited = post.Edited,
+                Attachments = (uint)post.Attachments.Count,
+                AttachmentsHere = (uint)post.Attachments.Count(a => a.State == Index.MediaState.Present),
+                Comments = (uint)post.CommentCount,
+                Reactions = (uint)post.ReactionCount,
+            });
+        }
+
+        return response;
+    }
+
+    /// <summary>Asks every friend for heads now (<c>daemon.proto</c> SyncNow).</summary>
+    public Task<int> SyncNowAsync(CancellationToken cancellationToken)
+    {
+        return _state == DaemonState.Running ? _sync.SyncNowAsync(cancellationToken) : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+    }
+
     /// <summary>The friend flow (SPEC §9.3); it works while running.</summary>
     public FriendService Friends => _friends;
 
@@ -414,17 +466,24 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
         // The publisher first: starting the friend flow may publish (audience reconciliation), and that's announced.
         IdentityKey identity = _keys.ReadIdentity() ?? throw new InvalidOperationException("The folder has no identity.");
+        _network.SetRequestHandler(_router.HandleAsync);
+        await _indexer.StartAsync(identity, cancellationToken).ConfigureAwait(false);
         await _publisher.StartAsync(_network, secrets, identity, (long)_settings!.Media.MaxAttachmentMb * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+        await _access.StartAsync(_network, identity, cancellationToken).ConfigureAwait(false);
         await _friends.StartAsync(_network, secrets, [.. _settings.Network.Relays.Select(r => new Uri(r))], cancellationToken).ConfigureAwait(false);
         await _watcher.StartAsync(secrets, identity, cancellationToken).ConfigureAwait(false);
+        await _sync.StartAsync(_network, identity, _settings.Media, _watcher.InitialCheck, cancellationToken).ConfigureAwait(false);
         LogUnlocked(_logger, _network.LocalEndpoint);
     }
 
     private async Task StopNetworkAsync()
     {
+        await _sync.StopAsync().ConfigureAwait(false);
         await _watcher.StopAsync().ConfigureAwait(false);
         await _friends.StopAsync().ConfigureAwait(false);
+        _access.Stop();
         await _publisher.StopAsync().ConfigureAwait(false);
+        await _indexer.StopAsync().ConfigureAwait(false);
         if (_networkEvents is not null)
         {
             await _networkEvents.CancelAsync().ConfigureAwait(false);

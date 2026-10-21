@@ -181,6 +181,21 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
         });
     }
 
+    /// <inheritdoc />
+    public override Task<TimelineResponse> Timeline(TimelineRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.TimelineAsync((int)request.Limit, request.Before, context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<SyncNowResponse> SyncNow(SyncNowRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () => new SyncNowResponse { FriendsReached = (uint)await core.SyncNowAsync(context.CancellationToken).ConfigureAwait(false) });
+    }
+
     private static Core.Encodings.IdentityKey Identity(string text)
     {
         return Core.Encodings.IdentityKey.TryParse(text, out Core.Encodings.IdentityKey identity)
