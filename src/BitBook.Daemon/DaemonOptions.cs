@@ -12,6 +12,12 @@ namespace BitBook.Daemon;
 /// <param name="Kdf">Argon2id parameters for new key files (tests lower them).</param>
 public sealed record DaemonOptions(string Folder, string RuntimeDirectory, string SidecarBinary, string InstallationIdPath, KdfSettings Kdf)
 {
+    /// <summary>
+    /// Bind the network only to these <c>ip:port</c> addresses (tests run real sidecars on loopback); empty for the
+    /// defaults.
+    /// </summary>
+    public IReadOnlyList<string> BindAddresses { get; init; } = [];
+
     /// <summary>The daemon's socket.</summary>
     public string SocketPath => DaemonEndpoint.SocketPath(Folder, RuntimeDirectory);
 

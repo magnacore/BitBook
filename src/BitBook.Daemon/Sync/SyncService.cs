@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Collections.Concurrent;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
@@ -32,7 +33,11 @@ namespace BitBook.Daemon.Sync;
 /// </summary>
 public sealed partial class SyncService : IAsyncDisposable
 {
-    private static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(20);
+    /// <summary>How long one heads query may take: a round trip, through a relay at worst.</summary>
+    private static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>The devices that didn't answer during the current round: not waited on again in the same round.</summary>
+    private static readonly AsyncLocal<ConcurrentDictionary<EndpointKey, byte>?> RoundUnreachable = new();
 
     /// <summary>How long after start missing own chains make the rounds come sooner.</summary>
     private static readonly TimeSpan CatchUpWindow = TimeSpan.FromMinutes(2);
@@ -171,6 +176,9 @@ public sealed partial class SyncService : IAsyncDisposable
 
     private async Task<int> SyncAllAsync(Running running, CancellationToken cancellationToken)
     {
+        // One round: a device that doesn't answer (offline: a QUIC connection waits out its timeout) is asked once, not by
+        // every step of the round that would ask it (own feeds from friends, the friend's own feeds, mesh).
+        RoundUnreachable.Value = new ConcurrentDictionary<EndpointKey, byte>();
         await QueryOwnAsync(running, cancellationToken).ConfigureAwait(false);
         int reached = 0;
         foreach (IdentityKey friend in _friends.AcceptedFriends())
@@ -462,6 +470,12 @@ public sealed partial class SyncService : IAsyncDisposable
     private async Task<HeadsReply?> RequestHeadsAsync(
         Running running, EndpointKey endpoint, byte[] query, IdentityKey owner, IdentityKey via, AddressHints? hints, CancellationToken cancellationToken)
     {
+        ConcurrentDictionary<EndpointKey, byte>? unreachable = RoundUnreachable.Value;
+        if (unreachable?.ContainsKey(endpoint) == true)
+        {
+            return null;
+        }
+
         try
         {
             byte[] bytes = await running.Network.RequestAsync(endpoint, query, hints, QueryTimeout, cancellationToken).ConfigureAwait(false);
@@ -470,6 +484,7 @@ public sealed partial class SyncService : IAsyncDisposable
         }
         catch (NetworkException e)
         {
+            unreachable?.TryAdd(endpoint, 0);
             LogUnreachable(_logger, via, e.Message);
             return null;
         }

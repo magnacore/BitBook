@@ -415,6 +415,14 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     }
 
     /// <inheritdoc />
+    public override Task<DeviceInfo> MakePrimary(MakePrimaryRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.MakePrimaryAsync(request.Endpoint, request.Passphrase, context.CancellationToken));
+    }
+
+    /// <inheritdoc />
     public override Task<DeviceInfo> RevokeDevice(RevokeDeviceRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);

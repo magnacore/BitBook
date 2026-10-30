@@ -11,7 +11,8 @@ using BitBook.Daemon.Publishing;
 namespace BitBook.Daemon.Devices;
 
 /// <summary>
-/// Revokes a lost device (SPEC §3.2): an identity-key holder signs <c>devices.json</c> at <c>seq + 1</c> with the entry
+/// Changes the device list as an identity-key holder: makes another device the primary (SPEC §3.2.1), and revokes a
+/// lost device (SPEC §3.2): an identity-key holder signs <c>devices.json</c> at <c>seq + 1</c> with the entry
 /// revoked, its <c>last_seq</c> per feed being the last batch of its chain this device had received <b>before</b>
 /// <c>lost_at</c>, by this device's own receive times (the batch files' write times), never by the lost device's claimed
 /// times. A feed it never wrote in isn't listed, so no batch of it is valid there. Revoking the primary names this
@@ -83,6 +84,55 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
     }
 
     /// <summary>
+    /// Makes <paramref name="target"/> the primary (SPEC §3.2.1 "make primary"): an identity-key holder signs
+    /// <c>devices.json</c> at <c>seq + 1</c> naming it, the old primary appended to <c>former_primaries</c>. The new
+    /// primary takes over the shared state when it sees the list (a new epoch for every audience, its <c>seq</c>
+    /// continued); the old one stops writing it.
+    /// </summary>
+    public async Task<DeviceEntry> MakePrimaryAsync(DeviceSecrets secrets, IdentityKey identity, EndpointKey target, string passphrase, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(secrets);
+        DeviceList current = own.Current;
+        DeviceEntry entry = current.FindByEndpoint(target) ?? throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That device isn't in this account's device list.");
+        if (entry.IsRevoked || entry.Role is not (DeviceRole.Full or DeviceRole.Node))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Only a full or node device that isn't revoked can be the primary.");
+        }
+
+        if (target == current.Primary)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.AlreadyExists, "That device is the primary already.");
+        }
+
+        if (!keys.HoldsIdentityKey)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device doesn't hold the identity key, so it can't change the primary. Use a device that can.");
+        }
+
+        byte[] seed = await Task.Run(() => keys.OpenIdentitySeed(passphrase ?? string.Empty), cancellationToken).ConfigureAwait(false)
+            ?? throw new DaemonRefusedException(DaemonRefusal.WrongPassphrase, "The passphrase is wrong.");
+        try
+        {
+            using Ed25519KeyPair identityKey = Ed25519KeyPair.FromSeed(seed);
+            List<EndpointKey> former = [.. current.FormerPrimaries];
+            if (!former.Contains(current.Primary))
+            {
+                former.Add(current.Primary);
+            }
+
+            DeviceList next = DeviceList.Create(identityKey, current.Seq + 1, target, former, current.Devices);
+            using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
+            await writer.PublishAsync(identity, FeedName.Main, signer, [new FileWrite("devices.json", "state", next.StoredBytes)], cancellationToken).ConfigureAwait(false);
+            LogPromoted(logger, entry.Name, target);
+            return entry;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(seed);
+        }
+    }
+
+    /// <summary>
     /// Per own feed the lost device wrote in, the highest <c>seq</c> of its chain whose batch file this device wrote before
     /// <paramref name="before"/> (its receive time here), or 0 if none: from there on nothing of that chain is valid.
     /// </summary>
@@ -113,6 +163,9 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
 
         return lastSeq;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Made {Name} ({Endpoint}) the primary.")]
+    private static partial void LogPromoted(ILogger logger, string name, EndpointKey endpoint);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Revoked the device {Name} ({Endpoint}); its chains stay valid in {Feeds} feeds up to what was received before it was lost.")]
     private static partial void LogRevoked(ILogger logger, string name, EndpointKey endpoint, int feeds);

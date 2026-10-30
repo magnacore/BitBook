@@ -156,6 +156,10 @@ service Daemon {
   // revoke the other copy after a duplicate was found and this device re-keyed.
   rpc RevokeDevice(RevokeDeviceRequest) returns (DeviceInfo);
 
+  // Makes another full or node device the primary (SPEC §3.2.1), on a device that holds the identity key (RUNNING). The
+  // new primary takes over the shared state (audiences) when it sees the new list.
+  rpc MakePrimary(MakePrimaryRequest) returns (DeviceInfo);
+
   // ---- Audiences (SPEC §7.3, §7.5, E11, TODO 2.12b). Need RUNNING. ----
 
   // main (every accepted friend) and each aud-* audience, with its members and mesh choice.
@@ -315,6 +319,13 @@ message AddDeviceResponse {
 }
 
 message ListDevicesRequest {}
+
+message MakePrimaryRequest {
+  // The device's endpoint (bech32m `bbe1…`).
+  string endpoint = 1;
+  // Opens the identity key.
+  string passphrase = 2;
+}
 
 message RevokeDeviceRequest {
   // The lost device's endpoint (bech32m `bbe1…`).
