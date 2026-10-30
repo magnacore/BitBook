@@ -99,13 +99,14 @@ internal sealed class World : IAsyncDisposable
     }
 
     /// <summary><paramref name="existing"/>'s user pairs a new device <paramref name="who"/> (SPEC §3.5), confirming both codes.</summary>
-    public async Task<(RunningDaemon Daemon, Status Status)> PairAsync(RunningDaemon existing, string who, string deviceName, string passphrase = Passphrase, DaemonTimings? timings = null)
+    public async Task<(RunningDaemon Daemon, Status Status)> PairAsync(
+        RunningDaemon existing, string who, string deviceName, string passphrase = Passphrase, DaemonTimings? timings = null, bool canAddDevices = false)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         _timings[who] = timings ?? Fast;
         RunningDaemon device = await StartAsync(who);
         Status pairing = await device.Client.StartJoinAsync(new StartJoinRequest { Passphrase = passphrase, DeviceName = deviceName }, cancellationToken: ct);
-        Task<AddDeviceResponse> adding = existing.Client.AddDeviceAsync(new AddDeviceRequest { PairingUri = pairing.Pairing.Uri, Passphrase = Passphrase }, cancellationToken: ct).ResponseAsync;
+        Task<AddDeviceResponse> adding = existing.Client.AddDeviceAsync(new AddDeviceRequest { PairingUri = pairing.Pairing.Uri, Passphrase = Passphrase, CanAddDevices = canAddDevices }, cancellationToken: ct).ResponseAsync;
         await EventuallyAsync(async () => (await device.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).Pairing?.Code.Length > 0, ct);
         await device.Client.ConfirmJoinAsync(new ConfirmJoinRequest { CodesMatch = true }, cancellationToken: ct);
         await adding;

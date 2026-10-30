@@ -177,6 +177,11 @@ service Daemon {
   // COPIED: the copied keys belong to the original device and are set aside (with the copied invites); this folder then
   // pairs as a new device (PAIRING, as after StartJoin), keeping its history.
   rpc ResolveMoveOrCopy(ResolveMoveOrCopyRequest) returns (Status);
+
+  // In DUPLICATE_DEVICE (this device's keys were seen running on another machine, SPEC §3.7): re-keys this device. The
+  // passphrase must open the keys; they're set aside, and the device pairs again with new keys (PAIRING, as after
+  // StartJoin), keeping its folder. Revoking the other copy instead comes with device revocation (TODO 2.16g).
+  rpc ResolveDuplicate(ResolveDuplicateRequest) returns (Status);
 }
 
 enum DaemonState {
@@ -198,6 +203,8 @@ enum DaemonState {
   DAEMON_STATE_PAIRING = 7;
   // A restored identity waits for a friend's invite to learn its device list (Restore, RecoverWithFriend).
   DAEMON_STATE_RESTORING = 8;
+  // This device's keys run on another machine too: it stopped publishing until it's re-keyed (ResolveDuplicate).
+  DAEMON_STATE_DUPLICATE_DEVICE = 9;
 }
 
 message GetStatusRequest {}
@@ -356,6 +363,12 @@ message ResolveMoveOrCopyRequest {
   string passphrase = 2;
   // COPIED: this device's name in devices.json.
   string device_name = 3;
+}
+
+message ResolveDuplicateRequest {
+  string passphrase = 1;
+  // This device's name in devices.json when it pairs again.
+  string device_name = 2;
 }
 
 message DeviceRequestChange {

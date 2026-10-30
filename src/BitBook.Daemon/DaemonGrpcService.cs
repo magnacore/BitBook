@@ -320,6 +320,14 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     }
 
     /// <inheritdoc />
+    public override Task<Status> ResolveDuplicate(ResolveDuplicateRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.ResolveDuplicateAsync(request.Passphrase, request.DeviceName.Length == 0 ? null : request.DeviceName, context.CancellationToken));
+    }
+
+    /// <inheritdoc />
     public override Task<Status> Restore(RestoreRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);

@@ -65,7 +65,7 @@ planned:    plugins/ (sample plugins), deploy/ (relay and node recipes)
 
 ## Environment
 
-- **.NET 10 SDK 10.0.302** (runtime 10.0.10, ASP.NET Core 10.0.10) at `/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet`. It's **not on `PATH`**, so use the full path. There are no workloads installed, and none are needed for v1.0.
+- **.NET 10 SDK 10.0.403** (runtime 10.0.14, ASP.NET Core 10.0.14), installed natively with **apt**: `dotnet` is on `PATH` (`/usr/bin/dotnet` → `/usr/share/dotnet`). `global.json` asks for 10.0.302 with `rollForward: latestFeature`, so this SDK is used. There are no workloads installed, and none are needed for v1.0.
 - **Always set** `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` when running `dotnet` (invariant 7).
 - **Rust 1.97.1** (`rustc`, `cargo`, `rustfmt`, `clippy`, `rust-analyzer`) is in the conda environment `/opt/anaconda3/envs/rustvenv/bin`. It's **not on `PATH`**. There's **no `rustup`**, so `rust-toolchain.toml` has no effect: the minimum toolchain is pinned with `rust-version` in `Cargo.toml` instead. Installed targets: `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` (cross linker `aarch64-conda-linux-gnu-gcc`, see the `bitbook-build` skill). macOS and Windows are built in CI.
 - Available: `git`, `protoc` (`/opt/anaconda3/bin/protoc`) and `ffmpeg`. In the conda environment `/opt/anaconda3/envs/bitbook-tools`: `strace` 7.2, `mpv` (with `lib/libmpv.so.2`), `zig` and `cargo-zigbuild`. System libVLC (`libvlc.so.5`). Not available: Docker and `cross`.
@@ -80,7 +80,7 @@ Individual commands:
 ```bash
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 export PATH=/opt/anaconda3/envs/rustvenv/bin:$PATH     # cargo needs rustc on PATH
-DOTNET=/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet
+DOTNET=dotnet                                           # apt install, on PATH
 $DOTNET restore BitBook.slnx --locked-mode             # plain `restore` after changing packages
 $DOTNET build BitBook.slnx --no-restore
 $DOTNET format BitBook.slnx --verify-no-changes --no-restore
@@ -146,7 +146,7 @@ cargo build  --manifest-path native/bitbook-net/Cargo.toml --locked
 - Bitbook should be extendable via plugins written in C#.
 - Use parallel processing wherever it makes sense.
 - Write unit tests so Bitbook can be tested using Test Driven Development.
-- .NET is available in `/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet`.
+- .NET is installed natively with apt: `dotnet` (`/usr/bin/dotnet`).
 - Write well documented code.
 - Write secure code.
 - Write maintainable code.
@@ -246,7 +246,8 @@ When the user requests a durable behavior change, record it here or in the relev
 - (2026-09-24) `AGENTS.md` is the root DOX rail, and `CLAUDE.md` only imports it.
 - (2026-09-24) Learnings worth keeping become skills in `.claude/skills/<skill-name>/SKILL.md`, inside the repo.
 - (2026-09-24) Nothing is committed or pushed without the owner's go-ahead. The owner installs any required software.
-- (2026-09-24) Rust lives in `/opt/anaconda3/envs/rustvenv`, and .NET in `/opt/anaconda3/envs/dotnet`. Use these; don't install others.
+- (2026-09-24) Rust lives in `/opt/anaconda3/envs/rustvenv`. Use it; don't install others.
+- (2026-10-30) .NET is installed natively with apt (`/usr/bin/dotnet`); the conda `dotnet` environment was removed. Use it; don't install others.
 - (2026-09-24) Development is **local only** (GitFlow branches in the local repo). Push only after the owner creates the public repository and asks.
 - (2026-09-24) The plugin SDK and plugin API are **GPL-3.0-or-later**, so plugins must be GPL too (analysis §9.1).
 - (2026-09-24) Any subfolder **may** have its own `AGENTS.md` when DOX calls for it, meaning the folder is a durable boundary with its own purpose or rules (Child DOX Index).

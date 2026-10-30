@@ -34,7 +34,7 @@ Every test project under `tests/`. Rust tests live next to the Rust code in `nat
 
 ```bash
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet test --solution BitBook.slnx
+dotnet test --solution BitBook.slnx
 ```
 
 ## Child DOX Index
