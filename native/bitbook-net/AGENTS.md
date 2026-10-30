@@ -20,7 +20,7 @@ Everything under `native/bitbook-net/`. The Iroh configuration rules themselves 
   - `main.rs`: `bitbook-net serve --socket <path>`; reads the `Bootstrap` from stdin and exits when stdin closes
   - `server.rs`: the Unix-socket server (directory 0700 and owned by the user, socket 0600, only a stale socket is ever removed), token interceptor, bounded graceful shutdown
   - `service.rs`: the `Sidecar` gRPC service and the constant-time token check
-  - `node.rs`: the running node: endpoint, router, blob store (GC on, `bb/<hash>` tags), gossip, downloader, address lookups (hints, DHT, mDNS by mode), relays, path rules
+  - `node.rs`: the running node: endpoint, router, blob store (GC on, `bb/<hash>` tags), gossip, downloader, address lookups (hints, DHT on a port it picks and reports as `Addresses.dht_port`, mDNS by mode), relays, path rules
   - `endpoint.rs`: the endpoint's ALPNs and relay mode (`presets::Minimal`, no n0 services); its `builder` is the Stage 0 test helper
   - `access.rs`: the `after_handshake` friends-only hook and the `Allowlist`
   - `blob_access.rs`: blob connect and per-request interception, and the feed-grouped `BlobAcl`

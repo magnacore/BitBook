@@ -206,6 +206,9 @@ public sealed class InMemoryTransport : INetworkTransport
 
     internal EventHub Events { get; } = new();
 
+    /// <summary>The DHT bootstrap nodes it was started with (there's no DHT here; tests check what the daemon passed).</summary>
+    public IReadOnlyList<string> DhtBootstrap { get; private set; } = [];
+
     /// <inheritdoc />
     public Task StartAsync(NetworkOptions options, CancellationToken cancellationToken)
     {
@@ -218,6 +221,7 @@ public sealed class InMemoryTransport : INetworkTransport
         _started = true;
         Relays = [.. options.Relays];
         Mdns = options.Mdns;
+        DhtBootstrap = [.. options.DhtBootstrap];
         _network.SetOnline(this, true);
         return Task.CompletedTask;
     }

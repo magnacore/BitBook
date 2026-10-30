@@ -31,4 +31,27 @@ public sealed class PresenceDocumentTests
         JsonObject tampered = ((JsonObject)StrictJson.Parse(presence.State.StoredBytes)).With("addrs", new JsonArray([new JsonString("203.0.113.66:1")]));
         Assert.False(PresenceDocument.TryParse(Jcs.SerializeUtf8(tampered), out _, out _));
     }
+
+    [Fact]
+    public void TheDhtAddressesAreReadAndWrittenAndOnlyWhenThere()
+    {
+        // E10: the vector with a DHT node, and the one without.
+        Assert.True(PresenceDocument.TryParse(TestVectors.Bytes("files/a-presence-laptop-2.json"), out PresenceDocument? withDht, out string? error), error);
+        Assert.Equal(["203.0.113.7:41700", "[2001:db8::7]:41700"], withDht.DhtAddresses);
+        Assert.True(PresenceDocument.TryParse(TestVectors.Bytes("files/a-presence-laptop-1.json"), out PresenceDocument? without, out error), error);
+        Assert.Empty(without.DhtAddresses);
+
+        using Ed25519KeyPair signer = Ed25519KeyPair.Generate();
+        byte[] instance = new byte[16];
+        PresenceDocument created = PresenceDocument.Create(withDht.Owner, withDht.Endpoint, 3, withDht.Time, [], null, instance, signer, ["198.51.100.4:6881"]);
+        Assert.Equal(["198.51.100.4:6881"], created.DhtAddresses);
+        Assert.DoesNotContain("\"dht\"", System.Text.Encoding.UTF8.GetString(PresenceDocument.Create(withDht.Owner, withDht.Endpoint, 3, withDht.Time, [], null, instance, signer, []).State.StoredBytes), StringComparison.Ordinal);
+
+        // Strict: only ip:port, at most 16, in a list (signed again so only the field is wrong).
+        foreach (JsonValue bad in new JsonValue[] { new JsonString("198.51.100.4:6881"), new JsonArray([new JsonString("dht.example.org:6881")]), new JsonArray([.. Enumerable.Repeat<JsonValue>(new JsonString("198.51.100.4:6881"), 17)]) })
+        {
+            JsonObject doc = ((JsonObject)StrictJson.Parse(created.State.StoredBytes)).Without("sig").With("dht", bad);
+            Assert.False(PresenceDocument.TryParse(SignedJson.Sign(doc, DomainTags.Presence, signer), out _, out _));
+        }
+    }
 }

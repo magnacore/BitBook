@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.0-rc10** (2026-10-21; errata E1–E9, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
+**Version:** **1.0-rc11** (2026-10-30; errata E1–E10, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
   - role signing rights and a presence-only chain for `node` and `storage` devices (§3.2)
   - storage devices get mirror feeds only (§11.2)
@@ -907,7 +907,7 @@ topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id (32) || topic_ke
 - **Relays:** `RelayMode::Custom`, listing only the relays configured by the user, plus friends' relays learned from `FRIEND_ACCEPT`, the ack, and presence.
 - **Address lookup:**
   - Mainline DHT with the default `relay_only` address filter. This never publishes IP addresses, and publishes nothing at all without a relay (V4). Publishing can be turned off (`dht_publish = false`).
-  - **DHT bootstrap:** nodes SHOULD bootstrap the DHT from reachable friends' nodes (addresses from presence), and MAY fall back to the public Mainline bootstrap servers (`network.dht_public_bootstrap`, default `true`). Those servers learn the node's IP address (THREAT_MODEL A5, TODO D6).
+  - **DHT bootstrap:** nodes SHOULD bootstrap the DHT from reachable friends' nodes (their presence documents' `dht` addresses, §10.3), and MAY fall back to the public Mainline bootstrap servers (`network.dht_public_bootstrap`, default `true`). Those servers learn the node's IP address (THREAT_MODEL A5, TODO D6).
   - **mDNS** (`network.mdns`, device-local, THREAT_MODEL A4b). Queries carry no endpoint ID, but announcements carry the endpoint ID and local addresses to the whole LAN, so:
     - `"trusted"` (**default**): **browse on every network**, and **announce only while the device's current network is trusted**
     - `"always"`: browse and announce on every network
@@ -931,11 +931,12 @@ It's stored at `feeds/main/presence/<device-endpoint>.json`, one per device, and
 ```json
 { "format": 1, "type": "presence", "owner": "bb1q…", "endpoint": "bbe1q…", "seq": 301,
   "time": "…", "addrs": ["203.0.113.7:41641", "[2001:db8::7]:41641"], "relay": "https://relay.example.org",
-  "instance": "<16 random bytes b64u, new at every start>",
+  "instance": "<16 random bytes b64u, new at every start>", "dht": ["203.0.113.7:41700"],
   "signer": "bbs1q…", "sig": "ed25519:…" }
 ```
 
 - `instance` is used for duplicate-device detection (§3.7). `relay` is a URL or `null`.
+- **`dht` (optional, E10):** the addresses (`ip:port`, at most 16) of the device's Mainline DHT node, which listens on another port than the endpoint. Friends use them to bootstrap the DHT (§10.1). Absent when the device runs no DHT node. Like `addrs`, they reach friends only. Test vectors: `documents.json` → `a-presence-laptop-2.json`.
 - **Binding (normative):** a presence document is valid only if `owner`'s current `devices.json` has one non-revoked entry whose `endpoint` equals `endpoint` **and** whose `signing` equals `signer`, and its path is `presence/<endpoint>.json`. A `node` or `storage` device carries it in its own presence-only chain (§3.2).
 
 - It's updated when addresses change, at most once per 5 minutes.
@@ -1210,3 +1211,4 @@ A defect that implementation exposes is fixed here, not by a version bump, until
 | E7 | 2026-10-21 | §15 | E6 said an invalid `bitbook.toml` makes the daemon "refuse to start". It now starts only its local API, in a failed state that names the key, and never starts the network, so the user can see the problem in the GUI. Found while writing the daemon host (TODO 2.4). | no |
 | E8 | 2026-10-21 | §9.2 | The invite's fields had no rules: encoding, limits, an optional relay, unknown fields. They're now normative, with a valid invite and twelve invalid ones in `encodings.json`. Found while writing invites (TODO 2.5). | no (new vectors only) |
 | E9 | 2026-10-21 | §3.5 | The pairing offer's fields had no rules either. They now follow the invite's (E8), with a valid offer (matching the `pair_code` vector) and eleven invalid ones in `encodings.json`. Found while writing pairing (TODO 2.16a). | no (new vectors only) |
+| E10 | 2026-10-30 | §10.1, §10.3 | §10.1 says to bootstrap the DHT from friends' addresses in presence, but presence carried only the endpoint's addresses, and the DHT node listens on another port. Presence gains an optional `dht` list. Found while wiring DHT bootstrap (TODO 2.11b). | no (an optional field; a new vector, the old one unchanged) |

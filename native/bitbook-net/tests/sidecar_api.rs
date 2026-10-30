@@ -74,6 +74,23 @@ async fn connect(socket: PathBuf, token: &[u8; 32]) -> Result<Client, Box<dyn st
 
 impl Sidecar {
     async fn spawn(dir: &Path, name: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::spawn_with(
+            dir,
+            name,
+            v1::StartRequest {
+                bind_addrs: vec!["127.0.0.1:0".into()],
+                mdns: v1::MdnsMode::Off.into(),
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    async fn spawn_with(
+        dir: &Path,
+        name: &str,
+        start: v1::StartRequest,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let root = dir.join(name);
         let run = root.join("run");
         std::fs::create_dir_all(&run)?;
@@ -98,14 +115,7 @@ impl Sidecar {
             .await;
         });
         let mut client = connect(socket.clone(), &token).await?;
-        let started = client
-            .start(v1::StartRequest {
-                bind_addrs: vec!["127.0.0.1:0".into()],
-                mdns: v1::MdnsMode::Off.into(),
-                ..Default::default()
-            })
-            .await?
-            .into_inner();
+        let started = client.start(start).await?.into_inner();
         Ok(Self {
             client,
             id: started.endpoint_id,
@@ -166,6 +176,45 @@ impl Sidecar {
         });
         Ok(observed)
     }
+}
+
+#[tokio::test]
+async fn the_dht_nodes_port_is_reported_for_friends_only_when_it_runs() -> TestResult {
+    // SPEC §10.3 `dht` (E10): friends bootstrap the DHT from it. No public bootstrap and no friends: nothing leaves.
+    let dir = scratch("dht-port");
+    let mut with = Sidecar::spawn_with(
+        &dir,
+        "with",
+        v1::StartRequest {
+            bind_addrs: vec!["127.0.0.1:0".into()],
+            mdns: v1::MdnsMode::Off.into(),
+            dht: true,
+            dht_publish: false,
+            dht_public_bootstrap: false,
+            ..Default::default()
+        },
+    )
+    .await?;
+    let port = with
+        .client
+        .get_addresses(v1::GetAddressesRequest {})
+        .await?
+        .into_inner()
+        .dht_port;
+    assert_ne!(port, 0, "a running DHT reports its port");
+    assert!(
+        std::net::UdpSocket::bind(("0.0.0.0", u16::try_from(port)?)).is_err(),
+        "the DHT node holds that port"
+    );
+
+    let mut without = Sidecar::spawn(&dir, "without").await?;
+    let addresses = without
+        .client
+        .get_addresses(v1::GetAddressesRequest {})
+        .await?
+        .into_inner();
+    assert_eq!(addresses.dht_port, 0, "no DHT, no port");
+    Ok(())
 }
 
 #[tokio::test]

@@ -377,6 +377,19 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         &laptop.bbs(),
     );
 
+    // E10: the device's Mainline DHT node, shared with friends only like `addrs` (SPEC §10.1, §10.3).
+    let presence_dht = signed_json(
+        "a-presence-laptop-2.json",
+        &presence_path,
+        &presence_obj
+            .with("seq", int(2))
+            .with("time", s("2026-09-25T10:40:00Z"))
+            .with("dht", strs(&["203.0.113.7:41700", "[2001:db8::7]:41700"])),
+        "bitbook/v1/presence",
+        &laptop.signing,
+        &laptop.bbs(),
+    );
+
     let self_audience = signed_json(
         "a-audience-self-1.json",
         "audience.json",
@@ -1075,6 +1088,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         self_audience,
         chat_audience,
         presence,
+        presence_dht,
         event,
         progress,
         state,

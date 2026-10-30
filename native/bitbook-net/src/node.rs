@@ -162,6 +162,8 @@ pub struct Node {
     acl: BlobAcl,
     hints: MemoryLookup,
     dht: Option<DhtAddressLookup>,
+    /// The DHT node's UDP port (IPv4, all interfaces), if the DHT runs: friends bootstrap from it (SPEC §10.3 `dht`, E10).
+    dht_port: Option<u16>,
     mdns: Mutex<MdnsState>,
     relays: tokio::sync::Mutex<BTreeSet<RelayUrl>>,
     topics: Mutex<HashMap<[u8; 32], Topic>>,
@@ -207,13 +209,12 @@ impl Node {
             .await
             .map_err(|e| Status::internal(format!("binding the endpoint failed: {e}")))?;
 
-        let dht = if config.dht {
-            Some(
-                build_dht(&launch.secret_key, &config)
-                    .map_err(|e| Status::internal(format!("DHT lookup: {e}")))?,
-            )
+        let (dht, dht_port) = if config.dht {
+            let (lookup, port) = build_dht(&launch.secret_key, &config)
+                .map_err(|e| Status::internal(format!("DHT lookup: {e}")))?;
+            (Some(lookup), Some(port))
         } else {
-            None
+            (None, None)
         };
         let hints = MemoryLookup::new();
 
@@ -253,6 +254,7 @@ impl Node {
             acl,
             hints,
             dht,
+            dht_port,
             mdns: Mutex::new(MdnsState {
                 mode: config.mdns,
                 trusted: config.mdns_trusted,
@@ -297,7 +299,7 @@ impl Node {
     /// Current addresses.
     #[must_use]
     pub fn addresses(&self) -> v1::Addresses {
-        addresses_of(&self.endpoint.addr())
+        addresses_of(&self.endpoint.addr(), self.dht_port)
     }
 
     /// Stops everything: topics, the monitor, then the router (which also shuts the store down, V5).
@@ -1012,8 +1014,11 @@ async fn monitor(node: std::sync::Weak<Node>) {
     }
 }
 
-fn build_dht(secret_key: &SecretKey, config: &StartConfig) -> Result<DhtAddressLookup, String> {
+/// Builds the DHT lookup on a port chosen here, so it can be told to friends (SPEC §10.3 `dht`, E10).
+fn build_dht(secret_key: &SecretKey, config: &StartConfig) -> Result<(DhtAddressLookup, u16), String> {
+    let port = free_udp_port().map_err(|e| format!("no UDP port for the DHT: {e}"))?;
     let mut dht = n0_mainline::Dht::builder();
+    dht.port(port);
     let friends: Vec<String> = config.dht_bootstrap.iter().map(ToString::to_string).collect();
     if config.dht_public_bootstrap {
         // The public servers stay as the fallback (they learn our IP address: THREAT_MODEL A5, TODO D6).
@@ -1032,10 +1037,19 @@ fn build_dht(secret_key: &SecretKey, config: &StartConfig) -> Result<DhtAddressL
         builder = builder.no_publish();
     }
     // The default address filter is relay_only: the DHT never sees an IP address (SPEC §10.1).
-    builder.build().map_err(|e| e.to_string())
+    builder
+        .build()
+        .map(|lookup| (lookup, port))
+        .map_err(|e| e.to_string())
 }
 
-fn addresses_of(addr: &EndpointAddr) -> v1::Addresses {
+/// A UDP port free right now (the operating system picks it; the socket is closed again for the DHT to bind).
+fn free_udp_port() -> std::io::Result<u16> {
+    let socket = std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, 0))?;
+    Ok(socket.local_addr()?.port())
+}
+
+fn addresses_of(addr: &EndpointAddr, dht_port: Option<u16>) -> v1::Addresses {
     let mut direct: Vec<String> = addr.ip_addrs().map(ToString::to_string).collect();
     direct.sort();
     v1::Addresses {
@@ -1045,6 +1059,7 @@ fn addresses_of(addr: &EndpointAddr) -> v1::Addresses {
             .next()
             .map(ToString::to_string)
             .unwrap_or_default(),
+        dht_port: dht_port.map(u32::from).unwrap_or_default(),
     }
 }
 

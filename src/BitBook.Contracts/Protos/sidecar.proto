@@ -206,6 +206,9 @@ message Addresses {
   repeated string direct = 1;
   // The home relay URL, or empty when there's none.
   string relay = 2;
+  // The DHT node's UDP port on this device's IPv4 addresses, or 0 when no DHT runs (SPEC §10.3 `dht`, E10). Shared
+  // only with friends, like `direct`.
+  uint32 dht_port = 3;
 }
 
 message ShutdownRequest {}

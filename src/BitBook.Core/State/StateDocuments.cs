@@ -4,6 +4,7 @@ using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
+using BitBook.Core.Messages;
 
 namespace BitBook.Core.State;
 
@@ -162,6 +163,12 @@ public sealed record AudienceDocument(SignedState State, string Feed, IdentityKe
 /// <param name="Instance">16 random bytes, new at every start (duplicate detection, SPEC §3.7).</param>
 public sealed record PresenceDocument(SignedState State, IdentityKey Owner, EndpointKey Endpoint, DateTimeOffset Time, IReadOnlyList<string> Addresses, string? Relay, byte[] Instance)
 {
+    /// <summary>
+    /// The device's Mainline DHT node (<c>ip:port</c>, at most 16; E10), for friends to bootstrap the DHT from (SPEC
+    /// §10.1). Empty when the field is absent: the device runs no DHT node, or predates E10.
+    /// </summary>
+    public IReadOnlyList<string> DhtAddresses { get; init; } = [];
+
     /// <summary>Parses and verifies a presence document.</summary>
     public static bool TryParse(ReadOnlySpan<byte> stored, [NotNullWhen(true)] out PresenceDocument? presence, [NotNullWhen(false)] out string? error)
     {
@@ -182,18 +189,31 @@ public sealed record PresenceDocument(SignedState State, IdentityKey Owner, Endp
             return false;
         }
 
-        presence = new PresenceDocument(state, owner, endpoint, time, [.. addrs.Items.Cast<JsonString>().Select(a => a.Value)], (relayValue as JsonString)?.Value, instance);
+        List<string> dht = [];
+        if (d.TryGet("dht", out JsonValue? dhtValue))
+        {
+            if (dhtValue is not JsonArray dhtArray || dhtArray.Items.Count > AddressRules.MaxAddresses || dhtArray.Items.Any(a => a is not JsonString text || AddressRules.CheckAddress(text.Value) is not null))
+            {
+                error = "dht must list at most 16 addresses as ip:port";
+                return false;
+            }
+
+            dht.AddRange(dhtArray.Items.Cast<JsonString>().Select(a => a.Value));
+        }
+
+        presence = new PresenceDocument(state, owner, endpoint, time, [.. addrs.Items.Cast<JsonString>().Select(a => a.Value)], (relayValue as JsonString)?.Value, instance) { DhtAddresses = dht };
         return true;
     }
 
-    /// <summary>Signs a presence document for this device (SPEC §10.3).</summary>
+    /// <summary>Signs a presence document for this device (SPEC §10.3); <paramref name="dht"/> only if it runs a DHT node (E10).</summary>
     /// <exception cref="ArgumentException">The content isn't a valid presence document.</exception>
     public static PresenceDocument Create(
-        IdentityKey owner, EndpointKey endpoint, long seq, DateTimeOffset time, IEnumerable<string> addresses, string? relay, ReadOnlySpan<byte> instance, Ed25519KeyPair signer)
+        IdentityKey owner, EndpointKey endpoint, long seq, DateTimeOffset time, IEnumerable<string> addresses, string? relay, ReadOnlySpan<byte> instance, Ed25519KeyPair signer,
+        IReadOnlyList<string>? dht = null)
     {
         ArgumentNullException.ThrowIfNull(addresses);
         ArgumentNullException.ThrowIfNull(signer);
-        JsonObject doc = new([
+        List<KeyValuePair<string, JsonValue>> fields = [
             new("format", new JsonInt(ProtocolConstants.FormatVersion)),
             new("type", new JsonString("presence")),
             new("owner", new JsonString(owner.ToString())),
@@ -204,8 +224,13 @@ public sealed record PresenceDocument(SignedState State, IdentityKey Owner, Endp
             new("relay", relay is null ? JsonNull.Instance : new JsonString(relay)),
             new("instance", new JsonString(Base64Url.Encode(instance))),
             new("signer", new JsonString(new SigningKey(signer.PublicKey).ToString())),
-        ]);
-        byte[] stored = SignedJson.Sign(doc, DomainTags.Presence, signer);
+        ];
+        if (dht is { Count: > 0 })
+        {
+            fields.Add(new("dht", new JsonArray(dht.Select(a => (JsonValue)new JsonString(a)))));
+        }
+
+        byte[] stored = SignedJson.Sign(new JsonObject(fields), DomainTags.Presence, signer);
         return TryParse(stored, out PresenceDocument? presence, out string? error) ? presence : throw new ArgumentException($"Invalid presence document: {error}.");
     }
 

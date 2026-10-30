@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
@@ -102,6 +104,52 @@ public sealed partial class PresenceService : IAsyncDisposable
         _gate.Dispose();
     }
 
+    /// <summary>
+    /// DHT bootstrap nodes from the presence documents held here (SPEC §10.1, E10): every friend's and other own device's
+    /// published DHT node, verified, at most 32. They're learned at the next start (the DHT takes them when it's built).
+    /// </summary>
+    /// <param name="layout">The folder.</param>
+    /// <param name="self">This device, whose own node isn't a bootstrap node for itself.</param>
+    public static IReadOnlyList<string> HeldDhtNodes(FolderLayout layout, EndpointKey self)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        IEnumerable<IdentityKey> owners = FolderFeeds.Received(layout).Select(r => r.Owner).Append(layout.Owner).Distinct();
+        List<string> nodes = [];
+        foreach (IdentityKey owner in owners)
+        {
+            string directory = Path.Combine(layout.FeedDirectory(owner, FeedName.Main), "presence");
+            if (!Directory.Exists(directory))
+            {
+                continue;
+            }
+
+            foreach (string file in Directory.EnumerateFiles(directory, "*.json"))
+            {
+                if (PresenceDocument.TryParse(File.ReadAllBytes(file), out PresenceDocument? presence, out _) && presence.Owner == owner && presence.Endpoint != self)
+                {
+                    nodes.AddRange(presence.DhtAddresses);
+                }
+            }
+        }
+
+        return [.. nodes.Distinct(StringComparer.Ordinal).Take(32)];
+    }
+
+    /// <summary>
+    /// The DHT node's addresses for friends (SPEC §10.3 <c>dht</c>, E10): the device's direct IPv4 addresses with the DHT's
+    /// port (the node listens on IPv4), none when no DHT runs.
+    /// </summary>
+    internal static IReadOnlyList<string> DhtNodes(IReadOnlyList<string> direct, int dhtPort)
+    {
+        if (dhtPort is <= 0 or > ushort.MaxValue)
+        {
+            return [];
+        }
+
+        return [.. direct.Select(a => IPEndPoint.TryParse(a, out IPEndPoint? ep) && ep.AddressFamily == AddressFamily.InterNetwork ? $"{ep.Address}:{dhtPort}" : null)
+            .OfType<string>().Distinct(StringComparer.Ordinal).Take(AddressRules.MaxAddresses)];
+    }
+
     /// <summary>Writes the next presence document with the network's current addresses.</summary>
     private async Task PublishAsync(Running running, CancellationToken cancellationToken)
     {
@@ -118,7 +166,7 @@ public sealed partial class PresenceService : IAsyncDisposable
                 ? held.State.Seq + 1
                 : 1;
             DateTimeOffset now = _clock.GetUtcNow();
-            PresenceDocument presence = PresenceDocument.Create(running.Identity, endpoint, seq, now, direct, relay?.OriginalString, running.Instance, running.Signer);
+            PresenceDocument presence = PresenceDocument.Create(running.Identity, endpoint, seq, now, direct, relay?.OriginalString, running.Instance, running.Signer, DhtNodes(direct, addresses.DhtPort));
             await _writer.PublishAsync(running.Identity, FeedName.Main, running.Signer, [new FileWrite(path, "state", presence.State.StoredBytes)], cancellationToken).ConfigureAwait(false);
             running.LastPublished = now;
             running.Published = (direct, relay);
