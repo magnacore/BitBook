@@ -1090,7 +1090,15 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _networkEvents = new CancellationTokenSource();
         IAsyncEnumerable<NetworkEvent> events = _network.SubscribeAsync(_networkEvents.Token);
         _ = Task.Run(() => ForwardNetworkEventsAsync(events), CancellationToken.None);
-        await _network.StartAsync(NetworkOptions.From(_settings!.Network), cancellationToken).ConfigureAwait(false);
+        NetworkOptions options = NetworkOptions.From(_settings!.Network);
+        if (options.Dht && _keys.ReadIdentity() is IdentityKey known)
+        {
+            // Friends' and other own devices' DHT nodes, from the presence documents held here (SPEC §10.1, E10).
+            using Ed25519KeyPair self = Ed25519KeyPair.FromSeed(secrets.EndpointSeed);
+            options = options with { DhtBootstrap = Presence.PresenceService.HeldDhtNodes(new FolderLayout(_options.Folder, known), new EndpointKey(self.PublicKey)) };
+        }
+
+        await _network.StartAsync(options, cancellationToken).ConfigureAwait(false);
         using Ed25519KeyPair endpoint = Ed25519KeyPair.FromSeed(secrets.EndpointSeed);
         if (_network.LocalEndpoint != new EndpointKey(endpoint.PublicKey))
         {

@@ -147,7 +147,11 @@ public sealed record AddressHints(IReadOnlyList<string> Direct, Uri? Relay)
 /// <summary>This device's addresses.</summary>
 /// <param name="Direct">Direct addresses, <c>ip:port</c>; shared only with friends (invariant 8).</param>
 /// <param name="Relay">The home relay, if any.</param>
-public sealed record NetworkAddresses(IReadOnlyList<string> Direct, Uri? Relay);
+public sealed record NetworkAddresses(IReadOnlyList<string> Direct, Uri? Relay)
+{
+    /// <summary>The DHT node's UDP port on this device's IPv4 addresses, or 0 when no DHT runs (SPEC §10.3 <c>dht</c>, E10).</summary>
+    public int DhtPort { get; init; }
+}
 
 /// <summary>How a connection travels.</summary>
 public enum ConnectionType

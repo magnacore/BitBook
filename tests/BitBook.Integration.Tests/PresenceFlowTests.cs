@@ -121,6 +121,21 @@ public sealed class PresenceFlowTests : IAsyncLifetime
         Assert.DoesNotContain(new Uri("https://evil.example"), bobNet.Relays);
     }
 
+    [Fact]
+    public async Task FriendsBootstrapTheDhtFromTheDeviceTheyHoldPresenceFor()
+    {
+        // E10: Alice's presence carries her DHT node (IPv4 only: the node listens there), and Bob's daemon hands it to the
+        // network as a bootstrap node when it starts (SPEC §10.1).
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
+        ((InMemoryTransport)alice.Core.Network!).ChangeAddresses(new NetworkAddresses(["198.51.100.7:41641", "[2001:db8::7]:41641"], null) { DhtPort = 6881 });
+        await World.EventuallyAsync(() => Task.FromResult(ReadPresence(bob, bobStatus, aliceStatus)?.DhtAddresses.SequenceEqual(["198.51.100.7:6881"]) == true), ct);
+
+        bob = await _world.RestartAsync(bob, "bob");
+        Assert.Contains("198.51.100.7:6881", ((InMemoryTransport)bob.Core.Network!).DhtBootstrap);
+        Assert.DoesNotContain(((InMemoryTransport)bob.Core.Network!).DhtBootstrap, n => n.StartsWith('['));
+    }
+
     private static PresenceDocument OwnPresence(RunningDaemon daemon, Status status)
     {
         IdentityKey identity = IdentityKey.Parse(status.Identity);

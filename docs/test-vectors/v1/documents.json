@@ -81,6 +81,17 @@
       "blake3": "blake3:85ac2ab3ca5b94a7dc89c645c11dc425caa6f75c3e998534403d1d251b066b64"
     },
     {
+      "file": "files/a-presence-laptop-2.json",
+      "format": "json",
+      "feed_path": "presence/bbe1zu00ktnwwe65mkp0dtycfen8a8geq8wjlde0fk8wpfgycu683lqqt84q9m.json",
+      "tag": "bitbook/v1/presence",
+      "verify_with": "bbs1gvlt0vsl53fscx8ethqhcnrqz20urq7awvye549ltexskrn6tk5s5ru50v",
+      "payload": "{\"addrs\":[\"203.0.113.7:41641\",\"[2001:db8::7]:41641\"],\"dht\":[\"203.0.113.7:41700\",\"[2001:db8::7]:41700\"],\"endpoint\":\"bbe1zu00ktnwwe65mkp0dtycfen8a8geq8wjlde0fk8wpfgycu683lqqt84q9m\",\"format\":1,\"instance\":\"erZe_ORJmb0hvDwfyGKGug\",\"owner\":\"bb1yczn0lgzf9xdtnaud35n5zxruky80acte5sxzzfze7aa5278prvq6ex8l2\",\"relay\":\"https://relay.example.org\",\"seq\":2,\"signer\":\"bbs1gvlt0vsl53fscx8ethqhcnrqz20urq7awvye549ltexskrn6tk5s5ru50v\",\"time\":\"2026-09-25T10:40:00Z\",\"type\":\"presence\"}",
+      "sig": "ed25519:x_5xElZWnAyHjIX2ydbYhqP5ZPl5sJpwzPei18gODBIGH13WvjhKYqJzfYLx7sC8s23M0zd-HxSqySjQLkDzCw",
+      "size": 567,
+      "blake3": "blake3:431f504a3970299320bbab665cc805502e0f03f5520701e192b062de9ba699a9"
+    },
+    {
       "file": "files/a-self-event-1.json",
       "format": "json",
       "feed_path": "events/2026/09/01M3C0ETT0HT69RD5BP5C8QWZG.json",
