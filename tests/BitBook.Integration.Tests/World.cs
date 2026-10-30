@@ -7,6 +7,7 @@ using BitBook.Core.Keys;
 using BitBook.Core.Layout;
 using BitBook.Core.Messages;
 using BitBook.Core.Records;
+using BitBook.Core.Settings;
 using BitBook.Core.State;
 using BitBook.Daemon;
 using BitBook.Daemon.Tests;
@@ -43,6 +44,17 @@ internal sealed class World : IAsyncDisposable
         FullCheck = TimeSpan.FromSeconds(5),
     };
 
+    /// <summary>
+    /// People on one in-memory network (the default), or each daemon with its real <c>bitbook-net</c> sidecar on loopback:
+    /// no relays, no DHT, no mDNS (TODO 2.17).
+    /// </summary>
+    public World(bool realNetwork = false)
+    {
+        RealNetwork = realNetwork;
+    }
+
+    public bool RealNetwork { get; }
+
     public string Root { get; } = TestHost.NewScratch();
 
     public InMemoryNetwork Network { get; } = new();
@@ -74,7 +86,7 @@ internal sealed class World : IAsyncDisposable
         (RunningDaemon bob, Status bobStatus) = await PersonAsync("bob", "Bob");
         InviteInfo invite = await alice.Client.CreateInviteAsync(new CreateInviteRequest(), cancellationToken: ct);
         await bob.Client.SendFriendRequestAsync(new SendFriendRequestRequest { InviteUri = invite.Uri }, cancellationToken: ct);
-        Assert.True((await alice.Client.AcceptFriendAsync(new AcceptFriendRequest { Identity = bobStatus.Identity }, cancellationToken: ct)).Delivered);
+        await AcceptAsync(alice, aliceStatus, bob, bobStatus, ct);
         return (alice, aliceStatus, bob, bobStatus);
     }
 
@@ -83,7 +95,19 @@ internal sealed class World : IAsyncDisposable
     {
         InviteInfo invite = await inviter.Client.CreateInviteAsync(new CreateInviteRequest(), cancellationToken: ct);
         await invitee.Client.SendFriendRequestAsync(new SendFriendRequestRequest { InviteUri = invite.Uri }, cancellationToken: ct);
-        Assert.True((await inviter.Client.AcceptFriendAsync(new AcceptFriendRequest { Identity = inviteeStatus.Identity }, cancellationToken: ct)).Delivered);
+        await AcceptAsync(inviter, await inviter.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct), invitee, inviteeStatus, ct);
+    }
+
+    /// <summary>
+    /// The inviter accepts. FRIEND_ACCEPT usually arrives at once; when it doesn't (real QUIC under load), the daemon retries
+    /// it, so the friendship is awaited on the invitee's side instead.
+    /// </summary>
+    private static async Task AcceptAsync(RunningDaemon inviter, Status inviterStatus, RunningDaemon invitee, Status inviteeStatus, CancellationToken ct)
+    {
+        if (!(await inviter.Client.AcceptFriendAsync(new AcceptFriendRequest { Identity = inviteeStatus.Identity }, cancellationToken: ct)).Delivered)
+        {
+            await EventuallyAsync(async () => (await invitee.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).Friends.Any(f => f.Identity == inviterStatus.Identity), ct, TimeSpan.FromSeconds(60));
+        }
     }
 
     public async Task<(RunningDaemon Daemon, Status Status)> PersonAsync(string who, string? name, string? deviceName = null, TimeSpan? retry = null, DaemonTimings? timings = null)
@@ -151,16 +175,42 @@ internal sealed class World : IAsyncDisposable
     public async Task<RunningDaemon> StartAsync(string who, string? machine = null)
     {
         string folder = Path.Combine(Root, who);
-        DaemonOptions options = new(folder, Path.Combine(Root, "r"), "bitbook-net", Path.Combine(Root, $"{machine ?? who}.id"), FastKdf);
+        DaemonOptions options = new(folder, Path.Combine(Root, "r"), SidecarBinary(), Path.Combine(Root, $"{machine ?? who}.id"), FastKdf)
+        {
+            BindAddresses = RealNetwork ? ["127.0.0.1:0"] : [],
+        };
+        string settings = Path.Combine(folder, "bitbook.toml");
+        if (RealNetwork && !File.Exists(settings))
+        {
+            // Nothing leaves the machine: no relays, no DHT, no mDNS (invariant 7).
+            Directory.CreateDirectory(folder);
+            await File.WriteAllTextAsync(settings, SettingsFile.DefaultText
+                .Replace("dht = true", "dht = false", StringComparison.Ordinal)
+                .Replace("dht_publish = true", "dht_publish = false", StringComparison.Ordinal)
+                .Replace("dht_public_bootstrap = true", "dht_public_bootstrap = false", StringComparison.Ordinal)
+                .Replace("mdns = \"trusted\"", "mdns = \"off\"", StringComparison.Ordinal), TestContext.Current.CancellationToken);
+        }
+
         WebApplication app = DaemonHost.Build(options, services =>
         {
-            services.AddSingleton<INetworkFactory>(new InMemoryNetworkFactory(Network, folder));
+            if (!RealNetwork)
+            {
+                services.AddSingleton<INetworkFactory>(new InMemoryNetworkFactory(Network, folder));
+            }
+
             services.AddSingleton(_timings.GetValueOrDefault(who, Fast));
         });
         await app.StartAsync(TestContext.Current.CancellationToken);
         RunningDaemon daemon = new(app);
         _daemons.Add(daemon);
         return daemon;
+    }
+
+    /// <summary>The sidecar <c>./build.sh</c> builds before the .NET tests.</summary>
+    private static string SidecarBinary()
+    {
+        string binary = Path.Combine(TestHost.RepoRoot(), "native", "bitbook-net", "target", "debug", "bitbook-net");
+        return File.Exists(binary) ? binary : "bitbook-net";
     }
 
     public static async Task<AudienceDocument> MainAudienceAsync(RunningDaemon daemon, Status status, CancellationToken ct)
@@ -183,9 +233,9 @@ internal sealed class World : IAsyncDisposable
         return new Introduction(devices, (ProfileRecord)profile);
     }
 
-    public static async Task EventuallyAsync(Func<Task<bool>> condition, CancellationToken ct)
+    public static async Task EventuallyAsync(Func<Task<bool>> condition, CancellationToken ct, TimeSpan? within = null)
     {
-        DateTime deadline = DateTime.UtcNow.AddSeconds(15);
+        DateTime deadline = DateTime.UtcNow + (within ?? TimeSpan.FromSeconds(15));
         while (!await condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "the condition never became true");

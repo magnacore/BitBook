@@ -116,8 +116,19 @@ public sealed class InMemoryNetwork(int seed = 1)
     }
 
     /// <summary>Spreads a gossip message over mutual-peer links between members of the topic, with loss.</summary>
+    /// <summary>
+    /// Drops every gossip message (best effort, SPEC §9.4): tests prove that anti-entropy alone still spreads every head
+    /// (V8, TODO 2.17).
+    /// </summary>
+    public bool DropGossip { get; set; }
+
     internal void Gossip(InMemoryTransport from, Key32 topic, byte[] message)
     {
+        if (DropGossip)
+        {
+            return;
+        }
+
         List<(InMemoryTransport To, EndpointKey Via)> deliveries = [];
         List<(InMemoryTransport, InMemoryTransport)> links = [];
         lock (_sync)

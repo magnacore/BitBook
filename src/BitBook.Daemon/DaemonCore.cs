@@ -539,7 +539,14 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
         // Only a live audience: a deleted one's feed is closed (E11).
         string feed = string.IsNullOrEmpty(audience) ? FeedName.Main.Name : audience.StartsWith("aud-", StringComparison.Ordinal) || audience == FeedName.Main.Name ? audience : $"aud-{audience}";
-        return _friends.ListAudiences().Any(a => a.Name == feed)
+        IReadOnlyList<(string Name, IReadOnlyList<IdentityKey> Members, bool Mesh)> audiences = _friends.ListAudiences();
+        if (audiences.Count == 0)
+        {
+            // The services stopped meanwhile (locked, or a duplicate was found).
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, _problem.Length > 0 ? _problem : "Unlock first.");
+        }
+
+        return audiences.Any(a => a.Name == feed)
             ? _publisher.CreatePostAsync(feed, body, attachmentFiles, cancellationToken)
             : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{audience}' isn't one of your audiences.");
     }
@@ -1034,6 +1041,17 @@ public sealed partial class DaemonCore : IAsyncDisposable
         return ToInfo(revoked, _own.Current, network.LocalEndpoint);
     }
 
+    /// <summary>Makes another device the primary (SPEC §3.2.1, <c>daemon.proto</c> MakePrimary).</summary>
+    public async Task<DeviceInfo> MakePrimaryAsync(string endpoint, string passphrase, CancellationToken cancellationToken)
+    {
+        INetworkTransport network = _state == DaemonState.Running && _network is not null ? _network : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        DeviceSecrets secrets = _secrets ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
+        EndpointKey target = EndpointKey.TryParse(endpoint, out EndpointKey parsed) ? parsed : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That isn't a device endpoint (bbe1…).");
+        DeviceEntry promoted = await _revoker.MakePrimaryAsync(secrets, identity, target, passphrase, cancellationToken).ConfigureAwait(false);
+        return ToInfo(promoted, _own.Current, network.LocalEndpoint);
+    }
+
     /// <summary>The account's devices (<c>daemon.proto</c> ListDevices).</summary>
     public DeviceListResponse ListDevices()
     {
@@ -1117,6 +1135,11 @@ public sealed partial class DaemonCore : IAsyncDisposable
         IAsyncEnumerable<NetworkEvent> events = _network.SubscribeAsync(_networkEvents.Token);
         _ = Task.Run(() => ForwardNetworkEventsAsync(events), CancellationToken.None);
         NetworkOptions options = NetworkOptions.From(_settings!.Network);
+        if (_options.BindAddresses.Count > 0)
+        {
+            options = options with { BindAddresses = _options.BindAddresses };
+        }
+
         if (options.Dht && _keys.ReadIdentity() is IdentityKey known)
         {
             // Friends' and other own devices' DHT nodes, from the presence documents held here (SPEC §10.1, E10).
