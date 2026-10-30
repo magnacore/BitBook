@@ -112,6 +112,11 @@ internal sealed class World : IAsyncDisposable
         await adding;
         Status status = new();
         await EventuallyAsync(async () => (status = await device.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).State == DaemonState.Running, ct);
+
+        // Usable once its first own-device sync brought main's audience (before that it can't post, SPEC §3.5 step 7).
+        IdentityKey identity = IdentityKey.Parse(status.Identity);
+        string audience = new FolderLayout(device.Options.Folder, identity).FileInFeed(identity, FeedName.Main, "audience.json");
+        await EventuallyAsync(() => Task.FromResult(File.Exists(audience)), ct);
         return (device, status);
     }
 

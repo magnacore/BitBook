@@ -361,6 +361,23 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     }
 
     /// <inheritdoc />
+    public override Task<DeviceInfo> RevokeDevice(RevokeDeviceRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() =>
+        {
+            DateTimeOffset? lostAt = null;
+            if (request.LostAt.Length > 0)
+            {
+                lostAt = Core.Encodings.Rfc3339.TryParse(request.LostAt, out DateTimeOffset at) ? at : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "lost_at must be an RFC 3339 time.");
+            }
+
+            return core.RevokeDeviceAsync(request.Endpoint, lostAt, request.Passphrase, context.CancellationToken);
+        });
+    }
+
+    /// <inheritdoc />
     public override Task<DeviceListResponse> ListDevices(ListDevicesRequest request, ServerCallContext context)
     {
         return Refusals(() => Task.FromResult(core.ListDevices()));

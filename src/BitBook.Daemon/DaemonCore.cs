@@ -81,6 +81,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly CommentCopier _copier;
     private readonly OwnDevices _own;
     private readonly DeviceAdder _adder;
+    private readonly DeviceRevoker _revoker;
     private readonly DeviceRequests _deviceRequests;
     private readonly ContactStore _contacts;
     private readonly RecoverySources _recoverySources;
@@ -123,6 +124,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="copier">Copies friends' comments and reactions into own feeds.</param>
     /// <param name="own">The own device list while running.</param>
     /// <param name="adder">Adds devices to this account (pairing, existing device's side).</param>
+    /// <param name="revoker">Revokes lost devices.</param>
     /// <param name="deviceRequests">Friends' new devices waiting for approval (recovery, friend's side).</param>
     /// <param name="recoverySources">Friends a recovered device restores from.</param>
     /// <param name="contacts">Friends' device lists and addresses.</param>
@@ -131,7 +133,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
         Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync,
-        Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, OwnDevices own, DeviceAdder adder, DeviceRequests deviceRequests,
+        Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, OwnDevices own, DeviceAdder adder, DeviceRevoker revoker, DeviceRequests deviceRequests,
         RecoverySources recoverySources, ContactStore contacts, TimeProvider clock, ILogger<DaemonCore> logger)
     {
         _contacts = contacts ?? throw new ArgumentNullException(nameof(contacts));
@@ -140,6 +142,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _recoverySources = recoverySources ?? throw new ArgumentNullException(nameof(recoverySources));
         _own = own ?? throw new ArgumentNullException(nameof(own));
         _adder = adder ?? throw new ArgumentNullException(nameof(adder));
+        _revoker = revoker ?? throw new ArgumentNullException(nameof(revoker));
         _invites = invites ?? throw new ArgumentNullException(nameof(invites));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         _friends = friends ?? throw new ArgumentNullException(nameof(friends));
@@ -151,6 +154,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _router = router ?? throw new ArgumentNullException(nameof(router));
         _access = access ?? throw new ArgumentNullException(nameof(access));
         _indexer = indexer ?? throw new ArgumentNullException(nameof(indexer));
+        _own.Changed += (_, devices) => _indexer.QueueOwner(devices.Identity);
         _indexer.Updated += (_, updated) => Publish(new DaemonEvent { FeedUpdated = updated });
         _sync = sync ?? throw new ArgumentNullException(nameof(sync));
         _sync.DuplicateDetected += (_, detail) => _ = Task.Run(() => StopAsDuplicateAsync(detail), CancellationToken.None);
@@ -183,7 +187,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     }
 
     private const string DuplicateProblem =
-        "This device's keys are in use on another machine. Re-key this device (ResolveDuplicate: new keys, pair it again with another device); revoking the other copy comes with device revocation.";
+        "This device's keys are in use on another machine. Re-key this device (ResolveDuplicate: new keys, pair it again with another device), then revoke the old keys' entry (RevokeDevice) to cut off the other copy.";
 
     /// <summary><c>.local/duplicate.json</c>: present while this device's keys were seen running elsewhere.</summary>
     private string DuplicateMarker => Path.Combine(_options.Folder, ".local", "duplicate.json");
@@ -988,6 +992,20 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
 
         return approve ? await _deviceRequests.ApproveAsync(friend, cancellationToken).ConfigureAwait(false) : _deviceRequests.Reject(friend);
+    }
+
+    /// <summary>
+    /// Revokes a lost device (SPEC §3.2, <c>daemon.proto</c> RevokeDevice): what it wrote after <paramref name="lostAt"/>
+    /// (by this device's receive times) stops being valid everywhere, and it can no longer connect or fetch.
+    /// </summary>
+    public async Task<DeviceInfo> RevokeDeviceAsync(string endpoint, DateTimeOffset? lostAt, string passphrase, CancellationToken cancellationToken)
+    {
+        INetworkTransport network = _state == DaemonState.Running && _network is not null ? _network : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        DeviceSecrets secrets = _secrets ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
+        EndpointKey target = EndpointKey.TryParse(endpoint, out EndpointKey parsed) ? parsed : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That isn't a device endpoint (bbe1…).");
+        DeviceEntry revoked = await _revoker.RevokeAsync(secrets, identity, network.LocalEndpoint, target, lostAt, passphrase, cancellationToken).ConfigureAwait(false);
+        return ToInfo(revoked, _own.Current, network.LocalEndpoint);
     }
 
     /// <summary>The account's devices (<c>daemon.proto</c> ListDevices).</summary>

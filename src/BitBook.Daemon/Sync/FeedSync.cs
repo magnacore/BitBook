@@ -121,8 +121,14 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         // 1. Chains: what's held, then the missing batches of every head, fetched backwards and verified forwards.
         Dictionary<SigningKey, ChainState> chains = [];
         FeedMerge merge = new(owner, feed);
+        HashSet<string> addedHere = new(StringComparer.Ordinal);
         foreach ((SigningKey signer, List<Batch> batches) in FeedChains.ReadHeld(directory))
         {
+            if (signer == thisDevice)
+            {
+                addedHere.UnionWith(batches.SelectMany(b => b.Ops.OfType<AddOp>()).Select(op => op.Path));
+            }
+
             ChainState chain = new(feedId, owner, signer);
             foreach (Batch batch in batches)
             {
@@ -187,6 +193,14 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             string path = layout.FileInFeed(owner, feed, file.Path);
             if (purged.IsPurged(owner, feed, file.Path) || (wasHere.Contains(file.Path) && !File.Exists(path))
                 || await HasAsync(path, file.Version, cancellationToken).ConfigureAwait(false))
+            {
+                continue;
+            }
+
+            // A file this device's own chain added (its own records, and comments it copied in) that's no longer here was
+            // removed here, by hand: the watcher turns that into a removal. Another device's or a friend's copy never
+            // brings it back.
+            if (addedHere.Contains(file.Path))
             {
                 continue;
             }
@@ -348,7 +362,13 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             return "a head of another feed";
         }
 
-        return devices.FindBySigning(head.Signer) is null ? "a head signed by a device the owner doesn't list" : null;
+        if (devices.FindBySigning(head.Signer) is null)
+        {
+            return "a head signed by a device the owner doesn't list";
+        }
+
+        // A revoked device's heads are valid only up to its last_seq for this feed (SPEC §3.2).
+        return devices.IsChainSeqValid(head.Signer, feedId, head.Seq) ? null : "a head of a revoked device beyond what stays valid";
     }
 
     /// <summary>

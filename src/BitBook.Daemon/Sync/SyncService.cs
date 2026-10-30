@@ -34,6 +34,12 @@ public sealed partial class SyncService : IAsyncDisposable
 {
     private static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(20);
 
+    /// <summary>How long after start missing own chains make the rounds come sooner.</summary>
+    private static readonly TimeSpan CatchUpWindow = TimeSpan.FromMinutes(2);
+
+    /// <summary>The round interval while catching up.</summary>
+    private static readonly TimeSpan CatchUpInterval = TimeSpan.FromSeconds(3);
+
     private readonly DaemonOptions _options;
     private readonly FeedSync _sync;
     private readonly FeedIndexer _indexer;
@@ -597,6 +603,8 @@ public sealed partial class SyncService : IAsyncDisposable
             if (feed.Kind == FeedKind.Main && FeedLoader.TryLoadDevices(running.Layout, owner, out DeviceList? devices, out _)
                 && await _friends.UpdateDevicesAsync(devices, cancellationToken).ConfigureAwait(false))
             {
+                // What their revoked devices wrote too late leaves the index (SPEC §3.2).
+                _indexer.QueueOwner(owner);
                 // The friend's new device may read own feeds and held ones (SPEC §11.2).
                 await _access.GrantAsync(running.Network, running.Identity, null, cancellationToken).ConfigureAwait(false);
                 _ = Task.Run(() => GrantHeldAsync(running, running.Stop.Token), CancellationToken.None);
@@ -736,11 +744,20 @@ public sealed partial class SyncService : IAsyncDisposable
         try
         {
             await ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+            DateTimeOffset started = DateTimeOffset.UtcNow;
             while (!cancellationToken.IsCancellationRequested)
             {
                 await SyncAllAsync(running, cancellationToken).ConfigureAwait(false);
                 double jitter = (Random.Shared.NextDouble() * 2) - 1;
                 TimeSpan wait = AntiEntropyInterval + (AntiEntropyJitter * jitter);
+
+                // A device paired a moment ago may have asked before the other device published the list naming it: while
+                // own chains are missing, it asks again soon, for a while (then the usual rounds and announcements).
+                if (MissesOwnChains(running) && DateTimeOffset.UtcNow - started < CatchUpWindow)
+                {
+                    wait = wait < CatchUpInterval ? wait : CatchUpInterval;
+                }
+
                 await Task.Delay(wait > TimeSpan.Zero ? wait : AntiEntropyInterval, cancellationToken).ConfigureAwait(false);
             }
         }
