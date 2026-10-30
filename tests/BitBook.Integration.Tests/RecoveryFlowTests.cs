@@ -69,6 +69,37 @@ public sealed class RecoveryFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AFriendNobodyScannedIsFoundThroughAMutualFriendAndApprovesToo()
+    {
+        // TODO 2.16d2 (SPEC §3.6 step 4): Alice re-meets only Bob. Carol, a friend of both, is found through Bob's copy of
+        // her main, gets an announcement, approves, and is reached directly from then on.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon desktop, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
+        (RunningDaemon carol, Status carolStatus) = await _world.PersonAsync("carol", "Carol");
+        await World.MakeFriendsAsync(desktop, carol, carolStatus, ct);
+        await World.MakeFriendsAsync(bob, carol, carolStatus, ct);
+        CreatePostResponse carols = await carol.Client.CreatePostAsync(new CreatePostRequest { Body = "Carol's news" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => await HasPostsAsync(desktop, ct, carols.Id) && await HasPostsAsync(bob, ct, carols.Id), ct);
+
+        await _world.StopAsync(desktop);
+        RunningDaemon fresh = await _world.StartAsync("alice-new");
+        await fresh.Client.RestoreAsync(new RestoreRequest { RecoveryPhrase = _world.PhraseOf("alice"), Passphrase = NewPassphrase }, cancellationToken: ct);
+        InviteInfo invite = await bob.Client.CreateInviteAsync(new CreateInviteRequest(), cancellationToken: ct);
+        await fresh.Client.RecoverWithFriendAsync(new RecoverWithFriendRequest { InviteUri = invite.Uri }, cancellationToken: ct);
+        await bob.Client.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = aliceStatus.Identity, Approve = true }, cancellationToken: ct);
+
+        // Carol hears from the new device without anyone scanning her invite.
+        await World.EventuallyAsync(async () => (await carol.Client.ListDeviceRequestsAsync(new ListDeviceRequestsRequest(), cancellationToken: ct)).Requests.Any(r => r.Identity == aliceStatus.Identity), ct);
+        await carol.Client.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = aliceStatus.Identity, Approve = true }, cancellationToken: ct);
+
+        await World.EventuallyAsync(async () => await HasPostsAsync(fresh, ct, carols.Id), ct);
+        CreatePostResponse back = await fresh.Client.CreatePostAsync(new CreatePostRequest { Body = "Back, Carol" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => await HasPostsAsync(carol, ct, back.Id), ct);
+        Assert.True(new Daemon.Friends.ContactStore(fresh.Options.Folder).Get(Core.Encodings.IdentityKey.Parse(carolStatus.Identity)) is not null);
+        Assert.NotNull(bobStatus);
+    }
+
+    [Fact]
     public async Task WithAFolderBackupTheDeviceStartsAtOnceAndFriendsApprove()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
