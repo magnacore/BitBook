@@ -532,9 +532,35 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <summary>Publishes a post (<c>daemon.proto</c> CreatePost).</summary>
     public Task<PublishedPost> CreatePostAsync(string audience, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken)
     {
-        return _state == DaemonState.Running
-            ? _publisher.CreatePostAsync(audience, body, attachmentFiles, cancellationToken)
-            : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        if (_state != DaemonState.Running)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        }
+
+        // Only a live audience: a deleted one's feed is closed (E11).
+        string feed = string.IsNullOrEmpty(audience) ? FeedName.Main.Name : audience.StartsWith("aud-", StringComparison.Ordinal) || audience == FeedName.Main.Name ? audience : $"aud-{audience}";
+        return _friends.ListAudiences().Any(a => a.Name == feed)
+            ? _publisher.CreatePostAsync(feed, body, attachmentFiles, cancellationToken)
+            : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{audience}' isn't one of your audiences.");
+    }
+
+    /// <summary>The audiences (<c>daemon.proto</c> ListAudiences).</summary>
+    public AudienceList ListAudiences()
+    {
+        if (_state != DaemonState.Running)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        }
+
+        AudienceList response = new();
+        foreach ((string name, IReadOnlyList<IdentityKey> members, bool mesh) in _friends.ListAudiences())
+        {
+            AudienceInfo info = new() { Name = name, Mesh = mesh };
+            info.Members.AddRange(members.Select(m => m.ToString()));
+            response.Audiences.Add(info);
+        }
+
+        return response;
     }
 
     /// <summary>Posts of every feed, newest first, from the index (<c>daemon.proto</c> Timeline).</summary>

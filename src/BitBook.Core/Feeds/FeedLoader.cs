@@ -94,7 +94,7 @@ public static class FeedLoader
         FeedMergeResult first = merge.Build(o => o.Feed is null && ownerDevices.IsChainSeqValid(o.Signer, feed.FeedId(owner), o.Seq));
         Dictionary<IdentityKey, DeviceList> authors = feed.Kind == FeedKind.Main
             ? await LoadAuthorsAsync(layout, owner, first, problems, cancellationToken).ConfigureAwait(false)
-            : new Dictionary<IdentityKey, DeviceList>(authorDevices ?? new Dictionary<IdentityKey, DeviceList>());
+            : new Dictionary<IdentityKey, DeviceList>(authorDevices ?? (feed.Kind == FeedKind.Audience ? HeldAuthors(layout, owner) : new Dictionary<IdentityKey, DeviceList>()));
         FeedMergeResult merged = merge.Build(o => IsOriginValid(o, owner, feed, ownerDevices, authors));
 
         // Every merged path is checked on disk, in parallel (hashing is the bulk of the work). A state path has several
@@ -312,6 +312,38 @@ public static class FeedLoader
                 && DeviceList.TryParse(bytes, out DeviceList? list, out _) && list.Identity == author)
             {
                 authors[author] = list;
+            }
+        }
+
+        return authors;
+    }
+
+    /// <summary>
+    /// The <c>authors/</c> device lists held in the owner's <c>main</c> (SPEC §6.4): an <c>aud-*</c> feed's copied comments
+    /// are verified against them. Each is checked again here: signed by its identity, and stored under that identity.
+    /// </summary>
+    private static Dictionary<IdentityKey, DeviceList> HeldAuthors(FolderLayout layout, IdentityKey owner)
+    {
+        Dictionary<IdentityKey, DeviceList> authors = [];
+        string directory = Path.Combine(layout.FeedDirectory(owner, FeedName.Main), "authors");
+        if (!Directory.Exists(directory))
+        {
+            return authors;
+        }
+
+        foreach (string file in Directory.EnumerateFiles(directory, "*.json"))
+        {
+            try
+            {
+                if (IdentityKey.TryParse(Path.GetFileNameWithoutExtension(file), out IdentityKey author)
+                    && DeviceList.TryParse(File.ReadAllBytes(file), out DeviceList? list, out _) && list.Identity == author)
+                {
+                    authors[author] = list;
+                }
+            }
+            catch (IOException)
+            {
+                // Replaced while read: the next load reads the new version.
             }
         }
 

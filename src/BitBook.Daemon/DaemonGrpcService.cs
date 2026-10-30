@@ -320,6 +320,60 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     }
 
     /// <inheritdoc />
+    public override Task<AudienceList> ListAudiences(ListAudiencesRequest request, ServerCallContext context)
+    {
+        return Refusals(() => Task.FromResult(core.ListAudiences()));
+    }
+
+    /// <inheritdoc />
+    public override Task<AudienceInfo> CreateAudience(CreateAudienceRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () =>
+        {
+            string name = await core.Friends.CreateAudienceAsync(request.Name, [.. request.Members.Select(Identity)], request.Mesh, context.CancellationToken).ConfigureAwait(false);
+            return core.ListAudiences().Audiences.Single(a => a.Name == name);
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<AudienceList> DeleteAudience(AudienceRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () =>
+        {
+            await core.Friends.DeleteAudienceAsync(request.Name, context.CancellationToken).ConfigureAwait(false);
+            return core.ListAudiences();
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<AudienceList> SetAudienceMember(SetAudienceMemberRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () =>
+        {
+            await core.Friends.SetAudienceMemberAsync(request.Name, Identity(request.Identity), request.Member, context.CancellationToken).ConfigureAwait(false);
+            return core.ListAudiences();
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<AudienceList> SetAudienceMesh(SetAudienceMeshRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () =>
+        {
+            await core.Friends.SetAudienceMeshAsync(request.Name, request.Mesh, context.CancellationToken).ConfigureAwait(false);
+            return core.ListAudiences();
+        });
+    }
+
+    /// <inheritdoc />
     public override Task<Status> ResolveDuplicate(ResolveDuplicateRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);

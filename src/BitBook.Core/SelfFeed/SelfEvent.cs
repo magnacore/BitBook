@@ -42,6 +42,9 @@ public static class SelfEventNames
     /// <summary>A member was removed from an audience.</summary>
     public const string MemberRemoved = "audience.member_removed";
 
+    /// <summary>The user chose whether an audience's feed may be mesh-served (E11; <c>main</c> included).</summary>
+    public const string AudienceMesh = "audience.mesh";
+
     /// <summary>A read marker moved.</summary>
     public const string ReadMarker = "read.marker";
 
@@ -55,7 +58,7 @@ public static class SelfEventNames
     public static IReadOnlySet<string> Known { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         RequestReceived, RequestSent, Accepted, Rejected, Removed, Blocked, Unblocked,
-        AudienceCreated, AudienceDeleted, MemberAdded, MemberRemoved, ReadMarker, SettingSet,
+        AudienceCreated, AudienceDeleted, MemberAdded, MemberRemoved, AudienceMesh, ReadMarker, SettingSet,
     };
 }
 
@@ -180,6 +183,7 @@ public sealed record SelfEvent(Ulid Id, SigningKey Signer, DateTimeOffset Time, 
                 => identityOk ? null : $"{name} needs identity",
             SelfEventNames.AudienceCreated or SelfEventNames.AudienceDeleted => nameOk ? null : $"{name} needs name",
             SelfEventNames.MemberAdded or SelfEventNames.MemberRemoved => nameOk && identityOk ? null : $"{name} needs name and identity",
+            SelfEventNames.AudienceMesh => nameOk && d.TryGet("mesh", out JsonValue? mesh) && mesh is JsonBool ? null : "audience.mesh needs name and mesh (a boolean)",
             SelfEventNames.ReadMarker => d.GetString("feed") is { Length: 64 } && Ulid.TryParse(d.GetString("upto"), out _) ? null : "read.marker needs feed (64 hex) and upto (ULID)",
             SelfEventNames.SettingSet => d.GetString("key") is { Length: > 0 } && d.TryGet("value", out JsonValue? v)
                 && (v is JsonString or JsonInt or JsonBool || (v is JsonArray arr && arr.Items.All(i => i is JsonString)))
