@@ -5,12 +5,12 @@ description: How to build, test and lint BitBook on this machine (.NET 10 and Ru
 
 # Building and testing BitBook
 
-## Toolchains (they're not on PATH)
+## Toolchains
 
 | Tool | Location |
 |---|---|
-| .NET 10 SDK 10.0.302 | `/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet` |
-| Rust 1.97.1 (cargo, rustfmt, clippy) | `/opt/anaconda3/envs/rustvenv/bin` (no `rustup`) |
+| .NET 10 SDK 10.0.403 (apt) | `dotnet` on PATH (`/usr/bin/dotnet` → `/usr/share/dotnet`) |
+| Rust 1.97.1 (cargo, rustfmt, clippy) | `/opt/anaconda3/envs/rustvenv/bin`, not on PATH (no `rustup`) |
 
 Always set `DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1`. BitBook allows no telemetry. Never install tools: ask the owner.
 

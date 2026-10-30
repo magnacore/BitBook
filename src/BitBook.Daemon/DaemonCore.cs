@@ -7,6 +7,7 @@ using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
+using BitBook.Core.Formats;
 using BitBook.Core.Invites;
 using BitBook.Core.Keys;
 using BitBook.Core.Layout;
@@ -152,6 +153,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _indexer = indexer ?? throw new ArgumentNullException(nameof(indexer));
         _indexer.Updated += (_, updated) => Publish(new DaemonEvent { FeedUpdated = updated });
         _sync = sync ?? throw new ArgumentNullException(nameof(sync));
+        _sync.DuplicateDetected += (_, detail) => _ = Task.Run(() => StopAsDuplicateAsync(detail), CancellationToken.None);
         _relays = relays ?? throw new ArgumentNullException(nameof(relays));
         _presence = presence ?? throw new ArgumentNullException(nameof(presence));
         _copier = copier ?? throw new ArgumentNullException(nameof(copier));
@@ -168,11 +170,23 @@ public sealed partial class DaemonCore : IAsyncDisposable
             _state = DaemonState.Failed;
             _problem = _settingsProblem;
         }
+        else if (keys.HasIdentity && File.Exists(DuplicateMarker))
+        {
+            // Detected before a restart: still never publish with these keys (SPEC §3.7).
+            _state = DaemonState.DuplicateDevice;
+            _problem = DuplicateProblem;
+        }
         else
         {
             _state = keys.HasIdentity ? DaemonState.Locked : DaemonState.NoIdentity;
         }
     }
+
+    private const string DuplicateProblem =
+        "This device's keys are in use on another machine. Re-key this device (ResolveDuplicate: new keys, pair it again with another device); revoking the other copy comes with device revocation.";
+
+    /// <summary><c>.local/duplicate.json</c>: present while this device's keys were seen running elsewhere.</summary>
+    private string DuplicateMarker => Path.Combine(_options.Folder, ".local", "duplicate.json");
 
     /// <summary>The indexer (tests).</summary>
     internal Sync.FeedIndexer Indexer => _indexer;
@@ -336,8 +350,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
             }
             else
             {
-                string keys = _keys.SetAsideCopiedKeys(_clock.GetUtcNow());
-                SetAsideCopiedInvites();
+                string keys = SetAsideKeys();
                 LogCopied(_logger, keys);
                 SetState(DaemonState.NoIdentity);
             }
@@ -352,10 +365,94 @@ public sealed partial class DaemonCore : IAsyncDisposable
             : await StartJoinAsync(passphrase!, deviceName, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Keys that another machine uses too (a copied folder, or a duplicate found at runtime) are never used again here:
+    /// <c>identity/</c> and the invite tokens are set aside, and the device pairs with new keys. Returns where the keys went.
+    /// </summary>
+    private string SetAsideKeys()
+    {
+        string keys = _keys.SetAsideCopiedKeys(_clock.GetUtcNow());
+        SetAsideCopiedInvites();
+        return keys;
+    }
+
     /// <summary>Copied invite tokens would be accepted on both machines: they're set aside, never used here.</summary>
     private void SetAsideCopiedInvites()
     {
         _invites.SetAside(Path.Combine(_options.Folder, ".local", "quarantine", $"copied-invites-{_clock.GetUtcNow():yyyyMMdd'T'HHmmss'Z'}-{Guid.NewGuid().ToString("N")[..8]}.json"));
+    }
+
+    /// <summary>
+    /// Re-keys a device whose keys were found running elsewhere (SPEC §3.7, <c>daemon.proto</c> ResolveDuplicate): with the
+    /// passphrase, the keys are set aside and the device pairs again (<c>PAIRING</c>), keeping its folder.
+    /// </summary>
+    public async Task<Status> ResolveDuplicateAsync(string passphrase, string? deviceName, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_state != DaemonState.DuplicateDevice)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "No other copy of this device was found.");
+            }
+
+            (bool opened, UnlockFailure failure) = await Task.Run(() => (_keys.CanOpen(passphrase ?? string.Empty, out UnlockFailure f), f), cancellationToken).ConfigureAwait(false);
+            if (!opened)
+            {
+                await RefuseUnlockAsync(failure, cancellationToken).ConfigureAwait(false);
+            }
+
+            string keys = SetAsideKeys();
+            LogCopied(_logger, keys);
+            File.Delete(DuplicateMarker);
+            SetState(DaemonState.NoIdentity);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return await StartJoinAsync(passphrase!, deviceName, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Another machine runs this device's keys (SPEC §3.7): publishing stops at once (the network and every service with
+    /// it, the keys forgotten), and a marker keeps it stopped across restarts until the user re-keys.
+    /// </summary>
+    private async Task StopAsDuplicateAsync(string detail)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(DuplicateMarker)!);
+            await File.WriteAllTextAsync(DuplicateMarker, Jcs.Serialize(new JsonObject([
+                new("format", new JsonInt(1)),
+                new("type", new JsonString("duplicate-device")),
+                new("detected", new JsonString(Rfc3339.Format(_clock.GetUtcNow()))),
+                new("detail", new JsonString(detail)),
+            ]))).ConfigureAwait(false);
+            await _gate.WaitAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_state is DaemonState.Running or DaemonState.Starting)
+            {
+                await StopNetworkAsync().ConfigureAwait(false);
+            }
+
+            if (_keys.HasIdentity)
+            {
+                SetState(DaemonState.DuplicateDevice, DuplicateProblem);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <summary>Stops the network and forgets the keys (<c>daemon.proto</c> Lock).</summary>

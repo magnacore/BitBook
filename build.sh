@@ -9,12 +9,12 @@
 #         BITBOOK_SOAK_MB (default 4096). Run it on every iroh or iroh-blobs upgrade (ADR-0009).
 #
 # Toolchains (AGENTS.md → Environment) can be overridden with environment variables:
-#   DOTNET    path to the dotnet executable (default: /opt/anaconda3/envs/dotnet/lib/dotnet/dotnet)
+#   DOTNET    path to the dotnet executable (default: dotnet on PATH, the apt install)
 #   RUST_BIN  folder containing cargo and rustc (default: /opt/anaconda3/envs/rustvenv/bin)
 set -euo pipefail
 
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly DOTNET="${DOTNET:-/opt/anaconda3/envs/dotnet/lib/dotnet/dotnet}"
+readonly DOTNET="${DOTNET:-dotnet}"
 readonly RUST_BIN="${RUST_BIN:-/opt/anaconda3/envs/rustvenv/bin}"
 readonly SIDECAR_MANIFEST="${REPO_ROOT}/native/bitbook-net/Cargo.toml"
 readonly CORE_COVERAGE_MIN=90

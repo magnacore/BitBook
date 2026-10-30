@@ -41,6 +41,9 @@ public sealed record SyncResult(int NewBatches, int Files, int Waiting, IReadOnl
 {
     /// <summary>Whether the folder changed.</summary>
     public bool Changed => NewBatches > 0 || Files > 0;
+
+    /// <summary>Set when a batch in this device's own chain came from elsewhere: its keys run on another machine (SPEC §3.7).</summary>
+    public string? Duplicate { get; init; }
 }
 
 /// <summary>
@@ -130,6 +133,13 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             }
 
             chains[signer] = chain;
+        }
+
+        // Duplicate-device detection (SPEC §3.7): a head of this device's own chain that it didn't write, ahead of what it
+        // holds or different at the same batch, means its keys run on another machine. Nothing is stored then.
+        if (thisDevice is SigningKey mine && OwnChainConflict(heads, chains.GetValueOrDefault(mine), mine, owner, feedId) is string duplicate)
+        {
+            return new SyncResult(0, 0, 0, [duplicate], []) { Duplicate = duplicate };
         }
 
         List<ReceivedChain> received = [];
@@ -306,6 +316,29 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         }
 
         return best;
+    }
+
+    /// <summary>
+    /// A head of this device's own chain (its signature was verified when it was read, so it was made with this device's
+    /// key) that's ahead of the held tip, or names another batch at a held <c>seq</c>: why, or <see langword="null"/>.
+    /// </summary>
+    private static string? OwnChainConflict(IReadOnlyList<Head> heads, ChainState? held, SigningKey mine, IdentityKey owner, Key32 feedId)
+    {
+        long tip = held?.Tip ?? 0;
+        foreach (Head head in heads.Where(h => h.Signer == mine && h.Owner == owner && h.Feed == feedId))
+        {
+            if (head.Seq > tip)
+            {
+                return $"batch {head.Seq} of this device's own chain was written elsewhere (this device's last is {tip})";
+            }
+
+            if (held?.At(head.Seq) is Batch ours && ours.Hash != head.BatchHash)
+            {
+                return $"batch {head.Seq} of this device's own chain differs from the one it wrote";
+            }
+        }
+
+        return null;
     }
 
     private static string? CheckHead(Head head, Key32 feedId, IdentityKey owner, DeviceList devices)

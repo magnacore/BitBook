@@ -92,6 +92,12 @@ public sealed partial class SyncService : IAsyncDisposable
         };
     }
 
+    /// <summary>
+    /// A head of this device's own chain was written elsewhere: its keys run on another machine (SPEC §3.7). The core
+    /// stops the network.
+    /// </summary>
+    public event EventHandler<string>? DuplicateDetected;
+
     /// <summary>How often friends are asked for heads anyway (SPEC §9.4: 5 minutes).</summary>
     public TimeSpan AntiEntropyInterval { get; }
 
@@ -298,10 +304,9 @@ public sealed partial class SyncService : IAsyncDisposable
             }
         }
 
-        if (MissesOwnChains(running))
-        {
-            await RestoreFromFriendsAsync(running, cancellationToken).ConfigureAwait(false);
-        }
+        // Friends' copies of own feeds: everything while chains of listed own devices are missing (a recovery), otherwise
+        // main only, where a copy of this device running elsewhere shows up as heads of its own chain (SPEC §3.7).
+        await RestoreFromFriendsAsync(running, MissesOwnChains(running), cancellationToken).ConfigureAwait(false);
 
         return reached;
     }
@@ -331,7 +336,7 @@ public sealed partial class SyncService : IAsyncDisposable
     /// Asks friends for this identity's feeds they hold (SPEC §3.6 step 4: a recovered device restores its history from
     /// friends' copies): every accepted friend with a contact, and every recovery source.
     /// </summary>
-    private async Task RestoreFromFriendsAsync(Running running, CancellationToken cancellationToken)
+    private async Task RestoreFromFriendsAsync(Running running, bool everything, CancellationToken cancellationToken)
     {
         List<(IdentityKey Friend, IReadOnlyList<EndpointKey> Endpoints, AddressHints Hints)> friends = [];
         foreach (IdentityKey friend in _friends.AcceptedFriends())
@@ -343,7 +348,7 @@ public sealed partial class SyncService : IAsyncDisposable
         }
 
         friends.AddRange(_sources.List().Where(s => friends.All(f => f.Friend != s.Identity)).Select(s => (s.Identity, s.Endpoints, s.Hints)));
-        byte[] query = new HeadsQuery(running.Identity, null).ToBytes();
+        byte[] query = new HeadsQuery(running.Identity, everything ? null : [FeedName.Main.FeedId(running.Identity)]).ToBytes();
         foreach ((IdentityKey friend, IReadOnlyList<EndpointKey> endpoints, AddressHints hints) in friends)
         {
             foreach (EndpointKey endpoint in endpoints)
@@ -576,6 +581,13 @@ public sealed partial class SyncService : IAsyncDisposable
             List<EndpointKey>? bootstrapFrom = own ? null : [.. ownDevices, .. ownerServed ? from ?? [] : []];
             SyncResult result = await _sync.SyncAsync(
                 running.Network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, heads, running.Policy, cancellationToken, meshProviders, bootstrapFrom).ConfigureAwait(false);
+            if (result.Duplicate is string duplicate)
+            {
+                LogDuplicate(_logger, feed.Name, duplicate);
+                DuplicateDetected?.Invoke(this, duplicate);
+                return;
+            }
+
             if (own)
             {
                 // Seeding, grants, topics, the index and the self feed follow through the writer's observers.
@@ -756,6 +768,9 @@ public sealed partial class SyncService : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "{Friend} unreachable: {Reason}")]
     private static partial void LogUnreachable(ILogger logger, IdentityKey friend, string reason);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "This device's keys are in use on another machine ({Feed}: {Detail}).")]
+    private static partial void LogDuplicate(ILogger logger, string feed, string detail);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Seeding friends' feeds failed.")]
     private static partial void LogSeedFailed(ILogger logger, Exception exception);
