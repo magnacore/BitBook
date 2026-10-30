@@ -127,10 +127,20 @@ public sealed partial class Publisher : IAsyncDisposable
     public Task<PublishedPost> CreatePostAsync(string audience, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken)
     {
         Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
-        FeedName feed = FeedName.TryParse(string.IsNullOrEmpty(audience) ? FeedName.Main.Name : audience, out FeedName? parsed)
-            && parsed.Kind is FeedKind.Main or FeedKind.Audience && File.Exists(running.Layout.FileInFeed(running.Identity, parsed, "audience.json"))
-            ? parsed
-            : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{audience}' isn't one of your feeds.");
+        string name = string.IsNullOrEmpty(audience) ? FeedName.Main.Name : audience;
+        if (!FeedName.TryParse(name, out FeedName? feed) || feed.Kind is not (FeedKind.Main or FeedKind.Audience))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{name}' isn't one of your feeds.");
+        }
+
+        if (!File.Exists(running.Layout.FileInFeed(running.Identity, feed, "audience.json")))
+        {
+            // A device paired a moment ago gets its feeds' audiences from the user's other devices (SPEC §3.5 step 7).
+            throw new DaemonRefusedException(
+                feed.Kind == FeedKind.Main ? DaemonRefusal.WrongState : DaemonRefusal.InvalidArgument,
+                feed.Kind == FeedKind.Main ? "This device hasn't received your main feed from your other devices yet. Try again once it has synced." : $"'{name}' isn't one of your feeds.");
+        }
+
         return PublishRecordAsync(
             running, feed, RecordKind.Post, "post", body, attachmentFiles, [], (header, attachments) => RecordWriter.Post(header, feed.Name, attachments, body, running.Signer), cancellationToken);
     }

@@ -113,6 +113,36 @@ public sealed class CommentFlowTests : IAsyncLifetime
         Assert.Equal(StatusCode.InvalidArgument, await RefusedAsync(() => alice.Client.CommentAsync(new CommentRequest { PostAuthor = aliceStatus.Identity, PostId = "nope", Body = "?" }, cancellationToken: ct).ResponseAsync));
     }
 
+    [Fact]
+    public async Task ACopyRemovedByHandIsNotFetchedBackFromAFriendBeforeTheWatcherLooks()
+    {
+        // Friends are asked for this identity's main every round (SPEC §3.7). A file this device's own chain added and that
+        // was removed by hand must not come back from a friend's copy before the watcher turns it into a removal; Alice's
+        // watcher waits 3 s here, so the syncs surely come first (a race found under load, TODO 2.16g).
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice", timings: World.Fast with { WatchQuiet = TimeSpan.FromSeconds(3) });
+        (RunningDaemon bob, Status bobStatus) = await _world.PersonAsync("bob", "Bob");
+        await World.MakeFriendsAsync(alice, bob, bobStatus, ct);
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Opinions?" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
+        CommentResponse rude = await bob.Client.CommentAsync(new CommentRequest { PostAuthor = aliceStatus.Identity, PostId = post.Id, Body = "Rude remark" }, cancellationToken: ct);
+
+        IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
+        string path = RecordValidator.ExpectedPath(RecordKind.Comment, Ulid.Parse(rude.Id))!;
+        string copy = new FolderLayout(alice.Options.Folder, aliceId).FileInFeed(aliceId, FeedName.Main, path);
+        await World.EventuallyAsync(() => Task.FromResult(File.Exists(copy)), ct);
+
+        // Bob must hold Alice's batch with the copy, so his answer names it.
+        string bobsCopy = new FolderLayout(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity)).FileInFeed(aliceId, FeedName.Main, path);
+        await World.EventuallyAsync(() => Task.FromResult(File.Exists(bobsCopy)), ct);
+
+        File.Delete(copy);
+        await alice.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+        await alice.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+        Assert.False(File.Exists(copy));
+        await World.EventuallyAsync(async () => (await LoadAliceMainAsync(alice, aliceStatus, aliceId, ct)).Merge.Tombstones.Contains(path), ct);
+    }
+
     private static async Task<CommentsResponse> CommentsAsync(RunningDaemon who, Status author, CreatePostResponse post, CancellationToken ct)
     {
         return await who.Client.CommentsAsync(new CommentsRequest { PostAuthor = author.Identity, PostId = post.Id }, cancellationToken: ct);

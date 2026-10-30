@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Globalization;
+using System.Security.Cryptography;
+using BitBook.Core.Crypto;
+using BitBook.Core.Devices;
+using BitBook.Core.Encodings;
+using BitBook.Core.Keys;
+using BitBook.Core.Layout;
+using BitBook.Daemon.Publishing;
+
+namespace BitBook.Daemon.Devices;
+
+/// <summary>
+/// Revokes a lost device (SPEC §3.2): an identity-key holder signs <c>devices.json</c> at <c>seq + 1</c> with the entry
+/// revoked, its <c>last_seq</c> per feed being the last batch of its chain this device had received <b>before</b>
+/// <c>lost_at</c>, by this device's own receive times (the batch files' write times), never by the lost device's claimed
+/// times. A feed it never wrote in isn't listed, so no batch of it is valid there. Revoking the primary names this
+/// device instead. Everything that follows (peers, grants, the index, friends) comes from publishing the list.
+/// </summary>
+public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, FeedWriter writer, OwnDevices own, TimeProvider clock, ILogger<DeviceRevoker> logger)
+{
+    /// <summary>Revokes <paramref name="target"/>. Returns its revoked entry.</summary>
+    /// <exception cref="DaemonRefusedException">This device itself, an unknown or already revoked device, no identity key, or a wrong passphrase.</exception>
+    public async Task<DeviceEntry> RevokeAsync(
+        DeviceSecrets secrets, IdentityKey identity, EndpointKey self, EndpointKey target, DateTimeOffset? lostAt, string passphrase, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(secrets);
+        if (target == self)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A device can't revoke itself: revoke it from another device.");
+        }
+
+        DeviceList current = own.Current;
+        DeviceEntry entry = current.FindByEndpoint(target) ?? throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That device isn't in this account's device list.");
+        if (entry.IsRevoked)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.AlreadyExists, "That device is already revoked.");
+        }
+
+        DeviceEntry me = current.FindByEndpoint(self) ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device isn't in its own device list.");
+        if (target == current.Primary && me.Role is not (DeviceRole.Full or DeviceRole.Node))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, "Revoking the primary needs a full or node device to become the primary.");
+        }
+
+        if (!keys.HoldsIdentityKey)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device doesn't hold the identity key, so it can't revoke devices. Use a device that can.");
+        }
+
+        byte[] seed = await Task.Run(() => keys.OpenIdentitySeed(passphrase ?? string.Empty), cancellationToken).ConfigureAwait(false)
+            ?? throw new DaemonRefusedException(DaemonRefusal.WrongPassphrase, "The passphrase is wrong.");
+        try
+        {
+            using Ed25519KeyPair identityKey = Ed25519KeyPair.FromSeed(seed);
+            if (new IdentityKey(identityKey.PublicKey) != identity)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "identity.key.enc holds another identity's key.");
+            }
+
+            DateTimeOffset now = clock.GetUtcNow();
+            DateTimeOffset at = DateTimeOffset.FromUnixTimeSeconds((lostAt is DateTimeOffset l && l < now ? l : now).ToUnixTimeSeconds());
+            DeviceRevocation revocation = new(at, LastSeqBefore(identity, entry.Signing, lostAt ?? now));
+            DeviceEntry revoked = entry with { Revoked = revocation };
+            bool newPrimary = target == current.Primary;
+            List<EndpointKey> former = [.. current.FormerPrimaries];
+            if (newPrimary && !former.Contains(target))
+            {
+                former.Add(target);
+            }
+
+            DeviceList next = DeviceList.Create(
+                identityKey, current.Seq + 1, newPrimary ? self : current.Primary, former, current.Devices.Select(d => d.Endpoint == target ? revoked : d));
+            using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
+            await writer.PublishAsync(identity, FeedName.Main, signer, [new FileWrite("devices.json", "state", next.StoredBytes)], cancellationToken).ConfigureAwait(false);
+            LogRevoked(logger, entry.Name, target, revocation.LastSeq.Count);
+            return revoked;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(seed);
+        }
+    }
+
+    /// <summary>
+    /// Per own feed the lost device wrote in, the highest <c>seq</c> of its chain whose batch file this device wrote before
+    /// <paramref name="before"/> (its receive time here), or 0 if none: from there on nothing of that chain is valid.
+    /// </summary>
+    private Dictionary<Key32, long> LastSeqBefore(IdentityKey identity, SigningKey device, DateTimeOffset before)
+    {
+        FolderLayout layout = new(options.Folder, identity);
+        Dictionary<Key32, long> lastSeq = [];
+        foreach (FeedName feed in FolderFeeds.Own(layout))
+        {
+            string batches = Path.Combine(layout.ManifestDirectory(identity, feed, device), "batches");
+            if (!Directory.Exists(batches))
+            {
+                continue;
+            }
+
+            long last = 0;
+            foreach (string file in Directory.EnumerateFiles(batches, "*.json"))
+            {
+                if (long.TryParse(Path.GetFileNameWithoutExtension(file), NumberStyles.None, CultureInfo.InvariantCulture, out long seq)
+                    && File.GetLastWriteTimeUtc(file) <= before.UtcDateTime && seq > last)
+                {
+                    last = seq;
+                }
+            }
+
+            lastSeq[feed.FeedId(identity)] = last;
+        }
+
+        return lastSeq;
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Revoked the device {Name} ({Endpoint}); its chains stay valid in {Feeds} feeds up to what was received before it was lost.")]
+    private static partial void LogRevoked(ILogger logger, string name, EndpointKey endpoint, int feeds);
+}

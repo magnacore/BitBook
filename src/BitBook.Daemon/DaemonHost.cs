@@ -49,6 +49,7 @@ public static class DaemonHost
             builder.Services.AddSingleton<Publishing.CommentCopier>();
             builder.Services.AddSingleton<Devices.OwnDevices>();
             builder.Services.AddSingleton<Devices.DeviceAdder>();
+            builder.Services.AddSingleton<Devices.DeviceRevoker>();
             builder.Services.AddSingleton<Devices.RecoverySources>();
             builder.Services.AddSingleton<Friends.DeviceRequests>();
             builder.Services.AddSingleton<INetworkFactory, SidecarNetworkFactory>();

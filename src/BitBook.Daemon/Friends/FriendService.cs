@@ -59,7 +59,9 @@ public sealed partial class FriendService : IAsyncDisposable
     {
         _sources = sources ?? throw new ArgumentNullException(nameof(sources));
         _own = own ?? throw new ArgumentNullException(nameof(own));
-        _own.Changed += (_, _) => _ = Task.Run(ReapplyNetworkAsync);
+        // A paired or revoked own device: peers follow, and the self feed is folded again without what a revoked device
+        // wrote too late, before the primary republishes the shared state (SPEC §3.2).
+        _own.Changed += (_, _) => _ = Task.Run(ReloadSelfAsync);
         _relays = relays ?? throw new ArgumentNullException(nameof(relays));
         _timings = timings ?? throw new ArgumentNullException(nameof(timings));
         _router = router ?? throw new ArgumentNullException(nameof(router));

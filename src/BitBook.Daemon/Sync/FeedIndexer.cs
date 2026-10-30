@@ -98,6 +98,26 @@ public sealed partial class FeedIndexer : IAsyncDisposable
         _running?.Queue.Writer.TryWrite((owner, feed));
     }
 
+    /// <summary>
+    /// Asks for every feed of <paramref name="owner"/> held here to be indexed again: their device list changed, so what's
+    /// valid may have too (a revocation, SPEC §3.2: what a revoked device wrote after its <c>last_seq</c> disappears).
+    /// </summary>
+    public void QueueOwner(IdentityKey owner)
+    {
+        if (_running is not { } running)
+        {
+            return;
+        }
+
+        IEnumerable<FeedName> feeds = owner == running.Identity
+            ? FolderFeeds.Own(running.Layout).Where(f => f.Kind != FeedKind.Self)
+            : FolderFeeds.Received(running.Layout).Where(r => r.Owner == owner).Select(r => r.Feed);
+        foreach (FeedName feed in feeds)
+        {
+            Queue(owner, feed);
+        }
+    }
+
     /// <summary>The files indexed for a feed: what was in the folder when it was last indexed.</summary>
     public async Task<IReadOnlyList<FeedFile>?> FilesAsync(IdentityKey owner, FeedName feed, CancellationToken cancellationToken)
     {

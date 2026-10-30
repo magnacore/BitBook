@@ -150,6 +150,12 @@ service Daemon {
   // This account's devices (devices.json). Needs RUNNING.
   rpc ListDevices(ListDevicesRequest) returns (DeviceListResponse);
 
+  // Revokes a lost device (SPEC §3.2), on a device that holds the identity key (RUNNING). What the lost device wrote
+  // after `lost_at` ("the last time you had this device"), by this device's receive times, stops being valid for
+  // everyone, and it can no longer connect or fetch. Revoking the primary makes this device the primary. Also the way to
+  // revoke the other copy after a duplicate was found and this device re-keyed.
+  rpc RevokeDevice(RevokeDeviceRequest) returns (DeviceInfo);
+
   // ---- Recovery (SPEC §3.6, TODO 2.16d) ----
 
   // In an empty folder (NO_IDENTITY): restores the identity from its 24-word recovery phrase with new device keys,
@@ -180,7 +186,7 @@ service Daemon {
 
   // In DUPLICATE_DEVICE (this device's keys were seen running on another machine, SPEC §3.7): re-keys this device. The
   // passphrase must open the keys; they're set aside, and the device pairs again with new keys (PAIRING, as after
-  // StartJoin), keeping its folder. Revoking the other copy instead comes with device revocation (TODO 2.16g).
+  // StartJoin), keeping its folder. To cut off the other copy, revoke the old keys' entry afterwards (RevokeDevice).
   rpc ResolveDuplicate(ResolveDuplicateRequest) returns (Status);
 }
 
@@ -292,6 +298,15 @@ message AddDeviceResponse {
 }
 
 message ListDevicesRequest {}
+
+message RevokeDeviceRequest {
+  // The lost device's endpoint (bech32m `bbe1…`).
+  string endpoint = 1;
+  // When the user last had it (RFC 3339). Empty means now: everything received so far stays valid.
+  string lost_at = 2;
+  // Opens the identity key.
+  string passphrase = 3;
+}
 
 message DeviceInfo {
   string name = 1;
