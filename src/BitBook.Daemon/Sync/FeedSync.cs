@@ -286,13 +286,12 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         return new SyncResult(received.Sum(c => c.Batches.Count), small.Count + staged.Count + placed + removals.Count, waiting, problems, stored);
     }
 
-    /// <summary>The head's binding (SPEC §8.4 step 1): this feed, this owner, a device of the owner.</summary>
     /// <summary>
     /// The owner's device list, found in their <c>main</c> feed when nothing is known yet: each head's chain is walked
     /// back to its newest <c>devices.json</c>, which is trusted only for its identity signature (SPEC §3.2), whoever
     /// served it. The chains are then fetched and verified as usual against the newest list found.
     /// </summary>
-    private static async Task<DeviceList?> BootstrapDevicesAsync(
+    internal static async Task<DeviceList?> BootstrapDevicesAsync(
         INetworkTransport network, IReadOnlyList<EndpointKey> providers, IdentityKey owner, Key32 feedId, IReadOnlyList<Head> heads, CancellationToken cancellationToken)
     {
         DeviceList? best = null;
@@ -355,6 +354,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         return null;
     }
 
+    /// <summary>The head's binding (SPEC §8.4 step 1): this feed, this owner, a device of the owner.</summary>
     private static string? CheckHead(Head head, Key32 feedId, IdentityKey owner, DeviceList devices)
     {
         if (head.Feed != feedId || head.Owner != owner)

@@ -29,10 +29,17 @@ public sealed class RecoverySources(DaemonOptions options)
     public void Add(Invite invite)
     {
         ArgumentNullException.ThrowIfNull(invite);
+        Add(new RecoverySource(invite.Identity, invite.Endpoints, new AddressHints(invite.Addresses, invite.Relay)));
+    }
+
+    /// <summary>Remembers a friend found otherwise (their devices learned from a mutual friend's copy, TODO 2.16d2).</summary>
+    public void Add(RecoverySource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
         lock (_lock)
         {
-            List<RecoverySource> sources = [.. Read().Where(s => s.Identity != invite.Identity)];
-            sources.Add(new RecoverySource(invite.Identity, invite.Endpoints, new AddressHints(invite.Addresses, invite.Relay)));
+            List<RecoverySource> sources = [.. Read().Where(s => s.Identity != source.Identity)];
+            sources.Add(source);
             Write(sources);
         }
     }

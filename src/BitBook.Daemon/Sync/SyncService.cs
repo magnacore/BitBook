@@ -178,7 +178,74 @@ public sealed partial class SyncService : IAsyncDisposable
             reached += await QueryFriendAsync(running, friend, cancellationToken).ConfigureAwait(false) ? 1 : 0;
         }
 
+        await FindUnreachedFriendsAsync(running, cancellationToken).ConfigureAwait(false);
         return reached;
+    }
+
+    /// <summary>
+    /// After a recovery without a backup, friends nobody scanned again are known from the self feed but not reachable
+    /// (SPEC §3.6 step 4): a mutual friend's copy of their <c>main</c> tells their devices, which are only a hint (the
+    /// copy isn't stored or trusted), and this device announces itself to them. Once their user approves it, they're
+    /// reached like a scanned friend, and their own devices tell their device list.
+    /// </summary>
+    private async Task FindUnreachedFriendsAsync(Running running, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<IdentityKey> friends = _friends.AcceptedFriends();
+        List<IdentityKey> unreached = [.. friends.Where(f => _contacts.Get(f) is null && _sources.Get(f) is null)];
+        if (unreached.Count == 0)
+        {
+            return;
+        }
+
+        DeviceList own;
+        try
+        {
+            own = _own.Current;
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        foreach (IdentityKey friend in unreached)
+        {
+            byte[] query = new HeadsQuery(friend, [FeedName.Main.FeedId(friend)]).ToBytes();
+            foreach (Contact mutual in friends.Select(_contacts.Get).OfType<Contact>())
+            {
+                IReadOnlyList<EndpointKey> endpoints = mutual.Endpoints;
+                HeadsReply? reply = null;
+                foreach (EndpointKey endpoint in endpoints)
+                {
+                    reply = await RequestHeadsAsync(running, endpoint, query, friend, mutual.Identity, new AddressHints(mutual.Addresses, mutual.Relay), cancellationToken).ConfigureAwait(false);
+                    if (reply is not null)
+                    {
+                        break;
+                    }
+                }
+
+                if (reply?.Feeds.FirstOrDefault(f => f.Name.Kind == FeedKind.Main) is not { } main)
+                {
+                    continue;
+                }
+
+                DeviceList? hint = await FeedSync.BootstrapDevicesAsync(running.Network, endpoints, friend, main.FeedId, main.Heads, cancellationToken).ConfigureAwait(false);
+                List<EndpointKey> theirs = [.. hint?.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint) ?? []];
+                if (theirs.Count == 0)
+                {
+                    continue;
+                }
+
+                (Devices.AnnounceOutcome outcome, _, string detail) = await Devices.Recovery.AnnounceAsync(running.Network, own, friend, theirs, null, cancellationToken).ConfigureAwait(false);
+                LogAnnounced(_logger, friend, mutual.Identity, outcome, detail);
+                if (outcome == Devices.AnnounceOutcome.Accepted)
+                {
+                    _sources.Add(new Devices.RecoverySource(friend, theirs, AddressHints.None));
+                    await _friends.RefreshPeersAsync().ConfigureAwait(false);
+                }
+
+                break;
+            }
+        }
     }
 
     /// <summary>
@@ -785,6 +852,9 @@ public sealed partial class SyncService : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "{Friend} unreachable: {Reason}")]
     private static partial void LogUnreachable(ILogger logger, IdentityKey friend, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Found {Friend}'s devices through {Mutual} and announced this device: {Outcome} {Detail}")]
+    private static partial void LogAnnounced(ILogger logger, IdentityKey friend, IdentityKey mutual, Devices.AnnounceOutcome outcome, string detail);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "This device's keys are in use on another machine ({Feed}: {Detail}).")]
     private static partial void LogDuplicate(ILogger logger, string feed, string detail);

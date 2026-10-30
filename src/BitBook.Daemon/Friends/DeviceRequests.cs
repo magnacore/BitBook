@@ -93,7 +93,9 @@ public sealed partial class DeviceRequests(DaemonOptions options, ContactStore c
         if (running is { } r)
         {
             await access.GrantAsync(r.Network, r.Self, null, cancellationToken).ConfigureAwait(false);
-            foreach ((IdentityKey owner, FeedName feed) in FolderFeeds.Received(new FolderLayout(options.Folder, r.Self)).Where(f => f.Owner == identity).ToList())
+
+            // Every held feed: their own back to them, and others' that the mesh lets them fetch through this device.
+            foreach ((IdentityKey owner, FeedName feed) in FolderFeeds.Received(new FolderLayout(options.Folder, r.Self)).ToList())
             {
                 await access.GrantReceivedAsync(r.Network, r.Self, owner, feed, cancellationToken).ConfigureAwait(false);
             }
