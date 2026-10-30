@@ -76,6 +76,40 @@ public sealed class SelfFoldTests
     }
 
     [Fact]
+    public void TheMeshChoiceIsTheLatestPerAudienceAndDeletedAudiencesAreListed()
+    {
+        // E11: the vector turns mesh off for main.
+        Assert.True(SelfEvent.TryParse(TestVectors.Bytes("files/a-self-event-2.json"), out SelfEvent? vector, out string? error), error);
+        Assert.Equal(SelfEventNames.AudienceMesh, vector.Name);
+        Assert.False(SelfFold.Fold([vector], Now).Mesh["main"]);
+
+        List<SelfEvent> events =
+        [
+            Ev(1, SelfEventNames.AudienceCreated, ("name", "aud-close")),
+            Ev(2, SelfEventNames.AudienceMesh, ("name", "aud-close"), ("mesh", new JsonBool(false))),
+            Ev(4, SelfEventNames.AudienceMesh, ("name", "aud-close"), ("mesh", new JsonBool(true))),
+            Ev(3, SelfEventNames.AudienceMesh, ("name", "main"), ("mesh", new JsonBool(false))),
+        ];
+        SelfState state = SelfFold.Fold(events, Now);
+        Assert.True(state.Mesh["aud-close"]);
+        Assert.False(state.Mesh["main"]);
+        Assert.Empty(state.DeletedAudiences);
+
+        // Compaction keeps the winners, so the fold of what it keeps is the same.
+        SelfState compacted = SelfFold.Fold(SelfFold.Compact(events, Now), Now);
+        Assert.Equal(state.Mesh, compacted.Mesh);
+
+        events.Add(Ev(5, SelfEventNames.AudienceDeleted, ("name", "aud-close")));
+        state = SelfFold.Fold(events, Now);
+        Assert.Equal(["aud-close"], state.DeletedAudiences);
+        Assert.False(state.Audiences.ContainsKey("aud-close"));
+
+        // mesh must be a boolean.
+        using Ed25519KeyPair key = Ed25519KeyPair.FromSeed(new byte[32]);
+        Assert.Throws<ArgumentException>(() => SelfEvent.Create(Id(9), Now, SelfEventNames.AudienceMesh, Data(("name", "main"), ("mesh", "no")), key));
+    }
+
+    [Fact]
     public void ReadMarkersTakeTheMaximumAndSettingsTheLatest()
     {
         string feed = new('a', 64);

@@ -103,6 +103,17 @@
       "blake3": "blake3:afecc6571f0633c43d1996b5004f1ad5672ac14b79df65295b882f4911be2a14"
     },
     {
+      "file": "files/a-self-event-2.json",
+      "format": "json",
+      "feed_path": "events/2026/09/01M3C0JG007686ZJXV29MSV2GG.json",
+      "tag": "bitbook/v1/self",
+      "verify_with": "bbs1gvlt0vsl53fscx8ethqhcnrqz20urq7awvye549ltexskrn6tk5s5ru50v",
+      "payload": "{\"data\":{\"mesh\":false,\"name\":\"main\"},\"event\":\"audience.mesh\",\"format\":1,\"id\":\"01M3C0JG007686ZJXV29MSV2GG\",\"signer\":\"bbs1gvlt0vsl53fscx8ethqhcnrqz20urq7awvye549ltexskrn6tk5s5ru50v\",\"time\":\"2026-09-25T10:08:00Z\",\"type\":\"self-event\"}",
+      "sig": "ed25519:OFQjubZGCoUx8B5aRFtRjzMprbM1pI5VkXiogBj9TW53PEeW3IVV4Hn5UjZ4wQKIuE143P1tWRiFAc2xU5GeAQ",
+      "size": 333,
+      "blake3": "blake3:e3d29ed96f3b833f56f267eb3c53361323a6b1b2d9f5b8a7b22ae9696c90ca9e"
+    },
+    {
       "file": "files/a-progress-laptop-1.json",
       "format": "json",
       "feed_path": "progress/bbe1zu00ktnwwe65mkp0dtycfen8a8geq8wjlde0fk8wpfgycu683lqqt84q9m.json",

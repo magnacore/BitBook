@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.0-rc11** (2026-10-30; errata E1–E10, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
+**Version:** **1.0-rc12** (2026-10-30; errata E1–E11, §17.4), a release candidate that targets `format: 1` and protocol `bitbook/1`. It's draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
   - role signing rights and a presence-only chain for `node` and `storage` devices (§3.2)
   - storage devices get mirror feeds only (§11.2)
@@ -692,6 +692,9 @@ The self feed synchronizes the user's **private state** between their own device
 | `friend.rejected` · `friend.removed` · `friend.blocked` · `friend.unblocked` | `identity` | same, latest by ULID wins |
 | `audience.created` · `audience.deleted` | `name` | latest by ULID wins, per audience name |
 | `audience.member_added` · `audience.member_removed` | `name`, `identity` | latest by ULID wins, per (audience, identity) |
+| `audience.mesh` (E11) | `name` (`main` or an `aud-*`), `mesh` (a boolean) | latest by ULID wins, per audience name. An audience without one is mesh-served (`mesh: true`). |
+
+**Audience feeds (normative, E11):** the primary writes each audience's `audience.json` from the fold: `members` as below, `mesh` from the latest `audience.mesh` (default `true`). An `aud-*` feed starts with the first `audience.created`. Once its latest existence event is `audience.deleted`, the primary publishes its `audience.json` with no members and a new `epoch` and `topic_key`, so nobody receives anything new there; what was already published stays.
 
 **Audience membership (normative):** `friend.accepted` counts as an `audience.member_added` (with its own ULID) for every audience it lists. `friend.removed` and `friend.blocked` count as an `audience.member_removed` for every audience. `main`'s members are exactly the accepted friends. An `aud-*` feed's members are the accepted friends whose latest (audience, identity) event is an add, provided the audience's latest `audience.created`/`deleted` event is a create.
 | `read.marker` | `feed` (feed_id), `upto` (ULID) | **maximum** `upto` wins (monotonic) |
@@ -1212,3 +1215,4 @@ A defect that implementation exposes is fixed here, not by a version bump, until
 | E8 | 2026-10-21 | §9.2 | The invite's fields had no rules: encoding, limits, an optional relay, unknown fields. They're now normative, with a valid invite and twelve invalid ones in `encodings.json`. Found while writing invites (TODO 2.5). | no (new vectors only) |
 | E9 | 2026-10-21 | §3.5 | The pairing offer's fields had no rules either. They now follow the invite's (E8), with a valid offer (matching the `pair_code` vector) and eleven invalid ones in `encodings.json`. Found while writing pairing (TODO 2.16a). | no (new vectors only) |
 | E10 | 2026-10-30 | §10.1, §10.3 | §10.1 says to bootstrap the DHT from friends' addresses in presence, but presence carried only the endpoint's addresses, and the DHT node listens on another port. Presence gains an optional `dht` list. Found while wiring DHT bootstrap (TODO 2.11b). | no (an optional field; a new vector, the old one unchanged) |
+| E11 | 2026-10-30 | §7.5 | Nothing recorded the user's choice of `mesh` for an audience (§7.3, §11.3), and nothing said what deleting an audience does. The `audience.mesh` self event records it (an audience without one is mesh-served), and a deleted audience's feed is closed: no members, a new epoch and topic key. Found while building audience management (TODO 2.12b). | no (a new event, which older readers keep and ignore; a new vector) |

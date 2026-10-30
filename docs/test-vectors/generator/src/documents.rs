@@ -355,6 +355,28 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         &laptop.bbs(),
     );
 
+    // E11: the user's mesh choice for an audience (`main` here: no mesh serving).
+    let mesh_event_id = ulid_at("2026-09-25T10:08:00Z", "A/self/event-2");
+    let mesh_event = signed_json(
+        "a-self-event-2.json",
+        &format!("events/2026/09/{mesh_event_id}.json"),
+        &Value::obj(vec![
+            ("format", int(1)),
+            ("type", s("self-event")),
+            ("id", s(mesh_event_id.clone())),
+            ("signer", s(laptop.bbs())),
+            ("time", s("2026-09-25T10:08:00Z")),
+            ("event", s("audience.mesh")),
+            (
+                "data",
+                Value::obj(vec![("name", s("main")), ("mesh", Value::Bool(false))]),
+            ),
+        ]),
+        "bitbook/v1/self",
+        &laptop.signing,
+        &laptop.bbs(),
+    );
+
     let presence_obj = Value::obj(vec![
         ("format", int(1)),
         ("type", s("presence")),
@@ -1090,6 +1112,7 @@ pub fn build(a: &User, b: &User) -> (Vec<Doc>, Value) {
         presence,
         presence_dht,
         event,
+        mesh_event,
         progress,
         state,
         profile,

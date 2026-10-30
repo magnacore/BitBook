@@ -225,6 +225,154 @@ public sealed partial class FriendService : IAsyncDisposable
         return running is null ? null : FriendOwning(running, endpoint);
     }
 
+    /// <summary>
+    /// The audiences: <c>main</c> (every accepted friend) and each <c>aud-*</c> feed that exists, with members and the mesh
+    /// choice, as the self feed says (SPEC §7.5, E11). The primary turns that into each feed's <c>audience.json</c>.
+    /// </summary>
+    public IReadOnlyList<(string Name, IReadOnlyList<IdentityKey> Members, bool Mesh)> ListAudiences()
+    {
+        if (_running is not { } running)
+        {
+            return [];
+        }
+
+        SelfState state = running.Log.State;
+        List<(string, IReadOnlyList<IdentityKey>, bool)> audiences =
+        [
+            (FeedName.Main.Name, [.. state.Friends.Values.Where(f => f.Status == FriendStatus.Accepted).Select(f => f.Identity).OrderBy(i => i.ToString(), StringComparer.Ordinal)],
+                state.Mesh.GetValueOrDefault(FeedName.Main.Name, true)),
+        ];
+        audiences.AddRange(state.Audiences.OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => (a.Key, a.Value, state.Mesh.GetValueOrDefault(a.Key, true))));
+        return audiences;
+    }
+
+    /// <summary>Creates an audience feed <c>aud-&lt;name&gt;</c> with these accepted friends (SPEC §7.5).</summary>
+    public async Task<string> CreateAudienceAsync(string name, IReadOnlyList<IdentityKey> members, bool mesh, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        FeedName feed = AudienceFeed(name);
+        await ChangeAudiencesAsync(running =>
+        {
+            SelfState state = running.Log.State;
+            if (state.Audiences.ContainsKey(feed.Name))
+            {
+                throw new DaemonRefusedException(DaemonRefusal.AlreadyExists, $"The audience '{name}' exists already.");
+            }
+
+            RequireFriends(state, members);
+            return [
+                (SelfEventNames.AudienceCreated, Body(feed.Name)),
+                .. members.Distinct().Select(m => (SelfEventNames.MemberAdded, Body(feed.Name, m))),
+                (SelfEventNames.AudienceMesh, Body(feed.Name, mesh: mesh)),
+            ];
+        }, cancellationToken).ConfigureAwait(false);
+        return feed.Name;
+    }
+
+    /// <summary>Deletes an audience: its feed is closed (E11), and what it holds stays.</summary>
+    public Task DeleteAudienceAsync(string name, CancellationToken cancellationToken)
+    {
+        FeedName feed = AudienceFeed(name);
+        return ChangeAudiencesAsync(running => RequireAudience(running.Log.State, feed) is { } ? [(SelfEventNames.AudienceDeleted, Body(feed.Name))] : [], cancellationToken);
+    }
+
+    /// <summary>Adds an accepted friend to an audience, or removes someone from it.</summary>
+    public Task SetAudienceMemberAsync(string name, IdentityKey identity, bool member, CancellationToken cancellationToken)
+    {
+        FeedName feed = AudienceFeed(name);
+        return ChangeAudiencesAsync(running =>
+        {
+            RequireAudience(running.Log.State, feed);
+            if (member)
+            {
+                RequireFriends(running.Log.State, [identity]);
+            }
+
+            return [(member ? SelfEventNames.MemberAdded : SelfEventNames.MemberRemoved, Body(feed.Name, identity))];
+        }, cancellationToken);
+    }
+
+    /// <summary>Whether friends in an audience may serve its feed to each other while this user is offline (SPEC §11.3, E11).</summary>
+    public Task SetAudienceMeshAsync(string name, bool mesh, CancellationToken cancellationToken)
+    {
+        FeedName feed = name is "" or "main" ? FeedName.Main : AudienceFeed(name);
+        return ChangeAudiencesAsync(running =>
+        {
+            if (feed.Kind == FeedKind.Audience)
+            {
+                RequireAudience(running.Log.State, feed);
+            }
+
+            return [(SelfEventNames.AudienceMesh, Body(feed.Name, mesh: mesh))];
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Writes audience events (every device may; SPEC §3.2.1), then the primary reconciles the feeds and the network
+    /// follows. On another device the primary publishes when it next sees the events.
+    /// </summary>
+    private async Task ChangeAudiencesAsync(Func<Running, IReadOnlyList<(string Name, JsonObject Data)>> events, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Running running = RequireRunning();
+            foreach ((string eventName, JsonObject data) in events(running))
+            {
+                await running.Log.AppendAsync(eventName, data, running.Signer, cancellationToken).ConfigureAwait(false);
+            }
+
+            await ReconcileAudiencesAsync(running, cancellationToken).ConfigureAwait(false);
+            await ApplyNetworkAsync(running, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static FeedName AudienceFeed(string name)
+    {
+        string bare = (name ?? string.Empty).StartsWith("aud-", StringComparison.Ordinal) ? name![4..] : name ?? string.Empty;
+        return FeedName.TryParse($"aud-{bare}", out FeedName? feed) && feed.Kind == FeedKind.Audience
+            ? feed
+            : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "An audience name is 1 to 32 of a-z, 0-9 and '-'.");
+    }
+
+    private static IReadOnlyList<IdentityKey> RequireAudience(SelfState state, FeedName feed)
+    {
+        return state.Audiences.TryGetValue(feed.Name, out IReadOnlyList<IdentityKey>? members)
+            ? members
+            : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"There's no audience '{feed.Name[4..]}'.");
+    }
+
+    private static void RequireFriends(SelfState state, IEnumerable<IdentityKey> identities)
+    {
+        foreach (IdentityKey identity in identities)
+        {
+            if (!state.Friends.TryGetValue(identity, out FriendView? friend) || friend.Status != FriendStatus.Accepted)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Audiences are made of friends only.");
+            }
+        }
+    }
+
+    private static JsonObject Body(string audience, IdentityKey? identity = null, bool? mesh = null)
+    {
+        List<KeyValuePair<string, JsonValue>> fields = [new("name", new JsonString(audience))];
+        if (identity is IdentityKey i)
+        {
+            fields.Add(new("identity", new JsonString(i.ToString())));
+        }
+
+        if (mesh is bool m)
+        {
+            fields.Add(new("mesh", new JsonBool(m)));
+        }
+
+        return new JsonObject(fields);
+    }
+
     /// <summary>The friend list (<c>daemon.proto</c> ListFriends).</summary>
     public async Task<FriendList> ListAsync(CancellationToken cancellationToken)
     {
@@ -798,31 +946,45 @@ public sealed partial class FriendService : IAsyncDisposable
             wanted[name] = members;
         }
 
+        // A deleted audience's feed is closed (E11): nobody receives anything new there.
+        foreach (string deleted in state.DeletedAudiences)
+        {
+            wanted[deleted] = [];
+        }
+
         foreach ((string name, IReadOnlyList<IdentityKey> members) in wanted)
         {
-            if (!FeedName.TryParse(name, out FeedName? feed))
+            if (!FeedName.TryParse(name, out FeedName? feed) || feed.Kind is not (FeedKind.Main or FeedKind.Audience))
             {
                 continue;
             }
 
+            bool mesh = state.Mesh.GetValueOrDefault(name, true);
             string path = running.Layout.FileInFeed(running.Identity, feed, "audience.json");
             if (!File.Exists(path) || !AudienceDocument.TryParse(File.ReadAllBytes(path), out AudienceDocument? current, out _))
             {
-                // A feed without an audience is created elsewhere (Init for main, audience creation for aud-*).
+                // main starts at Init; an aud-* feed starts with its first audience.created (E11), unless already deleted.
+                if (feed.Kind == FeedKind.Audience && !state.DeletedAudiences.Contains(name))
+                {
+                    AudienceDocument first = AudienceDocument.Create(
+                        name, running.Identity, 1, _clock.GetUtcNow(), members, mesh, 0, new Key32(RandomNumberGenerator.GetBytes(Key32.Length)), running.Signer);
+                    await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite("audience.json", "state", first.State.StoredBytes)], cancellationToken).ConfigureAwait(false);
+                }
+
                 continue;
             }
 
             // A new primary continues the seq and starts a new epoch (SPEC §3.2.1), even with the same members.
             HashSet<IdentityKey> now = [.. members];
             bool takeover = current.State.Signer != self;
-            if (!takeover && now.SetEquals(current.Members))
+            if (!takeover && now.SetEquals(current.Members) && current.Mesh == mesh)
             {
                 continue;
             }
 
             bool removed = current.Members.Any(m => !now.Contains(m));
             AudienceDocument next = AudienceDocument.Create(
-                name, running.Identity, current.State.Seq + 1, _clock.GetUtcNow(), now, current.Mesh,
+                name, running.Identity, current.State.Seq + 1, _clock.GetUtcNow(), now, mesh,
                 removed || takeover ? current.Epoch + 1 : current.Epoch, removed ? new Key32(RandomNumberGenerator.GetBytes(Key32.Length)) : current.TopicKey, running.Signer);
             await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite("audience.json", "state", next.State.StoredBytes)], cancellationToken).ConfigureAwait(false);
         }

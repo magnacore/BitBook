@@ -156,6 +156,23 @@ service Daemon {
   // revoke the other copy after a duplicate was found and this device re-keyed.
   rpc RevokeDevice(RevokeDeviceRequest) returns (DeviceInfo);
 
+  // ---- Audiences (SPEC §7.3, §7.5, E11, TODO 2.12b). Need RUNNING. ----
+
+  // main (every accepted friend) and each aud-* audience, with its members and mesh choice.
+  rpc ListAudiences(ListAudiencesRequest) returns (AudienceList);
+
+  // Creates an audience (a feed only these friends read). Posts go to it by name (CreatePost.audience).
+  rpc CreateAudience(CreateAudienceRequest) returns (AudienceInfo);
+
+  // Deletes an audience: nobody receives anything new there; what was posted stays.
+  rpc DeleteAudience(AudienceRequest) returns (AudienceList);
+
+  // Adds a friend to an audience, or removes someone (a removal starts a new epoch: they get nothing new).
+  rpc SetAudienceMember(SetAudienceMemberRequest) returns (AudienceList);
+
+  // Whether friends in an audience (main included) may pass its posts on to each other while this user is offline.
+  rpc SetAudienceMesh(SetAudienceMeshRequest) returns (AudienceList);
+
   // ---- Recovery (SPEC §3.6, TODO 2.16d) ----
 
   // In an empty folder (NO_IDENTITY): restores the identity from its 24-word recovery phrase with new device keys,
@@ -320,6 +337,45 @@ message DeviceInfo {
   bool this_device = 6;
   // When it was added (RFC 3339).
   string added = 7;
+}
+
+message ListAudiencesRequest {}
+
+message AudienceInfo {
+  // `main`, or `aud-<name>`.
+  string name = 1;
+  // Members (bech32m `bb1…`).
+  repeated string members = 2;
+  // Friends in it may serve its posts to each other (SPEC §11.3).
+  bool mesh = 3;
+}
+
+message AudienceList {
+  repeated AudienceInfo audiences = 1;
+}
+
+message CreateAudienceRequest {
+  // 1 to 32 of a-z, 0-9 and '-' (the feed is `aud-<name>`).
+  string name = 1;
+  repeated string members = 2;
+  bool mesh = 3;
+}
+
+message AudienceRequest {
+  string name = 1;
+}
+
+message SetAudienceMemberRequest {
+  string name = 1;
+  string identity = 2;
+  // true adds, false removes.
+  bool member = 3;
+}
+
+message SetAudienceMeshRequest {
+  // `main`, or an audience's name.
+  string name = 1;
+  bool mesh = 2;
 }
 
 message RestoreRequest {

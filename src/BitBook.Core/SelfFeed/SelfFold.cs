@@ -47,7 +47,14 @@ public sealed record SelfState(
     IReadOnlyDictionary<string, IReadOnlyList<IdentityKey>> Audiences,
     IReadOnlyDictionary<string, Ulid> ReadMarkers,
     IReadOnlyDictionary<string, JsonValue> Settings,
-    IReadOnlyList<SelfEvent> Unknown);
+    IReadOnlyList<SelfEvent> Unknown)
+{
+    /// <summary>Per audience name, the user's mesh choice (E11); an audience not listed is mesh-served (the default).</summary>
+    public IReadOnlyDictionary<string, bool> Mesh { get; init; } = new Dictionary<string, bool>(StringComparer.Ordinal);
+
+    /// <summary>Audiences whose latest existence event is <c>audience.deleted</c>: their feeds are closed.</summary>
+    public IReadOnlyList<string> DeletedAudiences { get; init; } = [];
+}
 
 /// <summary>
 /// The self-feed fold and compaction (SPEC §7.5). Every merge key is last-writer-wins over the total order of
@@ -100,7 +107,11 @@ public static class SelfFold
             audiences,
             w.ReadMarkers.ToDictionary(kv => kv.Key, kv => Ulid.Parse(kv.Value.Data.GetString("upto")!), StringComparer.Ordinal),
             w.Settings.ToDictionary(kv => kv.Key, kv => (JsonValue)kv.Value.Data.TryGetValue("value"), StringComparer.Ordinal),
-            [.. w.Unknown.OrderBy(e => e, Comparer<SelfEvent>.Create(SelfEvent.Compare))]);
+            [.. w.Unknown.OrderBy(e => e, Comparer<SelfEvent>.Create(SelfEvent.Compare))])
+        {
+            Mesh = w.Mesh.ToDictionary(kv => kv.Key, kv => kv.Value.Data.TryGetValue("mesh") is JsonBool { Value: true }, StringComparer.Ordinal),
+            DeletedAudiences = [.. w.AudienceExistence.Where(a => a.Value.Name == SelfEventNames.AudienceDeleted).Select(a => a.Key).Order(StringComparer.Ordinal)],
+        };
     }
 
     /// <summary>
@@ -112,7 +123,7 @@ public static class SelfFold
     public static IReadOnlyList<SelfEvent> Compact(IEnumerable<SelfEvent> events, DateTimeOffset now)
     {
         Winners w = Collect(events, now);
-        HashSet<SelfEvent> keep = [.. w.FriendStatus.Values, .. w.AudienceExistence.Values, .. w.ReadMarkers.Values, .. w.Settings.Values, .. w.Unknown, .. w.LatestGlobalRemoval.Values];
+        HashSet<SelfEvent> keep = [.. w.FriendStatus.Values, .. w.AudienceExistence.Values, .. w.Mesh.Values, .. w.ReadMarkers.Values, .. w.Settings.Values, .. w.Unknown, .. w.LatestGlobalRemoval.Values];
 
         // The winner of every (audience, identity) pair, virtual contributions included.
         HashSet<IdentityKey> identities = [.. w.Membership.Keys.Select(k => k.Item2), .. w.AcceptedByIdentity.Keys, .. w.LatestGlobalRemoval.Keys];
@@ -247,6 +258,10 @@ public static class SelfFold
                     (string, IdentityKey) key = (e.Data.GetString("name")!, identity);
                     w.Membership[key] = Later(w.Membership.GetValueOrDefault(key), e);
                     break;
+                case SelfEventNames.AudienceMesh:
+                    string meshOf = e.Data.GetString("name")!;
+                    w.Mesh[meshOf] = Later(w.Mesh.GetValueOrDefault(meshOf), e);
+                    break;
                 case SelfEventNames.ReadMarker:
                     string feed = e.Data.GetString("feed")!;
                     // The maximum upto wins (monotonic), not the latest event.
@@ -285,6 +300,8 @@ public static class SelfFold
         public Dictionary<string, SelfEvent> AudienceExistence { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<(string, IdentityKey), SelfEvent> Membership { get; } = [];
+
+        public Dictionary<string, SelfEvent> Mesh { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, SelfEvent> ReadMarkers { get; } = new(StringComparer.Ordinal);
 
