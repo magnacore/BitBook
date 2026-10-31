@@ -80,6 +80,16 @@ public sealed class PublishingTests : IDisposable
             Assert.Empty(await reloaded.LoadAsync(devices, ct));
             Assert.Equal(FriendStatus.None, reloaded.State.Friends[bob].Status);
             Assert.True(File.Exists(new FolderLayout(_folder, identity).FriendsFile));
+
+            // Only the same merge key moves a new event's ULID (SPEC §7.5): an event from a clock days ahead doesn't hold
+            // back changes to anyone else, which take effect now.
+            _clock.Now += TimeSpan.FromDays(3);
+            await log.AppendAsync(SelfEventNames.Blocked, Data(bob), signer, ct);
+            _clock.Now -= TimeSpan.FromDays(3);
+            IdentityKey carol = new(new Key32(Enumerable.Repeat((byte)7, 32).ToArray()));
+            SelfEvent other = await log.AppendAsync(SelfEventNames.Blocked, Data(carol), signer, ct);
+            Assert.Equal(_clock.Now.ToUnixTimeMilliseconds(), other.Id.UnixTimeMilliseconds);
+            Assert.Equal(FriendStatus.Blocked, log.State.Friends[carol].Status);
         }
     }
 

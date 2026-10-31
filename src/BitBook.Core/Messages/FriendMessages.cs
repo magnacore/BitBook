@@ -208,7 +208,7 @@ public sealed record FriendReject(DeviceList Devices)
 internal static class FriendFields
 {
     /// <summary>The most audiences a message lists.</summary>
-    private const int MaxAudiences = 256;
+    private const int MaxAudiences = Limits.AudienceNames;
 
     public static KeyValuePair<string, JsonValue> RelayField(Uri? relay)
     {

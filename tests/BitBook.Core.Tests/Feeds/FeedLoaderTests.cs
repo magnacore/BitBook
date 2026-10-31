@@ -3,6 +3,7 @@ using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
 using BitBook.Core.Layout;
+using BitBook.Core.Manifests;
 using BitBook.Core.Records;
 
 namespace BitBook.Core.Tests.Feeds;
@@ -18,6 +19,23 @@ public sealed class FeedLoaderTests : IDisposable
     public void Dispose()
     {
         _folder.Dispose();
+    }
+
+    [Fact]
+    public void OnlyAFullDeviceSignsAndARevokedOneOnlyFromItsOwnChain()
+    {
+        // SPEC §3.2: the vector list has a full laptop, a node Pi and a revoked old phone.
+        Assert.True(DeviceList.TryParse(TestVectors.Bytes("files/a-devices-2.json"), out DeviceList? devices, out string? error), error);
+        DeviceEntry laptop = devices.Devices.Single(d => d is { Role: DeviceRole.Full, IsRevoked: false });
+        DeviceEntry pi = devices.Devices.Single(d => d.Role == DeviceRole.Node);
+        DeviceEntry phone = devices.Devices.Single(d => d.IsRevoked);
+        Origin fromLaptop = new(laptop.Signing, 1);
+
+        Assert.Null(FeedLoader.CheckSigner(laptop.Signing, () => true, devices, [fromLaptop]));
+        Assert.Contains("full device", FeedLoader.CheckSigner(pi.Signing, () => true, devices, [new Origin(pi.Signing, 1)]), StringComparison.Ordinal);
+        Assert.Contains("revoked", FeedLoader.CheckSigner(phone.Signing, () => true, devices, [fromLaptop]), StringComparison.Ordinal);
+        Assert.Null(FeedLoader.CheckSigner(phone.Signing, () => true, devices, [new Origin(phone.Signing, 2)]));
+        Assert.Equal("bad signature", FeedLoader.CheckSigner(laptop.Signing, () => false, devices, [fromLaptop]));
     }
 
     [Fact]

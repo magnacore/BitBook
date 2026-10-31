@@ -124,7 +124,7 @@ public sealed partial class FriendService : IAsyncDisposable
 
         foreach (string type in HandledTypes)
         {
-            _router.Register(type, (from, _, message, ct) => HandleAsync(type, from, message, ct));
+            _router.Register(type, (from, fromStranger, message, ct) => HandleAsync(type, from, fromStranger, message, ct));
         }
         running.Retries = Task.Run(() => RetryLoopAsync(running.Stop.Token), CancellationToken.None);
     }
@@ -201,7 +201,7 @@ public sealed partial class FriendService : IAsyncDisposable
             }
 
             Contact? contact = _contacts.Get(devices.Identity);
-            if (contact is not null && (contact.Devices.PayloadHash == devices.PayloadHash || DeviceListRules.Winner(contact.Devices, devices) != devices))
+            if (contact is not null && !DeviceListRules.Replaces(contact.Devices, devices))
             {
                 return false;
             }
@@ -218,11 +218,15 @@ public sealed partial class FriendService : IAsyncDisposable
         }
     }
 
-    /// <summary>The accepted friend one of whose devices is <paramref name="endpoint"/>, if any.</summary>
+    /// <summary>
+    /// The accepted friend one of whose reading devices is <paramref name="endpoint"/>, if any: a friend's <c>storage</c>
+    /// device is served nothing of this user's, not even heads (SPEC §11.2), so it counts as nobody here.
+    /// </summary>
     public IdentityKey? FriendOf(EndpointKey endpoint)
     {
         Running? running = _running;
-        return running is null ? null : FriendOwning(running, endpoint);
+        IdentityKey? friend = running is null ? null : FriendOwning(running, endpoint);
+        return friend is IdentityKey f && _contacts.Get(f)?.Devices.FindByEndpoint(endpoint) is { Role: not DeviceRole.Storage } ? f : null;
     }
 
     /// <summary>
@@ -260,6 +264,7 @@ public sealed partial class FriendService : IAsyncDisposable
             }
 
             RequireFriends(state, members);
+            FolderFeeds.RequireRoomForANewFeed(running.Layout);
             return [
                 (SelfEventNames.AudienceCreated, Body(feed.Name)),
                 .. members.Distinct().Select(m => (SelfEventNames.MemberAdded, Body(feed.Name, m))),
@@ -623,7 +628,7 @@ public sealed partial class FriendService : IAsyncDisposable
     }
 
     /// <summary>Handles one incoming friend message (SPEC §9.3).</summary>
-    private async Task<byte[]?> HandleAsync(string type, EndpointKey from, JsonObject message, CancellationToken cancellationToken)
+    private async Task<byte[]?> HandleAsync(string type, EndpointKey from, bool fromStranger, JsonObject message, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -637,7 +642,7 @@ public sealed partial class FriendService : IAsyncDisposable
             return type switch
             {
                 MessageTypes.FriendRequest => await OnFriendRequestAsync(running, from, message, cancellationToken).ConfigureAwait(false),
-                MessageTypes.FriendAccept => await OnFriendAcceptAsync(running, from, message, cancellationToken).ConfigureAwait(false),
+                MessageTypes.FriendAccept => await OnFriendAcceptAsync(running, from, fromStranger, message, cancellationToken).ConfigureAwait(false),
                 MessageTypes.FriendReject => await OnFriendRejectAsync(running, from, message, cancellationToken).ConfigureAwait(false),
                 MessageTypes.Unfriend => await OnUnfriendAsync(running, from, cancellationToken).ConfigureAwait(false),
                 _ => Message.Error(ErrorCodes.BadRequest, $"{type} isn't supported yet"),
@@ -695,7 +700,7 @@ public sealed partial class FriendService : IAsyncDisposable
         return Message.Write(MessageTypes.FriendPending);
     }
 
-    private async Task<byte[]> OnFriendAcceptAsync(Running running, EndpointKey from, JsonObject message, CancellationToken cancellationToken)
+    private async Task<byte[]> OnFriendAcceptAsync(Running running, EndpointKey from, bool fromStranger, JsonObject message, CancellationToken cancellationToken)
     {
         if (!FriendAccept.TryRead(message, out FriendAccept? accept, out string? error))
         {
@@ -709,9 +714,12 @@ public sealed partial class FriendService : IAsyncDisposable
         }
 
         FriendStatus status = StatusOf(running, identity);
-        if (status != FriendStatus.Accepted && !running.Log.State.PendingOut.ContainsKey(identity))
+        bool pendingOut = running.Log.State.PendingOut.ContainsKey(identity);
+        if (!pendingOut && (status != FriendStatus.Accepted || fromStranger))
         {
-            // Only an invite this device answered may be accepted, and only by that invite's identity (SPEC §9.3).
+            // Only an invite this device answered may be accepted, and only by that invite's identity (SPEC §9.3). A
+            // friend's repeated accept is taken only from a device already on the allowlist, so a stranger can never
+            // add an endpoint to it this way: a friend's new devices arrive in their feed or by DEVICE_ANNOUNCE.
             return Message.Error(ErrorCodes.NotAllowed, "no friend request was sent to this identity");
         }
 
@@ -985,7 +993,7 @@ public sealed partial class FriendService : IAsyncDisposable
             bool removed = current.Members.Any(m => !now.Contains(m));
             AudienceDocument next = AudienceDocument.Create(
                 name, running.Identity, current.State.Seq + 1, _clock.GetUtcNow(), now, mesh,
-                removed || takeover ? current.Epoch + 1 : current.Epoch, removed ? new Key32(RandomNumberGenerator.GetBytes(Key32.Length)) : current.TopicKey, running.Signer);
+                removed || takeover ? current.Epoch + 1 : current.Epoch, removed || takeover ? new Key32(RandomNumberGenerator.GetBytes(Key32.Length)) : current.TopicKey, running.Signer);
             await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite("audience.json", "state", next.State.StoredBytes)], cancellationToken).ConfigureAwait(false);
         }
 

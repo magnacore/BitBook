@@ -299,6 +299,12 @@ public sealed class DeviceList
             return false;
         }
 
+        if (devicesArray.Items.Count > Limits.DevicesPerList)
+        {
+            error = $"more than {Limits.DevicesPerList} devices (SPEC §16)";
+            return false;
+        }
+
         List<DeviceEntry> entries = [];
         HashSet<Key32> seenKeys = [];
         foreach (JsonValue item in devicesArray.Items)

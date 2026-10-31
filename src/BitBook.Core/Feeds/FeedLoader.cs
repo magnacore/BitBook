@@ -95,6 +95,7 @@ public static class FeedLoader
         Dictionary<IdentityKey, DeviceList> authors = feed.Kind == FeedKind.Main
             ? await LoadAuthorsAsync(layout, owner, first, problems, cancellationToken).ConfigureAwait(false)
             : new Dictionary<IdentityKey, DeviceList>(authorDevices ?? (feed.Kind == FeedKind.Audience ? HeldAuthors(layout, owner) : new Dictionary<IdentityKey, DeviceList>()));
+        AddHeldOwnLists(layout, owner, authors);
         FeedMergeResult merged = merge.Build(o => IsOriginValid(o, owner, feed, ownerDevices, authors));
 
         // Every merged path is checked on disk, in parallel (hashing is the bulk of the work). A state path has several
@@ -127,7 +128,7 @@ public static class FeedLoader
         ConcurrentBag<Record> records = [];
         Parallel.ForEach(content, new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Environment.ProcessorCount }, item =>
         {
-            Record? record = ReadRecord(layout, owner, feed, item.File.Path, ownerDevices, authors, problems);
+            Record? record = ReadRecord(layout, owner, feed, item.File, ownerDevices, authors, problems);
             if (record is not null)
             {
                 records.Add(record);
@@ -350,6 +351,40 @@ public static class FeedLoader
         return authors;
     }
 
+    /// <summary>
+    /// The device lists copied comments in <paramref name="owner"/>'s feeds are checked against before anything is written
+    /// (SPEC §6.4): the <c>authors/</c> copies held in their <c>main</c>, each replaced by the author's own list held here
+    /// when that one is newer.
+    /// </summary>
+    public static Dictionary<IdentityKey, DeviceList> KnownAuthors(FolderLayout layout, IdentityKey owner)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        Dictionary<IdentityKey, DeviceList> authors = HeldAuthors(layout, owner);
+        AddHeldOwnLists(layout, owner, authors);
+        return authors;
+    }
+
+    /// <summary>
+    /// Takes the newest of each author's lists (SPEC §6.4: "its own friend copy or the copied file"): the receiver's own
+    /// list and every friend's list held in this folder replace an <c>authors/</c> copy they validly succeed, and stand in
+    /// for an author with no copy.
+    /// </summary>
+    private static void AddHeldOwnLists(FolderLayout layout, IdentityKey owner, Dictionary<IdentityKey, DeviceList> authors)
+    {
+        string peers = Path.Combine(layout.Root, "feeds", "peers");
+        IEnumerable<IdentityKey> held = Directory.Exists(peers)
+            ? Directory.EnumerateDirectories(peers).Select(d => IdentityKey.TryParse(Path.GetFileName(d), out IdentityKey i) ? i : (IdentityKey?)null).OfType<IdentityKey>()
+            : [];
+        foreach (IdentityKey author in held.Append(layout.Owner).Where(a => a != owner).Distinct())
+        {
+            if (TryLoadDevices(layout, author, out DeviceList? list, out _)
+                && (!authors.TryGetValue(author, out DeviceList? copy) || DeviceListRules.Replaces(copy, list)))
+            {
+                authors[author] = list;
+            }
+        }
+    }
+
     private static bool IsOriginValid(Origin origin, IdentityKey owner, FeedName feed, DeviceList ownerDevices, Dictionary<IdentityKey, DeviceList> authors)
     {
         if (origin.Feed is not Key32 outbox)
@@ -434,15 +469,18 @@ public static class FeedLoader
         return hasher.Finish();
     }
 
-    private static Record? ReadRecord(FolderLayout layout, IdentityKey owner, FeedName feed, string path, DeviceList ownerDevices, Dictionary<IdentityKey, DeviceList> authors, ConcurrentBag<LoadProblem> problems)
+    private static Record? ReadRecord(FolderLayout layout, IdentityKey owner, FeedName feed, MergedFile file, DeviceList ownerDevices, Dictionary<IdentityKey, DeviceList> authors, ConcurrentBag<LoadProblem> problems)
     {
+        string path = file.Path;
         if (!TryReadSmall(layout.FileInFeed(owner, feed, path), Limits.RecordFileBytes, out byte[]? bytes, out string? error) || !RecordReader.TryRead(bytes, out Record? record, out error))
         {
             problems.Add(new LoadProblem(path, error!));
             return null;
         }
 
-        error = RecordValidator.Validate(record, new RecordContext(owner, feed.Name, path)) ?? CheckSigner(record, owner, ownerDevices, authors);
+        DeviceList? devices = record.Author == owner ? ownerDevices : authors.GetValueOrDefault(record.Author);
+        error = RecordValidator.Validate(record, new RecordContext(owner, feed.Name, path))
+            ?? (devices is null ? "no device list for the author (SPEC §6.4)" : CheckSigner(record.Signer, () => record.Source.Verify(record.Signer.Key), devices, file.Origins));
         if (error is not null)
         {
             problems.Add(new LoadProblem(path, error));
@@ -452,22 +490,32 @@ public static class FeedLoader
         return record;
     }
 
-    /// <summary>The signature, and a <c>full</c> device of the author as signer (SPEC §6.7; revocation is by origin).</summary>
-    private static string? CheckSigner(Record record, IdentityKey owner, DeviceList ownerDevices, Dictionary<IdentityKey, DeviceList> authors)
+    /// <summary>
+    /// Whether a record or self event may stand (SPEC §3.2, §6.7): signed by a <c>full</c> device of its author, with a
+    /// valid signature, and, if that device is revoked, carried in from that device's own chain (its <paramref name="origins"/>
+    /// are already limited to what revocation allows).
+    /// </summary>
+    /// <param name="signer">The signing key.</param>
+    /// <param name="verify">Checks the signature with that key (called last).</param>
+    /// <param name="devices">The author's device list.</param>
+    /// <param name="origins">Where the merged feed got the item from.</param>
+    public static string? CheckSigner(SigningKey signer, Func<bool> verify, DeviceList devices, IReadOnlyList<Origin> origins)
     {
-        DeviceList? devices = record.Author == owner ? ownerDevices : authors.GetValueOrDefault(record.Author);
-        if (devices is null)
-        {
-            return "no device list for the author (SPEC §6.4)";
-        }
-
-        DeviceEntry? device = devices.FindBySigning(record.Signer);
+        ArgumentNullException.ThrowIfNull(verify);
+        ArgumentNullException.ThrowIfNull(devices);
+        ArgumentNullException.ThrowIfNull(origins);
+        DeviceEntry? device = devices.FindBySigning(signer);
         if (device is not { Role: DeviceRole.Full })
         {
             return "the signer isn't a full device of the author (SPEC §6.7)";
         }
 
-        return record.Source.Verify(record.Signer.Key) ? null : "bad signature";
+        if (device.IsRevoked && !origins.Any(o => o.Signer == signer))
+        {
+            return "signed by a revoked device, and not carried in its own chain (SPEC §3.2)";
+        }
+
+        return verify() ? null : "bad signature";
     }
 
     private static ProfileRecord? ResolveProfile(
@@ -477,7 +525,7 @@ public static class FeedLoader
         foreach ((MergedFile file, FeedFile _) in verified.Where(v => v.File.Path == "profile.md"))
         {
             // Only the version on disk can be read; the others wait until they're fetched.
-            Record? record = ReadRecord(layout, owner, feed, "profile.md", ownerDevices, [], problems);
+            Record? record = ReadRecord(layout, owner, feed, file, ownerDevices, [], problems);
             if (record is ProfileRecord profile)
             {
                 versions.Add(StateResolver.Version(profile, file));

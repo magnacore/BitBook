@@ -55,6 +55,18 @@ public static class Limits
     /// <summary>Entries in a snapshot manifest (files and removals together).</summary>
     public const int SnapshotManifestEntries = 1_000_000;
 
+    /// <summary>Entries in a <c>devices.json</c>, revoked ones included (E15).</summary>
+    public const int DevicesPerList = 256;
+
+    /// <summary>Feeds of one owner: <c>main</c>, <c>self</c>, <c>aud-*</c> and chat outboxes together (E15).</summary>
+    public const int FeedsPerOwner = 1024;
+
+    /// <summary>Chains of one feed, and so heads in one <c>HEADS</c> entry (E15).</summary>
+    public const int ChainsPerFeed = 256;
+
+    /// <summary>Feed names in a friend message's <c>audiences</c> (E15).</summary>
+    public const int AudienceNames = 256;
+
     /// <summary>How far in the future a ULID time may be before it's shown at receipt time, or kept pending (24 h).</summary>
     public static readonly TimeSpan FutureSkew = TimeSpan.FromHours(24);
 }

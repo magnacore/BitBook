@@ -8,7 +8,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 - v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
 - The UI is structured so a later Android phone and tablet app can reuse it.
 
-**Status:** Stages P, 0 and 1 are done (the infrastructure tests are deferred to before Stage 6). Stage 2 is in progress. The spec is at **1.0-rc12** (a release candidate: frozen except for implementation-found defects, as errata E1–E11 under SPEC §17.4; the final 1.0 comes after TODO 2.18). Work follows [TODO.md](TODO.md).
+**Status:** Stages P, 0, 1 and 2 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix; the infrastructure tests are deferred to before Stage 6). Stage 3 is next. The spec is **1.0, final** (2026-10-31, errata E1–E18): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
 
 ## Documents: read before changing anything
 
@@ -129,7 +129,7 @@ cargo build  --manifest-path native/bitbook-net/Cargo.toml --locked
 ## How to work here
 
 1. **Check TODO.md first.** Work on the current focus, in order. If you want to do something not in TODO.md, add it there first.
-2. **Spec first.** If a change affects formats, messages, access rules or the folder layout, update SPEC.md (and the test vectors) before or together with the code. Since **1.0-rc1** (TODO S0.10), a format or protocol change is allowed only to fix a defect found while implementing, as an erratum (SPEC §17.4) with its test vectors. After the final 1.0 (TODO 2.18), changes need a version bump (SPEC §17.1).
+2. **Spec first.** If a change affects formats, messages, access rules or the folder layout, update SPEC.md (and the test vectors) before or together with the code. Since **SPEC 1.0** (TODO 2.18), every change is versioned (SPEC §17.1): wording only is a PATCH, a compatible addition under `format: 1` is a MINOR, anything else is a MAJOR (`format: 2`, `bitbook/2`). Each comes with its test vectors. A spec defect found while implementing is fixed the same way: the errata list (SPEC §17.4) is closed. Where the code and the spec disagree, the code is fixed.
 3. **Record decisions.** Non-trivial decisions go in the TODO.md Decisions log, and an ADR in `docs/adr/` once that folder exists.
 4. **Track progress.** When a task is done, tick it in TODO.md with the date, and add a line to the Progress log.
 5. **Keep the analysis honest.** If you verify or disprove a fact in `feasability_analysis.md` (for example about Iroh's behaviour), correct it there with the date and source.

@@ -107,7 +107,7 @@ public sealed partial record FeedName
         }
 
         Match mirror = MirrorPattern().Match(text);
-        if (mirror.Success && long.TryParse(mirror.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out long epoch) && epoch >= 1)
+        if (mirror.Success && long.TryParse(mirror.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out long epoch))
         {
             feed = new FeedName(text, FeedKind.Mirror, null, mirror.Groups[1].Value, epoch);
             return true;
@@ -125,6 +125,6 @@ public sealed partial record FeedName
     [GeneratedRegex("^aud-[a-z0-9-]{1,32}$", RegexOptions.CultureInvariant)]
     private static partial Regex AudiencePattern();
 
-    [GeneratedRegex("^mirror-(main|aud-[a-z0-9-]{1,32})-([1-9][0-9]*)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^mirror-(main|aud-[a-z0-9-]{1,32})-(0|[1-9][0-9]*)$", RegexOptions.CultureInvariant)]
     private static partial Regex MirrorPattern();
 }

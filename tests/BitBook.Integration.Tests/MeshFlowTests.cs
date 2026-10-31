@@ -58,6 +58,66 @@ public sealed class MeshFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AntiEntropyAsksASecondReaderEvenWhenTheOwnerAnswers()
+    {
+        // SPEC §9.4: heads are asked of at least two people who may read the feed. Alice's laptop answers for her, but it
+        // never got what her desktop posted to aud-close while it was away; Carol, also in the audience, has it.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon desktop, _, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
+        (RunningDaemon carol, Status carolStatus) = await _world.PersonAsync("carol", "Carol");
+        await World.MakeFriendsAsync(desktop, carol, carolStatus, ct);
+        await World.MakeFriendsAsync(bob, carol, carolStatus, ct);
+        (RunningDaemon laptop, _) = await _world.PairAsync(desktop, "alice-laptop", "Laptop");
+        await desktop.Client.CreateAudienceAsync(new CreateAudienceRequest { Name = "close", Members = { bobStatus.Identity, carolStatus.Identity }, Mesh = true }, cancellationToken: ct);
+        _world.Network.DropGossip = true;
+
+        await laptop.Client.LockAsync(new LockRequest(), cancellationToken: ct);
+        await bob.Client.LockAsync(new LockRequest(), cancellationToken: ct);
+        CreatePostResponse post = await desktop.Client.CreatePostAsync(new CreatePostRequest { Audience = "close", Body = "While you were away" }, cancellationToken: ct);
+        await carol.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+        await World.EventuallyAsync(async () => (await carol.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
+
+        await desktop.Client.LockAsync(new LockRequest(), cancellationToken: ct);
+        await laptop.Client.UnlockAsync(new UnlockRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
+        await bob.Client.UnlockAsync(new UnlockRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
+        await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+        await World.EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
+    }
+
+    [Fact]
+    public async Task AFriendsStorageDeviceIsntToldAnyHeads()
+    {
+        // SPEC §11.2: a storage device, the owner's or a friend's, is served nothing but its owner's mirror feeds, not
+        // even heads. Alice lists one; Bob holds her feeds, but answers it like nobody.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Hello" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
+
+        IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
+        Assert.True(Core.Keys.RecoveryPhrase.TryParse(_world.PhraseOf("alice"), out byte[]? seed, out _));
+        using Core.Crypto.Ed25519KeyPair identity = Core.Crypto.Ed25519KeyPair.FromSeed(seed);
+        using Core.Crypto.Ed25519KeyPair endpoint = Core.Crypto.Ed25519KeyPair.Generate();
+        using Core.Crypto.Ed25519KeyPair signing = Core.Crypto.Ed25519KeyPair.Generate();
+        KemKey kem = new(Core.Crypto.X25519.PublicKeyFromSecret(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+        DeviceEntry storage = new("Storage box", new EndpointKey(endpoint.PublicKey), new SigningKey(signing.PublicKey), kem, Core.Devices.DeviceRole.Storage, DateTimeOffset.UtcNow,
+            DeviceClaim.Create(aliceId, endpoint, signing, kem), null);
+        Introduction held = World.Introduce(alice, aliceStatus);
+        DeviceList withStorage = DeviceList.Create(identity, held.Devices.Seq + 1, held.Devices.Primary, held.Devices.FormerPrimaries, [.. held.Devices.Devices, storage]);
+        new Daemon.Friends.ContactStore(bob.Options.Folder).Save(new Daemon.Friends.Contact(withStorage, [], null, Daemon.Friends.PendingDelivery.None));
+
+        await using Net.InMemory.InMemoryTransport box = _world.Network.CreateTransport(Path.Combine(_world.Root, "box"), Path.Combine(_world.Root, "box-staging"), storage.Endpoint);
+        await box.StartAsync(NetworkOptions.LoopbackOnly, ct);
+        await bob.Core.Network!.SetPeersAsync([new Peer(EndpointKey.Parse(aliceStatus.Endpoint), PeerKind.Peer), new Peer(storage.Endpoint, PeerKind.Peer)], ct);
+        foreach (IdentityKey owner in new[] { aliceId, IdentityKey.Parse(bobStatus.Identity) })
+        {
+            byte[] reply = await box.RequestAsync(EndpointKey.Parse(bobStatus.Endpoint), new HeadsQuery(owner, null).ToBytes(), null, TimeSpan.FromSeconds(5), ct);
+            Assert.True(Message.TryParse(reply, out JsonObject? message, out string? type, out _));
+            Assert.Equal((MessageTypes.Error, ErrorCodes.NotAllowed), (type, Message.ReadError(message).Code));
+        }
+    }
+
+    [Fact]
     public async Task SomeoneOutsideTheAudienceGetsNothingThroughAMutualFriend()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

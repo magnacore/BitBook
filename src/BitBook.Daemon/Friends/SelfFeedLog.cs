@@ -44,9 +44,10 @@ public sealed class SelfFeedLog(string folder, IdentityKey owner, FeedWriter wri
             {
                 problems.Add(new LoadProblem(file.Path, error));
             }
-            else if (ownDevices.FindBySigning(selfEvent.Signer) is null)
+            else if (FeedLoader.CheckSigner(selfEvent.Signer, () => true, ownDevices, feed.Merge.Files[file.Path].Origins) is string signerError)
             {
-                problems.Add(new LoadProblem(file.Path, "the event isn't signed by an own device (SPEC §7.5)"));
+                // Signed by a full own device (SPEC §3.2 roles), and a revoked one's only from its own chain.
+                problems.Add(new LoadProblem(file.Path, $"{signerError} (SPEC §7.5)"));
             }
             else if (file.Path != PathOf(selfEvent.Id))
             {
@@ -63,14 +64,14 @@ public sealed class SelfFeedLog(string folder, IdentityKey owner, FeedWriter wri
     }
 
     /// <summary>
-    /// Writes a new event, signed by <paramref name="signer"/>, with a ULID above every held event's (SPEC §7.5,
-    /// monotonic ULIDs), and folds it in.
+    /// Writes a new event, signed by <paramref name="signer"/>, with a ULID above that of every held event with the same
+    /// merge key (SPEC §7.5, monotonic ULIDs; pending future ones included), and folds it in.
     /// </summary>
     public async Task<SelfEvent> AppendAsync(string name, JsonObject data, Ed25519KeyPair signer, CancellationToken cancellationToken)
     {
         DateTimeOffset now = clock.GetUtcNow();
         Ulid id = Ulid.New(now);
-        Ulid highest = _events.Count == 0 ? Ulid.Zero : _events.Max(e => e.Id);
+        Ulid highest = _events.Where(e => SelfFold.SharesMergeKey(e, name, data)).Select(e => e.Id).DefaultIfEmpty(Ulid.Zero).Max();
         if (id <= highest)
         {
             // A clock behind the newest event: step just past it, so the new event still wins its merge key.

@@ -5,7 +5,6 @@ using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
-using BitBook.Core.Formats;
 using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
 using BitBook.Core.Records;
@@ -63,6 +62,9 @@ public sealed record SyncResult(int NewBatches, int Files, int Waiting, IReadOnl
 public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, PurgeList purged, ILogger<FeedSync> logger, FeedIndexer? indexer = null)
 {
     private static readonly TimeSpan FetchTimeout = TimeSpan.FromMinutes(10);
+
+    /// <summary>A copied record whose author has no device list here yet (SPEC §6.4).</summary>
+    private const string AuthorUnknown = "no device list for the author (SPEC §6.4)";
 
     /// <summary>How far back a chain is walked for its newest <c>devices.json</c> (a bound against endless chains).</summary>
     private const int MaxBootstrapBatches = 100_000;
@@ -183,6 +185,8 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         // against the commenter's authors/ device list when the feed is loaded.
         FeedMergeResult merged = merge.Build(o => o.Feed is not null || devices.IsChainSeqValid(o.Signer, feedId, o.Seq));
         List<FileWrite> small = [];
+        List<(AddOp Op, IReadOnlyList<Origin> Origins, byte[] Bytes)> deferred = [];
+        Dictionary<IdentityKey, DeviceList> authors = FeedLoader.KnownAuthors(layout, owner);
         List<StagedFile> staged = [];
         List<string> placedPaths = [];
         int placed = 0;
@@ -234,10 +238,15 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
                 else
                 {
                     byte[] bytes = await network.FetchBytesAsync(op.Hash, providers, (int)Math.Max(op.Size, 1), cancellationToken).ConfigureAwait(false);
-                    string? invalid = Hashing.Blake3(bytes) != op.Hash ? "the bytes don't match the batch" : CheckContent(op, bytes, owner, feed, devices);
+                    string? invalid = Hashing.Blake3(bytes) != op.Hash ? "the bytes don't match the batch" : CheckContent(op, file.Origins, bytes, owner, feed, devices, authors);
                     if (invalid is null)
                     {
                         small.Add(new FileWrite(op.Path, op.Kind, bytes));
+                    }
+                    else if (invalid == AuthorUnknown)
+                    {
+                        // A copied comment whose author's list may arrive with this round's authors/ (below).
+                        deferred.Add((op, file.Origins, bytes));
                     }
                     else
                     {
@@ -251,17 +260,42 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             }
         }
 
-        // State documents: the highest version the merge knows, if it isn't the one held.
-        foreach ((string path, IReadOnlyList<MergedFile> versions) in merged.StateCandidates)
+        // State documents: the current version, if it isn't the one held. devices.json goes first, so a primary change in
+        // this round already decides whose shared state counts.
+        foreach ((string path, IReadOnlyList<MergedFile> versions) in merged.StateCandidates.OrderBy(c => c.Key == "devices.json" ? 0 : 1).ThenBy(c => c.Key, StringComparer.Ordinal))
         {
-            (FileWrite? newer, string? invalid) = await FetchNewestStateAsync(network, providers, layout, owner, feed, path, versions, devices, cancellationToken).ConfigureAwait(false);
+            long? removedUpTo = merged.StateRemovedUpTo.TryGetValue(path, out long r) ? r : null;
+            (FileWrite? newer, string? invalid) = await FetchNewestStateAsync(network, providers, layout, owner, feed, path, versions, removedUpTo, devices, cancellationToken).ConfigureAwait(false);
             if (newer is not null)
             {
                 small.Add(newer);
+                if (path == "devices.json" && DeviceList.TryParse(newer.Content.Span, out DeviceList? updated, out _))
+                {
+                    devices = updated;
+                }
+                else if (path.StartsWith("authors/", StringComparison.Ordinal) && DeviceList.TryParse(newer.Content.Span, out DeviceList? author, out _)
+                    && (!authors.TryGetValue(author.Identity, out DeviceList? known) || DeviceListRules.Replaces(known, author)))
+                {
+                    authors[author.Identity] = author;
+                }
             }
-            else if (invalid is not null)
+
+            if (invalid is not null)
             {
                 problems.Add($"{path}: {invalid}");
+            }
+        }
+
+        foreach ((AddOp op, IReadOnlyList<Origin> origins, byte[] bytes) in deferred)
+        {
+            string? invalid = CheckContent(op, origins, bytes, owner, feed, devices, authors);
+            if (invalid is null)
+            {
+                small.Add(new FileWrite(op.Path, op.Kind, bytes));
+            }
+            else
+            {
+                problems.Add($"{op.Path}: {invalid}");
             }
         }
 
@@ -458,58 +492,122 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         return new StagedFile(op.Path, op.Kind, fetched.Path, hashes);
     }
 
-    /// <summary>The newest version of a state document the merge knows, verified, if it's newer than the one held.</summary>
+    /// <summary>
+    /// The current version of a state document, as every node resolves it from the versions the merge knows (SPEC §7.1,
+    /// §3.2, §3.2.1, §8.3): verified, removals applied, shared state only from the primary (or the latest former one),
+    /// and a <c>devices.json</c> or <c>authors/</c> list only if it validly succeeds the one held. Returned if it isn't the
+    /// one held.
+    /// </summary>
     private static async Task<(FileWrite? Newer, string? Invalid)> FetchNewestStateAsync(
-        INetworkTransport network, IReadOnlyList<EndpointKey> providers, FolderLayout layout, IdentityKey owner, FeedName feed, string path, IReadOnlyList<MergedFile> versions, DeviceList devices,
-        CancellationToken cancellationToken)
+        INetworkTransport network, IReadOnlyList<EndpointKey> providers, FolderLayout layout, IdentityKey owner, FeedName feed, string path, IReadOnlyList<MergedFile> versions,
+        long? removedUpTo, DeviceList devices, CancellationToken cancellationToken)
     {
         string full = layout.FileInFeed(owner, feed, path);
         byte[]? current = File.Exists(full) ? await File.ReadAllBytesAsync(full, cancellationToken).ConfigureAwait(false) : null;
-        long heldSeq = current is null ? 0 : SeqOf(path, current) ?? 0;
-        FileWrite? best = null;
-        long bestSeq = heldSeq;
+        HashValue? currentHash = current is null ? null : Hashing.Blake3(current);
+        List<StateVersion<byte[]>> candidates = [];
         string? invalid = null;
         foreach (MergedFile version in versions)
         {
-            if (current is not null && Hashing.Blake3(current) == version.Version.Hash)
-            {
-                continue;
-            }
-
             byte[] bytes;
-            try
+            if (currentHash == version.Version.Hash)
             {
-                bytes = await network.FetchBytesAsync(version.Version.Hash, providers, Limits.MessageBytes, cancellationToken).ConfigureAwait(false);
-            }
-            catch (NetworkException e)
-            {
-                invalid = e.Message;
-                continue;
-            }
-
-            string? refused = Hashing.Blake3(bytes) != version.Version.Hash ? "the bytes don't match the batch" : CheckContent(version.Version, bytes, owner, feed, devices);
-            long? seq = refused is null ? SeqOf(path, bytes) : null;
-            if (seq is long s && s > bestSeq)
-            {
-                best = new FileWrite(path, version.Version.Kind, bytes);
-                bestSeq = s;
+                bytes = current!;
             }
             else
             {
-                invalid ??= refused;
+                try
+                {
+                    bytes = await network.FetchBytesAsync(version.Version.Hash, providers, Limits.MessageBytes, cancellationToken).ConfigureAwait(false);
+                }
+                catch (NetworkException e)
+                {
+                    invalid = e.Message;
+                    continue;
+                }
             }
+
+            string? refused = Hashing.Blake3(bytes) != version.Version.Hash ? "the bytes don't match the batch" : CheckContent(version.Version, version.Origins, bytes, owner, feed, devices, null);
+            StateVersion<byte[]>? parsed = refused is null ? ReadStateVersion(path, bytes, version) : null;
+            if (parsed is null)
+            {
+                invalid ??= refused ?? "not a readable state document";
+                continue;
+            }
+
+            candidates.Add(parsed);
+        }
+
+        // The held version always takes part, even when no merged batch carries it yet (its own device writes the file just
+        // before the batch): otherwise a sync in between would put an older version back.
+        if (current is not null && candidates.All(c => c.File.Version.Hash != currentHash)
+            && ReadStateVersion(path, current, new MergedFile(new AddOp(path, currentHash!.Value, current.Length, versions[0].Version.Kind), [])) is { } held)
+        {
+            candidates.Add(held);
+        }
+
+        ResolutionRule rule = StateResolver.RuleFor(feed, path);
+        if (rule == ResolutionRule.IdentitySigned && current is not null && DeviceList.TryParse(current, out DeviceList? heldList, out _))
+        {
+            // Entries are never dropped or un-revoked (SPEC §3.2): only a valid successor of the held list replaces it.
+            candidates.RemoveAll(c => !ReferenceEquals(c.Document, current) && (!DeviceList.TryParse(c.Document, out DeviceList? next, out _) || !DeviceListRules.Replaces(heldList, next)));
+        }
+
+        StateResolution<byte[]> resolved = StateResolver.Resolve(candidates, removedUpTo, rule, devices);
+        if (resolved.Forked.Count > 0)
+        {
+            invalid = $"a fork: {resolved.Forked.Count} versions with the same seq and signer (SPEC §7.1)";
         }
 
         // With a version held, an unreachable other one is most likely an older version nobody keeps any more (replaced
         // state documents leave the blob stores): not a problem, and a newer one is tried again at the next sync.
-        return (best, best is null && current is null ? invalid : null);
+        if (resolved.Current is not { } best || best.File.Version.Hash == currentHash)
+        {
+            return (null, current is null || resolved.Forked.Count > 0 ? invalid : null);
+        }
+
+        return (new FileWrite(path, best.File.Version.Kind, best.Document), resolved.Forked.Count > 0 ? invalid : null);
+    }
+
+    /// <summary>A verified state document as <see cref="StateResolver"/> compares it: its <c>seq</c>, signer and payload hash.</summary>
+    private static StateVersion<byte[]>? ReadStateVersion(string path, byte[] bytes, MergedFile file)
+    {
+        if (path == "devices.json" || path.StartsWith("authors/", StringComparison.Ordinal))
+        {
+            return DeviceList.TryParse(bytes, out DeviceList? list, out _) ? new StateVersion<byte[]>(bytes, file, list.Seq, null, list.PayloadHash) : null;
+        }
+
+        if (path == "profile.md")
+        {
+            return RecordReader.TryRead(bytes, out CoreRecord? record, out _) && record is ProfileRecord profile
+                ? new StateVersion<byte[]>(bytes, file, profile.Seq, profile.Signer, Hashing.Blake3(profile.Source.Payload.Span))
+                : null;
+        }
+
+        return ReadSignedState(path, bytes) is { } state ? new StateVersion<byte[]>(bytes, file, state.Seq, state.Signer, Hashing.Blake3(state.Payload)) : null;
+    }
+
+    /// <summary>A device-signed state document at <paramref name="path"/>, parsed and its signature verified by its own parser.</summary>
+    private static SignedState? ReadSignedState(string path, byte[] bytes)
+    {
+        return path switch
+        {
+            "audience.json" => AudienceDocument.TryParse(bytes, out AudienceDocument? a, out _) ? a.State : null,
+            "state.json" => SelfStateDocument.TryParse(bytes, out SelfStateDocument? s, out _) ? s.State : null,
+            _ when path.StartsWith("presence/", StringComparison.Ordinal) => PresenceDocument.TryParse(bytes, out PresenceDocument? p, out _) ? p.State : null,
+            _ when path.StartsWith("progress/", StringComparison.Ordinal) => ProgressDocument.TryParse(bytes, out ProgressDocument? g, out _) ? g.State : null,
+            _ when path.StartsWith("keys/", StringComparison.Ordinal) => EpochKeysDocument.TryParse(bytes, out EpochKeysDocument? k, out _) ? k.State : null,
+            _ => null,
+        };
     }
 
     /// <summary>
-    /// What makes a small file acceptable beyond its hash: records parse, sit where they belong and are signed by a full
-    /// device of their author; state documents parse and are signed (SPEC §6.7, §7).
+    /// What makes a small file acceptable beyond its hash, before it's written (SPEC §8.4, invariant 5): records parse, sit
+    /// where they belong and are signed by a full device of their author (a copied comment's author by
+    /// <paramref name="authors"/>); state documents and self events parse, are signed by a device whose role may sign them,
+    /// and a revoked device's only from its own chain (SPEC §3.2).
     /// </summary>
-    private static string? CheckContent(AddOp op, byte[] bytes, IdentityKey owner, FeedName feed, DeviceList devices)
+    private static string? CheckContent(AddOp op, IReadOnlyList<Origin> origins, byte[] bytes, IdentityKey owner, FeedName feed, DeviceList devices, IReadOnlyDictionary<IdentityKey, DeviceList>? authors)
     {
         switch (op.Kind)
         {
@@ -525,38 +623,44 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
                     return error;
                 }
 
-                // Copied comments by others are checked against their authors' lists by the loader (TODO 2.14).
-                return record.Author != owner ? null
-                    : devices.FindBySigning(record.Signer) is { Role: DeviceRole.Full } && record.Source.Verify(record.Signer.Key) ? null : "not signed by a full device of the owner";
+                DeviceList? signers = record.Author == owner ? devices : authors?.GetValueOrDefault(record.Author);
+                return signers is null ? AuthorUnknown : FeedLoader.CheckSigner(record.Signer, () => record.Source.Verify(record.Signer.Key), signers, origins);
             case "state" when op.Path == "devices.json":
                 return DeviceList.TryParse(bytes, out DeviceList? list, out string? listError) ? list.Identity == owner ? null : "another identity's devices.json" : listError;
+            case "state" when op.Path.StartsWith("authors/", StringComparison.Ordinal):
+                return DeviceList.TryParse(bytes, out DeviceList? author, out string? authorError)
+                    ? op.Path == $"authors/{author.Identity}.json" ? null : "an authors/ list stored under another identity" : authorError;
             case "state" when op.Path == "audience.json":
                 return AudienceDocument.TryParse(bytes, out AudienceDocument? audience, out string? audienceError)
-                    ? audience.Owner == owner && audience.Feed == feed.Name && devices.FindBySigning(audience.State.Signer) is not null ? null : "an audience.json of another feed or signer"
+                    ? audience.Owner == owner && audience.Feed == feed.Name ? CheckStateSigner(audience.State, devices, origins) : "an audience.json of another feed"
                     : audienceError;
             case "state" when op.Path.StartsWith("presence/", StringComparison.Ordinal):
                 return PresenceDocument.TryParse(bytes, out PresenceDocument? presence, out string? presenceError) ? presence.CheckBinding(devices, op.Path) : presenceError;
-            case "state" when op.Path.StartsWith("authors/", StringComparison.Ordinal):
-                return DeviceList.TryParse(bytes, out _, out string? authorError) ? null : authorError;
+            case "state" when op.Path.StartsWith("progress/", StringComparison.Ordinal):
+                return feed.Kind != FeedKind.Self ? "a progress document outside the self feed"
+                    : !ProgressDocument.TryParse(bytes, out ProgressDocument? progress, out string? progressError) ? progressError
+                    : StateRules.CheckDeviceBinding(devices, owner, progress.Endpoint, progress.State.Signer, op.Path, $"progress/{progress.Endpoint}.json");
+            case "state" when ReadSignedState(op.Path, bytes) is { } state:
+                return CheckStateSigner(state, devices, origins);
+            case "state":
+                return "a state document this version can't verify";
             case "event":
-                // Self events (SPEC §7.5): signed by an own device of the owner.
+                // Self events (SPEC §7.5): signed by a full own device of the owner.
                 return feed.Kind != FeedKind.Self ? "an event outside the self feed"
                     : !SelfEvent.TryParse(bytes, out SelfEvent? selfEvent, out string? eventError) ? eventError
-                    : devices.FindBySigning(selfEvent.Signer) is null ? "an event not signed by an own device" : null;
+                    : FeedLoader.CheckSigner(selfEvent.Signer, () => true, devices, origins);
             default:
                 return null;
         }
     }
 
-    /// <summary>A state document's <c>seq</c>, read without trusting it (the choice of version only).</summary>
-    private static long? SeqOf(string path, byte[] bytes)
+    /// <summary>A device-signed shared state document: an own device's, and a revoked one's only from its own chain (SPEC §3.2).</summary>
+    private static string? CheckStateSigner(SignedState state, DeviceList devices, IReadOnlyList<Origin> origins)
     {
-        if (path == "profile.md")
-        {
-            return RecordReader.TryRead(bytes, out CoreRecord? record, out _) && record is ProfileRecord profile ? profile.Seq : null;
-        }
-
-        return StrictJson.TryParse(bytes, out JsonValue? value, out _) && value is JsonObject o ? o.GetInt("seq") : null;
+        DeviceEntry? device = devices.FindBySigning(state.Signer);
+        return device is null ? "not signed by a device of the owner"
+            : device.IsRevoked && !origins.Any(o => o.Signer == state.Signer) ? "signed by a revoked device, and not carried in its own chain (SPEC §3.2)"
+            : null;
     }
 
     private static async Task<bool> HasAsync(string path, AddOp op, CancellationToken cancellationToken)

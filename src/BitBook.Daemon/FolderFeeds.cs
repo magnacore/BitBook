@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Core;
 using BitBook.Core.Encodings;
 using BitBook.Core.Layout;
 
@@ -31,6 +32,18 @@ public static class FolderFeeds
         foreach (IdentityKey friend in ChatPeers(layout).Where(f => Directory.Exists(Path.Combine(layout.Root, "chats", f.ToString(), "out"))))
         {
             yield return FeedName.ChatTo(friend);
+        }
+    }
+
+    /// <summary>
+    /// Refuses a new own feed (an audience or a chat outbox) once the owner has as many as one owner may (SPEC §16, E15).
+    /// </summary>
+    /// <exception cref="DaemonRefusedException">There's no room for another feed.</exception>
+    public static void RequireRoomForANewFeed(FolderLayout layout)
+    {
+        if (Own(layout).Count() >= Limits.FeedsPerOwner)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, $"You have {Limits.FeedsPerOwner} feeds already, the most there can be (each chat and each audience is one).");
         }
     }
 

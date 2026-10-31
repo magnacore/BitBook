@@ -24,6 +24,10 @@ public sealed class LayoutTests
         Assert.True(FeedName.TryParse("mirror-main-1", out FeedName? mirror));
         Assert.Equal(FeedKind.Mirror, mirror.Kind);
         Assert.Equal(1, mirror.Epoch);
+
+        // main and aud-* feeds start at epoch 0, so their first mirror is epoch 0 (plain decimal, SPEC §4.1).
+        Assert.True(FeedName.TryParse("mirror-aud-close-0", out FeedName? first));
+        Assert.Equal(0, first.Epoch);
         Assert.Equal(Bob, FeedName.ChatTo(Bob).Recipient);
     }
 
@@ -34,7 +38,6 @@ public sealed class LayoutTests
     [InlineData("aud-this-name-is-far-too-long-to-be-an-audience")]
     [InlineData("chat-bb1notakey")]
     [InlineData("mirror-self-1")]
-    [InlineData("mirror-main-0")]
     [InlineData("mirror-main-01")]
     [InlineData("peers")]
     public void BadFeedNamesAreRejected(string name)

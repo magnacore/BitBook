@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using BitBook.Contracts.Daemon.V1;
+using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
+using BitBook.Core.Feeds;
+using BitBook.Core.Formats;
+using BitBook.Core.Layout;
+using BitBook.Core.Messages;
 using BitBook.Daemon.Tests;
 using Grpc.Core;
 using Status = BitBook.Contracts.Daemon.V1.Status;
@@ -91,6 +96,53 @@ public sealed class RevocationTests : IAsyncLifetime
 
         await desktop.Client.RevokeDeviceAsync(new RevokeDeviceRequest { Endpoint = laptopStatus.Endpoint, Passphrase = World.Passphrase }, cancellationToken: ct);
         Assert.Equal(StatusCode.AlreadyExists, await RefusedAsync(desktop, laptopStatus.Endpoint, World.Passphrase, ct));
+    }
+
+    [Fact]
+    public async Task ARevokedDeviceCantGetBackOnAFriendsAllowlistWithAnOldList()
+    {
+        // SPEC §9.3: a stranger's FRIEND_ACCEPT counts only for a pending_out entry. The revoked laptop is a stranger to
+        // Bob now; an older devices.json that still lists it live is validly signed, but it changes nothing.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon desktop, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
+        (RunningDaemon laptop, Status laptopStatus) = await _world.PairAsync(desktop, "alice-laptop", "Laptop");
+        IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
+        EndpointKey laptopEndpoint = EndpointKey.Parse(laptopStatus.Endpoint);
+        FolderLayout bobLayout = new(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity));
+        await World.EventuallyAsync(() => Task.FromResult(FeedLoader.TryLoadDevices(bobLayout, aliceId, out DeviceList? d, out _) && d.FindByEndpoint(laptopEndpoint) is { IsRevoked: false }), ct);
+        Introduction withLaptop = World.Introduce(desktop, aliceStatus); // the list naming the laptop, which the desktop signed
+
+        await desktop.Client.RevokeDeviceAsync(new RevokeDeviceRequest { Endpoint = laptopStatus.Endpoint, LostAt = Rfc3339.Format(DateTimeOffset.UtcNow), Passphrase = World.Passphrase }, cancellationToken: ct);
+        await World.EventuallyAsync(() => Task.FromResult(FeedLoader.TryLoadDevices(bobLayout, aliceId, out DeviceList? d, out _) && d.FindByEndpoint(laptopEndpoint) is { IsRevoked: true }), ct);
+
+        // Bob has dropped the laptop from his peers once anything but a stranger message goes unanswered.
+        EndpointKey bobEndpoint = EndpointKey.Parse(bobStatus.Endpoint);
+        await World.EventuallyAsync(async () =>
+        {
+            try
+            {
+                await laptop.Core.Network!.RequestAsync(bobEndpoint, new HeadsQuery(aliceId, null).ToBytes(), null, TimeSpan.FromSeconds(5), ct);
+                return false;
+            }
+            catch (Net.NetworkException)
+            {
+                return true;
+            }
+        }, ct);
+
+        byte[] reply = await laptop.Core.Network!.RequestAsync(bobEndpoint, new FriendAccept(withLaptop, ["main"], null).ToBytes(), null, TimeSpan.FromSeconds(5), ct);
+        Assert.True(Message.TryParse(reply, out JsonObject? message, out string? type, out _));
+        Assert.Equal((MessageTypes.Error, ErrorCodes.NotAllowed), (type, Message.ReadError(message).Code));
+        Assert.Equal(withLaptop.Devices.Seq + 1, ContactSeq(bob, aliceId));
+    }
+
+    /// <summary>The <c>seq</c> of the device list a device keeps for a friend (<c>.local/contacts/</c>).</summary>
+    private static long ContactSeq(RunningDaemon device, IdentityKey friend)
+    {
+        string path = Path.Combine(device.Options.Folder, ".local", "contacts", friend + ".json");
+        Assert.True(StrictJson.TryParse(File.ReadAllBytes(path), out JsonValue? value, out _));
+        Assert.True(((JsonObject)value).TryGet("devices", out JsonValue? devices));
+        return ((JsonObject)devices).GetInt("seq")!.Value;
     }
 
     private static async Task<StatusCode> RefusedAsync(RunningDaemon device, string endpoint, string passphrase, CancellationToken ct)
