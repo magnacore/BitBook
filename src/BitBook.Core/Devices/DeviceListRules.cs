@@ -48,10 +48,21 @@ public static class DeviceListRules
     }
 
     /// <summary>
+    /// Whether a receiver holding <paramref name="held"/> takes <paramref name="next"/> instead (SPEC §3.2): a valid
+    /// successor at a higher <c>seq</c>, or the tie-break winner at the same <c>seq</c>. Anything else keeps the held version.
+    /// </summary>
+    public static bool Replaces(DeviceList held, DeviceList next)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        ArgumentNullException.ThrowIfNull(next);
+        return held.Identity == next.Identity && (next.Seq > held.Seq ? IsValidSuccessor(held, next, out _) : next.Seq == held.Seq && next.PayloadHash != held.PayloadHash && Winner(held, next) == next);
+    }
+
+    /// <summary>
     /// What a signer must merge before signing (SPEC §3.2 "Merging before signing"): the union of all entries (keys
     /// and role from their first version), the tightest revocation of each device, <c>primary</c> from the
-    /// highest-<c>seq</c> version (tie-break winner on a tie), and the union of <c>former_primaries</c> in first-seen
-    /// order.
+    /// highest-<c>seq</c> version (tie-break winner on a tie), and the union of <c>former_primaries</c>: that version's
+    /// list, then each other version's additions, by descending <c>seq</c> and payload hash.
     /// </summary>
     public static MergedDeviceList Merge(IReadOnlyCollection<DeviceList> versions)
     {
@@ -81,6 +92,12 @@ public static class DeviceListRules
                 }
             }
 
+        }
+
+        // The kept version's list first, so the merge is a valid successor of it (append-only), then what the others add,
+        // newest version first (SPEC §3.2, E13): every signer merging the same versions gets the same list.
+        foreach (DeviceList version in versions.OrderByDescending(v => v.Seq).ThenByDescending(v => v.PayloadHash.ToHex(), StringComparer.Ordinal).Prepend(newest))
+        {
             foreach (EndpointKey f in version.FormerPrimaries.Where(f => !former.Contains(f)))
             {
                 former.Add(f);

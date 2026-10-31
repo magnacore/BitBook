@@ -117,6 +117,70 @@ public sealed class DeviceListTests
     }
 
     [Fact]
+    public void ConcurrentPrimaryChangesMergeIntoOneValidSuccessorWhateverTheOrder()
+    {
+        // Two histories each changed the primary (SPEC §3.2): the merge keeps the winner's former_primaries as its start,
+        // so the merged version is a valid successor of the winner, and every signer gets the same list (E13).
+        using Fixture f = new();
+        DeviceList toPi = f.Sign(3, f.Pi, [f.Entry(f.Laptop), f.Entry(f.Pi, DeviceRole.Node), f.Entry(f.Phone)], [f.Laptop]);
+        DeviceList toPhone = f.Sign(3, f.Phone, [f.Entry(f.Laptop), f.Entry(f.Pi, DeviceRole.Node), f.Entry(f.Phone)], [f.Laptop]);
+        DeviceList back1 = f.Sign(4, f.Laptop, toPi.Devices, [f.Laptop, f.Pi]);
+        DeviceList back2 = f.Sign(4, f.Laptop, toPhone.Devices, [f.Laptop, f.Phone]);
+        DeviceList winner = DeviceListRules.Winner(back1, back2);
+
+        MergedDeviceList one = DeviceListRules.Merge([back1, back2]);
+        MergedDeviceList other = DeviceListRules.Merge([back2, back1]);
+        Assert.Equal(one.FormerPrimaries, other.FormerPrimaries);
+        Assert.Equal(winner.FormerPrimaries, one.FormerPrimaries.Take(2));
+        DeviceList signed = f.Sign(5, one.Primary, one.Devices, one.FormerPrimaries);
+        Assert.True(DeviceListRules.IsValidSuccessor(winner, signed, out string? error), error);
+    }
+
+    [Fact]
+    public void AReceiverReplacesItsListOnlyWithAValidSuccessorOrTheSameSeqWinner()
+    {
+        using Fixture f = new();
+        DeviceList held = f.Sign(2, f.Laptop, [f.Entry(f.Laptop), f.Entry(f.Phone, revoked: Revocation(10, 5))], []);
+        Assert.True(DeviceListRules.Replaces(held, f.Sign(3, f.Laptop, [f.Entry(f.Laptop), f.Entry(f.Pi, DeviceRole.Node), f.Entry(f.Phone, revoked: Revocation(10, 5))], [])));
+        Assert.False(DeviceListRules.Replaces(held, f.Sign(3, f.Laptop, [f.Entry(f.Laptop), f.Entry(f.Phone)], [])));
+        Assert.False(DeviceListRules.Replaces(held, f.Sign(1, f.Laptop, [f.Entry(f.Laptop)], [])));
+        Assert.False(DeviceListRules.Replaces(held, held));
+
+        DeviceList rival = f.Sign(2, f.Laptop, [f.Entry(f.Laptop), f.Entry(f.Phone, revoked: Revocation(9, 5))], []);
+        Assert.Equal(DeviceListRules.Winner(held, rival) == rival, DeviceListRules.Replaces(held, rival));
+        Assert.NotEqual(DeviceListRules.Replaces(held, rival), DeviceListRules.Replaces(rival, held));
+    }
+
+    [Fact]
+    public void AListHoldsAtMost256Devices()
+    {
+        // SPEC §16 (E15): revoked entries stay forever, and each device has a chain, so a list is capped.
+        using Fixture f = new();
+        List<DeviceEntry> entries = [f.Entry(f.Laptop)];
+        List<Ed25519KeyPair> keys = [];
+        try
+        {
+            while (entries.Count <= Limits.DevicesPerList)
+            {
+                Ed25519KeyPair e = Ed25519KeyPair.Generate();
+                Ed25519KeyPair s = Ed25519KeyPair.Generate();
+                keys.AddRange([e, s]);
+                KemKey k = new(X25519.PublicKeyFromSecret(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+                entries.Add(new DeviceEntry($"Old {entries.Count}", new EndpointKey(e.PublicKey), new SigningKey(s.PublicKey), k, DeviceRole.Full,
+                    DateTimeOffset.FromUnixTimeSeconds(1), DeviceClaim.Create(f.Identity, e, s, k), Revocation(1, 0)));
+            }
+
+            Assert.Equal(Limits.DevicesPerList, f.Sign(2, f.Laptop, entries[..Limits.DevicesPerList], []).Devices.Count);
+            ArgumentException tooMany = Assert.Throws<ArgumentException>(() => f.Sign(2, f.Laptop, entries, []));
+            Assert.Contains("256", tooMany.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            keys.ForEach(k => k.Dispose());
+        }
+    }
+
+    [Fact]
     public void CopyingAnotherIdentitysDeviceFailsAtTheClaim()
     {
         using Fixture alice = new();

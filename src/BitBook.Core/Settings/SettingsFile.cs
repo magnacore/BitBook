@@ -130,6 +130,19 @@ public static partial class SettingsFile
         return true;
     }
 
+    /// <summary>Whether <paramref name="key"/> is a setting this version knows (SPEC §15), shared or not.</summary>
+    public static bool IsKnown(string key)
+    {
+        return Specs.ContainsKey(key);
+    }
+
+    /// <summary>Whether a <c>setting.set</c> takes part in the fold (SPEC §7.5, §15): a shared key with a valid value.</summary>
+    public static bool IsValidShared(string key, JsonValue value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return Specs.TryGetValue(key, out Spec? spec) && spec.Shared && spec.TryRead(value, out _) is null;
+    }
+
     /// <summary>
     /// Applies shared values from the self feed (<c>setting.set</c>, folded by <c>SelfFold</c>) over the file's settings
     /// (SPEC §15). Keys that aren't shared, and invalid values, are ignored and returned.

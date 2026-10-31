@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 2** (networking and sync): next is 2.18 (the final SPEC 1.0 freeze). SPEC is at 1.0-rc12 (errata E1–E11): implementation-found defects become errata (SPEC §17.4). Stage 1 is complete. The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 3** (media): next is 3.0 (the code follow-ups of the SPEC 1.0 review), then 3.1. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -312,7 +312,24 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - unfriending, including a removal made on a non-primary device while the primary is offline (§3.2.1)
   - a primary handover (make primary, and promotion after the primary is lost)
   - fork detection
-- [ ] 2.18 **Final SPEC 1.0 freeze** (after 2.17 passes): review the errata (SPEC §17.4), re-run the review against the implementation, freeze 1.0, and from then on require a version bump for changes (SPEC §17.1).
+- [x] 2.18 **Final SPEC 1.0 freeze** (after 2.17 passes): review the errata (SPEC §17.4), re-run the review against the implementation, freeze 1.0, and from then on require a version bump for changes (SPEC §17.1). Four independent reviews of §2–§17 against the code (report: `docs/validation/spec-1.0-review.md`). Seven spec defects became errata E12–E18 (no bytes changed, vectors unchanged). §17.1 now defines PATCH, MINOR (compatible additions under `format: 1`) and MAJOR versions. **Code fixes:**
+  - **Access:**
+    - a friend's storage device was told heads
+    - a stranger's `FRIEND_ACCEPT` for an existing friend could put a revoked device back on the allowlist
+    - contacts took device lists that weren't valid successors
+  - **Receiving:**
+    - state documents now resolve by the spec (primary-only shared state, tie-breaks, removals, successor rule)
+    - a revoked device's records and events count only from its own chain
+    - self events need a full signer
+    - copied comments are verified before they're written
+  - **Self feed:** invalid settings, unblock as a decider, compaction of deciders, per-key ULIDs.
+  - **Sync and limits:**
+    - anti-entropy asks two readers
+    - DHT bootstrap is bound to current devices
+    - `HEADS` stays within one message
+    - device-list and feed caps
+  **Found under double load and fixed:** a sync that ran between a state document's file write and the batch carrying it put the older version back (the stricter resolution no longer kept "never older than held"). The primary's next audience change then reused a `seq`, which receivers rightly refuse as a fork. The held version now always takes part in the resolution (deterministic test).
+  The remaining code gaps are 3.0. 14 mutations each fail a test. — done 2026-10-31
 
 **Exit criterion:** a scripted scenario with 5 nodes passes in CI, including an offline author with mesh delivery.
 
@@ -320,6 +337,20 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 ## Stage 3: Media
 
+- [ ] 3.0 **Code follow-ups of the SPEC 1.0 review** (`docs/validation/spec-1.0-review.md`, "planned"). The spec is right and the code lags; none of these is reachable without a misbehaving peer or a rare race:
+  - quarantine forks and conflicts, and warn the user (SPEC §7.1, §8.3, §8.4)
+  - compare a hash sequence's `file_hash` with the record (§6.8)
+  - check that a foreign edit or delete targets a copied comment of its author, and remove copied comments on a copied delete (§6.6, §6.7)
+  - device lists:
+    - re-check rejected versions when a lower `seq` arrives
+    - key uniqueness across identities (`DeviceKeyRegistry`)
+    - fetch and merge before signing, plus convergence signing
+    - `last_seq` from receive times rather than file times (§3.2)
+  - duplicate detection by the presence `instance` (§3.7)
+  - gossip:
+    - bootstrap from known mesh peers (§9.4)
+    - an own device asks for the feeds left out of a full `HEADS` answer (§16)
+  - offer to revoke lost devices on a restore from a backup (§3.6 step 2)
 - [ ] 3.1 Thumbnails: images (ImageSharp or SkiaSharp) and video (FFmpeg), WebP at most 256 KiB.
 - [ ] 3.2 Optional 1080p video downscaling before posting (FFmpeg), with the original kept locally.
 - [ ] 3.3 Large files:
@@ -537,6 +568,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-30 | **DHT bootstrap (TODO 2.11b, erratum E10):** presence gains an optional `dht` list rather than the sidecar running its DHT on the endpoint's port, which isn't possible (separate UDP socket). Only IPv4 addresses are paired with the DHT port, since the node listens on IPv4. With the public fallback on, friends' nodes are added to the public servers rather than replacing them, so the DHT always bootstraps; turning the fallback off keeps the IP address from public servers when friends' nodes are known. | SPEC §10.1, §10.3 |
 | 2026-10-30 | **Audiences (TODO 2.12b, erratum E11):** the mesh choice is a self event (`audience.mesh`, latest per audience) rather than a field of `audience.created`, so it can change and also covers `main`. An audience without one is mesh-served, as `main` always was. Deleting an audience closes its feed (no members, new epoch and topic key) and keeps what was posted: removing posts is the user's to do, one by one. | SPEC §7.5 |
 | 2026-10-30 | **Finding unscanned friends (TODO 2.16d2):** a mutual friend's copy of a friend's `main` only tells where to announce; the device list is still taken only from the friend's own devices after they approve. A wrong or old hint costs nothing but a refused or unanswered announcement, so the rule that a device list is bootstrapped only from own devices or the owner's stays intact. | `src/BitBook.Daemon/AGENTS.md` |
+| 2026-10-31 | **SPEC 1.0 (TODO 2.18):** the review against the implementation found seven spec defects, fixed as errata E12–E18 (no bytes changed), so the vectors stay as they are; their `meta` keeps naming 1.0-rc1, whose bytes they fix. A chat outbox's `audience.json` is single-writer (E12), because any device starts a chat and the document never changes. New fixed limits (E15): 256 devices per person (revoked ones included) and 1024 own feeds (`main`, `self`, audiences and one per chat partner, so about a thousand people chatted with), because `HEADS` must fit the 1 MiB message. Raising either later is a major version. §17.1 versions after 1.0: PATCH (wording), MINOR (compatible additions under `format: 1`, as E10 and E11 were), MAJOR (`format: 2`). Spec-conformant behaviour the code lacks went to 3.0 rather than holding the freeze, because the spec text, not the code, is what freezes. | SPEC §17.1, §17.4 |
 | 2026-10-30 | **Real-network tests (TODO 2.17):** the real-sidecar scenarios run in `./build.sh` (about a minute) rather than a separate soak target, because the exit criterion asks for them in CI. They bind to loopback with no relays, DHT or mDNS, so they need no network access and can't be affected by a firewall. The in-memory suite keeps the bulk of the scenarios: it's fast and deterministic. | `tests/AGENTS.md` |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
 | 2026-09-24 | **D1:** keep iroh-blobs 0.103 (V5/V7 evidence), with the soak suite as regression gate. | ADR-0009 |
@@ -596,6 +628,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
 | 2026-10-21 | 2.4 ✅ the daemon host, its API on a private socket, the folder lock, identity creation and unlock. Erratum E7 (SPEC 1.0-rc8). |
 | 2026-10-21 | 2.5 ✅ invites: the URI format, the daemon's single-use token store and its API. Erratum E8 (SPEC 1.0-rc9). |
+| 2026-10-31 | 2.18 ✅ **SPEC 1.0 is final.** Four reviews of the spec against the code: seven spec defects became errata E12–E18, and the code now follows the spec where it didn't. Two fixes close access gaps: a friend's storage device was told which posts exist, and a revoked device could get back on a friend's allowlist. Further fixes: how received state documents are chosen, revoked devices' records, copied comments checked before writing, invalid shared settings, and asking two readers per round. Planned follow-ups are 3.0. **Stage 2 is complete** except 2.2b and 2.4b (Windows and macOS, with 5.3). Next: 3.0. |
 | 2026-10-30 | 2.17 ✅ real daemons with real sidecars: the five-node script with mesh delivery while the author is offline, multi-device, recovery and revocation, duplicates; plus anti-entropy without gossip, unfriending on a non-primary, undoing a stolen device's requests, a primary handover and forks. Next: 2.18 (the final SPEC 1.0 freeze). |
 | 2026-10-30 | 2.16d2 ✅ after a recovery, friends nobody scanned are found through mutual friends and approve the device. Next: 2.17 (real daemons and sidecars). |
 | 2026-10-30 | 2.12b ✅ audiences: create, delete, members and the mesh choice, from any device (E11, SPEC 1.0-rc12). Next: 2.16d2. |

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
+using BitBook.Core.Settings;
 
 namespace BitBook.Core.SelfFeed;
 
@@ -102,8 +103,8 @@ public static class SelfFold
 
         return new SelfState(
             friends,
-            Pending(w.RequestsIn, w.FriendStatus),
-            Pending(w.RequestsOut, w.FriendStatus),
+            Pending(w.RequestsIn, w.Deciders),
+            Pending(w.RequestsOut, w.Deciders),
             audiences,
             w.ReadMarkers.ToDictionary(kv => kv.Key, kv => Ulid.Parse(kv.Value.Data.GetString("upto")!), StringComparer.Ordinal),
             w.Settings.ToDictionary(kv => kv.Key, kv => (JsonValue)kv.Value.Data.TryGetValue("value"), StringComparer.Ordinal),
@@ -115,7 +116,8 @@ public static class SelfFold
     }
 
     /// <summary>
-    /// The events <c>state.json</c> must keep (SPEC §7.5): the winner of every merge key, still-pending requests,
+    /// The events <c>state.json</c> must keep (SPEC §7.5): the winner of every merge key, each identity's latest deciding
+    /// event (a later-arriving earlier request still loses to it, even after an unblock), still-pending requests,
     /// every unknown event, and each identity's latest global removal (<c>friend.removed</c> or
     /// <c>friend.blocked</c>, which applies to every audience, so a later-arriving earlier <c>member_added</c> still
     /// loses to it). Folding the result, plus any later events, gives the same state as folding everything.
@@ -123,7 +125,7 @@ public static class SelfFold
     public static IReadOnlyList<SelfEvent> Compact(IEnumerable<SelfEvent> events, DateTimeOffset now)
     {
         Winners w = Collect(events, now);
-        HashSet<SelfEvent> keep = [.. w.FriendStatus.Values, .. w.AudienceExistence.Values, .. w.Mesh.Values, .. w.ReadMarkers.Values, .. w.Settings.Values, .. w.Unknown, .. w.LatestGlobalRemoval.Values];
+        HashSet<SelfEvent> keep = [.. w.FriendStatus.Values, .. w.Deciders.Values, .. w.AudienceExistence.Values, .. w.Mesh.Values, .. w.ReadMarkers.Values, .. w.Settings.Values, .. w.Unknown, .. w.LatestGlobalRemoval.Values];
 
         // The winner of every (audience, identity) pair, virtual contributions included.
         HashSet<IdentityKey> identities = [.. w.Membership.Keys.Select(k => k.Item2), .. w.AcceptedByIdentity.Keys, .. w.LatestGlobalRemoval.Keys];
@@ -138,8 +140,8 @@ public static class SelfFold
             }
         }
 
-        keep.UnionWith(Pending(w.RequestsIn, w.FriendStatus).Values);
-        keep.UnionWith(Pending(w.RequestsOut, w.FriendStatus).Values);
+        keep.UnionWith(Pending(w.RequestsIn, w.Deciders).Values);
+        keep.UnionWith(Pending(w.RequestsOut, w.Deciders).Values);
         return [.. keep.OrderBy(e => e, Comparer<SelfEvent>.Create(SelfEvent.Compare))];
     }
 
@@ -199,6 +201,35 @@ public static class SelfFold
             .ToDictionary(r => r.Key, r => r.Value);
     }
 
+    /// <summary>
+    /// Whether an event named <paramref name="name"/> with <paramref name="data"/> shares a merge key with
+    /// <paramref name="held"/> (SPEC §7.5, monotonic ULIDs). Friend status events stand for every (audience, identity)
+    /// key of their identity too, so they're related to that identity's membership events.
+    /// </summary>
+    public static bool SharesMergeKey(SelfEvent held, string name, JsonObject data)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        ArgumentNullException.ThrowIfNull(data);
+        return MergeKeys(held.Name, held.Data).Overlaps(MergeKeys(name, data));
+    }
+
+    private static HashSet<string> MergeKeys(string name, JsonObject data)
+    {
+        string? identity = data.GetString("identity");
+        return name switch
+        {
+            SelfEventNames.RequestReceived => [$"in:{identity}"],
+            SelfEventNames.RequestSent => [$"out:{identity}"],
+            _ when SelfEventNames.FriendStatus.Contains(name) => [$"friend:{identity}", $"member-of:{identity}"],
+            SelfEventNames.AudienceCreated or SelfEventNames.AudienceDeleted => [$"audience:{data.GetString("name")}"],
+            SelfEventNames.MemberAdded or SelfEventNames.MemberRemoved => [$"member:{data.GetString("name")}:{identity}", $"member-of:{identity}"],
+            SelfEventNames.AudienceMesh => [$"mesh:{data.GetString("name")}"],
+            SelfEventNames.ReadMarker => [$"read:{data.GetString("feed")}"],
+            SelfEventNames.SettingSet => [$"setting:{data.GetString("key")}"],
+            _ => [],
+        };
+    }
+
     private static FriendStatus StatusOf(string name)
     {
         return name switch
@@ -234,6 +265,12 @@ public static class SelfFold
                     break;
                 case var n when SelfEventNames.FriendStatus.Contains(n):
                     w.FriendStatus[identity] = Later(w.FriendStatus.GetValueOrDefault(identity), e);
+                    if (n != SelfEventNames.Unblocked)
+                    {
+                        // Only accepted, rejected, removed and blocked decide a request (SPEC §7.5).
+                        w.Deciders[identity] = Later(w.Deciders.GetValueOrDefault(identity), e);
+                    }
+
                     if (n is SelfEventNames.Removed or SelfEventNames.Blocked)
                     {
                         w.LatestGlobalRemoval[identity] = Later(w.LatestGlobalRemoval.GetValueOrDefault(identity), e);
@@ -274,7 +311,17 @@ public static class SelfFold
                     break;
                 case SelfEventNames.SettingSet:
                     string setting = e.Data.GetString("key")!;
-                    w.Settings[setting] = Later(w.Settings.GetValueOrDefault(setting), e);
+                    if (!SettingsFile.IsKnown(setting))
+                    {
+                        // A newer version's setting: kept for it, like an unknown event.
+                        w.Unknown.Add(e);
+                    }
+                    else if (SettingsFile.IsValidShared(setting, e.Data.TryGetValue("value")))
+                    {
+                        // A device-local key or an invalid value takes no part, so the previous value stays (SPEC §15).
+                        w.Settings[setting] = Later(w.Settings.GetValueOrDefault(setting), e);
+                    }
+
                     break;
                 default:
                     w.Unknown.Add(e);
@@ -292,6 +339,8 @@ public static class SelfFold
         public Dictionary<IdentityKey, SelfEvent> RequestsOut { get; } = [];
 
         public Dictionary<IdentityKey, SelfEvent> FriendStatus { get; } = [];
+
+        public Dictionary<IdentityKey, SelfEvent> Deciders { get; } = [];
 
         public Dictionary<IdentityKey, SelfEvent> LatestGlobalRemoval { get; } = [];
 

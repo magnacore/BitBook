@@ -8,6 +8,7 @@ using BitBook.Core.Keys;
 using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
 using BitBook.Core.Records;
+using BitBook.Core.State;
 using BitBook.Daemon.Publishing;
 using BitBook.Daemon.Sync;
 using BitBook.Daemon.Watching;
@@ -283,6 +284,153 @@ public sealed class FeedSyncTests : IAsyncLifetime
         using Ed25519KeyPair other = Ed25519KeyPair.Generate();
         await _bobWriter.StoreReceivedAsync(_alice.Identity, _alice.Identity, FeedName.Main, [], [], [chain], [], ct, new SigningKey(other.PublicKey));
         Assert.True(Assert.Single(heard).FromOtherDevice);
+    }
+
+    [Fact]
+    public async Task SharedStateCountsOnlyFromThePrimaryAndADeviceListOnlyAsAValidSuccessor()
+    {
+        // SPEC §3.2.1: audience.json signed by a device that isn't the primary is no version at all; SPEC §3.2: a list
+        // that drops an entry never replaces the held one.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (DeviceEntry pi, Ed25519KeyPair piSigner) = NewDevice("Pi", DeviceRole.Node);
+        using Ed25519KeyPair piKey = piSigner;
+        DeviceList withPi = await PublishDevicesAsync(2, [.. _aliceDevices.Devices, pi], ct);
+        Assert.Empty((await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct)).Problems);
+        Assert.Equal(2, HeldDevices().Seq);
+
+        AudienceDocument held = HeldAudience();
+        AudienceDocument byPi = AudienceDocument.Create("main", _alice.Identity, held.State.Seq + 1, Now, [_bob], mesh: true, held.Epoch, held.TopicKey, piKey);
+        await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner, [new FileWrite("audience.json", "state", byPi.State.StoredBytes)], ct);
+        await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        Assert.Equal(held.State.Seq, HeldAudience().State.Seq);
+
+        AudienceDocument byPrimary = AudienceDocument.Create("main", _alice.Identity, held.State.Seq + 2, Now, [_bob], mesh: true, held.Epoch, held.TopicKey, _aliceSigner);
+        await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner, [new FileWrite("audience.json", "state", byPrimary.State.StoredBytes)], ct);
+        await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        Assert.Equal([_bob], HeldAudience().Members);
+
+        await PublishDevicesAsync(3, _aliceDevices.Devices, ct);
+        await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        Assert.Equal(withPi.StoredBytes.ToArray(), HeldDevices().StoredBytes.ToArray());
+    }
+
+    [Fact]
+    public async Task ANewerStateFileNotYetInABatchIsNeverRolledBack()
+    {
+        // A device writes a state document's file just before the batch that carries it; a sync in between must not put
+        // the older version the batches carry back (the newer one takes part in the resolution as held).
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Head head = await ServeAndHeadAsync(FeedName.Main, ct);
+        await SyncAsync([head], ct);
+        AudienceDocument held = HeldAudience();
+        AudienceDocument newer = AudienceDocument.Create("main", _alice.Identity, held.State.Seq + 1, Now, [_bob], mesh: false, held.Epoch, held.TopicKey, _aliceSigner);
+        await File.WriteAllBytesAsync(Path.Combine(CopyDirectory(), "audience.json"), newer.State.StoredBytes.ToArray(), ct);
+
+        await SyncAsync([head], ct);
+        Assert.Equal(newer.State.Seq, HeldAudience().State.Seq);
+    }
+
+    [Fact]
+    public async Task ARevokedDevicesRecordCountsOnlyFromItsOwnChain()
+    {
+        // SPEC §3.2: the phone is revoked with no valid batch; a post it signed, carried in the laptop's chain, is refused.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (DeviceEntry phone, Ed25519KeyPair phoneSigner) = NewDevice("Phone", DeviceRole.Full);
+        using Ed25519KeyPair phoneKey = phoneSigner;
+        DeviceList revoked = await PublishDevicesAsync(2, [.. _aliceDevices.Devices, phone with { Revoked = new DeviceRevocation(Now, new Dictionary<Key32, long>()) }], ct);
+        await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+
+        Ulid id = Ulid.New(Now);
+        string path = RecordValidator.ExpectedPath(RecordKind.Post, id)!;
+        await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner,
+            [new FileWrite(path, "post", RecordWriter.Post(new RecordHeader(id, _alice.Identity, Now), "main", [], "Stolen", phoneKey))], ct);
+        SyncResult result = await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, revoked, [await ServeAndHeadAsync(FeedName.Main, ct)], _policy, ct);
+        Assert.Contains(result.Problems, p => p.StartsWith(path, StringComparison.Ordinal) && p.Contains("revoked", StringComparison.Ordinal));
+        Assert.False(File.Exists(Path.Combine(CopyDirectory(), path)));
+    }
+
+    [Fact]
+    public async Task ACopiedCommentIsCheckedAgainstItsAuthorsListBeforeItsWritten()
+    {
+        // SPEC §6.4, §8.4: Carol's comment, copied into Alice's main, needs Carol's device list; it arrives in the same
+        // round as authors/, so the comment waits for it, and without it the comment is never written.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Ulid post = await PostAsync("Hello", ct);
+        using Ed25519KeyPair carolIdentity = Ed25519KeyPair.Generate();
+        IdentityKey carol = new(carolIdentity.PublicKey);
+        (DeviceEntry carolDevice, Ed25519KeyPair carolSigner) = NewDevice("Carol's laptop", DeviceRole.Full, carol);
+        using Ed25519KeyPair carolKey = carolSigner;
+        DeviceList carolDevices = DeviceList.Create(carolIdentity, 1, carolDevice.Endpoint, [], [carolDevice]);
+
+        Ulid id = Ulid.New(Now);
+        string path = RecordValidator.ExpectedPath(RecordKind.Comment, id)!;
+        byte[] comment = RecordWriter.Comment(new RecordHeader(id, carol, Now), new RecordTarget(_alice.Identity, post), "Hi Alice", carolKey);
+        Origin origin = new(carolDevice.Signing, 1, FeedName.ChatTo(_alice.Identity).FeedId(carol));
+        await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner, [new FileWrite(path, "comment", comment, origin)], ct);
+        SyncResult result = await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        Assert.Contains(result.Problems, p => p.StartsWith(path, StringComparison.Ordinal));
+        Assert.False(File.Exists(Path.Combine(CopyDirectory(), path)));
+
+        await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner, [new FileWrite($"authors/{carol}.json", "state", carolDevices.StoredBytes)], ct);
+        result = await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        Assert.Empty(result.Problems);
+        Assert.True(File.Exists(Path.Combine(CopyDirectory(), path)));
+    }
+
+    [Fact]
+    public async Task AHeadsAnswerTooBigForOneMessageKeepsMainAndAsManyFeedsAsFit()
+    {
+        // SPEC §16 (E15): 1024 feeds of three chains each don't fit in 1 MiB; the answer lists what fits, main first.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Head head = await ServeAndHeadAsync(FeedName.Main, ct);
+        List<Core.Messages.FeedHeads> feeds = [.. Enumerable.Range(0, Limits.FeedsPerOwner - 1)
+            .Select(i => FeedName.TryParse($"aud-{i:x4}", out FeedName? f) ? f : throw new InvalidOperationException())
+            .Append(FeedName.Main)
+            .Select(f => new Core.Messages.FeedHeads(f, f.FeedId(_alice.Identity), [head, head, head]))];
+
+        byte[] reply = SyncService.FittingReply(feeds);
+        Assert.InRange(reply.Length, Limits.MessageBytes / 2, Limits.MessageBytes);
+        Assert.True(Core.Messages.Message.TryParse(reply, out Core.Formats.JsonObject? message, out _, out _));
+        Assert.True(message.TryGet("feeds", out Core.Formats.JsonValue? listed));
+        Core.Formats.JsonArray list = (Core.Formats.JsonArray)listed;
+        Assert.InRange(list.Items.Count, 1, Limits.FeedsPerOwner - 1);
+        Assert.Equal("main", ((Core.Formats.JsonObject)list.Items[0]).GetString("name"));
+        Assert.Equal(Limits.FeedsPerOwner, Assert.IsType<Core.Formats.JsonArray>(Parse(SyncService.FittingReply([.. feeds.Select(f => f with { Heads = [] })]))).Items.Count);
+    }
+
+    private static Core.Formats.JsonValue Parse(byte[] reply)
+    {
+        Assert.True(Core.Messages.Message.TryParse(reply, out Core.Formats.JsonObject? message, out _, out _));
+        Assert.True(message.TryGet("feeds", out Core.Formats.JsonValue? feeds));
+        return feeds;
+    }
+
+    private (DeviceEntry Entry, Ed25519KeyPair Signer) NewDevice(string name, DeviceRole role, IdentityKey? identity = null)
+    {
+        using Ed25519KeyPair endpoint = Ed25519KeyPair.Generate();
+        Ed25519KeyPair signing = Ed25519KeyPair.Generate();
+        KemKey kem = new(X25519.PublicKeyFromSecret(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+        DeviceClaim claim = DeviceClaim.Create(identity ?? _alice.Identity, endpoint, signing, kem);
+        return (new DeviceEntry(name, new EndpointKey(endpoint.PublicKey), new SigningKey(signing.PublicKey), kem, role, Now, claim, null), signing);
+    }
+
+    private async Task<DeviceList> PublishDevicesAsync(long seq, IEnumerable<DeviceEntry> devices, CancellationToken ct)
+    {
+        DeviceList list = DeviceList.Create(_alice.IdentityKeyPair, seq, _aliceDevices.Primary, [], devices);
+        await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner, [new FileWrite("devices.json", "state", list.StoredBytes)], ct);
+        return list;
+    }
+
+    private DeviceList HeldDevices()
+    {
+        Assert.True(FeedLoader.TryLoadDevices(new FolderLayout(BobFolder, _bob), _alice.Identity, out DeviceList? devices, out string? error), error);
+        return devices;
+    }
+
+    private AudienceDocument HeldAudience()
+    {
+        Assert.True(AudienceDocument.TryParse(File.ReadAllBytes(Path.Combine(CopyDirectory(), "audience.json")), out AudienceDocument? audience, out string? error), error);
+        return audience;
     }
 
     private async Task<Ulid> PostAsync(string body, CancellationToken ct)

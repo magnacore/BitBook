@@ -125,6 +125,50 @@ public sealed class SelfFoldTests
     }
 
     [Fact]
+    public void InvalidAndDeviceLocalSettingsTakeNoPartSoThePreviousValueStays()
+    {
+        // SPEC §15: an invalid value or a key that isn't shared is ignored; a key this version doesn't know is kept for
+        // the version that does, like an unknown event.
+        SelfEvent good = Ev(1, SelfEventNames.SettingSet, ("key", "retention.months"), ("value", new JsonInt(6)));
+        SelfEvent outOfRange = Ev(2, SelfEventNames.SettingSet, ("key", "retention.months"), ("value", new JsonInt(0)));
+        SelfEvent wrongType = Ev(3, SelfEventNames.SettingSet, ("key", "retention.months"), ("value", new JsonString("12")));
+        SelfEvent local = Ev(4, SelfEventNames.SettingSet, ("key", "storage.disk_cap_gb"), ("value", new JsonInt(10)));
+        SelfEvent newer = Ev(5, SelfEventNames.SettingSet, ("key", "future.option"), ("value", new JsonInt(1)));
+        SelfState s = SelfFold.Fold([good, outOfRange, wrongType, local, newer], Now);
+        Assert.Equal(6, ((JsonInt)Assert.Single(s.Settings).Value).Value);
+        Assert.Equal([newer], s.Unknown);
+        Assert.Equal([good, newer], SelfFold.Compact([good, outOfRange, wrongType, local, newer], Now));
+    }
+
+    [Fact]
+    public void UnblockingDoesntDecideARequest()
+    {
+        // SPEC §7.5: only accepted, rejected, removed and blocked decide a request.
+        IdentityKey b = People[0];
+        List<SelfEvent> events = [Ev(1, SelfEventNames.Blocked, ("identity", b)), Ev(2, SelfEventNames.RequestReceived, ("identity", b), ("request", new JsonObject([]))),
+            Ev(3, SelfEventNames.Unblocked, ("identity", b))];
+        Assert.True(SelfFold.Fold(events, Now).PendingIn.ContainsKey(b));
+        Assert.Contains(events[1], SelfFold.Compact(events, Now));
+        events.Add(Ev(4, SelfEventNames.Rejected, ("identity", b)));
+        Assert.Empty(SelfFold.Fold(events, Now).PendingIn);
+    }
+
+    [Fact]
+    public void MergeKeysTieAFriendsStatusToTheirMemberships()
+    {
+        IdentityKey b = People[0];
+        SelfEvent member = Ev(1, SelfEventNames.MemberAdded, ("name", "aud-a"), ("identity", b));
+        Assert.True(SelfFold.SharesMergeKey(member, SelfEventNames.Removed, Data(("identity", b.ToString()))));
+        Assert.True(SelfFold.SharesMergeKey(member, SelfEventNames.MemberRemoved, Data(("name", "aud-a"), ("identity", b.ToString()))));
+        Assert.False(SelfFold.SharesMergeKey(member, SelfEventNames.Removed, Data(("identity", People[1].ToString()))));
+        Assert.False(SelfFold.SharesMergeKey(member, SelfEventNames.AudienceCreated, Data(("name", "aud-a"))));
+        SelfEvent setting = Ev(2, SelfEventNames.SettingSet, ("key", "retention.months"), ("value", new JsonInt(6)));
+        Assert.True(SelfFold.SharesMergeKey(setting, SelfEventNames.SettingSet, new JsonObject([new("key", new JsonString("retention.months")), new("value", new JsonInt(7))])));
+        Assert.False(SelfFold.SharesMergeKey(setting, SelfEventNames.SettingSet, new JsonObject([new("key", new JsonString("media.max_attachment_mb")), new("value", new JsonInt(7))])));
+        Assert.False(SelfFold.SharesMergeKey(Ev(3, "poll.voted", ("choice", "x")), "poll.voted", Data(("choice", "x"))));
+    }
+
+    [Fact]
     public void UnknownEventsArePreservedAndFarFutureEventsWait()
     {
         SelfEvent unknown = Ev(1, "poll.voted", ("choice", "pizza"));
@@ -231,7 +275,7 @@ public sealed class SelfFoldTests
                 SelfEventNames.AudienceCreated or SelfEventNames.AudienceDeleted => Data(("name", audience)),
                 SelfEventNames.MemberAdded or SelfEventNames.MemberRemoved => Data(("name", audience), ("identity", person)),
                 SelfEventNames.ReadMarker => Data(("feed", new string('f', 64)), ("upto", Id(random.Next(1000)).ToString())),
-                SelfEventNames.SettingSet => new JsonObject([new("key", new JsonString("k" + random.Next(2))), new("value", new JsonInt(random.Next(100)))]),
+                SelfEventNames.SettingSet => new JsonObject([new("key", new JsonString(random.Next(2) == 0 ? "retention.months" : "k" + random.Next(2))), new("value", new JsonInt(random.Next(1300)))]),
                 "poll.voted" => Data(("choice", "x" + random.Next(3))),
                 _ => Data(("identity", person)),
             };

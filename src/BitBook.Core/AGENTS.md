@@ -35,7 +35,7 @@ The protocol core: encodings, cryptography, signed formats, keys, and (from TODO
 - **Verification results, not side effects.** Core returns outcomes and reasons (`ChainResult`, `string? error`) and never writes the folder or quarantine; the daemon's single writer queue does (invariants 1 and 5).
 - **Secrets:** key material stays in NSec `Key` objects or in `DeviceSecrets`, which zeroes itself on dispose. Passphrase bytes are zeroed after use, and passphrases are NFC-normalized UTF-8 (SPEC §3.4).
 - **Test vectors first:** every format type is tested against `docs/test-vectors/v1` (through `tests/BitBook.Core.Tests/TestVectors.cs`), or, where the Rust generator has no crate (Argon2id, XChaCha20-Poly1305), against an independent reference value computed outside .NET and recorded in the test with its source.
-- **A defect in SPEC found here becomes an erratum** (SPEC §17.4), fixed in SPEC, the code and the vectors together.
+- **A defect in SPEC found here becomes a versioned change** (SPEC §17.1; the errata list, §17.4, closed with 1.0), fixed in SPEC, the code and the vectors together.
 
 ## Work Guidance
 

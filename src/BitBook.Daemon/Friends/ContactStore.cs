@@ -79,8 +79,9 @@ public sealed class ContactStore(string folder)
     }
 
     /// <summary>
-    /// Saves a contact. A device list with a lower <c>seq</c> than the one held never replaces it (the rest of the
-    /// contact still does).
+    /// Saves a contact. Its device list replaces the one held only if it's a valid successor (SPEC §3.2: a higher
+    /// <c>seq</c> that drops, changes or un-revokes no entry) or the tie-break winner at the same <c>seq</c>; otherwise the
+    /// held list stays (the rest of the contact is still saved).
     /// </summary>
     public Contact Save(Contact contact)
     {
@@ -88,7 +89,7 @@ public sealed class ContactStore(string folder)
         lock (_lock)
         {
             string path = PathOf(contact.Identity);
-            if (File.Exists(path) && TryRead(File.ReadAllBytes(path), out Contact? held) && held.Devices.Seq > contact.Devices.Seq)
+            if (File.Exists(path) && TryRead(File.ReadAllBytes(path), out Contact? held) && !DeviceListRules.Replaces(held.Devices, contact.Devices))
             {
                 contact = contact with { Devices = held.Devices };
             }

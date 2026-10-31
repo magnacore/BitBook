@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Collections.Concurrent;
 using BitBook.Contracts.Daemon.V1;
+using BitBook.Core;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
@@ -319,7 +320,27 @@ public sealed partial class SyncService : IAsyncDisposable
             }
         }
 
-        return new HeadsReply(feeds).ToBytes();
+        return FittingReply(feeds);
+    }
+
+    /// <summary>
+    /// The <c>HEADS</c> answer, within the message limit (SPEC §9.3, E15): as many feeds as fit, <c>main</c> first, then
+    /// <c>self</c>, the audiences and the chats. A requester that knows the rest by name asks for them by feed ID.
+    /// </summary>
+    internal static byte[] FittingReply(IReadOnlyList<FeedHeads> feeds)
+    {
+        List<FeedHeads> ordered = [.. feeds.OrderBy(f => f.Name.Kind switch { FeedKind.Main => 0, FeedKind.Self => 1, FeedKind.Audience => 2, _ => 3 })
+            .ThenBy(f => f.Name.Name, StringComparer.Ordinal).Take(Limits.FeedsPerOwner)];
+        byte[] reply = new HeadsReply(ordered).ToBytes();
+        while (reply.Length > Limits.MessageBytes && ordered.Count > 0)
+        {
+            // Each head is about the same size, so drop the share that's over, then check again.
+            int over = (int)Math.Ceiling(ordered.Count * (1 - ((double)Limits.MessageBytes / reply.Length)));
+            ordered.RemoveRange(ordered.Count - Math.Max(over, 1), Math.Max(over, 1));
+            reply = new HeadsReply(ordered).ToBytes();
+        }
+
+        return reply;
     }
 
     private static async Task<bool> MayReadAsync(Running running, FeedName feed, IdentityKey asker, bool ownDevice, CancellationToken cancellationToken)
@@ -340,22 +361,27 @@ public sealed partial class SyncService : IAsyncDisposable
     }
 
     /// <summary>
-    /// Asks one friend's devices for their heads and syncs every feed in the answer. If none of them answers, mutual
-    /// friends in the friend's audience are asked for the heads they hold (SPEC §9.4, §11.3).
+    /// Asks for one friend's heads and syncs every feed in the answers: from at least two people who may read the feeds
+    /// where there are two (SPEC §9.4 anti-entropy), the friend first, then mutual friends in the friend's audience, who
+    /// hold the heads they were served (SPEC §11.3). Returns whether anyone answered.
     /// </summary>
     private async Task<bool> QueryFriendAsync(Running running, IdentityKey friend, CancellationToken cancellationToken)
     {
-        if (await AskAsync(running, friend, friend, cancellationToken).ConfigureAwait(false))
-        {
-            return true;
-        }
-
+        const int Wanted = 2;
+        int answered = await AskAsync(running, friend, friend, cancellationToken).ConfigureAwait(false) ? 1 : 0;
         foreach (IdentityKey peer in HeldFeeds(running, friend).SelectMany(f => MeshPeers(running, friend, f)).Distinct())
         {
-            if (await AskAsync(running, friend, peer, cancellationToken).ConfigureAwait(false))
+            if (answered >= Wanted)
             {
-                return true;
+                break;
             }
+
+            answered += await AskAsync(running, friend, peer, cancellationToken).ConfigureAwait(false) ? 1 : 0;
+        }
+
+        if (answered > 0)
+        {
+            return true;
         }
 
         // Last, own devices: they hold the friend's feeds too, and a newly paired device learns the friend's devices there.

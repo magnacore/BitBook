@@ -335,6 +335,8 @@ public sealed partial class Publisher : IAsyncDisposable
             return [];
         }
 
+        FolderFeeds.RequireRoomForANewFeed(running.Layout);
+
         AudienceDocument audience = AudienceDocument.Create(
             outbox.Name, running.Identity, 1, _clock.GetUtcNow(), [friend], mesh: false, 0, new Key32(RandomNumberGenerator.GetBytes(Key32.Length)), running.Signer);
         return [new FileWrite("audience.json", "state", audience.State.StoredBytes)];

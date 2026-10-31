@@ -167,7 +167,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _keys = keys ?? throw new ArgumentNullException(nameof(keys));
         _networks = networks ?? throw new ArgumentNullException(nameof(networks));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        (_settings, _settingsProblem) = LoadSettings(options.Folder);
+        (_settings, _settingsProblem) = LoadSettings(options.Folder, _logger);
         if (_settingsProblem is not null)
         {
             // An invalid bitbook.toml is never guessed at (SPEC §15, E6): the network won't start until it's fixed.
@@ -1545,7 +1545,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         LogSetAside(_logger, aside);
     }
 
-    private static (BitBookSettings? Settings, string? Problem) LoadSettings(string folder)
+    private static (BitBookSettings? Settings, string? Problem) LoadSettings(string folder, ILogger logger)
     {
         string path = Path.Combine(folder, "bitbook.toml");
         if (!File.Exists(path))
@@ -1553,10 +1553,19 @@ public sealed partial class DaemonCore : IAsyncDisposable
             return (BitBookSettings.Default, null);
         }
 
-        return SettingsFile.TryParse(File.ReadAllText(path), out BitBookSettings? settings, out IReadOnlyList<SettingsProblem> errors, out _)
-            ? (settings, null)
-            : (null, $"bitbook.toml can't be used: {string.Join("; ", errors)}");
+        bool valid = SettingsFile.TryParse(File.ReadAllText(path), out BitBookSettings? settings, out IReadOnlyList<SettingsProblem> errors, out IReadOnlyList<SettingsProblem> warnings);
+
+        // Unknown keys and tables are kept and ignored with a warning (SPEC §15).
+        foreach (SettingsProblem warning in warnings)
+        {
+            LogSettingsWarning(logger, warning.ToString());
+        }
+
+        return valid ? (settings, null) : (null, $"bitbook.toml can't be used: {string.Join("; ", errors)}");
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "bitbook.toml: {Warning}")]
+    private static partial void LogSettingsWarning(ILogger logger, string warning);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Feeds without keys (an interrupted Init) were moved to {Path}.")]
     private static partial void LogSetAside(ILogger logger, string path);

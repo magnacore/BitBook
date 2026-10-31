@@ -18,7 +18,7 @@ public sealed record HeadsQuery(IdentityKey Owner, IReadOnlyList<Key32>? Feeds)
     /// <summary>The message type.</summary>
     public const string Type = "HEADS_QUERY";
 
-    private const int MaxFeeds = 1024;
+    private const int MaxFeeds = Limits.FeedsPerOwner;
 
     /// <summary>The message bytes.</summary>
     public byte[] ToBytes()
@@ -84,8 +84,8 @@ public sealed record HeadsReply(IReadOnlyList<FeedHeads> Feeds)
     /// <summary>The message type.</summary>
     public const string Type = "HEADS";
 
-    private const int MaxFeeds = 1024;
-    private const int MaxHeadsPerFeed = 256;
+    private const int MaxFeeds = Limits.FeedsPerOwner;
+    private const int MaxHeadsPerFeed = Limits.ChainsPerFeed;
 
     /// <summary>The message bytes.</summary>
     public byte[] ToBytes()

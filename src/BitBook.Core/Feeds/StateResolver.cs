@@ -2,6 +2,7 @@
 using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
+using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
 using BitBook.Core.Records;
 using BitBook.Core.State;
@@ -54,6 +55,16 @@ public static class StateResolver
         return BatchRules.IsSharedStatePath(path) ? ResolutionRule.Shared : ResolutionRule.SingleWriter;
     }
 
+    /// <summary>
+    /// The rule for a state path in <paramref name="feed"/>: as <see cref="RuleFor(string)"/>, except that a chat outbox's
+    /// <c>audience.json</c>, which never changes, is signed by whichever full device starts the outbox (SPEC §7.4, E12).
+    /// </summary>
+    public static ResolutionRule RuleFor(FeedName feed, string path)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        return feed.Kind == FeedKind.ChatOutbox && path == "audience.json" ? ResolutionRule.SingleWriter : RuleFor(path);
+    }
+
     /// <summary>A version of a device-signed state document.</summary>
     public static StateVersion<SignedState> Version(SignedState state, MergedFile file)
     {
@@ -82,7 +93,7 @@ public static class StateResolver
     /// </summary>
     /// <param name="versions">Every parsed version of the path.</param>
     /// <param name="removedUpTo">From <see cref="FeedMergeResult.StateRemovedUpTo"/>, if listed.</param>
-    /// <param name="rule">The path's rule (<see cref="RuleFor"/>).</param>
+    /// <param name="rule">The path's rule (<see cref="RuleFor(string)"/>).</param>
     /// <param name="ownerDevices">The owner's current device list, for <see cref="ResolutionRule.Shared"/>.</param>
     public static StateResolution<T> Resolve<T>(IEnumerable<StateVersion<T>> versions, long? removedUpTo, ResolutionRule rule, DeviceList ownerDevices)
     {

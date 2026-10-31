@@ -118,14 +118,16 @@ public sealed partial class PresenceService : IAsyncDisposable
         foreach (IdentityKey owner in owners)
         {
             string directory = Path.Combine(layout.FeedDirectory(owner, FeedName.Main), "presence");
-            if (!Directory.Exists(directory))
+            if (!Directory.Exists(directory) || !FeedLoader.TryLoadDevices(layout, owner, out DeviceList? devices, out _))
             {
                 continue;
             }
 
             foreach (string file in Directory.EnumerateFiles(directory, "*.json"))
             {
-                if (PresenceDocument.TryParse(File.ReadAllBytes(file), out PresenceDocument? presence, out _) && presence.Owner == owner && presence.Endpoint != self)
+                // Valid only if bound to a current device of its owner (SPEC §10.3), as when presence is used for addresses.
+                if (PresenceDocument.TryParse(File.ReadAllBytes(file), out PresenceDocument? presence, out _) && presence.Endpoint != self
+                    && presence.CheckBinding(devices, $"presence/{Path.GetFileName(file)}") is null)
                 {
                     nodes.AddRange(presence.DhtAddresses);
                 }
