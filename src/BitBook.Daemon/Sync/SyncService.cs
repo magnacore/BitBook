@@ -45,6 +45,7 @@ public sealed partial class SyncService : IAsyncDisposable
     private static readonly TimeSpan CatchUpWindow = TimeSpan.FromMinutes(2);
 
     private readonly int _headsReplyBytes;
+    private readonly SeedingWindow _seeding;
 
     /// <summary>The round interval while catching up.</summary>
     private static readonly TimeSpan CatchUpInterval = TimeSpan.FromSeconds(3);
@@ -66,8 +67,9 @@ public sealed partial class SyncService : IAsyncDisposable
     /// <summary>Creates the service.</summary>
     public SyncService(
         DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, AccessControl access, Publishing.CommentCopier copier,
-        Devices.OwnDevices own, Devices.RecoverySources sources, DaemonTimings timings, ILogger<SyncService> logger)
+        Devices.OwnDevices own, Devices.RecoverySources sources, DaemonTimings timings, ILogger<SyncService> logger, SeedingWindow? seeding = null)
     {
+        _seeding = seeding ?? new SeedingWindow(options ?? throw new ArgumentNullException(nameof(options)), TimeProvider.System);
         _sources = sources ?? throw new ArgumentNullException(nameof(sources));
         _own = own ?? throw new ArgumentNullException(nameof(own));
         _own.Changed += (_, _) =>
@@ -130,7 +132,7 @@ public sealed partial class SyncService : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(ready);
         MediaPolicy policy = new((long)media.AutoDownloadMb * 1024 * 1024, (long)media.CloseFriendsAutoDownloadMb * 1024 * 1024, id => _friends.IsInAudience("aud-close", id));
-        Running running = new(network, identity, new FolderLayout(_options.Folder, identity), policy, new CancellationTokenSource());
+        Running running = new(network, identity, new FolderLayout(_options.Folder, identity), policy, new CancellationTokenSource()) { SeedingFor = TimeSpan.FromDays(media.SeedingWindowDays) };
         _running = running;
         _router.Register(HeadsQuery.Type, (from, _, message, ct) => AnswerAsync(running, from, message, ct));
         IAsyncEnumerable<NetworkEvent> events = network.SubscribeAsync(running.Stop.Token);
@@ -241,7 +243,22 @@ public sealed partial class SyncService : IAsyncDisposable
         }
 
         await FindUnreachedFriendsAsync(running, cancellationToken).ConfigureAwait(false);
+        await DropExpiredPartsAsync(running, cancellationToken).ConfigureAwait(false);
         return reached;
+    }
+
+    /// <summary>
+    /// Drops the parts of received large files whose seeding window has passed (SPEC §14): only the reassembled file in the
+    /// folder stays, and mutual friends fetch them from someone else.
+    /// </summary>
+    private async Task DropExpiredPartsAsync(Running running, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<HashValue> expired = _seeding.Expire(running.SeedingFor);
+        if (expired.Count > 0)
+        {
+            await running.Network.DropAsync(expired, cancellationToken).ConfigureAwait(false);
+            LogPartsDropped(_logger, expired.Count);
+        }
     }
 
     /// <summary>
@@ -730,8 +747,24 @@ public sealed partial class SyncService : IAsyncDisposable
                 }
 
                 LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, owner, feed, devices, null, cancellationToken).ConfigureAwait(false);
-                List<(string, bool)> stored = [.. loaded.Files.Select(f => (running.Layout.FileInFeed(owner, feed, f.Path),
-                    loaded.Merge.Files.TryGetValue(f.Path, out MergedFile? m) && m.Version.PartSize is not null))];
+                List<(string, bool)> stored = [];
+                foreach (FeedFile file in loaded.Files)
+                {
+                    string path = running.Layout.FileInFeed(owner, feed, file.Path);
+                    if (loaded.Merge.Files.TryGetValue(file.Path, out MergedFile? m) && m.Version.PartSize is not null)
+                    {
+                        // A large file's parts are served only within the seeding window (SPEC §14); after it, never again.
+                        if (_seeding.Hold(Path.GetRelativePath(running.Layout.Root, path), m.Version.Hash, running.SeedingFor))
+                        {
+                            stored.Add((path, true));
+                        }
+                    }
+                    else
+                    {
+                        stored.Add((path, false));
+                    }
+                }
+
                 string manifests = Path.Combine(running.Layout.FeedDirectory(owner, feed), ".manifest");
                 stored.AddRange((Directory.Exists(manifests) ? Directory.EnumerateFiles(manifests, "*.json", SearchOption.AllDirectories) : [])
                     .Where(f => Path.GetFileName(Path.GetDirectoryName(f)) == "batches").Select(f => (f, false)));
@@ -823,7 +856,9 @@ public sealed partial class SyncService : IAsyncDisposable
             if (result.Changed)
             {
                 _indexer.Queue(owner, feed);
-                await SeedAsync(running, owner, feed, result.Stored, cancellationToken).ConfigureAwait(false);
+                HashSet<string> closed = [.. result.Sequences.Where(s => !_seeding.Hold(Path.GetRelativePath(running.Layout.Root, s.Path), s.Hash, running.SeedingFor)).Select(s => s.Path)];
+                await SeedAsync(running, owner, feed, [.. result.Stored.Where(s => !closed.Contains(s.Path))], cancellationToken).ConfigureAwait(false);
+                await DropExpiredPartsAsync(running, cancellationToken).ConfigureAwait(false);
                 if (feed.Kind == FeedKind.ChatOutbox)
                 {
                     // Comments and reactions on own posts arrive here (SPEC §6.4): copy them into the posts' feeds.
@@ -1014,6 +1049,9 @@ public sealed partial class SyncService : IAsyncDisposable
 
     private sealed record Running(INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, MediaPolicy Policy, CancellationTokenSource Stop)
     {
+        /// <summary>How long a received large file's parts are served (SPEC §14, <c>media.seeding_window_days</c>).</summary>
+        public TimeSpan SeedingFor { get; init; } = TimeSpan.FromDays(14);
+
         public Dictionary<string, (Key32 Topic, IdentityKey Owner, FeedName Feed)> Topics { get; } = new(StringComparer.Ordinal);
 
         public Task? Events { get; set; }
@@ -1022,4 +1060,7 @@ public sealed partial class SyncService : IAsyncDisposable
 
         public Task? Seeding { get; set; }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The seeding window passed for {Count} large files: their parts were dropped; the files stay.")]
+    private static partial void LogPartsDropped(ILogger logger, int count);
 }

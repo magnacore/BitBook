@@ -251,6 +251,15 @@ public sealed class InMemoryTransport : INetworkTransport
         }
     }
 
+    /// <summary>Whether this transport's store holds <paramref name="hash"/> (tests check what the daemon kept or dropped).</summary>
+    public bool Holds(HashValue hash)
+    {
+        lock (_network.Sync)
+        {
+            return _store.ContainsKey(hash);
+        }
+    }
+
     /// <summary>The bootstrap peers this transport last joined <paramref name="topicId"/> with (tests check what the daemon passed).</summary>
     public IReadOnlyList<EndpointKey> BootstrapOf(Key32 topicId)
     {

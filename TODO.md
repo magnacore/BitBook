@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 3** (media): next is 3.4 (the seeding window). 3.0–3.3 are done. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 3** (media): next is 3.5 (the media policy: on-demand fetch and a free-space check). 3.0–3.4 are done. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -388,7 +388,12 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - *(D1 kept iroh-blobs, so no transfer of our own.)*
   - **New:** `RealNetworkTests.ALargeFileTravelsAsAHashSequenceBetweenRealSidecars` sends a 260 MiB attachment between two real daemons with real sidecars, end to end, in about 10 s: parts added, a split fetch into staging, reassembly, the check, the move. Several providers at once come with the 3.8 soak.
   - **Found and fixed:** a device restarted before its first sync couldn't reach its inviter where there's no DHT, mDNS or relay. Its contact had no addresses, because `FRIEND_ACCEPT` carries none. The scanned invite's addresses are now kept (`.local/contacts/invites/`) for the inviter's contact. 1 mutation fails a test.
-- [ ] 3.4 Seeding window: keep parts for 14 days, then drop them (SPEC §14).
+- [x] 3.4 Seeding window: keep parts for 14 days, then drop them (SPEC §14). — done 2026-11-02
+  - **The record:** `Sync/SeedingWindow` (`.local/seeding.json`) notes when each friend's large file arrived; a file held from before starts its window when first seen.
+  - **While open:** within `media.seeding_window_days` (device-local, default 14) its parts are seeded for mutual friends, as before.
+  - **After:** each round drops them from the store (`DropAsync`; the store's GC frees them within 5 minutes), and they're never chunked again, not even at unlock. The reassembled file in the folder stays.
+  - **Scope:** own feeds aren't windowed: own devices keep serving own content.
+  - 3 mutations each fail a test.
 - [ ] 3.5 Media policy: auto-download thresholds (friends and close friends), on-demand fetch, and a free-space check.
 - [ ] 3.6 Retention job, disk-cap eviction, and author snapshots with pruning (SPEC §13, §8.1). Receivers then start a far-behind chain from `last_snapshot` (SPEC §8.4 step 2; `FeedSync` fetches whole chains until then).
 - [ ] 3.7 End-to-end progress events: per blob, per post and per friend, including the source and connection type.
@@ -662,6 +667,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
 | 2026-10-21 | 2.4 ✅ the daemon host, its API on a private socket, the folder lock, identity creation and unlock. Erratum E7 (SPEC 1.0-rc8). |
 | 2026-10-21 | 2.5 ✅ invites: the URI format, the daemon's single-use token store and its API. Erratum E8 (SPEC 1.0-rc9). |
+| 2026-11-02 | 3.4 ✅ seeding window: a friend's large file is kept twice (the file, and its parts for mutual friends) only for 14 days; then the parts go and the file stays. Next: 3.5. |
 | 2026-11-02 | 3.3 ✅ large files: a 260 MiB attachment now crosses between two real daemons in a test, end to end. The test found that a device restarted before its first sync couldn't find its inviter without a DHT or relay; the invite's addresses are now kept. Next: 3.4. |
 | 2026-11-02 | 3.2 ✅ with the downscaling setting on, larger videos are posted as 1080p MP4 copies; the user's own file is never touched. Next: 3.3. |
 | 2026-11-02 | 3.1 ✅ thumbnails: photos and videos get a small WebP preview, made by FFmpeg when they're posted. Friends always fetch it, even when the file waits for them to ask. Next: 3.2. |

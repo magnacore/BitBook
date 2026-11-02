@@ -38,6 +38,9 @@ public sealed record MediaPolicy(long AutoBytes, long CloseFriendsBytes, Func<Id
 /// <param name="Stored">The files and batches now in the folder (absolute paths, and whether each is a hash sequence), to seed for mesh serving.</param>
 public sealed record SyncResult(int NewBatches, int Files, int Waiting, IReadOnlyList<string> Problems, IReadOnlyList<(string Path, bool Sequence)> Stored)
 {
+    /// <summary>The hash sequences among <see cref="Stored"/> (absolute path and sequence hash), for the seeding window (SPEC §14).</summary>
+    public IReadOnlyList<(string Path, HashValue Hash)> Sequences { get; init; } = [];
+
     /// <summary>Whether the folder changed.</summary>
     public bool Changed => NewBatches > 0 || Files > 0;
 
@@ -387,7 +390,10 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             .. placedPaths.Select(p => (p, false)),
             .. received.SelectMany(c => c.Batches.Select(b => (Path.Combine(layout.ManifestDirectory(owner, feed, c.Head.Signer), "batches", $"{b.Seq.ToString(CultureInfo.InvariantCulture)}.json"), false))),
         ];
-        return new SyncResult(received.Sum(c => c.Batches.Count), small.Count + staged.Count + placed + removals.Count, waiting, problems, stored);
+        return new SyncResult(received.Sum(c => c.Batches.Count), small.Count + staged.Count + placed + removals.Count, waiting, problems, stored)
+        {
+            Sequences = [.. staged.Select(f => (layout.FileInFeed(owner, feed, f.Path), f.Hashes.Hash))],
+        };
     }
 
     /// <summary>
