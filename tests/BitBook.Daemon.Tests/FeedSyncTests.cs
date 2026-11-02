@@ -421,6 +421,62 @@ public sealed class FeedSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ACopiedRecordMustBelongToThisFeed()
+    {
+        // SPEC §6.7: a copied comment needs its post in this feed; a copied delete needs a copied comment of its author here.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using Ed25519KeyPair carolIdentity = Ed25519KeyPair.Generate();
+        IdentityKey carol = new(carolIdentity.PublicKey);
+        (DeviceEntry carolDevice, Ed25519KeyPair carolSigner) = NewDevice("Carol's laptop", DeviceRole.Full, carol);
+        using Ed25519KeyPair carolKey = carolSigner;
+        await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner,
+            [new FileWrite($"authors/{carol}.json", "state", DeviceList.Create(carolIdentity, 1, carolDevice.Endpoint, [], [carolDevice]).StoredBytes)], ct);
+        Origin origin = new(carolDevice.Signing, 1, FeedName.ChatTo(_alice.Identity).FeedId(carol));
+
+        Ulid nowhere = Ulid.New(Now);
+        Ulid commentId = Ulid.New(Now.AddSeconds(1));
+        Ulid deleteId = Ulid.New(Now.AddSeconds(2));
+        string commentPath = RecordValidator.ExpectedPath(RecordKind.Comment, commentId)!;
+        string deletePath = RecordValidator.ExpectedPath(RecordKind.Delete, deleteId)!;
+        await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner,
+        [
+            new FileWrite(commentPath, "comment", RecordWriter.Comment(new RecordHeader(commentId, carol, Now), new RecordTarget(_alice.Identity, nowhere), "On no post here", carolKey), origin),
+            new FileWrite(deletePath, "delete", RecordWriter.Delete(new RecordHeader(deleteId, carol, Now), new RecordTarget(carol, nowhere), carolKey), origin),
+        ], ct);
+
+        SyncResult result = await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        Assert.Contains(result.Problems, p => p.StartsWith(commentPath, StringComparison.Ordinal) && p.Contains("post isn't in this feed", StringComparison.Ordinal));
+        Assert.Contains(result.Problems, p => p.StartsWith(deletePath, StringComparison.Ordinal) && p.Contains("copied comment", StringComparison.Ordinal));
+        Assert.False(File.Exists(Path.Combine(CopyDirectory(), commentPath)));
+        Assert.False(File.Exists(Path.Combine(CopyDirectory(), deletePath)));
+    }
+
+    [Fact]
+    public async Task AReassembledFileTheRecordDescribesDifferentlyIsNeverWritten()
+    {
+        // SPEC §6.8: the record's file_hash names the whole file; a batch whose hash sequence is another file is refused.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string video = Path.Combine(_root, "other.mp4");
+        await using (FileStream stream = new(video, FileMode.CreateNew))
+        {
+            stream.SetLength(Limits.RawBlobMaxBytes + 1024);
+        }
+
+        Ulid id = Ulid.New(Now);
+        string temporary = _aliceWriter.NewTemporaryPath();
+        BlobHashes hashes = await BlobHasher.CopyAsync(video, temporary, ct);
+        string media = FeedPaths.MediaPath(id, "other.mp4");
+        Attachment claimed = new(media, null, "video/mp4", hashes.Size, Hashing.Blake3([1, 2, 3]), BlobKind.HashSeq, hashes.Hash, hashes.PartSize);
+        byte[] record = RecordWriter.Post(new RecordHeader(id, _alice.Identity, Now), "main", [claimed], "Not that file", _aliceSigner);
+        await _aliceWriter.PublishAsync(
+            _alice.Identity, FeedName.Main, _aliceSigner, [new FileWrite(RecordValidator.ExpectedPath(RecordKind.Post, id)!, "post", record)], ct, [new StagedFile(media, "media", temporary, hashes)]);
+
+        SyncResult result = await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, [await ServeAndHeadAsync(FeedName.Main, ct)], _policy with { AutoBytes = long.MaxValue }, ct);
+        Assert.Contains(result.Problems, p => p.StartsWith(media, StringComparison.Ordinal) && p.Contains("file_hash", StringComparison.Ordinal));
+        Assert.False(File.Exists(Path.Combine(CopyDirectory(), media)));
+    }
+
+    [Fact]
     public async Task ACopiedCommentIsCheckedAgainstItsAuthorsListBeforeItsWritten()
     {
         // SPEC §6.4, §8.4: Carol's comment, copied into Alice's main, needs Carol's device list; it arrives in the same

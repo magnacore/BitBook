@@ -91,6 +91,15 @@ public sealed class EditDeleteFlowTests : IAsyncLifetime
         {
             await World.EventuallyAsync(async () => (await CommentsAtAsync(who, aliceStatus, post, ct)).Comments.Count == 0, ct);
         }
+
+        // The copied comment and reaction left Alice's feed with their deletes (SPEC §6.6), for Carol's copy too.
+        IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
+        foreach ((RunningDaemon who, IdentityKey self) in new[] { (alice, aliceId), (carol, IdentityKey.Parse(carolStatus.Identity)) })
+        {
+            FolderLayout layout = new(who.Options.Folder, self);
+            await World.EventuallyAsync(() => Task.FromResult(new[] { (Core.Records.RecordKind.Comment, comment.Id), (Core.Records.RecordKind.Reaction, reaction.Id) }
+                .All(r => !File.Exists(layout.FileInFeed(aliceId, FeedName.Main, Core.Records.RecordValidator.ExpectedPath(r.Item1, Ulid.Parse(r.Item2))!)))), ct);
+        }
     }
 
     [Fact]

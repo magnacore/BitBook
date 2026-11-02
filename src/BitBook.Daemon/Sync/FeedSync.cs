@@ -253,7 +253,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
                 else
                 {
                     byte[] bytes = await network.FetchBytesAsync(op.Hash, providers, (int)Math.Max(op.Size, 1), cancellationToken).ConfigureAwait(false);
-                    string? invalid = Hashing.Blake3(bytes) != op.Hash ? "the bytes don't match the batch" : CheckContent(op, file.Origins, bytes, owner, feed, devices, authors);
+                    string? invalid = Hashing.Blake3(bytes) != op.Hash ? "the bytes don't match the batch" : CheckContent(op, file.Origins, bytes, owner, feed, devices, authors, merged);
                     if (invalid is null)
                     {
                         small.Add(new FileWrite(op.Path, op.Kind, bytes));
@@ -310,7 +310,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
 
         foreach ((AddOp op, IReadOnlyList<Origin> origins, byte[] bytes) in deferred)
         {
-            string? invalid = CheckContent(op, origins, bytes, owner, feed, devices, authors);
+            string? invalid = CheckContent(op, origins, bytes, owner, feed, devices, authors, merged);
             if (invalid is null)
             {
                 small.Add(new FileWrite(op.Path, op.Kind, bytes));
@@ -318,6 +318,18 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             else
             {
                 problems.Add($"{op.Path}: {invalid}");
+            }
+        }
+
+        // A reassembled hash sequence must be the file its record describes (SPEC §6.8, §8.4 step 5: `file_hash` before writing).
+        foreach (StagedFile file in staged.ToList())
+        {
+            string? refused = CheckAttachment(file, small, layout, owner, feed);
+            if (refused is not null)
+            {
+                File.Delete(file.Source);
+                staged.Remove(file);
+                problems.Add($"{file.Path}: {refused}");
             }
         }
 
@@ -603,6 +615,48 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         return (new FileWrite(path, best.File.Version.Kind, best.Document), resolved.Forked.Count > 0 ? invalid : null, resolved.Forked);
     }
 
+    /// <summary>
+    /// Whether a reassembled file is the attachment its record lists: as a hash sequence, with that sequence hash, whole-file
+    /// hash and size. The record is the one named by the media folder's ULID (a post, a chat or an edit), arriving in this
+    /// sync or held already; a file no record lists isn't written (it's fetched again once its record is here).
+    /// </summary>
+    private static string? CheckAttachment(StagedFile file, IReadOnlyList<FileWrite> small, FolderLayout layout, IdentityKey owner, FeedName feed)
+    {
+        string[] parts = file.Path.Split('/');
+        if (parts.Length < 5 || parts[0] != "media" || !Ulid.TryParse(parts[3], out Ulid id))
+        {
+            return "not a media file of a record";
+        }
+
+        foreach (RecordKind kind in new[] { RecordKind.Post, RecordKind.Chat, RecordKind.Edit })
+        {
+            string recordPath = RecordValidator.ExpectedPath(kind, id)!;
+            byte[]? bytes = small.FirstOrDefault(w => w.Path == recordPath)?.Content.ToArray();
+            string held = layout.FileInFeed(owner, feed, recordPath);
+            bytes ??= File.Exists(held) ? File.ReadAllBytes(held) : null;
+            if (bytes is null || !RecordReader.TryRead(bytes, out CoreRecord? record, out _))
+            {
+                continue;
+            }
+
+            IReadOnlyList<Attachment> attachments = record switch
+            {
+                PostRecord post => post.Attachments,
+                ChatRecord chat => chat.Attachments,
+                EditRecord edit => edit.Attachments,
+                _ => [],
+            };
+            if (attachments.FirstOrDefault(a => a.Path == file.Path) is { } attachment)
+            {
+                return attachment.Blob == BlobKind.HashSeq && attachment.Hash == file.Hashes.Hash && attachment.FileHash == file.Hashes.FileHash && attachment.Size == file.Hashes.Size
+                    ? null
+                    : "the file isn't the one its record describes (file_hash, SPEC §6.8)";
+            }
+        }
+
+        return "no record lists this file yet";
+    }
+
     /// <summary>Sets evidence aside and warns once (nothing happens without a quarantine, as in tests of other parts).</summary>
     private void Quarantine(SyncAlarm alarm, IReadOnlyList<(string Name, ReadOnlyMemory<byte>? Bytes, string? CopyFrom)> evidence)
     {
@@ -658,7 +712,8 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
     /// <paramref name="authors"/>); state documents and self events parse, are signed by a device whose role may sign them,
     /// and a revoked device's only from its own chain (SPEC §3.2).
     /// </summary>
-    private static string? CheckContent(AddOp op, IReadOnlyList<Origin> origins, byte[] bytes, IdentityKey owner, FeedName feed, DeviceList devices, IReadOnlyDictionary<IdentityKey, DeviceList>? authors)
+    private static string? CheckContent(
+        AddOp op, IReadOnlyList<Origin> origins, byte[] bytes, IdentityKey owner, FeedName feed, DeviceList devices, IReadOnlyDictionary<IdentityKey, DeviceList>? authors, FeedMergeResult? merged = null)
     {
         switch (op.Kind)
         {
@@ -675,7 +730,8 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
                 }
 
                 DeviceList? signers = record.Author == owner ? devices : authors?.GetValueOrDefault(record.Author);
-                return signers is null ? AuthorUnknown : FeedLoader.CheckSigner(record.Signer, () => record.Source.Verify(record.Signer.Key), signers, origins);
+                return (merged is null ? null : FeedLoader.CheckCopiedTarget(record, owner, merged))
+                    ?? (signers is null ? AuthorUnknown : FeedLoader.CheckSigner(record.Signer, () => record.Source.Verify(record.Signer.Key), signers, origins));
             case "state" when op.Path == "devices.json":
                 return DeviceList.TryParse(bytes, out DeviceList? list, out string? listError) ? list.Identity == owner ? null : "another identity's devices.json" : listError;
             case "state" when op.Path.StartsWith("authors/", StringComparison.Ordinal):

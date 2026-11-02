@@ -344,8 +344,12 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - a content conflict (neither version kept; a held copy moves to the quarantine)
 
     6 mutations each fail a test. — done 2026-11-02
-  - compare a hash sequence's `file_hash` with the record (§6.8)
-  - check that a foreign edit or delete targets a copied comment of its author, and remove copied comments on a copied delete (§6.6, §6.7)
+  - [x] compare a hash sequence's `file_hash` with the record (§6.8): a reassembled file is written only if the post, chat or edit named by its media folder lists it with that sequence hash, `file_hash` and size. — done 2026-11-02
+  - [x] check that a foreign edit or delete targets a copied comment of its author, and remove copied comments on a copied delete (§6.6, §6.7). `FeedLoader.CheckCopiedTarget`, used by the loader and before writing, checks against the merged batches (a tombstone counts):
+    - a copied comment or reaction needs its post in the same feed
+    - a copied edit or delete needs a copied comment or reaction of its author there
+
+    `CommentCopier` removes the copied comment or reaction in the batch that copies its delete. 4 mutations each fail a test. — done 2026-11-02
   - device lists:
     - re-check rejected versions when a lower `seq` arrives
     - key uniqueness across identities (`DeviceKeyRegistry`)
