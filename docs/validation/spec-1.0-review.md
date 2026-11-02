@@ -69,12 +69,10 @@ The spec is right and the code lags. None of these is reachable without a misbeh
 - ~~**Hash-sequence attachments:** the record's `file_hash` isn't compared with the reassembled file (§6.8).~~ Done in TODO 3.0 (2026-11-02).
 - ~~**Copied edits and deletes:** a foreign `edit` or `delete` isn't checked to target a copied comment of its author (§6.7), and a copied delete doesn't remove the copied comment (§6.6, a SHOULD).~~ Done in TODO 3.0 (2026-11-02), with the check that a copied comment's post is in the same feed.
 - ~~**Device lists:** versions weren't checked in order, key uniqueness across identities wasn't checked, writers didn't fetch and merge before signing, there was no convergence, and `last_seq` came from file dates (§3.2).~~ Done in TODO 3.0 (2026-11-02). Convergence needs the identity key, so the user is warned and confirms `MergeDevices`.
-- **Duplicate detection:** it uses own-chain conflicts only, not the presence `instance` (§3.7).
-- **Gossip:**
-  - Bootstrap uses the owner's devices only, not known mesh peers (§9.4).
-  - Neighbours aren't filtered by audience (a SHOULD, limited by iroh-gossip).
-- **Large `HEADS` answers:** an own device doesn't yet ask for feeds left out of a full answer (§16).
-- **Restore from a backup:** it doesn't offer to revoke the lost devices (§3.6 step 2, a SHOULD).
+- ~~**Duplicate detection:** it uses own-chain conflicts only, not the presence `instance` (§3.7).~~ Covered (TODO 3.0): a presence document for this device's endpoint can only travel in this device's own chain, which the own-chain check watches.
+- **Gossip:** neighbours aren't filtered by audience (a SHOULD, limited by iroh-gossip). ~~Bootstrap uses the owner's devices only, not known mesh peers (§9.4).~~ Done in TODO 3.0 (2026-11-02).
+- ~~**Large `HEADS` answers:** an own device doesn't yet ask for feeds left out of a full answer (§16).~~ Done in TODO 3.0 (2026-11-02).
+- **Restore from a backup:** it doesn't offer to revoke the lost devices (§3.6 step 2, a SHOULD). Moved to the GUI (TODO 4.9): it should come once friends' copies are fetched.
 
 ### Not implemented yet
 

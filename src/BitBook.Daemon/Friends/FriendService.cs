@@ -235,6 +235,12 @@ public sealed partial class FriendService : IAsyncDisposable
         return friend is IdentityKey f && _contacts.Get(f)?.Devices.FindByEndpoint(endpoint) is { Role: not DeviceRole.Storage } ? f : null;
     }
 
+    /// <summary>Audiences the self feed says were deleted (their feeds are closed, E11).</summary>
+    public IReadOnlyList<string> DeletedAudiences()
+    {
+        return _running?.Log.State.DeletedAudiences ?? [];
+    }
+
     /// <summary>
     /// The first device of <paramref name="list"/> that's in another person's list held here, their own or a contact's, as
     /// the reason to refuse it (SPEC §3.2 key uniqueness); <see langword="null"/> if none is.

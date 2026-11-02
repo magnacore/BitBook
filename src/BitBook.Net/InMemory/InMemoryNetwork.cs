@@ -251,6 +251,17 @@ public sealed class InMemoryTransport : INetworkTransport
         }
     }
 
+    /// <summary>The bootstrap peers this transport last joined <paramref name="topicId"/> with (tests check what the daemon passed).</summary>
+    public IReadOnlyList<EndpointKey> BootstrapOf(Key32 topicId)
+    {
+        lock (_network.Sync)
+        {
+            return _bootstraps.GetValueOrDefault(topicId) ?? [];
+        }
+    }
+
+    private readonly Dictionary<Key32, IReadOnlyList<EndpointKey>> _bootstraps = [];
+
     internal EventHub Events { get; } = new();
 
     /// <summary>The DHT bootstrap nodes it was started with (there's no DHT here; tests check what the daemon passed).</summary>
@@ -563,9 +574,11 @@ public sealed class InMemoryTransport : INetworkTransport
     /// <inheritdoc />
     public Task JoinTopicAsync(Key32 topicId, IReadOnlyCollection<EndpointKey> bootstrap, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(bootstrap);
         lock (_network.Sync)
         {
             Topics.Add(topicId);
+            _bootstraps[topicId] = [.. bootstrap];
         }
 
         return Task.CompletedTask;

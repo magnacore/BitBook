@@ -357,11 +357,13 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - **Convergence:** sync warns when a version the tie-break hides holds something the winner lacks (`DEVICES_DIVERGED`). The new `MergeDevices` call (passphrase) signs the merge.
     - **Receive times:** `last_seq` comes from `.local/receipts.log`, written by `FeedWriter` for other own devices' batches. File dates are used only for batches from before the log.
     - Tests use the new `InMemoryNetwork.Separate`. 6 mutations each fail a test.
-  - duplicate detection by the presence `instance` (§3.7)
-  - gossip:
-    - bootstrap from known mesh peers (§9.4)
-    - an own device asks for the feeds left out of a full `HEADS` answer (§16)
-  - offer to revoke lost devices on a restore from a backup (§3.6 step 2)
+  - [x] duplicate detection by the presence `instance` (§3.7): no new code. A presence document for this device's endpoint is bound to that device's own signature (§10.3), so any copy of it travels in this device's own chain. 2.16f's own-chain check already stops the device when it sees that chain written elsewhere, from an own device or a friend's copy, so the presence case can't arise apart from it. — done 2026-11-02
+  - [x] gossip and `HEADS` (§9.4, §16) — done 2026-11-02:
+    - **Topic bootstrap:** a friend's topic is joined with the owner's devices and the known mesh peers (friends of this user in the audience, when mesh is on).
+    - **Feeds left out of an answer:** an own device asks by feed ID for every own feed it knows by name (held, audiences in the self feed, chats it has a folder for) that an answer left out. The asker can't tell a cut answer for sure, so it doesn't try.
+    - The answer limit is a per-daemon setting (`DaemonTimings.HeadsReplyBytes`, default 1 MiB) so a test can reach it. The in-memory network records topic bootstraps.
+    - 2 mutations each fail a test.
+  - [-] offer to revoke lost devices on a restore from a backup (§3.6 step 2, a SHOULD): moved to 4.9. Revoking at the moment of restore would cut off what the lost devices wrote after the backup, which friends may still hold. So the GUI offers `RevokeDevice` once the restored device has fetched its feeds from friends.
   - **flake found under double load (also on `develop`):** `HandChangeTests.EditingAPostByHand…` sometimes never sees the edit of an edit file (written in place, not renamed). Likely a watcher race on in-place writes. Investigate, then fix the race or the test.
 - [ ] 3.1 Thumbnails: images (ImageSharp or SkiaSharp) and video (FFmpeg), WebP at most 256 KiB.
 - [ ] 3.2 Optional 1080p video downscaling before posting (FFmpeg), with the original kept locally.
@@ -436,6 +438,8 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - revoke
     - re-key
     - the duplicate-device warning, and the move-or-copy prompt
+    - after a restore from a backup, offer to revoke the other devices once friends' copies are fetched (SPEC §3.6 step 2, from 3.0)
+    - the `DEVICES_DIVERGED` warning with `MergeDevices`
 - [ ] 4.10 Headless node mode (`bitbookd --headless`) with unattended unlock (SPEC §3.4).
 - [ ] 4.11 Accessibility (keyboard navigation, screen-reader labels) and localization-ready strings.
 - [ ] 4.12 UI tests (Avalonia headless testing) for the main flows, **at phone, tablet and desktop widths**.

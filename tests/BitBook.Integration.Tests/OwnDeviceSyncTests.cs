@@ -136,4 +136,42 @@ public sealed class OwnDeviceSyncTests : IAsyncLifetime
     {
         return [.. (await device.Client.ChatAsync(new ChatRequest { Friend = friend.Identity }, cancellationToken: ct)).Messages];
     }
+
+    [Fact]
+    public async Task AFeedLeftOutOfAFullAnswerIsAskedForByName()
+    {
+        // SPEC §16: a HEADS answer that doesn't fit lists main and self first; the laptop knows aud-close from the self
+        // feed, and asks for it by feed ID. The desktop's answers are cut to main and self here.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon desktop, Status aliceStatus, _, Status bobStatus) = await _world.BefriendAsync(ct);
+        (RunningDaemon laptop, _) = await _world.PairAsync(desktop, "alice-laptop", "Laptop");
+        await World.EventuallyAsync(async () => (await laptop.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).Friends.Count == 1, ct);
+        await _world.StopAsync(laptop);
+
+        await desktop.Client.CreateAudienceAsync(new CreateAudienceRequest { Name = "close", Members = { bobStatus.Identity }, Mesh = true }, cancellationToken: ct);
+        CreatePostResponse post = await desktop.Client.CreatePostAsync(new CreatePostRequest { Audience = "close", Body = "Only for Bob" }, cancellationToken: ct);
+        Core.Encodings.IdentityKey alice = Core.Encodings.IdentityKey.Parse(aliceStatus.Identity);
+        Core.Layout.FolderLayout desktopLayout = new(desktop.Options.Folder, alice);
+        int mainAndSelf = new Core.Messages.HeadsReply([Heads(desktopLayout, alice, Core.Layout.FeedName.Main), Heads(desktopLayout, alice, Core.Layout.FeedName.Self)]).ToBytes().Length;
+        int withClose = new Core.Messages.HeadsReply([Heads(desktopLayout, alice, Core.Layout.FeedName.Main), Heads(desktopLayout, alice, Core.Layout.FeedName.Self),
+            Heads(desktopLayout, alice, Core.Layout.FeedName.AudienceOf("close"))]).ToBytes().Length;
+        _world.SetTimings("alice", World.Fast with { HeadsReplyBytes = mainAndSelf + ((withClose - mainAndSelf) / 2) });
+        desktop = await _world.RestartAsync(desktop, "alice");
+
+        laptop = await _world.StartAgainAsync("alice-laptop");
+        string copy = new Core.Layout.FolderLayout(laptop.Options.Folder, alice).FileInFeed(alice, Core.Layout.FeedName.AudienceOf("close"), post.Path);
+        await World.EventuallyAsync(() => Task.FromResult(File.Exists(copy)), ct, TimeSpan.FromSeconds(30));
+    }
+
+    private static Core.Messages.FeedHeads Heads(Core.Layout.FolderLayout layout, Core.Encodings.IdentityKey owner, Core.Layout.FeedName feed)
+    {
+        List<Core.Manifests.Head> heads = [];
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(layout.FeedDirectory(owner, feed), ".manifest"), "head.json", SearchOption.AllDirectories))
+        {
+            Assert.True(Core.Manifests.Head.TryParse(File.ReadAllBytes(file), out Core.Manifests.Head? head, out string? error), error);
+            heads.Add(head);
+        }
+
+        return new Core.Messages.FeedHeads(feed, feed.FeedId(owner), heads);
+    }
 }
