@@ -96,6 +96,10 @@ service Daemon {
   // Asks friends for their latest heads now, instead of waiting for the next round (SPEC §9.4 anti-entropy).
   rpc SyncNow(SyncNowRequest) returns (SyncNowResponse);
 
+  // Downloads an attachment the media policy left for the user to ask for (SPEC §14, TODO 3.5), verified, from the
+  // owner's devices or mutual friends. Refused when it would leave less than 1 GiB free on the folder's disk.
+  rpc FetchMedia(FetchMediaRequest) returns (FetchMediaResponse);
+
   // ---- Chats (SPEC §6.3, §7.4, TODO 2.13). Need RUNNING. ----
 
   // Sends a message to a friend: a record in the own outbox to them, which only they can read.
@@ -670,6 +674,39 @@ message TimelinePost {
   uint32 attachments_here = 9;
   uint32 comments = 10;
   uint32 reactions = 11;
+  // Each attachment, with whether it's here (TODO 3.5: one left for the user is fetched with FetchMedia).
+  repeated AttachmentInfo attachment_list = 12;
+}
+
+enum MediaState {
+  MEDIA_STATE_UNSPECIFIED = 0;
+  // Not downloaded: over the media policy's limit (SPEC §14), or not yet.
+  MEDIA_STATE_MISSING = 1;
+  MEDIA_STATE_PRESENT = 2;
+  MEDIA_STATE_DOWNLOADING = 3;
+  // The last download failed.
+  MEDIA_STATE_FAILED = 4;
+}
+
+message AttachmentInfo {
+  // Its path in the feed (`media/YYYY/MM/<ULID>/<name>`), and its thumbnail's, if it has one (always fetched).
+  string path = 1;
+  string thumb = 2;
+  string mime = 3;
+  uint64 size = 4;
+  MediaState state = 5;
+}
+
+message FetchMediaRequest {
+  // The feed holding it (bech32m owner and name) and the attachment's path, as AttachmentInfo gives them.
+  string feed_owner = 1;
+  string feed = 2;
+  string path = 3;
+}
+
+message FetchMediaResponse {
+  // Where it is now, in the folder.
+  string path = 1;
 }
 
 message TimelineResponse {
@@ -705,6 +742,7 @@ message ChatMessage {
   bool edited = 4;
   uint32 attachments = 5;
   uint32 attachments_here = 6;
+  repeated AttachmentInfo attachment_list = 7;
 }
 
 message ChatResponse {
@@ -855,6 +893,8 @@ enum SyncWarningKind {
   SYNC_WARNING_KIND_KEY_CLASH = 4;
   // Two versions of this account's own device list disagree: confirm MergeDevices on a device that can add devices.
   SYNC_WARNING_KIND_DEVICES_DIVERGED = 5;
+  // A friend's feed passed a per-friend quota (SPEC §16): fetching from it is paused until it's under again.
+  SYNC_WARNING_KIND_QUOTA = 6;
 }
 
 message SyncWarning {

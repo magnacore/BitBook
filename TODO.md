@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 3** (media): next is 3.5 (the media policy: on-demand fetch and a free-space check). 3.0–3.4 are done. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 3** (media): next is 3.6 (retention, the disk cap, and snapshots). 3.0–3.5 are done. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -394,7 +394,13 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - **After:** each round drops them from the store (`DropAsync`; the store's GC frees them within 5 minutes), and they're never chunked again, not even at unlock. The reassembled file in the folder stays.
   - **Scope:** own feeds aren't windowed: own devices keep serving own content.
   - 3 mutations each fail a test.
-- [ ] 3.5 Media policy: auto-download thresholds (friends and close friends), on-demand fetch, and a free-space check.
+- [x] 3.5 Media policy: auto-download thresholds (friends and close friends), on-demand fetch, and a free-space check. — done 2026-11-02
+  - **Thresholds** were in place (2.9).
+  - **On request:** the new `FetchMedia` downloads an attachment the policy left, verified as a sync would. A raw file is placed directly; a large file is staged and checked against its record's `file_hash`. It comes from the owner's devices, then mutual friends in the audience, then own devices. A local purge of it is lifted.
+  - **Attachment details:** timeline posts and chat messages now list each attachment's path, thumbnail, type, size and state (missing, present, downloading, failed). The indexer, the index's only writer, records the states.
+  - **Free space:** a download never leaves less than 1 GiB free on the folder's disk (`IDiskSpace`). An automatic one waits; a requested one is refused in plain words.
+  - **Per-friend quotas (SPEC §16), mapped here by the 1.0 review:** `Sync/FriendQuotas` caps a friend's feed at 10 GiB stored (media asked for not counted, `.local/requested-media.json`) and a friend at 600 new batches an hour. Past either, fetching from that feed pauses until it's under again, and a `sync_warning` of kind `QUOTA` tells the user once.
+  - 9 mutations each fail a test.
 - [ ] 3.6 Retention job, disk-cap eviction, and author snapshots with pruning (SPEC §13, §8.1). Receivers then start a far-behind chain from `last_snapshot` (SPEC §8.4 step 2; `FeedSync` fetches whole chains until then).
 - [ ] 3.7 End-to-end progress events: per blob, per post and per friend, including the source and connection type.
 - [ ] 3.8 Soak tests: large files with several providers, churn (nodes joining and leaving), and killing processes during transfers.
@@ -449,7 +455,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - native libraries bundled per platform (feeds into 5.7). For libmpv: a **CI build per platform** with EGL (Linux) or ANGLE (Windows) and a minimal, self-consistent dependency set, then verify **zero-copy** hardware decoding (V13 could only test `vaapi-copy`)
     - adaptive render profile (`profile=fast` on integrated GPUs and for 4K60), and property observation on an event thread, never synchronous reads on the UI thread
 - [ ] 4.7 GUI chats: the conversation list and conversation view, with attachments.
-- [ ] 4.8 GUI sync and status: overall sync status, "last synced" per friend, transfers (with sources and direct or relayed), and warnings (no relay, disk nearly full, and the `sync_warning`s kept under `.local/quarantine/sync/`).
+- [ ] 4.8 GUI sync and status: overall sync status, "last synced" per friend, transfers (with sources and direct or relayed), and warnings (no relay, disk nearly full, and the `sync_warning`s kept under `.local/quarantine/sync/`, quota pauses included).
 - [ ] 4.9 GUI settings and devices:
   - retention, disk cap, media policy, network (relays, DHT), and export
   - device management:
@@ -667,6 +673,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
 | 2026-10-21 | 2.4 ✅ the daemon host, its API on a private socket, the folder lock, identity creation and unlock. Erratum E7 (SPEC 1.0-rc8). |
 | 2026-10-21 | 2.5 ✅ invites: the URI format, the daemon's single-use token store and its API. Erratum E8 (SPEC 1.0-rc9). |
+| 2026-11-02 | 3.5 ✅ media policy: a file over the download limit is fetched when asked (`FetchMedia`, with each attachment's state in the timeline). Downloads always leave 1 GiB free. A friend who floods your folder (over 10 GiB per feed, or 600 batches an hour) is paused, and you're told. Next: 3.6. |
 | 2026-11-02 | 3.4 ✅ seeding window: a friend's large file is kept twice (the file, and its parts for mutual friends) only for 14 days; then the parts go and the file stays. Next: 3.5. |
 | 2026-11-02 | 3.3 ✅ large files: a 260 MiB attachment now crosses between two real daemons in a test, end to end. The test found that a device restarted before its first sync couldn't find its inviter without a DHT or relay; the invite's addresses are now kept. Next: 3.4. |
 | 2026-11-02 | 3.2 ✅ with the downscaling setting on, larger videos are posted as 1080p MP4 copies; the user's own file is never touched. Next: 3.3. |

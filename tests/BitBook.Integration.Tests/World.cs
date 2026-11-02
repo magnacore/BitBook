@@ -58,6 +58,14 @@ internal sealed class World : IAsyncDisposable
     /// <summary>Whether daemons make real thumbnails with FFmpeg (TODO 3.1); off unless a test needs them.</summary>
     public bool Thumbnails { get; init; }
 
+    /// <summary>The free space daemons see on their folder's disk, when a test fakes it (TODO 3.5); the real count otherwise.</summary>
+    public long? FreeBytes { get; set; }
+
+    private sealed class FixedSpace(long free) : Daemon.Media.IDiskSpace
+    {
+        public long FreeBytes(string path) => free;
+    }
+
     private sealed class NoThumbnails : Daemon.Media.IThumbnails
     {
         public Task<bool> MakeAsync(string source, string mime, string target, CancellationToken cancellationToken) => Task.FromResult(false);
@@ -210,6 +218,11 @@ internal sealed class World : IAsyncDisposable
             }
 
             services.AddSingleton(_timings.GetValueOrDefault(who, Fast));
+            if (FreeBytes is long free)
+            {
+                services.AddSingleton<Daemon.Media.IDiskSpace>(new FixedSpace(free));
+            }
+
             if (!Thumbnails)
             {
                 // Most tests attach made-up bytes: running FFmpeg on each would only add load.

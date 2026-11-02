@@ -51,7 +51,7 @@ public sealed partial class FeedIndexer : IAsyncDisposable
     public async Task StartAsync(IdentityKey identity, CancellationToken cancellationToken)
     {
         SqliteIndex index = await SqliteIndex.OpenAsync(Path.Combine(_options.Folder, ".local", "index.db"), cancellationToken).ConfigureAwait(false);
-        Running running = new(identity, new FolderLayout(_options.Folder, identity), index, Channel.CreateUnbounded<(IdentityKey, FeedName)>(), new CancellationTokenSource());
+        Running running = new(identity, new FolderLayout(_options.Folder, identity), index, Channel.CreateUnbounded<IndexJob>(), new CancellationTokenSource());
         _running = running;
         foreach (FeedName feed in FolderFeeds.Own(running.Layout).Where(f => f.Kind != FeedKind.Self))
         {
@@ -95,7 +95,16 @@ public sealed partial class FeedIndexer : IAsyncDisposable
     /// <summary>Asks for a feed to be indexed again soon.</summary>
     public void Queue(IdentityKey owner, FeedName feed)
     {
-        _running?.Queue.Writer.TryWrite((owner, feed));
+        _running?.Queue.Writer.TryWrite(new IndexJob(owner, feed, null, default));
+    }
+
+    /// <summary>
+    /// Records an attachment's download state (a fetch on request, TODO 3.5), in turn with the indexing: the indexer is the
+    /// index's only writer. A later indexing keeps it unless the file is then in the folder.
+    /// </summary>
+    public void SetMediaState(IdentityKey owner, FeedName feed, string path, Index.MediaState state)
+    {
+        _running?.Queue.Writer.TryWrite(new IndexJob(owner, feed, path, state));
     }
 
     /// <summary>
@@ -133,13 +142,19 @@ public sealed partial class FeedIndexer : IAsyncDisposable
             {
                 // Coalesce: a burst of changes to one feed is indexed once.
                 await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken).ConfigureAwait(false);
-                HashSet<(IdentityKey, FeedName)> due = [];
-                while (running.Queue.Reader.TryRead(out (IdentityKey, FeedName) item))
+                List<IndexJob> jobs = [];
+                while (running.Queue.Reader.TryRead(out IndexJob? job))
                 {
-                    due.Add(item);
+                    jobs.Add(job);
                 }
 
-                foreach ((IdentityKey owner, FeedName feed) in due)
+                // Media states first, in order, then each feed once: an indexing after a state keeps it (or finds the file).
+                foreach (IndexJob state in jobs.Where(j => j.Path is not null))
+                {
+                    await SetStateAsync(running, state, cancellationToken).ConfigureAwait(false);
+                }
+
+                foreach ((IdentityKey owner, FeedName feed) in jobs.Where(j => j.Path is null).Select(j => (j.Owner, j.Feed)).Distinct())
                 {
                     await IndexAsync(running, owner, feed, cancellationToken).ConfigureAwait(false);
                 }
@@ -148,6 +163,19 @@ public sealed partial class FeedIndexer : IAsyncDisposable
         catch (OperationCanceledException)
         {
             // Stopping.
+        }
+    }
+
+    private async Task SetStateAsync(Running running, IndexJob job, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await running.Index.SetMediaStateAsync(job.Owner, job.Feed, job.Path!, job.State, cancellationToken).ConfigureAwait(false);
+            Updated?.Invoke(this, new FeedUpdated { Owner = job.Owner.ToString(), Feed = job.Feed.Name });
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException e)
+        {
+            LogIndexFailed(_logger, job.Owner, job.Feed.Name, e);
         }
     }
 
@@ -197,7 +225,10 @@ public sealed partial class FeedIndexer : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Error, Message = "Indexing {Owner}'s {Feed} failed.")]
     private static partial void LogIndexFailed(ILogger logger, IdentityKey owner, string feed, Exception exception);
 
-    private sealed record Running(IdentityKey Identity, FolderLayout Layout, SqliteIndex Index, Channel<(IdentityKey, FeedName)> Queue, CancellationTokenSource Stop)
+    /// <summary>A job for the index's writer: index a feed again (no path), or set one attachment's state.</summary>
+    private sealed record IndexJob(IdentityKey Owner, FeedName Feed, string? Path, Index.MediaState State);
+
+    private sealed record Running(IdentityKey Identity, FolderLayout Layout, SqliteIndex Index, Channel<IndexJob> Queue, CancellationTokenSource Stop)
     {
         public System.Collections.Concurrent.ConcurrentDictionary<(IdentityKey, FeedName), int> Retries { get; } = new();
 

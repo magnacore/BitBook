@@ -45,6 +45,14 @@ Everything under `src/BitBook.Daemon/`. The API contract is `src/BitBook.Contrac
   - Received thumbnails are always fetched (SPEC §14), but one over 256 KiB is refused before fetching and one that isn't WebP after.
 - **1080p copies (TODO 3.2, `Media/FfmpegDownscaler`):** with `media.downscale_video_1080p`, `Publisher` stages a video larger than 1920×1080 (or 1080×1920) as an H.264/AAC MP4 copy named `<name>.mp4`, probed first with `ffprobe` beside FFmpeg. The user's file is only read. The attachment limit applies to the copy.
 - **Comments and reactions (SPEC §6.4):** `Publisher.CommentAsync`/`ReactAsync` write into the post's feed (own posts) or the outbox to the post's author. `Publishing/CommentCopier` copies a friend's comments and reactions on own posts, and their edits and deletes of those, unchanged into the feed holding the post with `origin`, plus `authors/<friend>.json` in `main`; only from friends in that feed's audience, never over a tombstone. Copying a delete also removes the copied comment or reaction it deletes (SPEC §6.6). It runs after each changed sync of the friend's outbox and at unlock.
+- **Media policy (SPEC §14, TODO 3.5):**
+  - Media over `media.auto_download_mb` (or `close_friends_…` for `aud-close` members) waits, and so does any download that would leave less than 1 GiB free (`MediaPolicy.ReserveBytes`, `Media/IDiskSpace`).
+  - `FetchMedia` (`SyncService.FetchMediaAsync` → `FeedSync.FetchOneAsync`) downloads one on request, verified, and lifts a local purge of it.
+  - The indexer records each attachment's state (missing, downloading, present, failed) as its own job.
+- **Per-friend quotas (SPEC §16, `Sync/FriendQuotas`):**
+  - A friend's feed may take 10 GiB here (media asked for, in `.local/requested-media.json`, not counted), and a friend may bring 600 new batches an hour.
+  - Past either, `SyncFeedAsync` skips that feed until it's under again, and `sync_warning` `QUOTA` tells the user once per pause.
+  - `DaemonTimings` holds both limits, so tests can make them smaller.
 - **Seeding window (SPEC §14, `Sync/SeedingWindow`):**
   - A friend's large file (a hash sequence) is seeded as parts only within `media.seeding_window_days` of its arrival, recorded in `.local/seeding.json`.
   - After that, each round drops the parts from the store, and the file is never chunked again. Only the folder's file stays.

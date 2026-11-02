@@ -8,6 +8,8 @@ using BitBook.Core.Messages;
 using BitBook.Daemon;
 using BitBook.Daemon.Tests;
 using BitBook.Net;
+using Grpc.Core;
+using MediaState = BitBook.Contracts.Daemon.V1.MediaState;
 using Status = BitBook.Contracts.Daemon.V1.Status;
 
 namespace BitBook.Integration.Tests;
@@ -110,6 +112,118 @@ public sealed class SyncFlowTests : IAsyncLifetime
         await Task.Delay(1000, ct);
         Assert.False(((Net.InMemory.InMemoryTransport)bob.Core.Network!).Holds(attachment.Hash));
         Assert.True(File.Exists(copy));
+    }
+
+    [Fact]
+    public async Task MediaLeftForTheUserIsFetchedWhenAskedSmallOrLarge()
+    {
+        // SPEC §14 (TODO 3.5): over the auto-download limit (0 here), a photo and a large file wait; FetchMedia brings each,
+        // verified, and the timeline shows them here.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, _, RunningDaemon bob, _) = await _world.BefriendAsync(ct);
+        string settings = Path.Combine(bob.Options.Folder, "bitbook.toml");
+        await File.WriteAllTextAsync(settings, (await File.ReadAllTextAsync(settings, ct)).Replace("\nauto_download_mb = 50\n", "\nauto_download_mb = 0\n", StringComparison.Ordinal), ct);
+        bob = await _world.RestartAsync(bob, "bob");
+
+        string photo = Path.Combine(_world.Root, "photo.jpg");
+        await File.WriteAllBytesAsync(photo, System.Security.Cryptography.RandomNumberGenerator.GetBytes(64 * 1024), ct);
+        string video = Path.Combine(_world.Root, "long.mp4");
+        await using (FileStream file = new(video, FileMode.CreateNew))
+        {
+            file.SetLength(Core.Limits.RawBlobMaxBytes + (1024 * 1024));
+        }
+
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Both", AttachmentFiles = { photo, video } }, cancellationToken: ct);
+        TimelinePost waiting = await PostAsync(bob, post.Id, p => p.AttachmentList.Count == 2, ct);
+        Assert.All(waiting.AttachmentList, a => Assert.Equal(MediaState.Missing, a.State));
+
+        foreach (AttachmentInfo attachment in waiting.AttachmentList)
+        {
+            FetchMediaResponse fetched = await bob.Client.FetchMediaAsync(new FetchMediaRequest { FeedOwner = waiting.FeedOwner, Feed = waiting.Feed, Path = attachment.Path }, cancellationToken: ct);
+            Assert.Equal((long)attachment.Size, new FileInfo(fetched.Path).Length);
+        }
+
+        await PostAsync(bob, post.Id, p => p.AttachmentList.All(a => a.State == MediaState.Present) && p.AttachmentsHere == 2, ct);
+        RpcException none = await Assert.ThrowsAsync<RpcException>(async () =>
+            await bob.Client.FetchMediaAsync(new FetchMediaRequest { FeedOwner = waiting.FeedOwner, Feed = waiting.Feed, Path = "media/2026/11/nothing.jpg" }, cancellationToken: ct));
+        Assert.Equal(StatusCode.InvalidArgument, none.StatusCode);
+
+        // With nobody to fetch from (Alice is locked), asking fails and the attachment says so.
+        await File.WriteAllBytesAsync(photo, System.Security.Cryptography.RandomNumberGenerator.GetBytes(64 * 1024), ct);
+        CreatePostResponse later = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Later", AttachmentFiles = { photo } }, cancellationToken: ct);
+        TimelinePost unreachable = await PostAsync(bob, later.Id, p => p.AttachmentList.Count == 1, ct);
+        await alice.Client.LockAsync(new LockRequest(), cancellationToken: ct);
+        RpcException failed = await Assert.ThrowsAsync<RpcException>(async () =>
+            await bob.Client.FetchMediaAsync(new FetchMediaRequest { FeedOwner = unreachable.FeedOwner, Feed = unreachable.Feed, Path = unreachable.AttachmentList.Single().Path }, cancellationToken: ct));
+        Assert.Equal(StatusCode.Unavailable, failed.StatusCode);
+        await PostAsync(bob, later.Id, p => p.AttachmentList.Single().State == MediaState.Failed, ct);
+    }
+
+    [Fact]
+    public async Task DownloadsAlwaysLeaveAGibibyteFree()
+    {
+        // TODO 3.5: with only 1 GiB and a little free, a 2 MiB photo isn't downloaded on its own and can't be asked for.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        _world.FreeBytes = Daemon.Sync.MediaPolicy.ReserveBytes + (1024 * 1024);
+        (RunningDaemon alice, _, RunningDaemon bob, _) = await _world.BefriendAsync(ct);
+        string photo = Path.Combine(_world.Root, "photo.jpg");
+        await File.WriteAllBytesAsync(photo, System.Security.Cryptography.RandomNumberGenerator.GetBytes(2 * 1024 * 1024), ct);
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Big photo", AttachmentFiles = { photo } }, cancellationToken: ct);
+
+        TimelinePost waiting = await PostAsync(bob, post.Id, p => p.AttachmentList.Count == 1, ct);
+        await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+        Assert.Equal(MediaState.Missing, (await PostAsync(bob, post.Id, _ => true, ct)).AttachmentList.Single().State);
+        RpcException full = await Assert.ThrowsAsync<RpcException>(async () =>
+            await bob.Client.FetchMediaAsync(new FetchMediaRequest { FeedOwner = waiting.FeedOwner, Feed = waiting.Feed, Path = waiting.AttachmentList.Single().Path }, cancellationToken: ct));
+        Assert.Equal(StatusCode.FailedPrecondition, full.StatusCode);
+        Assert.Contains("free space", full.Status.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AFriendPastTheHourlyQuotaIsPausedAndTheUserTold()
+    {
+        // SPEC §16: Bob takes at most 3 new batches an hour from Alice here (600 normally). Her first four posts arrive in
+        // one sync; after that, fetching from her pauses, and Bob's client hears of it once.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
+        (RunningDaemon bob, Status bobStatus) = await _world.PersonAsync("bob", "Bob", timings: World.Fast with { QuotaBatchesPerHour = 3 });
+        await World.MakeFriendsAsync(alice, bob, bobStatus, ct);
+        using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        AsyncServerStreamingCall<DaemonEvent> events = bob.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        await bob.Client.LockAsync(new LockRequest(), cancellationToken: ct);
+        List<string> ids = [];
+        for (int i = 0; i < 4; i++)
+        {
+            ids.Add((await alice.Client.CreatePostAsync(new CreatePostRequest { Body = $"Post {i}" }, cancellationToken: ct)).Id);
+        }
+
+        await bob.Client.UnlockAsync(new UnlockRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
+        foreach (string id in ids)
+        {
+            await PostAsync(bob, id, _ => true, ct);
+        }
+
+        CreatePostResponse fifth = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "One too many" }, cancellationToken: ct);
+        await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+        await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+        Assert.DoesNotContain(fifth.Id, (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Select(p => p.Id));
+
+        SyncWarning? warning = null;
+        while (warning is null && await events.ResponseStream.MoveNext(ct))
+        {
+            warning = events.ResponseStream.Current.SyncWarning;
+        }
+
+        Assert.Equal((SyncWarningKind.Quota, aliceStatus.Identity), (warning!.Kind, warning.Owner));
+        await watching.CancelAsync();
+    }
+
+    private static async Task<TimelinePost> PostAsync(RunningDaemon daemon, string id, Func<TimelinePost, bool> condition, CancellationToken ct)
+    {
+        TimelinePost? found = null;
+        await World.EventuallyAsync(async () =>
+            (found = (await daemon.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.FirstOrDefault(p => p.Id == id)) is { } post && condition(post), ct, TimeSpan.FromSeconds(30));
+        return found!;
     }
 
     [Fact]

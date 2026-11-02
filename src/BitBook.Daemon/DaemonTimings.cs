@@ -16,6 +16,12 @@ public sealed record DaemonTimings(TimeSpan FriendRetry, TimeSpan WatchQuiet, Ti
     /// </summary>
     public int HeadsReplyBytes { get; init; } = Core.Limits.MessageBytes;
 
+    /// <summary>The per-friend-feed storage quota (SPEC §16: 10 GiB). Only tests make it smaller.</summary>
+    public long QuotaFeedBytes { get; init; } = Sync.FriendQuotas.FeedBytes;
+
+    /// <summary>The per-friend hourly batch quota (SPEC §16: 600). Only tests make it smaller.</summary>
+    public int QuotaBatchesPerHour { get; init; } = Sync.FriendQuotas.BatchesPerHour;
+
     /// <summary>The production timings.</summary>
     public static DaemonTimings Default { get; } =
         new(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(5));
