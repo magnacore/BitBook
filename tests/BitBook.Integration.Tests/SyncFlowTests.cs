@@ -77,6 +77,42 @@ public sealed class SyncFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ALargeFilesPartsGoWhenTheSeedingWindowPassesAndTheFileStays()
+    {
+        // SPEC §14 (TODO 3.4): a friend's large file arrives as parts; with media.seeding_window_days = 0 they leave the
+        // store at once, so mutual friends get them elsewhere, and only the reassembled file stays.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
+        string settings = Path.Combine(bob.Options.Folder, "bitbook.toml");
+        await File.WriteAllTextAsync(settings, (await File.ReadAllTextAsync(settings, ct))
+            .Replace("\nauto_download_mb = 50\n", "\nauto_download_mb = 1024\n", StringComparison.Ordinal)
+            .Replace("seeding_window_days = 14", "seeding_window_days = 0", StringComparison.Ordinal), ct);
+        bob = await _world.RestartAsync(bob, "bob");
+
+        string video = Path.Combine(_world.Root, "long.mp4");
+        await using (FileStream file = new(video, FileMode.CreateNew))
+        {
+            file.SetLength(Core.Limits.RawBlobMaxBytes + (1024 * 1024));
+        }
+
+        await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Long", AttachmentFiles = { video } }, cancellationToken: ct);
+        IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
+        FolderLayout aliceLayout = new(alice.Options.Folder, aliceId);
+        Assert.True(FeedLoader.TryLoadDevices(aliceLayout, aliceId, out DeviceList? devices, out _));
+        Core.Records.Attachment attachment = (await FeedLoader.LoadAsync(aliceLayout, aliceId, FeedName.Main, devices, null, ct)).Records.Posts.Single().Attachments.Single();
+
+        string copy = new FolderLayout(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity)).FileInFeed(aliceId, FeedName.Main, attachment.Path);
+        Net.InMemory.InMemoryTransport bobNet = (Net.InMemory.InMemoryTransport)bob.Core.Network!;
+        await World.EventuallyAsync(() => Task.FromResult(File.Exists(copy) && new FileInfo(copy).Length == attachment.Size && !bobNet.Holds(attachment.Hash)), ct, TimeSpan.FromSeconds(60));
+
+        // A restart doesn't bring them back: the file is never chunked again once its window passed.
+        bob = await _world.RestartAsync(bob, "bob");
+        await Task.Delay(1000, ct);
+        Assert.False(((Net.InMemory.InMemoryTransport)bob.Core.Network!).Holds(attachment.Hash));
+        Assert.True(File.Exists(copy));
+    }
+
+    [Fact]
     public async Task LargeMediaWaitsUnderTheMediaPolicy()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

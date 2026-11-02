@@ -82,7 +82,7 @@ The spec is right and the code lags. None of these is reachable without a misbeh
 | Writing snapshots, starting from `last_snapshot`, `state.json`, progress documents, self-event pruning | §8.1, §8.4, §7.5 | 3.6 |
 | Retention and disk cap | §13 | 3.6 |
 | ~~Thumbnails~~ (done in 3.1, 2026-11-02) | §6.8 | 3.1 |
-| Media on request, the seeding window | §14 | 3.4, 3.5 |
+| Media on request (~~the seeding window~~ done in 3.4, 2026-11-02) | §14 | 3.5 |
 | Shared settings applied from the self feed and written back, `setting.set` from the API | §15 | 4.9 |
 | `keyring` and `plaintext` unlock | §3.4 | 4.10 |
 | Per-friend quotas, showing future-dated records at receipt time | §16 | 3.5, 4.6 |
