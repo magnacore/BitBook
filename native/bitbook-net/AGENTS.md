@@ -40,7 +40,7 @@ Everything under `native/bitbook-net/`. The Iroh configuration rules themselves 
 
 - Async code uses `tokio`. gRPC uses `tonic` and `prost` (D12); `build.rs` generates them from the shared proto and needs `protoc` (`PROTOC` or `PATH`; `/opt/anaconda3/bin/protoc` here).
 - Integration tests take their scratch directories from `tests/common::Scratch` (under `CARGO_TARGET_TMPDIR`, deleted when the test passes, kept and printed when it fails), so test data never piles up.
-- `[profile.dev.package."*"] debug = false` keeps dependencies' debug info out of debug builds (it made each test binary ~400 MB); this crate keeps full debug info.
+- Debug builds stay small (`Cargo.toml` profiles): dependencies get no debug info and `opt-level = 1`, this crate keeps line tables only (backtraces show file and line), and there's no incremental cache. Together they took a full build's `target/` from ~3.6 GB to ~1.5 GB.
 - Tests that spawn the sidecar binary wrap the child in a guard that kills it on failure; an orphaned sidecar holds the test's output pipe and hangs the run.
 - **The API is `src/BitBook.Contracts/Protos/sidecar.proto`** (shared with the daemon). Follow its launch rules: read one `Bootstrap` from stdin before listening, require the session token on every call, write only to `staging_dir` and `store_dir`, and keep no access state across restarts.
 - Every `.rs` and `.toml` file starts with the SPDX header.
