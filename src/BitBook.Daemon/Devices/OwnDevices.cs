@@ -40,6 +40,18 @@ public sealed class OwnDevices
     /// <exception cref="InvalidOperationException">Not running.</exception>
     public DeviceList Current => _current?.Devices ?? throw new InvalidOperationException("The own device list is loaded only while running.");
 
+    /// <summary>
+    /// What an identity-key holder signs on (SPEC §3.2 "Writers"): <see cref="Current"/> merged with every other version at
+    /// its <c>seq</c> (<paramref name="rivals"/>, which lost the tie-break): every entry, the tightest revocations, all
+    /// former primaries. The next version goes at <see cref="MergedDeviceList.HighestSeq"/> + 1.
+    /// </summary>
+    public MergedDeviceList ToSign(IReadOnlyList<DeviceList> rivals)
+    {
+        ArgumentNullException.ThrowIfNull(rivals);
+        DeviceList current = Current;
+        return DeviceListRules.Merge([current, .. rivals.Where(r => r.Identity == current.Identity && r.Seq == current.Seq)]);
+    }
+
     /// <summary>Loads the list of <paramref name="identity"/> at unlock.</summary>
     /// <exception cref="InvalidOperationException">The folder has no valid own <c>devices.json</c>.</exception>
     public DeviceList Load(IdentityKey identity)

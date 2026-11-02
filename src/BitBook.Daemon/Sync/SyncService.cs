@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core;
+using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
@@ -166,6 +167,55 @@ public sealed partial class SyncService : IAsyncDisposable
     {
         await StopAsync().ConfigureAwait(false);
         _gate.Dispose();
+    }
+
+    /// <summary>
+    /// Before an identity-key holder signs <c>devices.json</c> (SPEC §3.2 "Writers"): syncs the own <c>main</c> from every
+    /// reachable own device, then returns every other verified version at the held <c>seq</c> (those that lost the
+    /// tie-break), fetched from own devices, for <see cref="Devices.OwnDevices.ToSign"/> to merge.
+    /// </summary>
+    public async Task<IReadOnlyList<DeviceList>> RefreshOwnDevicesAsync(CancellationToken cancellationToken)
+    {
+        Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        RoundUnreachable.Value = new ConcurrentDictionary<EndpointKey, byte>();
+        byte[] query = new HeadsQuery(running.Identity, [FeedName.Main.FeedId(running.Identity)]).ToBytes();
+        foreach (EndpointKey endpoint in OwnEndpoints(running))
+        {
+            if (await RequestHeadsAsync(running, endpoint, query, running.Identity, running.Identity, null, cancellationToken).ConfigureAwait(false) is { } reply)
+            {
+                foreach (FeedHeads feed in reply.Feeds.Where(f => f.Name.Kind == FeedKind.Main))
+                {
+                    await SyncFeedAsync(running, running.Identity, feed.Name, feed.Heads, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        _own.Reload();
+        DeviceList current = _own.Current;
+        HashValue held = Hashing.Blake3(current.StoredBytes.Span);
+        if (!FeedChains.MergeOwn(running.Layout, FeedName.Main).StateCandidates.TryGetValue("devices.json", out IReadOnlyList<MergedFile>? versions))
+        {
+            return [];
+        }
+
+        List<DeviceList> rivals = [];
+        foreach (MergedFile version in versions.Where(v => v.Version.Hash != held))
+        {
+            try
+            {
+                byte[] bytes = await running.Network.FetchBytesAsync(version.Version.Hash, OwnEndpoints(running), Limits.MessageBytes, cancellationToken).ConfigureAwait(false);
+                if (Hashing.Blake3(bytes) == version.Version.Hash && DeviceList.TryParse(bytes, out DeviceList? list, out _) && list.Identity == running.Identity && list.Seq == current.Seq)
+                {
+                    rivals.Add(list);
+                }
+            }
+            catch (NetworkException)
+            {
+                // An older version nobody keeps any more, or an own device that's away: nothing to merge from it now.
+            }
+        }
+
+        return rivals;
     }
 
     /// <summary>Asks every friend for heads now. Returns how many answered.</summary>

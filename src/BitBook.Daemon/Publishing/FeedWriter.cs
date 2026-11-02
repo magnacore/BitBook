@@ -216,6 +216,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 File.Move(file.Source, path, overwrite: true);
             }
 
+            List<(Key32 Feed, SigningKey Signer, long Seq)> receipts = [];
             foreach (ReceivedChain chain in chains)
             {
                 string directory = layout.ManifestDirectory(owner, feed, chain.Head.Signer);
@@ -225,6 +226,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                     if (!File.Exists(path))
                     {
                         WriteAtomically(path, batch.StoredBytes.Span, replace: false);
+                        receipts.Add((batch.Feed, batch.Signer, batch.Seq));
                     }
 
                     if (own)
@@ -239,6 +241,12 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 }
 
                 WriteAtomically(Path.Combine(directory, "head.json"), chain.Head.StoredBytes, replace: true);
+            }
+
+            // Own devices' batches: when this device got them, for revocation (SPEC §3.2).
+            if (own)
+            {
+                ReceiptLog.Append(folder, receipts, now);
             }
 
             foreach (string removal in removals)

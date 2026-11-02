@@ -141,6 +141,11 @@ public sealed partial class DeviceRequests(DaemonOptions options, ContactStore c
             return Task.FromResult<byte[]?>(Message.Error(ErrorCodes.NotAllowed, "the sender isn't in the announced list"));
         }
 
+        if (friends.KeyClash(devices) is string clash)
+        {
+            return Task.FromResult<byte[]?>(Message.Error(ErrorCodes.NotAllowed, clash));
+        }
+
         DeviceList? held = Held(devices.Identity);
         if (held is not null && held.Seq >= devices.Seq)
         {

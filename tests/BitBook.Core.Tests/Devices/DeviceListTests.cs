@@ -152,6 +152,39 @@ public sealed class DeviceListTests
     }
 
     [Fact]
+    public void ADeviceInTwoIdentitiesListsIsAClash()
+    {
+        // SPEC §3.2 key uniqueness: Mallory's list claims the laptop's keys (signed for her identity), Alice's lists them too.
+        using Fixture alice = new();
+        using Fixture mallory = new(identitySeed: 7, deviceSeedBase: 100);
+        DeviceList aliceList = alice.Sign(1, alice.Laptop, [alice.Entry(alice.Laptop)], []);
+        DeviceList malloryList = mallory.Sign(1, mallory.Laptop, [mallory.Entry(mallory.Laptop)], []);
+        Assert.Null(DeviceListRules.KeyClash(aliceList, [malloryList, aliceList]));
+        using Fixture shared = new(identitySeed: 7, deviceSeedBase: 0);
+        DeviceList sharing = shared.Sign(1, shared.Laptop, [shared.Entry(shared.Laptop)], []);
+        Assert.Contains("also in", DeviceListRules.KeyClash(sharing, [aliceList]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ListsThatHoldDifferentEntriesOrRevocationsDiverge()
+    {
+        // SPEC §3.2 convergence: two versions at one seq, each with something the other lacks, must be merged.
+        using Fixture f = new();
+        DeviceList withPi = f.Sign(2, f.Laptop, [f.Entry(f.Laptop), f.Entry(f.Pi, DeviceRole.Node)], []);
+        DeviceList withPhone = f.Sign(2, f.Laptop, [f.Entry(f.Laptop), f.Entry(f.Phone)], []);
+        Assert.True(DeviceListRules.Diverges(withPi, withPhone));
+        Assert.True(DeviceListRules.Diverges(withPhone, withPi));
+
+        DeviceList both = f.Sign(3, f.Laptop, [f.Entry(f.Laptop), f.Entry(f.Pi, DeviceRole.Node), f.Entry(f.Phone)], []);
+        Assert.False(DeviceListRules.Diverges(both, withPi));
+        DeviceList tighter = f.Sign(3, f.Laptop, [f.Entry(f.Laptop), f.Entry(f.Pi, DeviceRole.Node), f.Entry(f.Phone, revoked: Revocation(5, 2))], []);
+        Assert.True(DeviceListRules.Diverges(both, tighter));
+        Assert.False(DeviceListRules.Diverges(tighter, both));
+        DeviceList promoted = f.Sign(3, f.Pi, both.Devices, [f.Laptop]);
+        Assert.True(DeviceListRules.Diverges(both, promoted));
+    }
+
+    [Fact]
     public void AListHoldsAtMost256Devices()
     {
         // SPEC §16 (E15): revoked entries stay forever, and each device has a chain, so a list is capped.
@@ -191,18 +224,16 @@ public sealed class DeviceListTests
     [Fact]
     public void KeysClaimedByTwoIdentitiesAreCaught()
     {
-        DeviceKeyRegistry registry = new();
-        Assert.True(registry.TryRegister(Load("files/a-devices-2.json"), out string? error), error);
-        Assert.True(registry.TryRegister(Load("files/b-devices-1.json"), out error), error);
-        Assert.True(registry.TryRegister(Load("files/a-devices-1.json"), out error), error);
+        // The vector identities share no device, and a list never clashes with its own earlier version.
+        DeviceList[] vectors = [Load("files/a-devices-2.json"), Load("files/b-devices-1.json")];
+        Assert.Null(DeviceListRules.KeyClash(Load("files/a-devices-1.json"), vectors));
+        Assert.Null(DeviceListRules.KeyClash(vectors[1], vectors));
 
         // The same device keys (the fixtures share device seeds) validly claimed by two identities: only the device
         // itself can do this, and receivers quarantine the later list.
         using Fixture first = new();
         using Fixture second = new(identitySeed: 7);
-        Assert.True(registry.TryRegister(first.Sign(1, first.Laptop, [first.Entry(first.Laptop)], []), out error), error);
-        Assert.False(registry.TryRegister(second.Sign(1, second.Laptop, [second.Entry(second.Laptop)], []), out string? conflict));
-        Assert.Contains("already claimed", conflict, StringComparison.Ordinal);
+        Assert.Contains("also in", DeviceListRules.KeyClash(second.Sign(1, second.Laptop, [second.Entry(second.Laptop)], []), [first.Sign(1, first.Laptop, [first.Entry(first.Laptop)], [])]), StringComparison.Ordinal);
     }
 
     private static DeviceList Load(string file)

@@ -215,7 +215,7 @@ public sealed class StructuredFuzzTests
             any = true;
             DeviceListRules.IsValidSuccessor(AliceDevices, list, out _);
             DeviceListRules.Merge([AliceDevices, list]);
-            new DeviceKeyRegistry().TryRegister(list, out _);
+            DeviceListRules.KeyClash(list, [list]);
         }
 
         any |= AudienceDocument.TryParse(stored, out _, out _);

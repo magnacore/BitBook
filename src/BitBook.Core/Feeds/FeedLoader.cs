@@ -364,6 +364,26 @@ public static class FeedLoader
         return authors;
     }
 
+    /// <summary>Every verified <c>devices.json</c> held in this folder: the folder owner's and each held friend's.</summary>
+    public static IReadOnlyList<DeviceList> HeldLists(FolderLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        string peers = Path.Combine(layout.Root, "feeds", "peers");
+        IEnumerable<IdentityKey> held = Directory.Exists(peers)
+            ? Directory.EnumerateDirectories(peers).Select(d => IdentityKey.TryParse(Path.GetFileName(d), out IdentityKey i) ? i : (IdentityKey?)null).OfType<IdentityKey>()
+            : [];
+        List<DeviceList> lists = [];
+        foreach (IdentityKey identity in held.Prepend(layout.Owner).Distinct())
+        {
+            if (TryLoadDevices(layout, identity, out DeviceList? list, out _))
+            {
+                lists.Add(list);
+            }
+        }
+
+        return lists;
+    }
+
     /// <summary>
     /// Takes the newest of each author's lists (SPEC §6.4: "its own friend copy or the copied file"): the receiver's own
     /// list and every friend's list held in this folder replace an <c>authors/</c> copy they validly succeed, and stand in

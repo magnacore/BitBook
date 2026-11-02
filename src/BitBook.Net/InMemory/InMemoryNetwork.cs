@@ -45,6 +45,8 @@ public sealed class InMemoryNetwork(int seed = 1)
 
     internal Lock Sync => _sync;
 
+    private readonly HashSet<(EndpointKey, EndpointKey)> _separated = [];
+
     internal void SetOnline(InMemoryTransport transport, bool online)
     {
         List<(InMemoryTransport Side, EndpointKey Other)> disconnected = [];
@@ -109,10 +111,41 @@ public sealed class InMemoryNetwork(int seed = 1)
         }
     }
 
-    /// <summary>Whether blob and gossip connections between the two are allowed: each lists the other.</summary>
+    /// <summary>Whether blob and gossip connections between the two are allowed: each lists the other, and nothing separates them.</summary>
     internal static bool MutualPeers(InMemoryTransport a, InMemoryTransport b)
     {
-        return a.Peers.ContainsKey(b.LocalEndpoint) && b.Peers.ContainsKey(a.LocalEndpoint);
+        return a.Peers.ContainsKey(b.LocalEndpoint) && b.Peers.ContainsKey(a.LocalEndpoint) && !a.Network.AreSeparated(a.LocalEndpoint, b.LocalEndpoint);
+    }
+
+    /// <summary>
+    /// Cuts every connection between two devices (requests, blobs, gossip), as if they were on networks that can't reach
+    /// each other, until <see cref="Rejoin"/>: tests make two devices act at once without seeing each other.
+    /// </summary>
+    public void Separate(EndpointKey a, EndpointKey b)
+    {
+        lock (_sync)
+        {
+            _separated.Add((a, b));
+            _separated.Add((b, a));
+        }
+    }
+
+    /// <summary>Undoes <see cref="Separate"/>.</summary>
+    public void Rejoin(EndpointKey a, EndpointKey b)
+    {
+        lock (_sync)
+        {
+            _separated.Remove((a, b));
+            _separated.Remove((b, a));
+        }
+    }
+
+    internal bool AreSeparated(EndpointKey a, EndpointKey b)
+    {
+        lock (_sync)
+        {
+            return _separated.Contains((a, b));
+        }
     }
 
     /// <summary>Spreads a gossip message over mutual-peer links between members of the topic, with loss.</summary>
@@ -169,6 +202,9 @@ public sealed class InMemoryNetwork(int seed = 1)
 public sealed class InMemoryTransport : INetworkTransport
 {
     private readonly InMemoryNetwork _network;
+
+    /// <summary>The network this device is on.</summary>
+    internal InMemoryNetwork Network => _network;
     private readonly string _folderRoot;
     private readonly string _stagingDirectory;
     private readonly Dictionary<Key32, HashSet<EndpointKey>> _readers = [];
@@ -392,7 +428,9 @@ public sealed class InMemoryTransport : INetworkTransport
             throw new NetworkException(NetworkErrorKind.InvalidArgument, "a bitbook/1 message is at most 1 MiB");
         }
 
-        InMemoryTransport target = _network.Find(endpoint) ?? throw new NetworkException(NetworkErrorKind.Unavailable, "the peer is unreachable");
+        InMemoryTransport target = _network.Find(endpoint) is { } found && !_network.AreSeparated(LocalEndpoint, endpoint)
+            ? found
+            : throw new NetworkException(NetworkErrorKind.Unavailable, "the peer is unreachable");
         bool stranger;
         lock (_network.Sync)
         {

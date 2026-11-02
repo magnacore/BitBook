@@ -159,6 +159,10 @@ service Daemon {
   // Makes another full or node device the primary (SPEC §3.2.1), on a device that holds the identity key (RUNNING). The
   // new primary takes over the shared state (audiences) when it sees the new list.
   rpc MakePrimary(MakePrimaryRequest) returns (DeviceInfo);
+  // Signs one device list that holds everything two versions of it disagree on (SPEC §3.2 convergence): after a
+  // sync_warning of kind DEVICES_DIVERGED. Needs the identity key; does nothing if they agree. Pairing, revoking and
+  // MakePrimary merge the same way first.
+  rpc MergeDevices(MergeDevicesRequest) returns (DeviceListResponse);
 
   // ---- Audiences (SPEC §7.3, §7.5, E11, TODO 2.12b). Need RUNNING. ----
 
@@ -319,6 +323,11 @@ message AddDeviceResponse {
 }
 
 message ListDevicesRequest {}
+
+message MergeDevicesRequest {
+  // Opens the identity key.
+  string passphrase = 1;
+}
 
 message MakePrimaryRequest {
   // The device's endpoint (bech32m `bbe1…`).
@@ -842,6 +851,10 @@ enum SyncWarningKind {
   SYNC_WARNING_KIND_STATE_FORK = 2;
   // Two different files at one path, or paths that differ only by case: neither was kept.
   SYNC_WARNING_KIND_CONFLICT = 3;
+  // A device list names a device that's in another person's list: the list wasn't taken.
+  SYNC_WARNING_KIND_KEY_CLASH = 4;
+  // Two versions of this account's own device list disagree: confirm MergeDevices on a device that can add devices.
+  SYNC_WARNING_KIND_DEVICES_DIVERGED = 5;
 }
 
 message SyncWarning {

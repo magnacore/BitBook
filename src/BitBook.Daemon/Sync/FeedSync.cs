@@ -275,13 +275,30 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             }
         }
 
+        IReadOnlyList<DeviceList> heldLists = merged.StateCandidates.Keys.Any(k => k == "devices.json" || k.StartsWith("authors/", StringComparison.Ordinal))
+            ? FeedLoader.HeldLists(layout)
+            : [];
+
         // State documents: the current version, if it isn't the one held. devices.json goes first, so a primary change in
         // this round already decides whose shared state counts.
         foreach ((string path, IReadOnlyList<MergedFile> versions) in merged.StateCandidates.OrderBy(c => c.Key == "devices.json" ? 0 : 1).ThenBy(c => c.Key, StringComparer.Ordinal))
         {
             long? removedUpTo = merged.StateRemovedUpTo.TryGetValue(path, out long r) ? r : null;
-            (FileWrite? newer, string? invalid, IReadOnlyList<StateVersion<byte[]>> forked) =
-                await FetchNewestStateAsync(network, providers, layout, owner, feed, path, versions, removedUpTo, devices, cancellationToken).ConfigureAwait(false);
+            (FileWrite? newer, string? invalid, IReadOnlyList<StateVersion<byte[]>> forked, IReadOnlyList<(byte[] Bytes, string Reason)> clashes, IReadOnlyList<byte[]> diverged) =
+                await FetchNewestStateAsync(network, providers, layout, owner, feed, path, versions, removedUpTo, devices, heldLists, cancellationToken).ConfigureAwait(false);
+            if (diverged.Count > 0)
+            {
+                Quarantine(new SyncAlarm(SyncAlarmKind.DevicesDiverged, owner, feed, null,
+                    "Two versions of your device list disagree. On a device that can add devices, confirm with your passphrase to merge them (MergeDevices)."),
+                    [.. diverged.Select(d => ($"devices-{Hashing.Blake3(d).ToHex()[..16]}.json", (ReadOnlyMemory<byte>?)d, (string?)null))]);
+            }
+
+            foreach ((byte[] bytes, string reason) in clashes)
+            {
+                problems.Add($"{path}: {reason}");
+                Quarantine(new SyncAlarm(SyncAlarmKind.KeyClash, owner, feed, null, $"{path}: {reason}"), [($"{path}-{Hashing.Blake3(bytes).ToHex()[..16]}", bytes, null)]);
+            }
+
             foreach (IGrouping<(long Seq, SigningKey? Signer), StateVersion<byte[]>> fork in forked.GroupBy(f => (f.Seq, f.Signer)))
             {
                 Quarantine(new SyncAlarm(SyncAlarmKind.StateFork, owner, feed, fork.Key.Signer, $"{path}: two versions with seq {fork.Key.Seq}, both signed by this device (its keys may run on two machines)"),
@@ -544,9 +561,9 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
     /// and a <c>devices.json</c> or <c>authors/</c> list only if it validly succeeds the one held. Returned if it isn't the
     /// one held.
     /// </summary>
-    private static async Task<(FileWrite? Newer, string? Invalid, IReadOnlyList<StateVersion<byte[]>> Forked)> FetchNewestStateAsync(
+    private static async Task<StateOutcome> FetchNewestStateAsync(
         INetworkTransport network, IReadOnlyList<EndpointKey> providers, FolderLayout layout, IdentityKey owner, FeedName feed, string path, IReadOnlyList<MergedFile> versions,
-        long? removedUpTo, DeviceList devices, CancellationToken cancellationToken)
+        long? removedUpTo, DeviceList devices, IReadOnlyList<DeviceList> heldLists, CancellationToken cancellationToken)
     {
         string full = layout.FileInFeed(owner, feed, path);
         byte[]? current = File.Exists(full) ? await File.ReadAllBytesAsync(full, cancellationToken).ConfigureAwait(false) : null;
@@ -593,10 +610,42 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         }
 
         ResolutionRule rule = StateResolver.RuleFor(feed, path);
+        List<(byte[] Bytes, string Reason)> clashes = [];
+        if (rule == ResolutionRule.IdentitySigned)
+        {
+            // A device may be in one identity's list only (SPEC §3.2 key uniqueness): a list that names another's is refused.
+            foreach (StateVersion<byte[]> candidate in candidates.ToList())
+            {
+                if (!ReferenceEquals(candidate.Document, current) && DeviceList.TryParse(candidate.Document, out DeviceList? list, out _)
+                    && DeviceListRules.KeyClash(list, heldLists) is string clash)
+                {
+                    candidates.Remove(candidate);
+                    clashes.Add((candidate.Document, clash));
+                }
+            }
+        }
+
         if (rule == ResolutionRule.IdentitySigned && current is not null && DeviceList.TryParse(current, out DeviceList? heldList, out _))
         {
-            // Entries are never dropped or un-revoked (SPEC §3.2): only a valid successor of the held list replaces it.
-            candidates.RemoveAll(c => !ReferenceEquals(c.Document, current) && (!DeviceList.TryParse(c.Document, out DeviceList? next, out _) || !DeviceListRules.Replaces(heldList, next)));
+            // Entries are never dropped or un-revoked (SPEC §3.2): each newer version must succeed the one before it,
+            // walking up from the held list (so a version that skips one is checked against the last one taken).
+            // Versions at the held seq stay: the tie-break picks among them, and a losing one may hold what must be merged.
+            List<StateVersion<byte[]>> kept = [.. candidates.Where(c => ReferenceEquals(c.Document, current) || c.Seq == heldList.Seq)];
+            DeviceList tip = heldList;
+            foreach (IGrouping<long, StateVersion<byte[]>> level in candidates.Where(c => c.Seq > heldList.Seq).GroupBy(c => c.Seq).OrderBy(g => g.Key))
+            {
+                List<(StateVersion<byte[]> Version, DeviceList List)> valid = [.. level
+                    .Select(c => (Version: c, List: DeviceList.TryParse(c.Document, out DeviceList? next, out _) ? next : null))
+                    .Where(v => v.List is not null && DeviceListRules.IsValidSuccessor(tip, v.List, out _))
+                    .Select(v => (v.Version, v.List!))];
+                if (valid.Count > 0)
+                {
+                    kept.AddRange(valid.Select(v => v.Version));
+                    tip = valid.Select(v => v.List).Aggregate(DeviceListRules.Winner);
+                }
+            }
+
+            candidates = kept;
         }
 
         StateResolution<byte[]> resolved = StateResolver.Resolve(candidates, removedUpTo, rule, devices);
@@ -607,12 +656,25 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
 
         // With a version held, an unreachable other one is most likely an older version nobody keeps any more (replaced
         // state documents leave the blob stores): not a problem, and a newer one is tried again at the next sync.
-        if (resolved.Current is not { } best || best.File.Version.Hash == currentHash)
+        // Own device list versions at the winner's seq that hold something it lacks: they must be merged (SPEC §3.2 convergence).
+        List<byte[]> diverged = [];
+        if (path == "devices.json" && owner == layout.Owner && resolved.Current is { } winner && DeviceList.TryParse(winner.Document, out DeviceList? winning, out _))
         {
-            return (null, current is null || resolved.Forked.Count > 0 ? invalid : null, resolved.Forked);
+            foreach (StateVersion<byte[]> rival in candidates.Where(c => c.Seq == winner.Seq && c.PayloadHash != winner.PayloadHash))
+            {
+                if (DeviceList.TryParse(rival.Document, out DeviceList? other, out _) && DeviceListRules.Diverges(winning, other))
+                {
+                    diverged.Add(rival.Document);
+                }
+            }
         }
 
-        return (new FileWrite(path, best.File.Version.Kind, best.Document), resolved.Forked.Count > 0 ? invalid : null, resolved.Forked);
+        if (resolved.Current is not { } best || best.File.Version.Hash == currentHash)
+        {
+            return new StateOutcome(null, current is null || resolved.Forked.Count > 0 ? invalid : null, resolved.Forked, clashes, diverged);
+        }
+
+        return new StateOutcome(new FileWrite(path, best.File.Version.Kind, best.Document), resolved.Forked.Count > 0 ? invalid : null, resolved.Forked, clashes, diverged);
     }
 
     /// <summary>
@@ -796,4 +858,13 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Setting aside the evidence of a refusal in {Owner}'s {Feed} failed.")]
     private static partial void LogQuarantineFailed(ILogger logger, IdentityKey owner, string feed, Exception exception);
+
+    /// <summary>What resolving one state path found.</summary>
+    /// <param name="Newer">The version to write, if it isn't the one held.</param>
+    /// <param name="Invalid">Why nothing could be taken, when it matters.</param>
+    /// <param name="Forked">Versions forked by one device (SPEC §7.1).</param>
+    /// <param name="Clashes">Device lists refused for naming another person's device (SPEC §3.2).</param>
+    /// <param name="Diverged">Own device lists at the winner's seq that hold something it lacks (SPEC §3.2 convergence).</param>
+    private sealed record StateOutcome(
+        FileWrite? Newer, string? Invalid, IReadOnlyList<StateVersion<byte[]>> Forked, IReadOnlyList<(byte[] Bytes, string Reason)> Clashes, IReadOnlyList<byte[]> Diverged);
 }
