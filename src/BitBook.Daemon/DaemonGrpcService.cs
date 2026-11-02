@@ -423,6 +423,14 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     }
 
     /// <inheritdoc />
+    public override Task<FetchMediaResponse> FetchMedia(FetchMediaRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.FetchMediaAsync(request.FeedOwner, request.Feed, request.Path, context.CancellationToken));
+    }
+
+    /// <inheritdoc />
     public override Task<DeviceListResponse> MergeDevices(MergeDevicesRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);

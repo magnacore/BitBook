@@ -164,6 +164,10 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _indexer.Updated += (_, updated) => Publish(new DaemonEvent { FeedUpdated = updated });
         _sync = sync ?? throw new ArgumentNullException(nameof(sync));
         _sync.DuplicateDetected += (_, detail) => _ = Task.Run(() => StopAsDuplicateAsync(detail), CancellationToken.None);
+        _sync.QuotaReached += (_, paused) => Publish(new DaemonEvent
+        {
+            SyncWarning = new SyncWarning { Kind = SyncWarningKind.Quota, Owner = paused.Owner.ToString(), Feed = paused.Feed.Name, Detail = paused.Reason },
+        });
         _relays = relays ?? throw new ArgumentNullException(nameof(relays));
         _presence = presence ?? throw new ArgumentNullException(nameof(presence));
         _copier = copier ?? throw new ArgumentNullException(nameof(copier));
@@ -602,6 +606,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
                 AttachmentsHere = (uint)post.Attachments.Count(a => a.State == Index.MediaState.Present),
                 Comments = (uint)post.CommentCount,
                 Reactions = (uint)post.ReactionCount,
+                AttachmentList = { post.Attachments.Select(ToInfo) },
             });
         }
 
@@ -643,6 +648,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
                 Edited = message.Edited,
                 Attachments = (uint)message.Attachments.Count,
                 AttachmentsHere = (uint)message.Attachments.Count(a => a.State == Index.MediaState.Present),
+                AttachmentList = { message.Attachments.Select(ToInfo) },
             });
         }
 
@@ -1480,6 +1486,34 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _state = state;
         _problem = problem;
         Publish(new DaemonEvent { StatusChanged = GetStatus() });
+    }
+
+    /// <summary>
+    /// Downloads an attachment left for the user to ask for (<c>daemon.proto</c> FetchMedia, SPEC §14, TODO 3.5).
+    /// </summary>
+    public async Task<FetchMediaResponse> FetchMediaAsync(string feedOwner, string feed, string path, CancellationToken cancellationToken)
+    {
+        IdentityKey owner = IdentityKey.TryParse(feedOwner, out IdentityKey o) ? o : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "feed_owner must be an identity (bb1…).");
+        FeedName name = FeedName.TryParse(feed, out FeedName? f) ? f : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "feed must be a feed name.");
+        return new FetchMediaResponse { Path = await _sync.FetchMediaAsync(owner, name, path ?? string.Empty, cancellationToken).ConfigureAwait(false) };
+    }
+
+    private static AttachmentInfo ToInfo(Index.IndexedAttachment attachment)
+    {
+        return new AttachmentInfo
+        {
+            Path = attachment.Attachment.Path,
+            Thumb = attachment.Attachment.Thumb ?? string.Empty,
+            Mime = attachment.Attachment.Mime,
+            Size = (ulong)attachment.Attachment.Size,
+            State = attachment.State switch
+            {
+                Index.MediaState.Present => MediaState.Present,
+                Index.MediaState.Downloading => MediaState.Downloading,
+                Index.MediaState.Failed => MediaState.Failed,
+                _ => MediaState.Missing,
+            },
+        };
     }
 
     private static SyncWarning ToWarning(Sync.SyncAlarm alarm)

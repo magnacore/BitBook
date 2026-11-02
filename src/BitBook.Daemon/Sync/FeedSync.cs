@@ -23,10 +23,22 @@ namespace BitBook.Daemon.Sync;
 /// <param name="IsCloseFriend">Whether an identity is in this user's <c>aud-close</c>.</param>
 public sealed record MediaPolicy(long AutoBytes, long CloseFriendsBytes, Func<IdentityKey, bool> IsCloseFriend)
 {
+    /// <summary>What a download never takes: the folder's disk keeps at least this much free (TODO 3.5, 1 GiB).</summary>
+    public const long ReserveBytes = 1L * 1024 * 1024 * 1024;
+
+    /// <summary>The free bytes on the folder's disk, if known (the daemon's <see cref="Media.IDiskSpace"/>).</summary>
+    public Func<long>? FreeBytes { get; init; }
+
     /// <summary>Whether a media file of <paramref name="size"/> from <paramref name="owner"/> downloads on its own.</summary>
     public bool Downloads(IdentityKey owner, long size)
     {
-        return size <= (IsCloseFriend(owner) ? Math.Max(AutoBytes, CloseFriendsBytes) : AutoBytes);
+        return size <= (IsCloseFriend(owner) ? Math.Max(AutoBytes, CloseFriendsBytes) : AutoBytes) && Fits(size);
+    }
+
+    /// <summary>Whether <paramref name="size"/> more bytes leave the reserve free.</summary>
+    public bool Fits(long size)
+    {
+        return FreeBytes is not { } free || free() - size >= ReserveBytes;
     }
 }
 
@@ -688,6 +700,44 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         }
 
         return new StateOutcome(new FileWrite(path, best.File.Version.Kind, best.Document), resolved.Forked.Count > 0 ? invalid : null, resolved.Forked, clashes, diverged);
+    }
+
+    /// <summary>
+    /// Fetches one file the merged feed carries (a media file left to the user's request by the media policy, TODO 3.5),
+    /// verified as a sync would: a raw blob placed by the sidecar as it streams, a hash sequence staged, checked against
+    /// its record's <c>file_hash</c>, then moved in. A local purge of it is lifted: the user asked for it. Returns its path.
+    /// </summary>
+    /// <exception cref="NetworkException">No provider had it, or it isn't what its record says.</exception>
+    public async Task<string> FetchOneAsync(
+        INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, MergedFile file, IReadOnlyList<EndpointKey> providers, SigningKey? thisDevice, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(file);
+        FolderLayout layout = new(options.Folder, self);
+        string path = layout.FileInFeed(owner, feed, file.Path);
+        purged.Remove(owner, feed, file.Path);
+        if (await HasAsync(path, file.Version, cancellationToken).ConfigureAwait(false))
+        {
+            return path;
+        }
+
+        AddOp op = file.Version;
+        if (op.PartSize is null)
+        {
+            await network.FetchAsync(new FetchRequest(op.Hash, BlobKind.Raw, providers, path, op.Size), null, cancellationToken).ConfigureAwait(false);
+            return path;
+        }
+
+        StagedFile staged = await FetchSequenceAsync(network, providers, op, cancellationToken).ConfigureAwait(false);
+        if (CheckAttachment(staged, [], layout, owner, feed) is string refused)
+        {
+            File.Delete(staged.Source);
+            throw new NetworkException(NetworkErrorKind.Internal, refused);
+        }
+
+        await writer.StoreReceivedAsync(self, owner, feed, [], [staged], [], [], cancellationToken, thisDevice).ConfigureAwait(false);
+        return path;
     }
 
     /// <summary>

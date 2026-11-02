@@ -39,6 +39,23 @@ public sealed class PurgeList(string folder)
         }
     }
 
+    /// <summary>Lifts a purge: the user asked for the file again (TODO 3.5). Returns whether there was one.</summary>
+    public bool Remove(IdentityKey owner, FeedName feed, string path)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        lock (_lock)
+        {
+            Dictionary<string, SortedSet<string>> feeds = Load();
+            if (!feeds.TryGetValue(Key(owner, feed), out SortedSet<string>? paths) || !paths.Remove(path))
+            {
+                return false;
+            }
+
+            Save(feeds);
+            return true;
+        }
+    }
+
     /// <summary>Whether this file of a friend's feed was purged.</summary>
     public bool IsPurged(IdentityKey owner, FeedName feed, string path)
     {

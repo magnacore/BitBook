@@ -46,6 +46,10 @@ public sealed partial class SyncService : IAsyncDisposable
 
     private readonly int _headsReplyBytes;
     private readonly SeedingWindow _seeding;
+    private readonly Media.IDiskSpace? _disk;
+    private readonly FriendQuotas _quotas;
+    private readonly long _quotaBytes;
+    private readonly int _quotaBatches;
 
     /// <summary>The round interval while catching up.</summary>
     private static readonly TimeSpan CatchUpInterval = TimeSpan.FromSeconds(3);
@@ -67,8 +71,13 @@ public sealed partial class SyncService : IAsyncDisposable
     /// <summary>Creates the service.</summary>
     public SyncService(
         DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, AccessControl access, Publishing.CommentCopier copier,
-        Devices.OwnDevices own, Devices.RecoverySources sources, DaemonTimings timings, ILogger<SyncService> logger, SeedingWindow? seeding = null)
+        Devices.OwnDevices own, Devices.RecoverySources sources, DaemonTimings timings, ILogger<SyncService> logger, SeedingWindow? seeding = null, Media.IDiskSpace? disk = null,
+        FriendQuotas? quotas = null)
     {
+        _disk = disk;
+        _quotas = quotas ?? new FriendQuotas(options ?? throw new ArgumentNullException(nameof(options)), TimeProvider.System);
+        _quotaBytes = (timings ?? throw new ArgumentNullException(nameof(timings))).QuotaFeedBytes;
+        _quotaBatches = timings.QuotaBatchesPerHour;
         _seeding = seeding ?? new SeedingWindow(options ?? throw new ArgumentNullException(nameof(options)), TimeProvider.System);
         _sources = sources ?? throw new ArgumentNullException(nameof(sources));
         _own = own ?? throw new ArgumentNullException(nameof(own));
@@ -131,7 +140,10 @@ public sealed partial class SyncService : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(ready);
-        MediaPolicy policy = new((long)media.AutoDownloadMb * 1024 * 1024, (long)media.CloseFriendsAutoDownloadMb * 1024 * 1024, id => _friends.IsInAudience("aud-close", id));
+        MediaPolicy policy = new((long)media.AutoDownloadMb * 1024 * 1024, (long)media.CloseFriendsAutoDownloadMb * 1024 * 1024, id => _friends.IsInAudience("aud-close", id))
+        {
+            FreeBytes = _disk is { } disk ? () => disk.FreeBytes(_options.Folder) : null,
+        };
         Running running = new(network, identity, new FolderLayout(_options.Folder, identity), policy, new CancellationTokenSource()) { SeedingFor = TimeSpan.FromDays(media.SeedingWindowDays) };
         _running = running;
         _router.Register(HeadsQuery.Type, (from, _, message, ct) => AnswerAsync(running, from, message, ct));
@@ -221,6 +233,66 @@ public sealed partial class SyncService : IAsyncDisposable
         }
 
         return rivals;
+    }
+
+    /// <summary>
+    /// Downloads a media file the media policy left for the user to ask for (SPEC §14, TODO 3.5): from the owner's devices,
+    /// then mutual friends in the audience and own devices, verified as a sync would, and only if it leaves the reserve
+    /// free (<see cref="MediaPolicy.ReserveBytes"/>). The index shows it downloading, then here (or failed). Returns its path.
+    /// </summary>
+    /// <exception cref="DaemonRefusedException">Not running, no such media file, not enough space, or nobody had it.</exception>
+    public async Task<string> FetchMediaAsync(IdentityKey owner, FeedName feed, string path, CancellationToken cancellationToken)
+    {
+        Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        ArgumentNullException.ThrowIfNull(feed);
+        if (!FeedLoader.TryLoadDevices(running.Layout, owner, out DeviceList? devices, out _))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That feed isn't held here.");
+        }
+
+        LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, owner, feed, devices, null, cancellationToken).ConfigureAwait(false);
+        if (!loaded.Merge.Files.TryGetValue(path, out MergedFile? file) || file.Version.Kind != "media")
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That feed has no such media file.");
+        }
+
+        if (!running.Policy.Fits(file.Version.Size))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState,
+                $"Not enough free space: it needs {file.Version.Size / 1024 / 1024} MiB, and BitBook always leaves {MediaPolicy.ReserveBytes / 1024 / 1024} MiB free.");
+        }
+
+        EndpointKey here = running.Network.LocalEndpoint;
+        IEnumerable<EndpointKey> mesh = owner == running.Identity ? [] : MeshPeers(running, owner, feed).SelectMany(p => _contacts.Get(p)?.Endpoints ?? []);
+        IReadOnlyList<EndpointKey> providers = [.. devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint)
+            .Concat(mesh).Concat(OwnEndpoints(running)).Where(e => e != here).Distinct()];
+        SigningKey? thisDevice = owner == running.Identity ? devices.FindByEndpoint(here)?.Signing : null;
+        _quotas.Requested(owner, feed, path);
+        _indexer.SetMediaState(owner, feed, path, Index.MediaState.Downloading);
+        try
+        {
+            string fetched = await _sync.FetchOneAsync(running.Network, running.Identity, owner, feed, file, providers, thisDevice, cancellationToken).ConfigureAwait(false);
+            _indexer.Queue(owner, feed);
+            if (owner != running.Identity)
+            {
+                bool open = file.Version.PartSize is null || _seeding.Hold(Path.GetRelativePath(running.Layout.Root, fetched), file.Version.Hash, running.SeedingFor);
+                await SeedAsync(running, owner, feed, open ? [(fetched, file.Version.PartSize is not null)] : [], cancellationToken).ConfigureAwait(false);
+            }
+
+            return fetched;
+        }
+        catch (NetworkException e)
+        {
+            _indexer.SetMediaState(owner, feed, path, Index.MediaState.Failed);
+            throw new DaemonRefusedException(DaemonRefusal.Unavailable, $"It couldn't be downloaded: {e.Message}");
+        }
+    }
+
+    /// <summary>Raised when fetching from a friend's feed pauses at a quota (SPEC §16): the reason, in plain words.</summary>
+    public event EventHandler<(IdentityKey Owner, FeedName Feed, string Reason)>? QuotaReached
+    {
+        add => _quotas.Paused += value;
+        remove => _quotas.Paused -= value;
     }
 
     /// <summary>Asks every friend for heads now. Returns how many answered.</summary>
@@ -824,6 +896,12 @@ public sealed partial class SyncService : IAsyncDisposable
 
         try
         {
+            // Per-friend quotas (SPEC §16): past one, fetching from this feed pauses (the user is told once).
+            if (!_quotas.Allows(running.Layout, owner, feed, _quotaBytes, _quotaBatches))
+            {
+                return;
+            }
+
             bool own = owner == running.Identity;
             IReadOnlyList<EndpointKey> ownDevices = OwnEndpoints(running);
             List<EndpointKey> meshProviders = own ? [.. from ?? []] : [.. MeshPeers(running, owner, feed).SelectMany(p => _contacts.Get(p)?.Endpoints ?? []), .. ownDevices, .. from ?? []];
@@ -851,6 +929,11 @@ public sealed partial class SyncService : IAsyncDisposable
                 // The friend's new device may read own feeds and held ones (SPEC §11.2).
                 await _access.GrantAsync(running.Network, running.Identity, null, cancellationToken).ConfigureAwait(false);
                 _ = Task.Run(() => GrantHeldAsync(running, running.Stop.Token), CancellationToken.None);
+            }
+
+            if (!own)
+            {
+                _quotas.Arrived(owner, result.NewBatches);
             }
 
             if (result.Changed)
