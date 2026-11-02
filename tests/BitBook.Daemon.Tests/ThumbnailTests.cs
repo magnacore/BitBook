@@ -9,7 +9,7 @@ namespace BitBook.Daemon.Tests;
 
 /// <summary>
 /// Thumbnails by FFmpeg (SPEC §6.8, TODO 3.1): WebP of at most 256 KiB for images and videos, none for anything else,
-/// and never a failure. These run the real FFmpeg, made test inputs with it too, and are skipped where it's missing.
+/// and never a failure; and the 1080p copy of a larger video (TODO 3.2). These run the real FFmpeg, made test inputs with it too, and are skipped where it's missing.
 /// </summary>
 public sealed class ThumbnailTests : IDisposable
 {
@@ -61,6 +61,33 @@ public sealed class ThumbnailTests : IDisposable
     }
 
     [Fact]
+    public async Task ALargerVideoGetsA1080pCopyAndOneThatFitsNone()
+    {
+        // TODO 3.2: 1440p landscape and portrait videos fit 1920x1080 (or 1080x1920) after; 720p and text get no copy.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        RequireFfmpeg();
+        string wide = await MakeAsync("wide.mov", ["-f", "lavfi", "-i", "testsrc=size=2560x1440:rate=25", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "2", "-pix_fmt", "yuv420p", "-shortest"], ct);
+        string tall = await MakeAsync("tall.mp4", ["-f", "lavfi", "-i", "testsrc=size=1440x2560:rate=25", "-t", "1", "-pix_fmt", "yuv420p"], ct);
+        string small = await MakeAsync("small.mp4", ["-f", "lavfi", "-i", "testsrc=size=1280x720:rate=25", "-t", "1", "-pix_fmt", "yuv420p"], ct);
+        FfmpegDownscaler downscaler = new(Options(), NullLogger<FfmpegDownscaler>.Instance);
+
+        foreach ((string source, int width, int height) in new[] { (wide, 1920, 1080), (tall, 1080, 1920) })
+        {
+            string target = Path.Combine(_root, Path.GetFileNameWithoutExtension(source) + "-1080p.mp4");
+            Assert.True(await downscaler.DownscaleAsync(source, target, ct), source);
+            Assert.Equal($"{width}x{height}", await ProbeAsync(target, ct));
+        }
+
+        string none = Path.Combine(_root, "none.mp4");
+        Assert.False(await downscaler.DownscaleAsync(small, none, ct));
+        string text = Path.Combine(_root, "notes.txt");
+        await File.WriteAllTextAsync(text, "not a video", ct);
+        Assert.False(await downscaler.DownscaleAsync(text, none, ct));
+        Assert.False(await new FfmpegDownscaler(Options() with { Ffmpeg = Path.Combine(_root, "nope", "ffmpeg") }, NullLogger<FfmpegDownscaler>.Instance).DownscaleAsync(wide, none, ct));
+        Assert.False(File.Exists(none));
+    }
+
+    [Fact]
     public void WebPIsRecognisedByItsHeader()
     {
         Assert.True(FfmpegThumbnails.IsWebP("RIFF\x10\0\0\0WEBPVP8 "u8));
@@ -85,6 +112,20 @@ public sealed class ThumbnailTests : IDisposable
         {
             Assert.Skip("FFmpeg isn't installed here.");
         }
+    }
+
+    private static async Task<string> ProbeAsync(string path, CancellationToken ct)
+    {
+        ProcessStartInfo start = new("ffprobe") { UseShellExecute = false, RedirectStandardOutput = true };
+        foreach (string argument in new[] { "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", path })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using Process process = Process.Start(start)!;
+        string output = await process.StandardOutput.ReadToEndAsync(ct);
+        await process.WaitForExitAsync(ct);
+        return output.Trim();
     }
 
     private async Task<string> MakeAsync(string name, string[] input, CancellationToken ct)

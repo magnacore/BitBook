@@ -1189,7 +1189,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         await _indexer.StartAsync(identity, cancellationToken).ConfigureAwait(false);
         List<Uri> ownRelays = [.. _settings!.Network.Relays.Select(r => new Uri(r))];
         await _relays.AttachAsync(network, ownRelays, cancellationToken).ConfigureAwait(false);
-        await _publisher.StartAsync(network, secrets, identity, (long)_settings!.Media.MaxAttachmentMb * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+        await _publisher.StartAsync(network, secrets, identity, (long)_settings!.Media.MaxAttachmentMb * 1024 * 1024, cancellationToken, _settings.Media.DownscaleVideo1080p).ConfigureAwait(false);
         await _access.StartAsync(network, identity, cancellationToken).ConfigureAwait(false);
         await _friends.StartAsync(network, secrets, ownRelays, cancellationToken).ConfigureAwait(false);
         await _presence.StartAsync(network, secrets, identity, ownRelays, cancellationToken).ConfigureAwait(false);

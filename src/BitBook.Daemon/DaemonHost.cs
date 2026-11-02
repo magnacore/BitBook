@@ -37,6 +37,7 @@ public static class DaemonHost
             builder.Services.AddSingleton(new Friends.ContactStore(options.Folder));
             builder.Services.AddSingleton<Friends.FriendService>();
             builder.Services.AddSingleton<Media.IThumbnails, Media.FfmpegThumbnails>();
+            builder.Services.AddSingleton<Media.IVideoDownscaler, Media.FfmpegDownscaler>();
             builder.Services.AddSingleton<Publishing.Publisher>();
             builder.Services.AddSingleton(new Watching.PurgeList(options.Folder));
             builder.Services.AddSingleton<Watching.FolderWatcher>();
