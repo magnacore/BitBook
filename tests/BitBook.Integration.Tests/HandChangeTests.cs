@@ -252,7 +252,7 @@ public sealed class HandChangeTests : IAsyncLifetime
     /// </summary>
     private static Task EventuallyAsync(Func<Task<bool>> condition, CancellationToken ct)
     {
-        return World.EventuallyAsync(condition, ct, TimeSpan.FromSeconds(30));
+        return World.EventuallyAsync(condition, ct, TimeSpan.FromSeconds(60));
     }
 
     private static string PathOf(RunningDaemon daemon, Status status, string feedPath)

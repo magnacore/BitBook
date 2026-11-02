@@ -36,6 +36,54 @@ public sealed class RealNetworkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ADeviceRestartedBeforeItsFirstSyncStillReachesItsInviter()
+    {
+        // Real sidecars get a new port at every start, and here there's no DHT, mDNS or relay: right after the friend
+        // flow, Bob knows where Alice is only from the invite he scanned. FRIEND_ACCEPT carries no addresses, so the
+        // invite's are kept for his contact of her (found by the TODO 3.3 test, which restarts Bob).
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, _, RunningDaemon bob, _) = await _world.BefriendAsync(ct);
+        bob = await _world.RestartAsync(bob, "bob");
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "After Bob restarted" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => await HasAsync(bob, ct, post.Id), ct, Patience);
+    }
+
+    [Fact]
+    public async Task ALargeFileTravelsAsAHashSequenceBetweenRealSidecars()
+    {
+        // TODO 3.3, SPEC §6.8: over 256 MiB, the daemon adds the file as 32 MiB parts, the friend's sidecar fetches them
+        // split into staging and reassembles them, and the friend's daemon checks file_hash before moving it in.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
+        string settings = Path.Combine(bob.Options.Folder, "bitbook.toml");
+        await File.WriteAllTextAsync(settings, (await File.ReadAllTextAsync(settings, ct)).Replace("\nauto_download_mb = 50\n", "\nauto_download_mb = 1024\n", StringComparison.Ordinal), ct);
+        bob = await _world.RestartAsync(bob, "bob");
+
+        string video = Path.Combine(_world.Root, "long.mp4");
+        await using (FileStream file = new(video, FileMode.CreateNew))
+        {
+            byte[] block = new byte[1024 * 1024];
+            for (int i = 0; i < 260; i++)
+            {
+                Array.Fill(block, (byte)i);
+                await file.WriteAsync(block, ct);
+            }
+        }
+
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "A long one", AttachmentFiles = { video } }, cancellationToken: ct);
+        Core.Encodings.IdentityKey aliceId = Core.Encodings.IdentityKey.Parse(aliceStatus.Identity);
+        Core.Layout.FolderLayout aliceLayout = new(alice.Options.Folder, aliceId);
+        Assert.True(Core.Feeds.FeedLoader.TryLoadDevices(aliceLayout, aliceId, out Core.Devices.DeviceList? devices, out _));
+        Core.Records.Attachment attachment = Assert.Single((await Core.Feeds.FeedLoader.LoadAsync(aliceLayout, aliceId, Core.Layout.FeedName.Main, devices, null, ct))
+            .Records.Posts.Single(p => p.Record.Id.ToString() == post.Id).Attachments);
+        Assert.Equal(Core.Records.BlobKind.HashSeq, attachment.Blob);
+
+        string copy = new Core.Layout.FolderLayout(bob.Options.Folder, Core.Encodings.IdentityKey.Parse(bobStatus.Identity)).FileInFeed(aliceId, Core.Layout.FeedName.Main, attachment.Path);
+        await World.EventuallyAsync(() => Task.FromResult(File.Exists(copy) && new FileInfo(copy).Length == attachment.Size), ct, TimeSpan.FromMinutes(3));
+        Assert.Equal(attachment.FileHash, await Core.Crypto.Hashing.Blake3FileAsync(copy, ct));
+    }
+
+    [Fact]
     public async Task FiveNodesShareAndAPostReachesAnOfflineReaderThroughAMutualFriendWhileTheAuthorIsOffline()
     {
         // The Stage 2 exit criterion. Friends: Alice–Bob, Alice–Carol, Alice–Dave, Bob–Carol, Carol–Dave, Dave–Eve.
