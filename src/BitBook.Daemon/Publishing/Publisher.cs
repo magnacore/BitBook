@@ -38,14 +38,18 @@ public sealed partial class Publisher : IAsyncDisposable
     private readonly ContactStore _contacts;
     private readonly TimeProvider _clock;
     private readonly Media.IThumbnails? _thumbnails;
+    private readonly Media.IVideoDownscaler? _downscaler;
     private readonly ILogger<Publisher> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Running? _running;
 
     /// <summary>Creates the publisher and subscribes it to the writer.</summary>
-    public Publisher(DaemonOptions options, FeedWriter writer, ContactStore contacts, Devices.OwnDevices own, TimeProvider clock, ILogger<Publisher> logger, Media.IThumbnails? thumbnails = null)
+    public Publisher(
+        DaemonOptions options, FeedWriter writer, ContactStore contacts, Devices.OwnDevices own, TimeProvider clock, ILogger<Publisher> logger, Media.IThumbnails? thumbnails = null,
+        Media.IVideoDownscaler? downscaler = null)
     {
         _thumbnails = thumbnails;
+        _downscaler = downscaler;
         _own = own ?? throw new ArgumentNullException(nameof(own));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
@@ -62,12 +66,13 @@ public sealed partial class Publisher : IAsyncDisposable
     /// Starts with an unlocked device: joins every own feed's gossip topic, and adds the files and batches of own feeds
     /// to the blob store in the background (they may predate this run: the store is a cache, SPEC §4.2).
     /// </summary>
-    public async Task StartAsync(INetworkTransport network, DeviceSecrets secrets, IdentityKey identity, long maxAttachmentBytes, CancellationToken cancellationToken)
+    public async Task StartAsync(
+        INetworkTransport network, DeviceSecrets secrets, IdentityKey identity, long maxAttachmentBytes, CancellationToken cancellationToken, bool downscaleVideos = false)
     {
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(secrets);
         FolderLayout layout = new(_options.Folder, identity);
-        Running running = new(network, identity, layout, Ed25519KeyPair.FromSeed(secrets.SigningSeed), maxAttachmentBytes, new CancellationTokenSource());
+        Running running = new(network, identity, layout, Ed25519KeyPair.FromSeed(secrets.SigningSeed), maxAttachmentBytes, new CancellationTokenSource()) { DownscaleVideos = downscaleVideos };
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -417,26 +422,39 @@ public sealed partial class Publisher : IAsyncDisposable
                 throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{source}' isn't a file.");
             }
 
-            if (new FileInfo(source).Length > running.MaxAttachmentBytes)
+            string name = Path.GetFileName(source);
+            string mime = MediaTypes.FromFileName(source);
+            string temporary = _writer.NewTemporaryPath();
+            temporaries.Add(temporary);
+
+            // With media.downscale_video_1080p, a larger video is posted as a 1080p copy; the user's file stays as it is.
+            bool downscaled = running.DownscaleVideos && _downscaler is { } downscaler && mime.StartsWith("video/", StringComparison.Ordinal)
+                && await downscaler.DownscaleAsync(source, temporary, cancellationToken).ConfigureAwait(false);
+            if (downscaled)
             {
-                // The author-side limit (SPEC §14, media.max_attachment_mb, 2 GiB by default).
+                name = Path.ChangeExtension(name, ".mp4");
+                mime = "video/mp4";
+            }
+
+            if (new FileInfo(downscaled ? temporary : source).Length > running.MaxAttachmentBytes)
+            {
+                // The author-side limit (SPEC §14, media.max_attachment_mb, 2 GiB by default), on what's posted.
                 throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{Path.GetFileName(source)}' is larger than {running.MaxAttachmentBytes / 1024 / 1024} MiB.");
             }
 
-            string path = FeedPaths.MediaPath(owner, source);
+            string path = FeedPaths.MediaPath(owner, name);
             for (int n = i + 1; !used.Add(FeedPaths.UniquenessKey(path)); n++)
             {
                 // A name already taken: number this one.
-                path = FeedPaths.MediaPath(owner, $"{n}-{Path.GetFileName(source)}");
+                path = FeedPaths.MediaPath(owner, $"{n}-{name}");
             }
 
-            string temporary = _writer.NewTemporaryPath();
-            temporaries.Add(temporary);
-            BlobHashes hashes = await BlobHasher.CopyAsync(source, temporary, cancellationToken).ConfigureAwait(false);
+            BlobHashes hashes = downscaled
+                ? await BlobHasher.HashFileAsync(temporary, cancellationToken).ConfigureAwait(false)
+                : await BlobHasher.CopyAsync(source, temporary, cancellationToken).ConfigureAwait(false);
             staged.Add(new StagedFile(path, "media", temporary, hashes));
             copies.Add(temporary);
-            attachments.Add(new Attachment(
-                path, null, MediaTypes.FromFileName(source), hashes.Size, hashes.FileHash, hashes.IsSequence ? BlobKind.HashSeq : BlobKind.Raw, hashes.Hash, hashes.PartSize));
+            attachments.Add(new Attachment(path, null, mime, hashes.Size, hashes.FileHash, hashes.IsSequence ? BlobKind.HashSeq : BlobKind.Raw, hashes.Hash, hashes.PartSize));
         }
 
         await AddThumbnailsAsync(owner, attachments, copies, used, staged, temporaries, cancellationToken).ConfigureAwait(false);
@@ -628,6 +646,9 @@ public sealed partial class Publisher : IAsyncDisposable
     private sealed record Running(
         INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, Ed25519KeyPair Signer, long MaxAttachmentBytes, CancellationTokenSource Stop)
     {
+        /// <summary>Whether larger videos are posted as 1080p copies (<c>media.downscale_video_1080p</c>, TODO 3.2).</summary>
+        public bool DownscaleVideos { get; init; }
+
         public Dictionary<string, Key32> Topics { get; } = new(StringComparer.Ordinal);
 
         public Task? Seeding { get; set; }

@@ -162,6 +162,41 @@ public sealed class PublishingFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WithDownscalingOnALargerVideoIsPostedAs1080pAndTheOriginalStays()
+    {
+        // TODO 3.2, media.downscale_video_1080p: a 1440p .mov goes out as a 1080p .mp4; the user's file isn't touched.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string video = Path.Combine(_world.Root, "trip.mov");
+        try
+        {
+            using System.Diagnostics.Process? ffmpeg = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ffmpeg")
+            {
+                ArgumentList = { "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=2560x1440:rate=25", "-t", "2", "-pix_fmt", "yuv420p", "-y", video },
+                UseShellExecute = false,
+            });
+            await ffmpeg!.WaitForExitAsync(ct);
+            Assert.SkipUnless(ffmpeg.ExitCode == 0, "FFmpeg isn't installed here.");
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            Assert.Skip("FFmpeg isn't installed here.");
+        }
+
+        byte[] original = await File.ReadAllBytesAsync(video, ct);
+        (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
+        string settings = Path.Combine(alice.Options.Folder, "bitbook.toml");
+        await File.WriteAllTextAsync(settings, (await File.ReadAllTextAsync(settings, ct)).Replace("downscale_video_1080p = false", "downscale_video_1080p = true", StringComparison.Ordinal), ct);
+        alice = await _world.RestartAsync(alice, "alice");
+
+        await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Trip", AttachmentFiles = { video } }, cancellationToken: ct);
+        Attachment attachment = Assert.Single((await LoadMainAsync(alice, IdentityKey.Parse(aliceStatus.Identity), ct)).Records.Posts.Single().Attachments);
+        Assert.EndsWith("/trip.mp4", attachment.Path, StringComparison.Ordinal);
+        Assert.Equal("video/mp4", attachment.Mime);
+        Assert.True(attachment.Size < original.Length);
+        Assert.Equal(original, await File.ReadAllBytesAsync(video, ct));
+    }
+
+    [Fact]
     public async Task APhotoGetsAThumbnailThatFriendsAlwaysFetch()
     {
         // SPEC §6.8, §14 (TODO 3.1): the author's FFmpeg makes a WebP thumbnail beside the photo; Bob fetches it even when
