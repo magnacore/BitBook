@@ -338,7 +338,12 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 ## Stage 3: Media
 
 - [ ] 3.0 **Code follow-ups of the SPEC 1.0 review** (`docs/validation/spec-1.0-review.md`, "planned"). The spec is right and the code lags; none of these is reachable without a misbehaving peer or a rare race:
-  - quarantine forks and conflicts, and warn the user (SPEC §7.1, §8.3, §8.4)
+  - [x] quarantine forks and conflicts, and warn the user (SPEC §7.1, §8.3, §8.4). `Sync/SyncQuarantine` keeps the evidence once under `.local/quarantine/sync/<owner>/<feed>/<kind>-<hash>/` with an `alarm.json`, and raises a `sync_warning` event the first time only. It covers:
+    - a chain fork (a batch after another history, or a signed head of another batch at a held seq)
+    - a state document forked at one seq (the held version stays)
+    - a content conflict (neither version kept; a held copy moves to the quarantine)
+
+    6 mutations each fail a test. — done 2026-11-02
   - compare a hash sequence's `file_hash` with the record (§6.8)
   - check that a foreign edit or delete targets a copied comment of its author, and remove copied comments on a copied delete (§6.6, §6.7)
   - device lists:
@@ -415,7 +420,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - native libraries bundled per platform (feeds into 5.7). For libmpv: a **CI build per platform** with EGL (Linux) or ANGLE (Windows) and a minimal, self-consistent dependency set, then verify **zero-copy** hardware decoding (V13 could only test `vaapi-copy`)
     - adaptive render profile (`profile=fast` on integrated GPUs and for 4K60), and property observation on an event thread, never synchronous reads on the UI thread
 - [ ] 4.7 GUI chats: the conversation list and conversation view, with attachments.
-- [ ] 4.8 GUI sync and status: overall sync status, "last synced" per friend, transfers (with sources and direct or relayed), and warnings (no relay, disk nearly full).
+- [ ] 4.8 GUI sync and status: overall sync status, "last synced" per friend, transfers (with sources and direct or relayed), and warnings (no relay, disk nearly full, and the `sync_warning`s kept under `.local/quarantine/sync/`).
 - [ ] 4.9 GUI settings and devices:
   - retention, disk cap, media policy, network (relays, DHT), and export
   - device management:

@@ -59,7 +59,8 @@ public sealed record SyncResult(int NewBatches, int Files, int Waiting, IReadOnl
 /// The index, if running: a file it saw here that's now gone was removed by hand, and waits for the file watcher's
 /// verdict (a purge) instead of being fetched again (SPEC §13).
 /// </param>
-public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, PurgeList purged, ILogger<FeedSync> logger, FeedIndexer? indexer = null)
+/// <param name="quarantine">Where forks and conflicts are set aside, and the user warned (SPEC §7.1, §8.3, §8.4).</param>
+public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, PurgeList purged, ILogger<FeedSync> logger, FeedIndexer? indexer = null, SyncQuarantine? quarantine = null)
 {
     private static readonly TimeSpan FetchTimeout = TimeSpan.FromMinutes(10);
 
@@ -163,10 +164,24 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             ChainState chain = chains.TryGetValue(head.Signer, out ChainState? known) ? known : chains[head.Signer] = new ChainState(feedId, owner, head.Signer);
             if (head.Seq <= chain.Tip)
             {
+                // A signed head of another batch at a seq held: the device wrote two histories (SPEC §8.4 step 2).
+                if (chain.At(head.Seq) is Batch ours && ours.Hash != head.BatchHash)
+                {
+                    problems.Add($"a head of {head.Signer} at {head.Seq} forks the held chain");
+                    Quarantine(new SyncAlarm(SyncAlarmKind.Fork, owner, feed, head.Signer, $"batch {head.Seq} of this device exists twice: this device wrote two histories (its keys may run on two machines)"),
+                        [($"held-batch-{head.Seq}.json", ours.StoredBytes, null), ($"other-head-{head.Seq}.json", head.StoredBytes, null)]);
+                }
+
                 continue;
             }
 
-            List<Batch>? fresh = await FetchChainAsync(network, providers, head, chain, feed, devices, problems, cancellationToken).ConfigureAwait(false);
+            (List<Batch>? fresh, Batch? fork) = await FetchChainAsync(network, providers, head, chain, feed, devices, problems, cancellationToken).ConfigureAwait(false);
+            if (fork is not null && fork.Feed == feedId && fork.Owner == owner && chain.At(chain.Tip) is Batch tip)
+            {
+                Quarantine(new SyncAlarm(SyncAlarmKind.Fork, owner, feed, head.Signer, $"batch {fork.Seq} of this device follows another history than the one held: this device wrote two histories (its keys may run on two machines)"),
+                    [($"held-batch-{tip.Seq}.json", tip.StoredBytes, null), ($"other-batch-{fork.Seq}.json", fork.StoredBytes, null), ($"other-head-{head.Seq}.json", head.StoredBytes, null)]);
+            }
+
             if (fresh is null)
             {
                 continue;
@@ -265,7 +280,14 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         foreach ((string path, IReadOnlyList<MergedFile> versions) in merged.StateCandidates.OrderBy(c => c.Key == "devices.json" ? 0 : 1).ThenBy(c => c.Key, StringComparer.Ordinal))
         {
             long? removedUpTo = merged.StateRemovedUpTo.TryGetValue(path, out long r) ? r : null;
-            (FileWrite? newer, string? invalid) = await FetchNewestStateAsync(network, providers, layout, owner, feed, path, versions, removedUpTo, devices, cancellationToken).ConfigureAwait(false);
+            (FileWrite? newer, string? invalid, IReadOnlyList<StateVersion<byte[]>> forked) =
+                await FetchNewestStateAsync(network, providers, layout, owner, feed, path, versions, removedUpTo, devices, cancellationToken).ConfigureAwait(false);
+            foreach (IGrouping<(long Seq, SigningKey? Signer), StateVersion<byte[]>> fork in forked.GroupBy(f => (f.Seq, f.Signer)))
+            {
+                Quarantine(new SyncAlarm(SyncAlarmKind.StateFork, owner, feed, fork.Key.Signer, $"{path}: two versions with seq {fork.Key.Seq}, both signed by this device (its keys may run on two machines)"),
+                    [.. fork.Select(f => ($"{path}-{f.File.Version.Hash.ToHex()[..16]}", (ReadOnlyMemory<byte>?)f.Document, (string?)null))]);
+            }
+
             if (newer is not null)
             {
                 small.Add(newer);
@@ -301,6 +323,18 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
 
         // 3. The owner's removals leave the folder too (SPEC §13 author deletion).
         List<string> removals = [.. merged.Tombstones.Where(p => File.Exists(layout.FileInFeed(owner, feed, p)))];
+
+        // Content that can't be kept (SPEC §8.3, §4.1): neither version stays; a copy held here goes to the quarantine.
+        foreach (MergeConflict conflict in merged.Conflicts)
+        {
+            List<string> heldHere = [.. conflict.Paths.Where(p => File.Exists(layout.FileInFeed(owner, feed, p)))];
+            string versions = string.Join(", ", conflict.Versions.Select(v => $"{v.Path} {v.Version.Hash}"));
+            SigningKey? device = conflict.Versions.SelectMany(v => v.Origins).Select(o => o.Signer).Distinct().Count() == 1 ? conflict.Versions[0].Origin.Signer : null;
+            Quarantine(new SyncAlarm(SyncAlarmKind.Conflict, owner, feed, device, $"{conflict.Reason}: {versions}"),
+                [.. heldHere.Select(p => (p, (ReadOnlyMemory<byte>?)null, (string?)layout.FileInFeed(owner, feed, p)))]);
+            removals.AddRange(heldHere.Where(p => !removals.Contains(p)));
+            problems.Add($"{string.Join(", ", conflict.Paths)}: {conflict.Reason}");
+        }
         if (received.Count > 0 || small.Count > 0 || staged.Count > 0 || removals.Count > 0)
         {
             await writer.StoreReceivedAsync(self, owner, feed, small, staged, received, removals, cancellationToken, thisDevice).ConfigureAwait(false);
@@ -409,7 +443,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
     /// Fetches the batches between the held tip and <paramref name="head"/>, newest first along <c>prev</c>, and checks
     /// them oldest first: chained, signed by the head's device, for this feed, and allowed by the owner's devices.
     /// </summary>
-    private static async Task<List<Batch>?> FetchChainAsync(
+    private static async Task<(List<Batch>? Fresh, Batch? Fork)> FetchChainAsync(
         INetworkTransport network, IReadOnlyList<EndpointKey> providers, Head head, ChainState chain, FeedName feed, DeviceList devices, List<string> problems, CancellationToken cancellationToken)
     {
         List<Batch> fetched = [];
@@ -427,13 +461,13 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             catch (NetworkException e)
             {
                 problems.Add($"batch {expected} of {head.Signer}: {e.Message}");
-                return null;
+                return (null, null);
             }
 
             if (batch is null || batch.Seq != expected || batch.Signer != head.Signer)
             {
                 problems.Add($"batch {expected} of {head.Signer} doesn't fit its chain");
-                return null;
+                return (null, null);
             }
 
             fetched.Add(batch);
@@ -443,7 +477,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
                 {
                     // A different history at a seq already held: a fork (SPEC §8.4 step 2).
                     problems.Add($"batch {batch.Seq} of {head.Signer} forks the held chain");
-                    return null;
+                    return (null, batch);
                 }
 
                 break;
@@ -452,7 +486,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             if (batch.Prev is not HashValue prev)
             {
                 problems.Add($"batch {batch.Seq} of {head.Signer} has no predecessor");
-                return null;
+                return (null, null);
             }
 
             next = prev;
@@ -467,11 +501,11 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             if (result.Outcome != ChainOutcome.Appended)
             {
                 problems.Add($"batch {batch.Seq} of {head.Signer}: {result.Reason ?? result.Outcome.ToString()}");
-                return null;
+                return (null, null);
             }
         }
 
-        return fetched;
+        return (fetched, null);
     }
 
     private static async Task<StagedFile> FetchSequenceAsync(INetworkTransport network, IReadOnlyList<EndpointKey> providers, AddOp op, CancellationToken cancellationToken)
@@ -498,7 +532,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
     /// and a <c>devices.json</c> or <c>authors/</c> list only if it validly succeeds the one held. Returned if it isn't the
     /// one held.
     /// </summary>
-    private static async Task<(FileWrite? Newer, string? Invalid)> FetchNewestStateAsync(
+    private static async Task<(FileWrite? Newer, string? Invalid, IReadOnlyList<StateVersion<byte[]>> Forked)> FetchNewestStateAsync(
         INetworkTransport network, IReadOnlyList<EndpointKey> providers, FolderLayout layout, IdentityKey owner, FeedName feed, string path, IReadOnlyList<MergedFile> versions,
         long? removedUpTo, DeviceList devices, CancellationToken cancellationToken)
     {
@@ -563,10 +597,27 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         // state documents leave the blob stores): not a problem, and a newer one is tried again at the next sync.
         if (resolved.Current is not { } best || best.File.Version.Hash == currentHash)
         {
-            return (null, current is null || resolved.Forked.Count > 0 ? invalid : null);
+            return (null, current is null || resolved.Forked.Count > 0 ? invalid : null, resolved.Forked);
         }
 
-        return (new FileWrite(path, best.File.Version.Kind, best.Document), resolved.Forked.Count > 0 ? invalid : null);
+        return (new FileWrite(path, best.File.Version.Kind, best.Document), resolved.Forked.Count > 0 ? invalid : null, resolved.Forked);
+    }
+
+    /// <summary>Sets evidence aside and warns once (nothing happens without a quarantine, as in tests of other parts).</summary>
+    private void Quarantine(SyncAlarm alarm, IReadOnlyList<(string Name, ReadOnlyMemory<byte>? Bytes, string? CopyFrom)> evidence)
+    {
+        try
+        {
+            if (quarantine?.Keep(alarm, evidence) == true)
+            {
+                LogQuarantined(logger, alarm.Kind, alarm.Owner, alarm.Feed.Name, alarm.Detail);
+            }
+        }
+        catch (IOException e)
+        {
+            // The refusal stands either way: only the evidence copy failed.
+            LogQuarantineFailed(logger, alarm.Owner, alarm.Feed.Name, e);
+        }
     }
 
     /// <summary>A verified state document as <see cref="StateResolver"/> compares it: its <c>seq</c>, signer and payload hash.</summary>
@@ -683,4 +734,10 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Sync of {Owner}'s {Feed}: {Problem}")]
     private static partial void LogProblem(ILogger logger, IdentityKey owner, string feed, string problem);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Quarantined a {Kind} in {Owner}'s {Feed}: {Detail}")]
+    private static partial void LogQuarantined(ILogger logger, SyncAlarmKind kind, IdentityKey owner, string feed, string detail);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Setting aside the evidence of a refusal in {Owner}'s {Feed} failed.")]
+    private static partial void LogQuarantineFailed(ILogger logger, IdentityKey owner, string feed, Exception exception);
 }

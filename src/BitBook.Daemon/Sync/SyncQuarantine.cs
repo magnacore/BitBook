@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Core.Crypto;
+using BitBook.Core.Encodings;
+using BitBook.Core.Formats;
+using BitBook.Core.Layout;
+
+namespace BitBook.Daemon.Sync;
+
+/// <summary>What a sync found that can't be kept, and why the user is warned.</summary>
+public enum SyncAlarmKind
+{
+    /// <summary>A device signed two different histories of its chain (SPEC §8.4 step 2): its keys run twice.</summary>
+    Fork,
+
+    /// <summary>A device signed two different versions of a state document at one <c>seq</c> (SPEC §7.1).</summary>
+    StateFork,
+
+    /// <summary>Two different files at one content path, or paths that differ only by case (SPEC §8.3, §4.1).</summary>
+    Conflict,
+}
+
+/// <summary>One warning: what was set aside, for whose feed, and which device signed it.</summary>
+/// <param name="Kind">What was found.</param>
+/// <param name="Owner">The feed owner.</param>
+/// <param name="Feed">The feed.</param>
+/// <param name="Device">The device that signed both versions, when one did.</param>
+/// <param name="Detail">In plain words.</param>
+/// <param name="Evidence">Where the evidence was kept, relative to the folder.</param>
+public sealed record SyncAlarm(SyncAlarmKind Kind, IdentityKey Owner, FeedName Feed, SigningKey? Device, string Detail, string Evidence = "");
+
+/// <summary>
+/// Keeps what a sync refused for good, and warns once (SPEC §7.1, §8.3, §8.4: quarantine and warn): the evidence goes to
+/// <c>.local/quarantine/sync/&lt;owner&gt;/&lt;feed&gt;/&lt;kind&gt;-&lt;hash&gt;/</c> with an <c>alarm.json</c> that says what it is, and
+/// <see cref="Raised"/> fires the first time only. The same evidence seen again (every sync round meets it) is
+/// recognised by its hash. Nothing here is ever read back by the sync: it's for the user. Thread-safe.
+/// </summary>
+/// <param name="options">The daemon options (the folder).</param>
+/// <param name="clock">The clock, for <c>alarm.json</c>.</param>
+public sealed class SyncQuarantine(DaemonOptions options, TimeProvider clock)
+{
+    private readonly Lock _lock = new();
+
+    /// <summary>Raised once for each new alarm.</summary>
+    public event EventHandler<SyncAlarm>? Raised;
+
+    /// <summary>
+    /// Sets <paramref name="evidence"/> aside under <paramref name="alarm"/>, unless the same evidence already is.
+    /// Returns whether it was new (and so <see cref="Raised"/> fired).
+    /// </summary>
+    /// <param name="alarm">What was found.</param>
+    /// <param name="evidence">Named files: bytes held in memory, or a path to copy (a file already in the folder).</param>
+    public bool Keep(SyncAlarm alarm, IReadOnlyList<(string Name, ReadOnlyMemory<byte>? Bytes, string? CopyFrom)> evidence)
+    {
+        ArgumentNullException.ThrowIfNull(alarm);
+        ArgumentNullException.ThrowIfNull(evidence);
+        string key = Key(alarm, evidence);
+        string relative = Path.Combine(".local", "quarantine", "sync", alarm.Owner.ToString(), alarm.Feed.Name, $"{alarm.Kind.ToString().ToLowerInvariant()}-{key}");
+        string directory = Path.Combine(options.Folder, relative);
+        lock (_lock)
+        {
+            if (Directory.Exists(directory))
+            {
+                return false;
+            }
+
+            // Written aside first and moved in place at once, so a crash never leaves a half-kept alarm that would hide it.
+            string temporary = directory + ".new";
+            if (Directory.Exists(temporary))
+            {
+                Directory.Delete(temporary, recursive: true);
+            }
+
+            Directory.CreateDirectory(temporary);
+            foreach ((string name, ReadOnlyMemory<byte>? bytes, string? copyFrom) in evidence)
+            {
+                string target = Path.Combine(temporary, SafeName(name));
+                if (bytes is ReadOnlyMemory<byte> b)
+                {
+                    File.WriteAllBytes(target, b.ToArray());
+                }
+                else if (copyFrom is not null && File.Exists(copyFrom))
+                {
+                    File.Copy(copyFrom, target);
+                }
+            }
+
+            File.WriteAllBytes(Path.Combine(temporary, "alarm.json"), Jcs.SerializeUtf8(new JsonObject([
+                new("kind", new JsonString(alarm.Kind.ToString().ToLowerInvariant())),
+                new("owner", new JsonString(alarm.Owner.ToString())),
+                new("feed", new JsonString(alarm.Feed.Name)),
+                new("device", alarm.Device is SigningKey d ? new JsonString(d.ToString()) : JsonNull.Instance),
+                new("detail", new JsonString(alarm.Detail)),
+                new("time", new JsonString(Rfc3339.Format(clock.GetUtcNow()))),
+            ])));
+            Directory.Move(temporary, directory);
+        }
+
+        Raised?.Invoke(this, alarm with { Evidence = relative.Replace(Path.DirectorySeparatorChar, '/') });
+        return true;
+    }
+
+    /// <summary>The same alarm with the same evidence is the same entry, whichever order the evidence comes in.</summary>
+    private static string Key(SyncAlarm alarm, IReadOnlyList<(string Name, ReadOnlyMemory<byte>? Bytes, string? CopyFrom)> evidence)
+    {
+        IEnumerable<string> parts = evidence
+            .Select(e => e.Bytes is ReadOnlyMemory<byte> b ? Hashing.Blake3(b.Span).ToString() : $"{e.Name}:{(e.CopyFrom is not null && File.Exists(e.CopyFrom) ? new FileInfo(e.CopyFrom).Length : -1)}")
+            .Order(StringComparer.Ordinal)
+            .Prepend($"{alarm.Kind}|{alarm.Device}|{alarm.Detail}");
+        return Hashing.Blake3(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", parts))).ToHex()[..16];
+    }
+
+    /// <summary>A file name from an evidence name (a feed path or a label), with no directories.</summary>
+    private static string SafeName(string name)
+    {
+        string flat = name.Replace('/', '_').Replace('\\', '_');
+        return string.Concat(flat.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_'));
+    }
+}
