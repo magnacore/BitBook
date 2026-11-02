@@ -508,6 +508,7 @@ public sealed partial class FriendService : IAsyncDisposable
             });
         }
 
+        _contacts.KeepInviteAddresses(invite.Identity, invite.Addresses);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -756,7 +757,8 @@ public sealed partial class FriendService : IAsyncDisposable
         }
 
         Contact? held = _contacts.Get(identity);
-        _contacts.Save(new Contact(accept.From.Devices, held?.Addresses ?? [], accept.Relay, held?.Deliver ?? PendingDelivery.None));
+        IReadOnlyList<string> direct = held?.Addresses is { Count: > 0 } known ? known : _contacts.TakeInviteAddresses(identity);
+        _contacts.Save(new Contact(accept.From.Devices, direct, accept.Relay, held?.Deliver ?? PendingDelivery.None));
         if (status != FriendStatus.Accepted)
         {
             await AppendAcceptedAsync(running, identity, accept.From.Profile.Name, accept.Relay, [FeedName.Main.Name], cancellationToken).ConfigureAwait(false);

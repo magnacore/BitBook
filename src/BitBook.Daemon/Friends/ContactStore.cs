@@ -110,6 +110,48 @@ public sealed class ContactStore(string folder)
         }
     }
 
+    /// <summary>
+    /// Keeps the direct addresses of an invite this device answered (<c>.local/contacts/invites/</c>) until the inviter
+    /// accepts: <c>FRIEND_ACCEPT</c> carries no addresses (SPEC §9.3), so without them a restart before the first sync
+    /// could leave the inviter unreachable where there's no DHT or relay.
+    /// </summary>
+    public void KeepInviteAddresses(IdentityKey inviter, IReadOnlyList<string> addresses)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+        string path = Path.Combine(_directory, "invites", inviter + ".json");
+        JsonObject document = new([
+            new("format", new JsonInt(1)),
+            new("type", new JsonString("invite-addresses")),
+            new("addrs", new JsonArray(addresses.Where(a => AddressRules.CheckAddress(a) is null).Take(AddressRules.MaxAddresses).Select(a => (JsonValue)new JsonString(a)))),
+        ]);
+        lock (_lock)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path + ".new", Jcs.SerializeUtf8(document));
+            File.Move(path + ".new", path, overwrite: true);
+        }
+    }
+
+    /// <summary>The kept invite addresses of <paramref name="inviter"/>, removed as they're taken; none if there are none.</summary>
+    public IReadOnlyList<string> TakeInviteAddresses(IdentityKey inviter)
+    {
+        string path = Path.Combine(_directory, "invites", inviter + ".json");
+        lock (_lock)
+        {
+            if (!File.Exists(path))
+            {
+                return [];
+            }
+
+            IReadOnlyList<string> addresses = StrictJson.TryParse(File.ReadAllBytes(path), out JsonValue? value, out _) && value is JsonObject o
+                && o.GetString("type") == "invite-addresses" && o.TryGet("addrs", out JsonValue? a) && a is JsonArray list
+                ? [.. list.Items.OfType<JsonString>().Select(s => s.Value).Where(s => AddressRules.CheckAddress(s) is null).Take(AddressRules.MaxAddresses)]
+                : [];
+            File.Delete(path);
+            return addresses;
+        }
+    }
+
     private string PathOf(IdentityKey identity)
     {
         return Path.Combine(_directory, identity + ".json");
