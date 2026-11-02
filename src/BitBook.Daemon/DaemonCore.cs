@@ -130,12 +130,18 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="contacts">Friends' device lists and addresses.</param>
     /// <param name="clock">The clock (tests set it).</param>
     /// <param name="logger">Logging.</param>
+    /// <param name="quarantine">Where syncs set forks and conflicts aside; each new one becomes a <c>sync_warning</c> event.</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
         Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync,
         Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, OwnDevices own, DeviceAdder adder, DeviceRevoker revoker, DeviceRequests deviceRequests,
-        RecoverySources recoverySources, ContactStore contacts, TimeProvider clock, ILogger<DaemonCore> logger)
+        RecoverySources recoverySources, ContactStore contacts, TimeProvider clock, ILogger<DaemonCore> logger, Sync.SyncQuarantine? quarantine = null)
     {
+        if (quarantine is not null)
+        {
+            quarantine.Raised += (_, alarm) => Publish(new DaemonEvent { SyncWarning = ToWarning(alarm) });
+        }
+
         _contacts = contacts ?? throw new ArgumentNullException(nameof(contacts));
         _deviceRequests = deviceRequests ?? throw new ArgumentNullException(nameof(deviceRequests));
         _deviceRequests.Changed += (_, identity) => Publish(new DaemonEvent { DeviceRequest = new DeviceRequestChange { Identity = identity.ToString() } });
@@ -1458,6 +1464,24 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _state = state;
         _problem = problem;
         Publish(new DaemonEvent { StatusChanged = GetStatus() });
+    }
+
+    private static SyncWarning ToWarning(Sync.SyncAlarm alarm)
+    {
+        return new SyncWarning
+        {
+            Kind = alarm.Kind switch
+            {
+                Sync.SyncAlarmKind.Fork => SyncWarningKind.Fork,
+                Sync.SyncAlarmKind.StateFork => SyncWarningKind.StateFork,
+                _ => SyncWarningKind.Conflict,
+            },
+            Owner = alarm.Owner.ToString(),
+            Feed = alarm.Feed.Name,
+            Device = alarm.Device?.ToString() ?? string.Empty,
+            Detail = alarm.Detail,
+            Evidence = alarm.Evidence,
+        };
     }
 
     private void Publish(DaemonEvent item)

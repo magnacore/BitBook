@@ -42,6 +42,7 @@ public static class DaemonHost
             builder.Services.AddSingleton<Messaging.RequestRouter>();
             builder.Services.AddSingleton<Sync.FeedIndexer>();
             builder.Services.AddSingleton<Sync.AccessControl>();
+            builder.Services.AddSingleton<Sync.SyncQuarantine>();
             builder.Services.AddSingleton<Sync.FeedSync>();
             builder.Services.AddSingleton<Sync.SyncService>();
             builder.Services.AddSingleton<Networking.RelayRegistry>();

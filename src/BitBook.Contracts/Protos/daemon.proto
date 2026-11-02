@@ -829,7 +829,32 @@ message DaemonEvent {
     FeedUpdated feed_updated = 7;
     // A friend's new devices are waiting for approval, or were decided.
     DeviceRequestChange device_request = 8;
+    // A sync found something that can't be kept and set it aside (SPEC §7.1, §8.3, §8.4). Raised once per finding.
+    SyncWarning sync_warning = 9;
   }
+}
+
+enum SyncWarningKind {
+  SYNC_WARNING_KIND_UNSPECIFIED = 0;
+  // A device wrote two histories of its chain: its keys may run on two machines.
+  SYNC_WARNING_KIND_FORK = 1;
+  // A device signed two versions of a state document at one seq.
+  SYNC_WARNING_KIND_STATE_FORK = 2;
+  // Two different files at one path, or paths that differ only by case: neither was kept.
+  SYNC_WARNING_KIND_CONFLICT = 3;
+}
+
+message SyncWarning {
+  SyncWarningKind kind = 1;
+  // The feed owner (bech32m identity) and feed name.
+  string owner = 2;
+  string feed = 3;
+  // The signing key (bech32m) of the device that signed both versions, if one did.
+  string device = 4;
+  // In plain words.
+  string detail = 5;
+  // Where the evidence is kept, relative to the folder (`.local/quarantine/sync/…`).
+  string evidence = 6;
 }
 
 message PeerChange {

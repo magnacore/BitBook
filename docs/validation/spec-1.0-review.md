@@ -65,7 +65,7 @@ Each fix has a test that fails without it. That was checked by putting each bug 
 ### Code defects, planned (TODO 3.0)
 
 The spec is right and the code lags. None of these is reachable without a misbehaving peer or a rare race:
-- **Forks and conflicts:** they're refused and logged, but not quarantined, and the user isn't warned (§7.1, §8.3, §8.4).
+- ~~**Forks and conflicts:** they're refused and logged, but not quarantined, and the user isn't warned (§7.1, §8.3, §8.4).~~ Done in TODO 3.0 (2026-11-02): the evidence goes to `.local/quarantine/sync/`, and a `sync_warning` event is raised once.
 - **Hash-sequence attachments:** the record's `file_hash` isn't compared with the reassembled file. The content is still authenticated by the sequence hash (§6.8).
 - **Copied edits and deletes:**
   - A foreign `edit` or `delete` isn't checked to target a copied comment of its author (§6.7).

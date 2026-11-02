@@ -38,6 +38,7 @@ public sealed class FeedSyncTests : IAsyncLifetime
     private IdentityKey _bob;
     private PurgeList _purged = null!;
     private FeedSync _sync = null!;
+    private readonly List<SyncAlarm> _alarms = [];
 
     private string AliceFolder => Path.Combine(_root, "alice");
 
@@ -63,7 +64,10 @@ public sealed class FeedSyncTests : IAsyncLifetime
         _bob = new IdentityKey(bobKey.PublicKey);
         _bobWriter = new FeedWriter(BobFolder, TimeProvider.System);
         _purged = new PurgeList(BobFolder);
-        _sync = new FeedSync(new DaemonOptions(BobFolder, _root, "bitbook-net", Path.Combine(_root, "b.id"), new KdfSettings(2, 65536)), _bobWriter, _purged, NullLogger<FeedSync>.Instance);
+        DaemonOptions bobOptions = new(BobFolder, _root, "bitbook-net", Path.Combine(_root, "b.id"), new KdfSettings(2, 65536));
+        SyncQuarantine quarantine = new(bobOptions, TimeProvider.System);
+        quarantine.Raised += (_, alarm) => _alarms.Add(alarm);
+        _sync = new FeedSync(bobOptions, _bobWriter, _purged, NullLogger<FeedSync>.Instance, quarantine: quarantine);
     }
 
     public async ValueTask DisposeAsync()
@@ -133,10 +137,77 @@ public sealed class FeedSyncTests : IAsyncLifetime
         Batch next = Batch.Create(tip.Feed, tip.Owner, _aliceSigner, tip.Seq + 1, other.Hash, Now.AddMinutes(2), null, []);
         await ServeBytesAsync(other.StoredBytes, ct);
         await ServeBytesAsync(next.StoredBytes, ct);
-        SyncResult result = await SyncAsync([Head.Create(next, null, held.Audience, Now.AddMinutes(2), _aliceSigner)], ct);
+        Head forked = Head.Create(next, null, held.Audience, Now.AddMinutes(2), _aliceSigner);
+        SyncResult result = await SyncAsync([forked], ct);
         Assert.Contains(result.Problems, p => p.Contains("forks", StringComparison.Ordinal));
         Assert.Equal(0, result.NewBatches);
         Assert.Empty((await LoadCopyAsync(ct)).Problems);
+
+        // Set aside with both histories, and the user warned once, however often it's seen again.
+        await SyncAsync([forked], ct);
+        SyncAlarm alarm = Assert.Single(_alarms);
+        Assert.Equal((SyncAlarmKind.Fork, new SigningKey(_aliceSigner.PublicKey)), (alarm.Kind, alarm.Device));
+        string evidence = Path.Combine(BobFolder, alarm.Evidence);
+        Assert.Equal(tip.StoredBytes.ToArray(), await File.ReadAllBytesAsync(Path.Combine(evidence, $"held-batch-{tip.Seq}.json"), ct));
+        Assert.Equal(next.StoredBytes.ToArray(), await File.ReadAllBytesAsync(Path.Combine(evidence, $"other-batch-{next.Seq}.json"), ct));
+        Assert.True(File.Exists(Path.Combine(evidence, "alarm.json")));
+
+        // A signed head of another batch at a seq held is the same finding from the other side.
+        Head behind = Head.Create(other, null, held.Audience, Now.AddMinutes(1), _aliceSigner);
+        await SyncAsync([behind], ct);
+        Assert.Equal(2, _alarms.Count);
+        Assert.Equal(SyncAlarmKind.Fork, _alarms[1].Kind);
+    }
+
+    [Fact]
+    public async Task TwoVersionsOfAStateDocumentAtOneSeqAreAForkAndTheHeldOneStays()
+    {
+        // SPEC §7.1: same seq, same signer, different payloads; the version held before stays in effect.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        AudienceDocument held = HeldAudience();
+        foreach (bool mesh in new[] { true, false })
+        {
+            AudienceDocument version = AudienceDocument.Create("main", _alice.Identity, held.State.Seq + 1, Now, [_bob], mesh, held.Epoch, held.TopicKey, _aliceSigner);
+            await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner, [new FileWrite("audience.json", "state", version.State.StoredBytes)], ct);
+            await ServeAndHeadAsync(FeedName.Main, ct);
+        }
+
+        SyncResult result = await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        Assert.Contains(result.Problems, p => p.Contains("a fork", StringComparison.Ordinal));
+        Assert.Equal(held.State.Seq, HeldAudience().State.Seq);
+        SyncAlarm alarm = Assert.Single(_alarms);
+        Assert.Equal((SyncAlarmKind.StateFork, new SigningKey(_aliceSigner.PublicKey)), (alarm.Kind, alarm.Device));
+        Assert.Equal(3, Directory.GetFiles(Path.Combine(BobFolder, alarm.Evidence)).Length); // two versions and alarm.json
+    }
+
+    [Fact]
+    public async Task TwoFilesAtOneContentPathAreNeitherKeptAndTheHeldOneGoesToQuarantine()
+    {
+        // SPEC §8.3: Alice's laptop and phone add the same post path with different content. Bob held the laptop's.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (DeviceEntry phone, Ed25519KeyPair phoneSigner) = NewDevice("Phone", DeviceRole.Full);
+        using Ed25519KeyPair phoneKey = phoneSigner;
+        DeviceList withPhone = await PublishDevicesAsync(2, [.. _aliceDevices.Devices, phone], ct);
+        Ulid id = Ulid.New(Now);
+        string path = RecordValidator.ExpectedPath(RecordKind.Post, id)!;
+        await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner,
+            [new FileWrite(path, "post", RecordWriter.Post(new RecordHeader(id, _alice.Identity, Now), "main", [], "From the laptop", _aliceSigner))], ct);
+        await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, withPhone, [await ServeAndHeadAsync(FeedName.Main, ct)], _policy, ct);
+        Assert.True(File.Exists(Path.Combine(CopyDirectory(), path)));
+
+        string phoneFolder = Path.Combine(_root, "alice-phone");
+        using FeedWriter phoneWriter = new(phoneFolder, TimeProvider.System);
+        await phoneWriter.PublishAsync(_alice.Identity, FeedName.Main, phoneKey,
+            [new FileWrite(path, "post", RecordWriter.Post(new RecordHeader(id, _alice.Identity, Now), "main", [], "From the phone", phoneKey))], ct);
+        Head phoneHead = await ServeFolderAsync(phoneFolder, phoneKey, ct);
+
+        SyncResult result = await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, withPhone, [await ServeAndHeadAsync(FeedName.Main, ct), phoneHead], _policy, ct);
+        Assert.Contains(result.Problems, p => p.StartsWith(path, StringComparison.Ordinal));
+        Assert.False(File.Exists(Path.Combine(CopyDirectory(), path)));
+        SyncAlarm alarm = Assert.Single(_alarms);
+        Assert.Equal(SyncAlarmKind.Conflict, alarm.Kind);
+        Assert.Contains("From the laptop", await File.ReadAllTextAsync(Directory.GetFiles(Path.Combine(BobFolder, alarm.Evidence), "posts_*").Single(), ct), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -403,6 +474,19 @@ public sealed class FeedSyncTests : IAsyncLifetime
         Assert.True(Core.Messages.Message.TryParse(reply, out Core.Formats.JsonObject? message, out _, out _));
         Assert.True(message.TryGet("feeds", out Core.Formats.JsonValue? feeds));
         return feeds;
+    }
+
+    /// <summary>Puts every file and batch of another folder's main feed in Alice's store, and returns that chain's head.</summary>
+    private async Task<Head> ServeFolderAsync(string folder, Ed25519KeyPair signer, CancellationToken ct)
+    {
+        FolderLayout layout = new(folder, _alice.Identity);
+        foreach (string file in Directory.EnumerateFiles(layout.FeedDirectory(_alice.Identity, FeedName.Main), "*", SearchOption.AllDirectories).Where(f => !f.EndsWith("head.json", StringComparison.Ordinal)))
+        {
+            await ServeBytesAsync(await File.ReadAllBytesAsync(file, ct), ct);
+        }
+
+        Assert.True(Head.TryParse(await File.ReadAllBytesAsync(Path.Combine(layout.ManifestDirectory(_alice.Identity, FeedName.Main, new SigningKey(signer.PublicKey)), "head.json"), ct), out Head? head, out string? error), error);
+        return head;
     }
 
     private (DeviceEntry Entry, Ed25519KeyPair Signer) NewDevice(string name, DeviceRole role, IdentityKey? identity = null)
