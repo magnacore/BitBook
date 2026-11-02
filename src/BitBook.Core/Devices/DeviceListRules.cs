@@ -48,6 +48,66 @@ public static class DeviceListRules
     }
 
     /// <summary>
+    /// Whether <paramref name="list"/> already holds everything of <paramref name="merged"/> (SPEC §3.2 convergence): every
+    /// entry, each revocation at least as tight, every former primary. If not, an identity-key holder signs the merge.
+    /// </summary>
+    public static bool Covers(DeviceList list, MergedDeviceList merged)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        ArgumentNullException.ThrowIfNull(merged);
+        return merged.FormerPrimaries.All(list.FormerPrimaries.Contains)
+            && merged.Devices.All(d => list.FindByEndpoint(d.Endpoint) is { } mine
+                && (d.Revoked is null || (mine.Revoked is not null && Tightest(mine.Revoked, d.Revoked) is { } t && t.At == mine.Revoked.At && SameLastSeq(t, mine.Revoked))));
+    }
+
+    /// <summary>Whether <paramref name="other"/> holds something <paramref name="list"/> lacks, so the two must be merged (SPEC §3.2).</summary>
+    public static bool Diverges(DeviceList list, DeviceList other)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        ArgumentNullException.ThrowIfNull(other);
+        return list.Identity == other.Identity && !Covers(list, Merge([list, other]));
+    }
+
+    private static bool SameLastSeq(DeviceRevocation a, DeviceRevocation b)
+    {
+        return a.LastSeq.Count == b.LastSeq.Count && a.LastSeq.All(kv => b.LastSeq.TryGetValue(kv.Key, out long v) && v == kv.Value);
+    }
+
+    /// <summary>
+    /// Key uniqueness across identities (SPEC §3.2): the first device of <paramref name="candidate"/> whose endpoint, signing
+    /// or KEM key appears in another identity's list among <paramref name="others"/>, as an error to quarantine and warn
+    /// with; <see langword="null"/> if none does.
+    /// </summary>
+    public static string? KeyClash(DeviceList candidate, IEnumerable<DeviceList> others)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(others);
+        Dictionary<Key32, IdentityKey> owners = [];
+        foreach (DeviceList other in others.Where(o => o.Identity != candidate.Identity))
+        {
+            foreach (DeviceEntry entry in other.Devices)
+            {
+                owners.TryAdd(entry.Endpoint.Key, other.Identity);
+                owners.TryAdd(entry.Signing.Key, other.Identity);
+                owners.TryAdd(entry.Kem.Key, other.Identity);
+            }
+        }
+
+        foreach (DeviceEntry entry in candidate.Devices)
+        {
+            foreach (Key32 key in new[] { entry.Endpoint.Key, entry.Signing.Key, entry.Kem.Key })
+            {
+                if (owners.TryGetValue(key, out IdentityKey owner))
+                {
+                    return $"the device '{entry.Name}' is also in {owner}'s device list (SPEC §3.2 key uniqueness)";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Whether a receiver holding <paramref name="held"/> takes <paramref name="next"/> instead (SPEC §3.2): a valid
     /// successor at a higher <c>seq</c>, or the tie-break winner at the same <c>seq</c>. Anything else keeps the held version.
     /// </summary>
@@ -205,46 +265,3 @@ public static class DeviceListRules
 /// <param name="FormerPrimaries">The union of former primaries.</param>
 /// <param name="Devices">The merged entries.</param>
 public sealed record MergedDeviceList(long HighestSeq, EndpointKey Primary, IReadOnlyList<EndpointKey> FormerPrimaries, IReadOnlyList<DeviceEntry> Devices);
-
-/// <summary>
-/// Cross-identity key uniqueness (SPEC §3.2): which identity each known device key belongs to. A device list that
-/// lists a key already bound to another identity is quarantined.
-/// </summary>
-public sealed class DeviceKeyRegistry
-{
-    private readonly Dictionary<Key32, IdentityKey> _owners = [];
-    private readonly Lock _gate = new();
-
-    /// <summary>
-    /// Records a verified list's keys. Fails, recording nothing, if one of its keys already belongs to another
-    /// identity.
-    /// </summary>
-    public bool TryRegister(DeviceList list, [NotNullWhen(false)] out string? error)
-    {
-        ArgumentNullException.ThrowIfNull(list);
-        lock (_gate)
-        {
-            foreach (DeviceEntry entry in list.Devices)
-            {
-                foreach (Key32 key in new[] { entry.Endpoint.Key, entry.Signing.Key, entry.Kem.Key })
-                {
-                    if (_owners.TryGetValue(key, out IdentityKey owner) && owner != list.Identity)
-                    {
-                        error = $"device '{entry.Name}' is already claimed by {owner} (SPEC §3.2): quarantine and warn";
-                        return false;
-                    }
-                }
-            }
-
-            foreach (DeviceEntry entry in list.Devices)
-            {
-                _owners[entry.Endpoint.Key] = list.Identity;
-                _owners[entry.Signing.Key] = list.Identity;
-                _owners[entry.Kem.Key] = list.Identity;
-            }
-        }
-
-        error = null;
-        return true;
-    }
-}

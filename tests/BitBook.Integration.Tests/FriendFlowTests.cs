@@ -181,6 +181,35 @@ public sealed class FriendFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARequestWhoseDevicesAreInSomeoneElsesListIsRefused()
+    {
+        // SPEC §3.2 key uniqueness: one device's keys claimed by Carol (Alice has her contact) and by Mallory, who asks.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
+        InviteInfo invite = await alice.Client.CreateInviteAsync(new CreateInviteRequest(), cancellationToken: ct);
+        using Core.Crypto.Ed25519KeyPair carolKey = Core.Crypto.Ed25519KeyPair.Generate();
+        using Core.Crypto.Ed25519KeyPair malloryKey = Core.Crypto.Ed25519KeyPair.Generate();
+        using Core.Crypto.Ed25519KeyPair endpoint = Core.Crypto.Ed25519KeyPair.Generate();
+        using Core.Crypto.Ed25519KeyPair signing = Core.Crypto.Ed25519KeyPair.Generate();
+        KemKey kem = new(Core.Crypto.X25519.PublicKeyFromSecret(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+        EndpointKey box = new(endpoint.PublicKey);
+        DeviceEntry Entry(Core.Crypto.Ed25519KeyPair owner) => new("Box", box, new SigningKey(signing.PublicKey), kem, DeviceRole.Full, DateTimeOffset.FromUnixTimeSeconds(1),
+            DeviceClaim.Create(new IdentityKey(owner.PublicKey), endpoint, signing, kem), null);
+        new Daemon.Friends.ContactStore(alice.Options.Folder).Save(new Daemon.Friends.Contact(DeviceList.Create(carolKey, 1, box, [], [Entry(carolKey)]), [], null, Daemon.Friends.PendingDelivery.None));
+
+        IdentityKey mallory = new(malloryKey.PublicKey);
+        byte[] profile = Core.Records.RecordWriter.Profile(new Core.Records.RecordHeader(Ulid.New(DateTimeOffset.UtcNow), mallory, DateTimeOffset.UtcNow), 1, "Mallory", null, "", signing);
+        Assert.True(Core.Records.RecordReader.TryRead(profile, out Core.Records.Record? record, out string? error), error);
+        Introduction introduction = new(DeviceList.Create(malloryKey, 1, box, [], [Entry(malloryKey)]), (Core.Records.ProfileRecord)record);
+        await using InMemoryTransport transport = _world.Network.CreateTransport(Path.Combine(_world.Root, "box"), Path.Combine(_world.Root, "box-staging"), box);
+        await transport.StartAsync(NetworkOptions.LoopbackOnly, ct);
+
+        Assert.Equal((MessageTypes.Error, ErrorCodes.NotAllowed),
+            await AskAsync(transport, EndpointKey.Parse(aliceStatus.Endpoint), new FriendRequest(Base64Url.Decode(invite.Token), introduction, null, []).ToBytes(), ct));
+        Assert.Empty((await alice.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).PendingIn);
+    }
+
+    [Fact]
     public async Task OnlyTheInvitersDevicesCanAnswerARequest()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

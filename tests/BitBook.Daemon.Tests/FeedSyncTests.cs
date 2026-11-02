@@ -402,6 +402,52 @@ public sealed class FeedSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EachNewerDeviceListMustFollowTheOneBeforeIt()
+    {
+        // SPEC §3.2: version 3 tightens the phone's revocation, version 4 loosens it again (still tighter than 2). Bob,
+        // holding 2, gets both at once: 4 is checked against 3, not 2, so he stays at 3.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (DeviceEntry phone, Ed25519KeyPair phoneSigner) = NewDevice("Phone", DeviceRole.Full);
+        phoneSigner.Dispose();
+        Key32 main = FeedName.Main.FeedId(_alice.Identity);
+        DeviceEntry Revoked(long last) => phone with { Revoked = new DeviceRevocation(Now, new Dictionary<Key32, long> { [main] = last }) };
+        await PublishDevicesAsync(2, [.. _aliceDevices.Devices, Revoked(5)], ct);
+        await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        Assert.Equal(2, HeldDevices().Seq);
+
+        DeviceList three = await PublishDevicesAsync(3, [.. _aliceDevices.Devices, Revoked(3)], ct);
+        await ServeAndHeadAsync(FeedName.Main, ct);
+        await PublishDevicesAsync(4, [.. _aliceDevices.Devices, Revoked(4)], ct);
+        await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, HeldDevices(), [await ServeAndHeadAsync(FeedName.Main, ct)], _policy, ct);
+        Assert.Equal(three.StoredBytes.ToArray(), HeldDevices().StoredBytes.ToArray());
+    }
+
+    [Fact]
+    public async Task ADeviceListNamingAnotherPersonsDeviceIsRefusedAndKept()
+    {
+        // SPEC §3.2 key uniqueness: Carol's list, held here, has a device whose keys Alice's new list claims too.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        using Ed25519KeyPair carolIdentity = Ed25519KeyPair.Generate();
+        IdentityKey carol = new(carolIdentity.PublicKey);
+        using Ed25519KeyPair endpoint = Ed25519KeyPair.Generate();
+        using Ed25519KeyPair signing = Ed25519KeyPair.Generate();
+        KemKey kem = new(X25519.PublicKeyFromSecret(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+        DeviceEntry Entry(IdentityKey owner) => new("Shared box", new EndpointKey(endpoint.PublicKey), new SigningKey(signing.PublicKey), kem, DeviceRole.Full, Now,
+            DeviceClaim.Create(owner, endpoint, signing, kem), null);
+        DeviceList carols = DeviceList.Create(carolIdentity, 1, new EndpointKey(endpoint.PublicKey), [], [Entry(carol)]);
+        string carolMain = new FolderLayout(BobFolder, _bob).FileInFeed(carol, FeedName.Main, "devices.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(carolMain)!);
+        await File.WriteAllBytesAsync(carolMain, carols.StoredBytes.ToArray(), ct);
+
+        await PublishDevicesAsync(2, [.. _aliceDevices.Devices, Entry(_alice.Identity)], ct);
+        SyncResult result = await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        Assert.Contains(result.Problems, p => p.Contains("also in", StringComparison.Ordinal));
+        Assert.Equal(1, HeldDevices().Seq);
+        Assert.Equal(SyncAlarmKind.KeyClash, Assert.Single(_alarms).Kind);
+    }
+
+    [Fact]
     public async Task ARevokedDevicesRecordCountsOnlyFromItsOwnChain()
     {
         // SPEC §3.2: the phone is revoked with no valid batch; a post it signed, carried in the laptop's chain, is refused.

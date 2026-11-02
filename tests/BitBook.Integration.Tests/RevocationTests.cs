@@ -99,6 +99,36 @@ public sealed class RevocationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RevocationGoesByWhenBatchesWereReceivedNotByFileDates()
+    {
+        // SPEC §3.2: last_seq comes from this device's receive times. A copy or restore changes file dates: here they're
+        // set a day ahead, and still the laptop's post from before it was lost stays, and the later one goes.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon desktop, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
+        (RunningDaemon laptop, Status laptopStatus) = await _world.PairAsync(desktop, "alice-laptop", "Laptop");
+        CreatePostResponse before = await laptop.Client.CreatePostAsync(new CreatePostRequest { Body = "Before I lost it" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => await HasAsync(desktop, before.Id, ct), ct);
+
+        DateTimeOffset lostAt = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 1);
+        await Task.Delay(lostAt - DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(100), ct);
+        CreatePostResponse after = await laptop.Client.CreatePostAsync(new CreatePostRequest { Body = "Posted by the thief" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => await HasAsync(desktop, after.Id, ct), ct);
+
+        IdentityKey alice = IdentityKey.Parse(aliceStatus.Identity);
+        FolderLayout layout = new(desktop.Options.Folder, alice);
+        Assert.True(FeedLoader.TryLoadDevices(layout, alice, out DeviceList? devices, out _));
+        string batches = Path.Combine(layout.ManifestDirectory(alice, FeedName.Main, devices.FindByEndpoint(EndpointKey.Parse(laptopStatus.Endpoint))!.Signing), "batches");
+        foreach (string file in Directory.EnumerateFiles(batches))
+        {
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(1));
+        }
+
+        await desktop.Client.RevokeDeviceAsync(new RevokeDeviceRequest { Endpoint = laptopStatus.Endpoint, LostAt = Rfc3339.Format(lostAt), Passphrase = World.Passphrase }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => !await HasAsync(desktop, after.Id, ct), ct);
+        Assert.True(await HasAsync(desktop, before.Id, ct));
+    }
+
+    [Fact]
     public async Task ARevokedDeviceCantGetBackOnAFriendsAllowlistWithAnOldList()
     {
         // SPEC §9.3: a stranger's FRIEND_ACCEPT counts only for a pending_out entry. The revoked laptop is a stranger to

@@ -67,7 +67,11 @@ public sealed class SyncFlowTests : IAsyncLifetime
 
         // Becoming friends fetches once and joins the topic; after that only gossip can bring news within the hour.
         await World.EventuallyAsync(() => Task.FromResult(Directory.Exists(CopyDirectory(bob, bobStatus, aliceStatus))), ct);
-        await Task.Delay(500, ct);
+        IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
+        string audiencePath = new FolderLayout(alice.Options.Folder, aliceId).FileInFeed(aliceId, FeedName.Main, "audience.json");
+        await World.EventuallyAsync(async () => Core.State.AudienceDocument.TryParse(await File.ReadAllBytesAsync(audiencePath, ct), out Core.State.AudienceDocument? audience, out _)
+            && audience.Members.Contains(IdentityKey.Parse(bobStatus.Identity))
+            && ((Net.InMemory.InMemoryTransport)bob.Core.Network!).HasJoined(GossipTopic.Id(FeedName.Main.FeedId(aliceId), audience.TopicKey)), ct);
         CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Fresh" }, cancellationToken: ct);
         await World.EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
     }

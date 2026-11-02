@@ -23,7 +23,8 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
     /// <summary>Revokes <paramref name="target"/>. Returns its revoked entry.</summary>
     /// <exception cref="DaemonRefusedException">This device itself, an unknown or already revoked device, no identity key, or a wrong passphrase.</exception>
     public async Task<DeviceEntry> RevokeAsync(
-        DeviceSecrets secrets, IdentityKey identity, EndpointKey self, EndpointKey target, DateTimeOffset? lostAt, string passphrase, CancellationToken cancellationToken)
+        DeviceSecrets secrets, IdentityKey identity, EndpointKey self, EndpointKey target, DateTimeOffset? lostAt, string passphrase, CancellationToken cancellationToken,
+        IReadOnlyList<DeviceList>? rivals = null)
     {
         ArgumentNullException.ThrowIfNull(secrets);
         if (target == self)
@@ -31,14 +32,14 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
             throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A device can't revoke itself: revoke it from another device.");
         }
 
-        DeviceList current = own.Current;
-        DeviceEntry entry = current.FindByEndpoint(target) ?? throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That device isn't in this account's device list.");
+        MergedDeviceList current = own.ToSign(rivals ?? []);
+        DeviceEntry entry = current.Devices.FirstOrDefault(d => d.Endpoint == target) ?? throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That device isn't in this account's device list.");
         if (entry.IsRevoked)
         {
             throw new DaemonRefusedException(DaemonRefusal.AlreadyExists, "That device is already revoked.");
         }
 
-        DeviceEntry me = current.FindByEndpoint(self) ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device isn't in its own device list.");
+        DeviceEntry me = current.Devices.FirstOrDefault(d => d.Endpoint == self) ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device isn't in its own device list.");
         if (target == current.Primary && me.Role is not (DeviceRole.Full or DeviceRole.Node))
         {
             throw new DaemonRefusedException(DaemonRefusal.WrongState, "Revoking the primary needs a full or node device to become the primary.");
@@ -71,11 +72,53 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
             }
 
             DeviceList next = DeviceList.Create(
-                identityKey, current.Seq + 1, newPrimary ? self : current.Primary, former, current.Devices.Select(d => d.Endpoint == target ? revoked : d));
+                identityKey, current.HighestSeq + 1, newPrimary ? self : current.Primary, former, current.Devices.Select(d => d.Endpoint == target ? revoked : d));
             using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
             await writer.PublishAsync(identity, FeedName.Main, signer, [new FileWrite("devices.json", "state", next.StoredBytes)], cancellationToken).ConfigureAwait(false);
             LogRevoked(logger, entry.Name, target, revocation.LastSeq.Count);
             return revoked;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(seed);
+        }
+    }
+
+    /// <summary>
+    /// Signs the merge of the own device list's versions at its <c>seq</c> (SPEC §3.2 convergence): everything any of
+    /// them holds, at the next <c>seq</c>. Returns whether a new version was signed (not if they already agree).
+    /// </summary>
+    public async Task<bool> MergeAsync(DeviceSecrets secrets, IdentityKey identity, IReadOnlyList<DeviceList> rivals, string passphrase, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(secrets);
+        ArgumentNullException.ThrowIfNull(rivals);
+        DeviceList held = own.Current;
+        MergedDeviceList merged = own.ToSign(rivals);
+        if (DeviceListRules.Covers(held, merged))
+        {
+            return false;
+        }
+
+        if (!keys.HoldsIdentityKey)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device doesn't hold the identity key, so it can't merge the device lists. Use a device that can.");
+        }
+
+        byte[] seed = await Task.Run(() => keys.OpenIdentitySeed(passphrase ?? string.Empty), cancellationToken).ConfigureAwait(false)
+            ?? throw new DaemonRefusedException(DaemonRefusal.WrongPassphrase, "The passphrase is wrong.");
+        try
+        {
+            using Ed25519KeyPair identityKey = Ed25519KeyPair.FromSeed(seed);
+            if (new IdentityKey(identityKey.PublicKey) != identity)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "identity.key.enc holds another identity's key.");
+            }
+
+            DeviceList next = DeviceList.Create(identityKey, merged.HighestSeq + 1, merged.Primary, merged.FormerPrimaries, merged.Devices);
+            using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
+            await writer.PublishAsync(identity, FeedName.Main, signer, [new FileWrite("devices.json", "state", next.StoredBytes)], cancellationToken).ConfigureAwait(false);
+            LogMerged(logger, next.Seq, rivals.Count);
+            return true;
         }
         finally
         {
@@ -89,11 +132,12 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
     /// primary takes over the shared state when it sees the list (a new epoch for every audience, its <c>seq</c>
     /// continued); the old one stops writing it.
     /// </summary>
-    public async Task<DeviceEntry> MakePrimaryAsync(DeviceSecrets secrets, IdentityKey identity, EndpointKey target, string passphrase, CancellationToken cancellationToken)
+    public async Task<DeviceEntry> MakePrimaryAsync(
+        DeviceSecrets secrets, IdentityKey identity, EndpointKey target, string passphrase, CancellationToken cancellationToken, IReadOnlyList<DeviceList>? rivals = null)
     {
         ArgumentNullException.ThrowIfNull(secrets);
-        DeviceList current = own.Current;
-        DeviceEntry entry = current.FindByEndpoint(target) ?? throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That device isn't in this account's device list.");
+        MergedDeviceList current = own.ToSign(rivals ?? []);
+        DeviceEntry entry = current.Devices.FirstOrDefault(d => d.Endpoint == target) ?? throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That device isn't in this account's device list.");
         if (entry.IsRevoked || entry.Role is not (DeviceRole.Full or DeviceRole.Node))
         {
             throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Only a full or node device that isn't revoked can be the primary.");
@@ -120,7 +164,7 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
                 former.Add(current.Primary);
             }
 
-            DeviceList next = DeviceList.Create(identityKey, current.Seq + 1, target, former, current.Devices);
+            DeviceList next = DeviceList.Create(identityKey, current.HighestSeq + 1, target, former, current.Devices);
             using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
             await writer.PublishAsync(identity, FeedName.Main, signer, [new FileWrite("devices.json", "state", next.StoredBytes)], cancellationToken).ConfigureAwait(false);
             LogPromoted(logger, entry.Name, target);
@@ -139,6 +183,7 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
     private Dictionary<Key32, long> LastSeqBefore(IdentityKey identity, SigningKey device, DateTimeOffset before)
     {
         FolderLayout layout = new(options.Folder, identity);
+        IReadOnlyDictionary<(Key32 Feed, SigningKey Signer, long Seq), DateTimeOffset> received = ReceiptLog.Read(options.Folder);
         Dictionary<Key32, long> lastSeq = [];
         foreach (FeedName feed in FolderFeeds.Own(layout))
         {
@@ -151,8 +196,10 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
             long last = 0;
             foreach (string file in Directory.EnumerateFiles(batches, "*.json"))
             {
+                // When this device received it: from the receipt log, else (a batch from before the log) the file's date.
                 if (long.TryParse(Path.GetFileNameWithoutExtension(file), NumberStyles.None, CultureInfo.InvariantCulture, out long seq)
-                    && File.GetLastWriteTimeUtc(file) <= before.UtcDateTime && seq > last)
+                    && (received.TryGetValue((feed.FeedId(identity), device, seq), out DateTimeOffset at) ? at : new DateTimeOffset(File.GetLastWriteTimeUtc(file))) <= before
+                    && seq > last)
                 {
                     last = seq;
                 }
@@ -163,6 +210,9 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
 
         return lastSeq;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Merged the device list into version {Seq} ({Rivals} other versions).")]
+    private static partial void LogMerged(ILogger logger, long seq, int rivals);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Made {Name} ({Endpoint}) the primary.")]
     private static partial void LogPromoted(ILogger logger, string name, EndpointKey endpoint);

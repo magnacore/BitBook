@@ -350,16 +350,19 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - a copied edit or delete needs a copied comment or reaction of its author there
 
     `CommentCopier` removes the copied comment or reaction in the batch that copies its delete. 4 mutations each fail a test. — done 2026-11-02
-  - device lists:
-    - re-check rejected versions when a lower `seq` arrives
-    - key uniqueness across identities (`DeviceKeyRegistry`)
-    - fetch and merge before signing, plus convergence signing
-    - `last_seq` from receive times rather than file times (§3.2)
+  - [x] device lists (§3.2) — done 2026-11-02:
+    - **Each version checked in order:** every newer version received must succeed the last one taken, walking up from the held list, so a version that skips one is checked against it. Versions at the held `seq` all stay, for the tie-break.
+    - **Key uniqueness:** `DeviceListRules.KeyClash` replaces the unused `DeviceKeyRegistry`. A list naming another person's device is refused, in sync (set aside, `sync_warning` `KEY_CLASH`) and in friend requests, accepts, device updates and `DEVICE_ANNOUNCE`.
+    - **Merge before signing:** pairing, revoking and `MakePrimary` first sync the own `main` from own devices (`SyncService.RefreshOwnDevicesAsync`) and sign the merge of every version at the held `seq` (`OwnDevices.ToSign`).
+    - **Convergence:** sync warns when a version the tie-break hides holds something the winner lacks (`DEVICES_DIVERGED`). The new `MergeDevices` call (passphrase) signs the merge.
+    - **Receive times:** `last_seq` comes from `.local/receipts.log`, written by `FeedWriter` for other own devices' batches. File dates are used only for batches from before the log.
+    - Tests use the new `InMemoryNetwork.Separate`. 6 mutations each fail a test.
   - duplicate detection by the presence `instance` (§3.7)
   - gossip:
     - bootstrap from known mesh peers (§9.4)
     - an own device asks for the feeds left out of a full `HEADS` answer (§16)
   - offer to revoke lost devices on a restore from a backup (§3.6 step 2)
+  - **flake found under double load (also on `develop`):** `HandChangeTests.EditingAPostByHand…` sometimes never sees the edit of an edit file (written in place, not renamed). Likely a watcher race on in-place writes. Investigate, then fix the race or the test.
 - [ ] 3.1 Thumbnails: images (ImageSharp or SkiaSharp) and video (FFmpeg), WebP at most 256 KiB.
 - [ ] 3.2 Optional 1080p video downscaling before posting (FFmpeg), with the original kept locally.
 - [ ] 3.3 Large files:

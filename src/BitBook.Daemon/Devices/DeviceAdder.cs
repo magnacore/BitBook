@@ -30,7 +30,8 @@ public sealed partial class DeviceAdder(KeyStore keys, FeedWriter writer, OwnDev
     /// <summary>Adds the device that shows <paramref name="offer"/>. Returns its entry in the new list.</summary>
     /// <exception cref="DaemonRefusedException">A wrong passphrase, no identity key, an expired or refused offer, or an unreachable device.</exception>
     public async Task<DeviceEntry> AddAsync(
-        INetworkTransport network, DeviceSecrets secrets, IdentityKey identity, PairOffer offer, DeviceRole role, string passphrase, bool transferIdentity, CancellationToken cancellationToken)
+        INetworkTransport network, DeviceSecrets secrets, IdentityKey identity, PairOffer offer, DeviceRole role, string passphrase, bool transferIdentity, CancellationToken cancellationToken,
+        IReadOnlyList<DeviceList>? rivals = null)
     {
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(secrets);
@@ -40,7 +41,7 @@ public sealed partial class DeviceAdder(KeyStore keys, FeedWriter writer, OwnDev
             throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Storage devices need encrypted mirror feeds, which aren't supported yet.");
         }
 
-        DeviceList current = own.Current;
+        MergedDeviceList current = own.ToSign(rivals ?? []);
         if (current.Devices.Any(d => d.Endpoint == offer.Endpoint || d.Signing == offer.Signing || d.Kem == offer.Kem))
         {
             throw new DaemonRefusedException(DaemonRefusal.AlreadyExists, "That device is already in this account's device list.");
@@ -66,7 +67,7 @@ public sealed partial class DeviceAdder(KeyStore keys, FeedWriter writer, OwnDev
             AddressHints hints = new(offer.Addresses, null);
             DeviceClaim claim = await ClaimAsync(network, identity, offer, hints, cancellationToken).ConfigureAwait(false);
             DeviceEntry entry = new(offer.Name, offer.Endpoint, offer.Signing, offer.Kem, role, DateTimeOffset.FromUnixTimeSeconds(clock.GetUtcNow().ToUnixTimeSeconds()), claim, null);
-            DeviceList next = DeviceList.Create(identityKey, current.Seq + 1, current.Primary, current.FormerPrimaries, [.. current.Devices, entry]);
+            DeviceList next = DeviceList.Create(identityKey, current.HighestSeq + 1, current.Primary, current.FormerPrimaries, [.. current.Devices, entry]);
             await DeliverAsync(network, new DevicePair(offer.Token, identity, next, role, transferIdentity ? seed : null), offer.Endpoint, hints, cancellationToken).ConfigureAwait(false);
 
             using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);

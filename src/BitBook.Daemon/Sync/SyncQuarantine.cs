@@ -17,6 +17,12 @@ public enum SyncAlarmKind
 
     /// <summary>Two different files at one content path, or paths that differ only by case (SPEC §8.3, §4.1).</summary>
     Conflict,
+
+    /// <summary>A device list naming a device that's in another person's list (SPEC §3.2 key uniqueness).</summary>
+    KeyClash,
+
+    /// <summary>Two versions of the own device list at one <c>seq</c> disagree (SPEC §3.2 convergence): merge them.</summary>
+    DevicesDiverged,
 }
 
 /// <summary>One warning: what was set aside, for whose feed, and which device signed it.</summary>

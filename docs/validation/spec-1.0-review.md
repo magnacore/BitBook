@@ -68,11 +68,7 @@ The spec is right and the code lags. None of these is reachable without a misbeh
 - ~~**Forks and conflicts:** they're refused and logged, but not quarantined, and the user isn't warned (§7.1, §8.3, §8.4).~~ Done in TODO 3.0 (2026-11-02): the evidence goes to `.local/quarantine/sync/`, and a `sync_warning` event is raised once.
 - ~~**Hash-sequence attachments:** the record's `file_hash` isn't compared with the reassembled file (§6.8).~~ Done in TODO 3.0 (2026-11-02).
 - ~~**Copied edits and deletes:** a foreign `edit` or `delete` isn't checked to target a copied comment of its author (§6.7), and a copied delete doesn't remove the copied comment (§6.6, a SHOULD).~~ Done in TODO 3.0 (2026-11-02), with the check that a copied comment's post is in the same feed.
-- **Device lists:**
-  - Versions rejected against a later-arriving lower `seq` aren't re-checked (§3.2).
-  - Key uniqueness across identities isn't checked (`DeviceKeyRegistry` is unused).
-  - Writers don't fetch and merge before signing, and there's no convergence signing (§3.2).
-  - `last_seq` is estimated from batch file times instead of receive times.
+- ~~**Device lists:** versions weren't checked in order, key uniqueness across identities wasn't checked, writers didn't fetch and merge before signing, there was no convergence, and `last_seq` came from file dates (§3.2).~~ Done in TODO 3.0 (2026-11-02). Convergence needs the identity key, so the user is warned and confirms `MergeDevices`.
 - **Duplicate detection:** it uses own-chain conflicts only, not the presence `instance` (§3.7).
 - **Gossip:**
   - Bootstrap uses the owner's devices only, not known mesh peers (§9.4).

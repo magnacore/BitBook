@@ -423,6 +423,14 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     }
 
     /// <inheritdoc />
+    public override Task<DeviceListResponse> MergeDevices(MergeDevicesRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.MergeDevicesAsync(request.Passphrase, context.CancellationToken));
+    }
+
+    /// <inheritdoc />
     public override Task<DeviceInfo> RevokeDevice(RevokeDeviceRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);

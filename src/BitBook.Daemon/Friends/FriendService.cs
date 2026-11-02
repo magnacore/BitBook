@@ -206,6 +206,12 @@ public sealed partial class FriendService : IAsyncDisposable
                 return false;
             }
 
+            if (KeyClash(devices) is string clash)
+            {
+                LogKeyClash(_logger, devices.Identity, clash);
+                return false;
+            }
+
             Uri? relay = friend.Relay is string r && AddressRules.CheckRelay(r) is null ? new Uri(r) : null;
             _contacts.Save(contact is null ? new Contact(devices, [], relay, PendingDelivery.None) : contact with { Devices = devices });
             await ApplyNetworkAsync(running, cancellationToken).ConfigureAwait(false);
@@ -227,6 +233,16 @@ public sealed partial class FriendService : IAsyncDisposable
         Running? running = _running;
         IdentityKey? friend = running is null ? null : FriendOwning(running, endpoint);
         return friend is IdentityKey f && _contacts.Get(f)?.Devices.FindByEndpoint(endpoint) is { Role: not DeviceRole.Storage } ? f : null;
+    }
+
+    /// <summary>
+    /// The first device of <paramref name="list"/> that's in another person's list held here, their own or a contact's, as
+    /// the reason to refuse it (SPEC §3.2 key uniqueness); <see langword="null"/> if none is.
+    /// </summary>
+    public string? KeyClash(DeviceList list)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        return _running is { } running ? DeviceListRules.KeyClash(list, FeedLoader.HeldLists(running.Layout).Concat(_contacts.List().Select(c => c.Devices))) : null;
     }
 
     /// <summary>
@@ -672,6 +688,11 @@ public sealed partial class FriendService : IAsyncDisposable
             return Message.Error(ErrorCodes.NotAllowed, "the sender isn't a device of the devices.json it sent");
         }
 
+        if (KeyClash(request.From.Devices) is string clash)
+        {
+            return Message.Error(ErrorCodes.NotAllowed, clash);
+        }
+
         FriendStatus status = StatusOf(running, identity);
         if (status == FriendStatus.Blocked)
         {
@@ -711,6 +732,11 @@ public sealed partial class FriendService : IAsyncDisposable
         if (!accept.From.IsSentBy(from))
         {
             return Message.Error(ErrorCodes.NotAllowed, "the sender isn't a device of the devices.json it sent");
+        }
+
+        if (KeyClash(accept.From.Devices) is string clash)
+        {
+            return Message.Error(ErrorCodes.NotAllowed, clash);
         }
 
         FriendStatus status = StatusOf(running, identity);
@@ -1300,4 +1326,7 @@ public sealed partial class FriendService : IAsyncDisposable
     {
         public Task? Retries { get; set; }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Identity}'s new device list wasn't taken: {Reason}")]
+    private static partial void LogKeyClash(ILogger logger, IdentityKey identity, string reason);
 }

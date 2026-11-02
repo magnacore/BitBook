@@ -860,7 +860,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
             DeviceRole.Storage => CoreRole.Storage,
             _ => throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Unknown role."),
         };
-        DeviceEntry entry = await _adder.AddAsync(network, secrets, identity, offer, coreRole, passphrase, canAddDevices, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<DeviceList> rivals = await _sync.RefreshOwnDevicesAsync(cancellationToken).ConfigureAwait(false);
+        DeviceEntry entry = await _adder.AddAsync(network, secrets, identity, offer, coreRole, passphrase, canAddDevices, cancellationToken, rivals).ConfigureAwait(false);
         return ToInfo(entry, _own.Current, network.LocalEndpoint);
     }
 
@@ -1043,7 +1044,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
         DeviceSecrets secrets = _secrets ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
         EndpointKey target = EndpointKey.TryParse(endpoint, out EndpointKey parsed) ? parsed : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That isn't a device endpoint (bbe1…).");
-        DeviceEntry revoked = await _revoker.RevokeAsync(secrets, identity, network.LocalEndpoint, target, lostAt, passphrase, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<DeviceList> rivals = await _sync.RefreshOwnDevicesAsync(cancellationToken).ConfigureAwait(false);
+        DeviceEntry revoked = await _revoker.RevokeAsync(secrets, identity, network.LocalEndpoint, target, lostAt, passphrase, cancellationToken, rivals).ConfigureAwait(false);
         return ToInfo(revoked, _own.Current, network.LocalEndpoint);
     }
 
@@ -1054,8 +1056,22 @@ public sealed partial class DaemonCore : IAsyncDisposable
         DeviceSecrets secrets = _secrets ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
         EndpointKey target = EndpointKey.TryParse(endpoint, out EndpointKey parsed) ? parsed : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That isn't a device endpoint (bbe1…).");
-        DeviceEntry promoted = await _revoker.MakePrimaryAsync(secrets, identity, target, passphrase, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<DeviceList> rivals = await _sync.RefreshOwnDevicesAsync(cancellationToken).ConfigureAwait(false);
+        DeviceEntry promoted = await _revoker.MakePrimaryAsync(secrets, identity, target, passphrase, cancellationToken, rivals).ConfigureAwait(false);
         return ToInfo(promoted, _own.Current, network.LocalEndpoint);
+    }
+
+    /// <summary>
+    /// Merges every version of the own device list held at the current <c>seq</c> into one, signed at the next (SPEC §3.2
+    /// convergence, <c>daemon.proto</c> MergeDevices). Nothing is signed if they already agree.
+    /// </summary>
+    public async Task<DeviceListResponse> MergeDevicesAsync(string passphrase, CancellationToken cancellationToken)
+    {
+        DeviceSecrets secrets = _secrets ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
+        IReadOnlyList<DeviceList> rivals = await _sync.RefreshOwnDevicesAsync(cancellationToken).ConfigureAwait(false);
+        await _revoker.MergeAsync(secrets, identity, rivals, passphrase, cancellationToken).ConfigureAwait(false);
+        return ListDevices();
     }
 
     /// <summary>The account's devices (<c>daemon.proto</c> ListDevices).</summary>
@@ -1474,6 +1490,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
             {
                 Sync.SyncAlarmKind.Fork => SyncWarningKind.Fork,
                 Sync.SyncAlarmKind.StateFork => SyncWarningKind.StateFork,
+                Sync.SyncAlarmKind.KeyClash => SyncWarningKind.KeyClash,
+                Sync.SyncAlarmKind.DevicesDiverged => SyncWarningKind.DevicesDiverged,
                 _ => SyncWarningKind.Conflict,
             },
             Owner = alarm.Owner.ToString(),
