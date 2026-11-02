@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 3** (media): next is 3.0 (the code follow-ups of the SPEC 1.0 review), then 3.1. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 3** (media): next is 3.1 (thumbnails). 3.0, the code follow-ups of the SPEC 1.0 review, is done. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -337,7 +337,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 ## Stage 3: Media
 
-- [ ] 3.0 **Code follow-ups of the SPEC 1.0 review** (`docs/validation/spec-1.0-review.md`, "planned"). The spec is right and the code lags; none of these is reachable without a misbehaving peer or a rare race:
+- [x] 3.0 **Code follow-ups of the SPEC 1.0 review** (`docs/validation/spec-1.0-review.md`, "planned"). The spec is right and the code lags; none of these is reachable without a misbehaving peer or a rare race:
   - [x] quarantine forks and conflicts, and warn the user (SPEC §7.1, §8.3, §8.4). `Sync/SyncQuarantine` keeps the evidence once under `.local/quarantine/sync/<owner>/<feed>/<kind>-<hash>/` with an `alarm.json`, and raises a `sync_warning` event the first time only. It covers:
     - a chain fork (a batch after another history, or a signed head of another batch at a held seq)
     - a state document forked at one seq (the held version stays)
@@ -364,7 +364,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - The answer limit is a per-daemon setting (`DaemonTimings.HeadsReplyBytes`, default 1 MiB) so a test can reach it. The in-memory network records topic bootstraps.
     - 2 mutations each fail a test.
   - [-] offer to revoke lost devices on a restore from a backup (§3.6 step 2, a SHOULD): moved to 4.9. Revoking at the moment of restore would cut off what the lost devices wrote after the backup, which friends may still hold. So the GUI offers `RevokeDevice` once the restored device has fetched its feeds from friends.
-  - **flake found under double load (also on `develop`):** `HandChangeTests.EditingAPostByHand…` sometimes never sees the edit of an edit file (written in place, not renamed). Likely a watcher race on in-place writes. Investigate, then fix the race or the test.
+  - [x] **flake under double load (also on `develop`):** `HandChangeTests.EditingAPostByHand…` sometimes timed out waiting for the edit of an edit file. Not a watcher race: the log shows the edit handled correctly, late. Two suites at once exhaust the user's 128 inotify instances (77 daemon starts in that run had no file events), so those daemons find changes only by the full check, which the load slows. With file events off entirely, all 9 hand-change tests pass. The tests' watcher waits are now 30 s. — done 2026-11-02
 - [ ] 3.1 Thumbnails: images (ImageSharp or SkiaSharp) and video (FFmpeg), WebP at most 256 KiB.
 - [ ] 3.2 Optional 1080p video downscaling before posting (FFmpeg), with the original kept locally.
 - [ ] 3.3 Large files:
@@ -644,6 +644,18 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
 | 2026-10-21 | 2.4 ✅ the daemon host, its API on a private socket, the folder lock, identity creation and unlock. Erratum E7 (SPEC 1.0-rc8). |
 | 2026-10-21 | 2.5 ✅ invites: the URI format, the daemon's single-use token store and its API. Erratum E8 (SPEC 1.0-rc9). |
+| 2026-11-02 | 3.0 ✅ the SPEC 1.0 review's code follow-ups:
+- **Forks and conflicts** are set aside in `.local/quarantine/sync/`, and the user is warned once (a new `sync_warning` event).
+- **Copied comments** must belong to their feed. A copied delete removes the comment. A reassembled large file must match its record's `file_hash`.
+- **Device lists:**
+  - each version is checked against the one before it
+  - one device can't be in two people's lists
+  - lists are merged before signing
+  - two devices that signed apart are warned and offered `MergeDevices`
+  - revocation goes by receive times, not file dates
+- **Sync:** gossip bootstraps through mutual friends. Own devices ask for feeds an answer left out.
+
+The double-load flake in the hand-change tests was the inotify limit, not a race. Next: 3.1. |
 | 2026-11-02 | Disk clean-up (owner: "the repo has become 6 GB"): it was all rebuildable build output, mostly old Rust artifacts and the incremental cache. The sidecar's debug profile now keeps line tables only, optimizes dependencies lightly and keeps no incremental cache: a full build leaves ~2.6 GB (the Rust part 1.5 GB, was 3.6 GB). Leftover scratch from an interrupted test run was removed. |
 | 2026-10-31 | 2.18 ✅ **SPEC 1.0 is final.** Four reviews of the spec against the code: seven spec defects became errata E12–E18, and the code now follows the spec where it didn't. Two fixes close access gaps: a friend's storage device was told which posts exist, and a revoked device could get back on a friend's allowlist. Further fixes: how received state documents are chosen, revoked devices' records, copied comments checked before writing, invalid shared settings, and asking two readers per round. Planned follow-ups are 3.0. **Stage 2 is complete** except 2.2b and 2.4b (Windows and macOS, with 5.3). Next: 3.0. |
 | 2026-10-30 | 2.17 ✅ real daemons with real sidecars: the five-node script with mesh delivery while the author is offline, multi-device, recovery and revocation, duplicates; plus anti-entropy without gossip, unfriending on a non-primary, undoing a stolen device's requests, a primary handover and forks. Next: 2.18 (the final SPEC 1.0 freeze). |

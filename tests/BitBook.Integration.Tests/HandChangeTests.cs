@@ -48,7 +48,7 @@ public sealed class HandChangeTests : IAsyncLifetime
         await File.WriteAllTextAsync(file + ".swp", text, ct);
         File.Move(file + ".swp", file, overwrite: true);
 
-        await World.EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.SingleOrDefault()?.Body == "Hello again\n", ct);
+        await EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.SingleOrDefault()?.Body == "Hello again\n", ct);
         LoadedFeed main = await LoadAsync(alice, status, ct);
         Assert.Empty(main.Problems);
         Assert.NotNull(main.Records.Posts.Single().LatestEdit);
@@ -59,9 +59,9 @@ public sealed class HandChangeTests : IAsyncLifetime
         // Editing the edit file edits the post again; an unreadable edit is set aside, never lost.
         string editFile = PathOf(alice, status, main.Merge.Files.Keys.Single(p => p.StartsWith("edits/", StringComparison.Ordinal)));
         await File.WriteAllTextAsync(editFile, Encoding.UTF8.GetString(await File.ReadAllBytesAsync(editFile, ct)).Replace("Hello again", "Third time", StringComparison.Ordinal), ct);
-        await World.EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.Single().Body == "Third time\n", ct);
+        await EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.Single().Body == "Third time\n", ct);
         await File.WriteAllTextAsync(file, "---\nkind: post\nThis front matter never ends", ct);
-        await World.EventuallyAsync(async () => File.ReadAllBytes(file).SequenceEqual(original) && (await LoadAsync(alice, status, ct)).Problems.Count == 0, ct);
+        await EventuallyAsync(async () => File.ReadAllBytes(file).SequenceEqual(original) && (await LoadAsync(alice, status, ct)).Problems.Count == 0, ct);
         Assert.Contains(Directory.GetFiles(Quarantine(alice), "*.md", SearchOption.AllDirectories), f => File.ReadAllText(f).Contains("never ends", StringComparison.Ordinal));
         Assert.Equal("Third time\n", (await LoadAsync(alice, status, ct)).Records.Posts.Single().Body);
     }
@@ -75,7 +75,7 @@ public sealed class HandChangeTests : IAsyncLifetime
         string media = (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments.Single().Path;
 
         File.Delete(PathOf(alice, status, post.Path));
-        await World.EventuallyAsync(async () => await LoadAsync(alice, status, ct) is { Problems.Count: 0 } settled && settled.Records.Deleted.Any(d => d.Id.ToString() == post.Id), ct);
+        await EventuallyAsync(async () => await LoadAsync(alice, status, ct) is { Problems.Count: 0 } settled && settled.Records.Deleted.Any(d => d.Id.ToString() == post.Id), ct);
         LoadedFeed main = await LoadAsync(alice, status, ct);
         Assert.Empty(main.Problems);
         Assert.Empty(main.Missing);
@@ -94,12 +94,12 @@ public sealed class HandChangeTests : IAsyncLifetime
         IReadOnlyList<Attachment> before = (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments;
 
         File.Delete(PathOf(alice, status, before[0].Path));
-        await World.EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments.Count == 1, ct);
+        await EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments.Count == 1, ct);
 
         // A photo cropped in place: the post now carries the cropped file, under a new name.
         byte[] cropped = [.. Enumerable.Range(0, 5_000).Select(i => (byte)(i % 7))];
         await File.WriteAllBytesAsync(PathOf(alice, status, before[1].Path), cropped, ct);
-        await World.EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments.Single().Path.EndsWith("edited-two.jpg", StringComparison.Ordinal), ct);
+        await EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments.Single().Path.EndsWith("edited-two.jpg", StringComparison.Ordinal), ct);
         LoadedFeed main = await LoadAsync(alice, status, ct);
         Assert.Empty(main.Problems);
         Attachment now = main.Records.Posts.Single().Attachments.Single();
@@ -117,7 +117,7 @@ public sealed class HandChangeTests : IAsyncLifetime
         string text = (await File.ReadAllTextAsync(file, ct)).Replace("name: Alice", "name: Alicia", StringComparison.Ordinal) + "I like boats.\n";
         await File.WriteAllTextAsync(file, text, ct);
 
-        await World.EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Profile?.Name == "Alicia", ct);
+        await EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Profile?.Name == "Alicia", ct);
         LoadedFeed main = await LoadAsync(alice, status, ct);
         Assert.Empty(main.Problems);
         Assert.Equal((2L, "I like boats.\n"), (main.Profile!.Seq, main.Profile.Common.Body));
@@ -138,7 +138,7 @@ public sealed class HandChangeTests : IAsyncLifetime
         await File.WriteAllTextAsync(edited, "{\"members\":[\"everyone\"]}", ct);
         File.Move(edited, audience, overwrite: true);
         File.Delete(devices);
-        await World.EventuallyAsync(() => Task.FromResult(File.Exists(devices) && File.ReadAllBytes(audience).SequenceEqual(audienceBytes)), ct);
+        await EventuallyAsync(() => Task.FromResult(File.Exists(devices) && File.ReadAllBytes(audience).SequenceEqual(audienceBytes)), ct);
         Assert.Equal(devicesBytes, await File.ReadAllBytesAsync(devices, ct));
         Assert.Empty((await LoadAsync(alice, status, ct)).Problems);
         Assert.Contains(Directory.GetFiles(Quarantine(alice), "audience.json", SearchOption.AllDirectories), f => File.ReadAllText(f).Contains("everyone", StringComparison.Ordinal));
@@ -158,7 +158,7 @@ public sealed class HandChangeTests : IAsyncLifetime
         File.Delete(PathOf(alice, status, dropped.Path));
         await alice.Client.UnlockAsync(new UnlockRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
 
-        await World.EventuallyAsync(async () => await LoadAsync(alice, status, ct) is { Problems.Count: 0, Missing.Count: 0 } main
+        await EventuallyAsync(async () => await LoadAsync(alice, status, ct) is { Problems.Count: 0, Missing.Count: 0 } main
             && main.Records.Posts.SingleOrDefault()?.Body == "Kept, and changed\n", ct);
     }
 
@@ -171,21 +171,21 @@ public sealed class HandChangeTests : IAsyncLifetime
         CreatePostResponse two = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Two" }, cancellationToken: ct);
 
         // Bob's device receives Alice's posts (TODO 2.9) and indexes them.
-        await World.EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Count(p => p.FeedOwner == aliceStatus.Identity) == 2, ct);
+        await EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Count(p => p.FeedOwner == aliceStatus.Identity) == 2, ct);
         IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
         FolderLayout bobLayout = new(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity));
         long bobBatches = Directory.GetFiles(Path.Combine(bob.Options.Folder, "feeds", "main", ".manifest"), "*.json", SearchOption.AllDirectories).Length;
 
         File.Delete(bobLayout.FileInFeed(aliceId, FeedName.Main, one.Path));
         await File.WriteAllTextAsync(bobLayout.FileInFeed(aliceId, FeedName.Main, two.Path), "my own notes", ct);
-        await World.EventuallyAsync(() => Task.FromResult(
+        await EventuallyAsync(() => Task.FromResult(
             bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, one.Path) && bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, two.Path)), ct);
         Assert.Contains(Directory.GetFiles(Quarantine(bob), "*.md", SearchOption.AllDirectories), f => File.ReadAllText(f) == "my own notes");
         Assert.True(File.Exists(Path.Combine(bob.Options.Folder, ".local", "purged.json")));
 
         // Local only: Bob published nothing, and syncing again never brings the purged posts back.
         await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
-        await World.EventuallyAsync(async () => !(await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.FeedOwner == aliceStatus.Identity), ct);
+        await EventuallyAsync(async () => !(await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.FeedOwner == aliceStatus.Identity), ct);
         Assert.False(File.Exists(bobLayout.FileInFeed(aliceId, FeedName.Main, one.Path)));
         Assert.False(File.Exists(bobLayout.FileInFeed(aliceId, FeedName.Main, two.Path)));
         Assert.Equal(bobBatches, Directory.GetFiles(Path.Combine(bob.Options.Folder, "feeds", "main", ".manifest"), "*.json", SearchOption.AllDirectories).Length);
@@ -202,16 +202,16 @@ public sealed class HandChangeTests : IAsyncLifetime
         (RunningDaemon bob, Status bobStatus) = await _world.PersonAsync("bob", "Bob", timings: World.Fast with { WatchQuiet = TimeSpan.FromSeconds(3) });
         await World.MakeFriendsAsync(alice, bob, bobStatus, ct);
         CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Mine to forget" }, cancellationToken: ct);
-        await World.EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
+        await EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
 
         IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
         string file = new FolderLayout(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity)).FileInFeed(aliceId, FeedName.Main, post.Path);
         File.Delete(file);
         bob.Core.Indexer.Queue(aliceId, FeedName.Main);
-        await World.EventuallyAsync(async () => !(await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
+        await EventuallyAsync(async () => !(await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
         Assert.False(bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, post.Path)); // the watcher hasn't looked yet
 
-        await World.EventuallyAsync(() => Task.FromResult(bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, post.Path)), ct);
+        await EventuallyAsync(() => Task.FromResult(bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, post.Path)), ct);
         await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
         await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
         Assert.False(File.Exists(file));
@@ -244,6 +244,15 @@ public sealed class HandChangeTests : IAsyncLifetime
         string path = Path.Combine(directory, name);
         await File.WriteAllBytesAsync(path, [.. Enumerable.Range(0, 20_000).Select(i => (byte)((i * seed) % 251))], ct);
         return path;
+    }
+
+    /// <summary>
+    /// Waits as <see cref="World.EventuallyAsync"/> does, longer: when many daemons run at once the user's inotify instances
+    /// run out (128), and hand changes are then found only by the periodic full check, which load slows down.
+    /// </summary>
+    private static Task EventuallyAsync(Func<Task<bool>> condition, CancellationToken ct)
+    {
+        return World.EventuallyAsync(condition, ct, TimeSpan.FromSeconds(30));
     }
 
     private static string PathOf(RunningDaemon daemon, Status status, string feedPath)
