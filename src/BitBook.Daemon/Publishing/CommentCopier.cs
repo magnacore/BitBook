@@ -104,6 +104,7 @@ public sealed partial class CommentCopier(DaemonOptions options, FeedWriter writ
         // Comments and reactions first, so an edit or delete in the same round finds what it changes.
         Dictionary<FeedName, FeedMergeResult> feeds = [];
         Dictionary<FeedName, List<FileWrite>> copies = [];
+        Dictionary<FeedName, List<string>> removals = [];
         foreach ((CoreRecord record, string path, byte[] bytes, Origin origin) in candidates.OrderBy(c => c.Record is EditRecord or DeleteRecord ? 1 : 0).ThenBy(c => c.Record.Id))
         {
             RecordTarget? target = record switch
@@ -144,6 +145,20 @@ public sealed partial class CommentCopier(DaemonOptions options, FeedWriter writ
             {
                 list.Add(new FileWrite(path, PathKind(record), bytes, origin));
             }
+
+            // A deleted comment leaves the feed too (SPEC §6.6): removed if it's here, never copied if it was about to be.
+            if (record is DeleteRecord)
+            {
+                foreach (string copied in new[] { RecordKind.Comment, RecordKind.Reaction }.Select(k => RecordValidator.ExpectedPath(k, target.Id)!))
+                {
+                    list.RemoveAll(c => c.Path == copied);
+                    if (feeds[home].Files.ContainsKey(copied))
+                    {
+                        List<string> gone = removals.TryGetValue(home, out List<string>? r) ? r : removals[home] = [];
+                        gone.Add(copied);
+                    }
+                }
+            }
         }
 
         if (copies.Count == 0)
@@ -163,7 +178,7 @@ public sealed partial class CommentCopier(DaemonOptions options, FeedWriter writ
 
         foreach ((FeedName feed, List<FileWrite> files) in copies)
         {
-            await writer.PublishAsync(self, feed, signer, files, cancellationToken).ConfigureAwait(false);
+            await writer.PublishAsync(self, feed, signer, files, cancellationToken, removals: removals.GetValueOrDefault(feed)).ConfigureAwait(false);
         }
 
         int count = copies.Values.Sum(c => c.Count);

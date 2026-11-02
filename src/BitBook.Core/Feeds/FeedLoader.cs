@@ -128,7 +128,7 @@ public static class FeedLoader
         ConcurrentBag<Record> records = [];
         Parallel.ForEach(content, new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Environment.ProcessorCount }, item =>
         {
-            Record? record = ReadRecord(layout, owner, feed, item.File, ownerDevices, authors, problems);
+            Record? record = ReadRecord(layout, owner, feed, item.File, ownerDevices, authors, problems, merged);
             if (record is not null)
             {
                 records.Add(record);
@@ -469,7 +469,9 @@ public static class FeedLoader
         return hasher.Finish();
     }
 
-    private static Record? ReadRecord(FolderLayout layout, IdentityKey owner, FeedName feed, MergedFile file, DeviceList ownerDevices, Dictionary<IdentityKey, DeviceList> authors, ConcurrentBag<LoadProblem> problems)
+    private static Record? ReadRecord(
+        FolderLayout layout, IdentityKey owner, FeedName feed, MergedFile file, DeviceList ownerDevices, Dictionary<IdentityKey, DeviceList> authors, ConcurrentBag<LoadProblem> problems,
+        FeedMergeResult? merged = null)
     {
         string path = file.Path;
         if (!TryReadSmall(layout.FileInFeed(owner, feed, path), Limits.RecordFileBytes, out byte[]? bytes, out string? error) || !RecordReader.TryRead(bytes, out Record? record, out error))
@@ -480,6 +482,7 @@ public static class FeedLoader
 
         DeviceList? devices = record.Author == owner ? ownerDevices : authors.GetValueOrDefault(record.Author);
         error = RecordValidator.Validate(record, new RecordContext(owner, feed.Name, path))
+            ?? (merged is null ? null : CheckCopiedTarget(record, owner, merged))
             ?? (devices is null ? "no device list for the author (SPEC §6.4)" : CheckSigner(record.Signer, () => record.Source.Verify(record.Signer.Key), devices, file.Origins));
         if (error is not null)
         {
@@ -488,6 +491,31 @@ public static class FeedLoader
         }
 
         return record;
+    }
+
+    /// <summary>
+    /// A record by someone other than the owner, copied into their feed (SPEC §6.4, §6.7), must belong there: a comment or
+    /// reaction on a post this feed carries, an edit or delete of a comment or reaction this feed carries (either may be
+    /// removed since: a tombstone counts). Checked against the merged batches, not the files fetched, so every node agrees.
+    /// </summary>
+    public static string? CheckCopiedTarget(Record record, IdentityKey owner, FeedMergeResult merged)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(merged);
+        if (record.Author == owner)
+        {
+            return null;
+        }
+
+        bool Carries(RecordKind kind, Ulid id) => RecordValidator.ExpectedPath(kind, id) is string p && (merged.Files.ContainsKey(p) || merged.Tombstones.Contains(p));
+        return record switch
+        {
+            CommentRecord c => Carries(RecordKind.Post, c.Target.Id) ? null : "a copied comment's post isn't in this feed (SPEC §6.7)",
+            ReactionRecord r => Carries(RecordKind.Post, r.Target.Id) ? null : "a copied reaction's post isn't in this feed (SPEC §6.7)",
+            EditRecord e => Carries(RecordKind.Comment, e.Target.Id) || Carries(RecordKind.Reaction, e.Target.Id) ? null : "a copied edit must change a copied comment of its author (SPEC §6.7)",
+            DeleteRecord d => Carries(RecordKind.Comment, d.Target.Id) || Carries(RecordKind.Reaction, d.Target.Id) ? null : "a copied delete must remove a copied comment of its author (SPEC §6.7)",
+            _ => null,
+        };
     }
 
     /// <summary>

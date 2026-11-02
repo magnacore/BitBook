@@ -66,10 +66,8 @@ Each fix has a test that fails without it. That was checked by putting each bug 
 
 The spec is right and the code lags. None of these is reachable without a misbehaving peer or a rare race:
 - ~~**Forks and conflicts:** they're refused and logged, but not quarantined, and the user isn't warned (§7.1, §8.3, §8.4).~~ Done in TODO 3.0 (2026-11-02): the evidence goes to `.local/quarantine/sync/`, and a `sync_warning` event is raised once.
-- **Hash-sequence attachments:** the record's `file_hash` isn't compared with the reassembled file. The content is still authenticated by the sequence hash (§6.8).
-- **Copied edits and deletes:**
-  - A foreign `edit` or `delete` isn't checked to target a copied comment of its author (§6.7).
-  - A copied delete doesn't remove the copied comment (§6.6, a SHOULD).
+- ~~**Hash-sequence attachments:** the record's `file_hash` isn't compared with the reassembled file (§6.8).~~ Done in TODO 3.0 (2026-11-02).
+- ~~**Copied edits and deletes:** a foreign `edit` or `delete` isn't checked to target a copied comment of its author (§6.7), and a copied delete doesn't remove the copied comment (§6.6, a SHOULD).~~ Done in TODO 3.0 (2026-11-02), with the check that a copied comment's post is in the same feed.
 - **Device lists:**
   - Versions rejected against a later-arriving lower `seq` aren't re-checked (§3.2).
   - Key uniqueness across identities isn't checked (`DeviceKeyRegistry` is unused).
