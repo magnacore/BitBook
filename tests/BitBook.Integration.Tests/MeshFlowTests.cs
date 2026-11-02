@@ -58,6 +58,26 @@ public sealed class MeshFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AFriendsTopicIsJoinedThroughMutualFriendsToo()
+    {
+        // SPEC §9.4: the bootstrap peers are the feed owner's devices and the known mesh peers.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon bob, Status bobStatus) = await _world.PersonAsync("bob", "Bob");
+        (RunningDaemon carol, Status carolStatus) = await _world.PersonAsync("carol", "Carol");
+        await World.MakeFriendsAsync(bob, carol, carolStatus, ct);
+        (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
+        await World.MakeFriendsAsync(alice, bob, bobStatus, ct);
+        await World.MakeFriendsAsync(alice, carol, carolStatus, ct);
+
+        IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
+        FolderLayout carolLayout = new(carol.Options.Folder, IdentityKey.Parse(carolStatus.Identity));
+        Net.InMemory.InMemoryTransport carolNet = (Net.InMemory.InMemoryTransport)carol.Core.Network!;
+        await World.EventuallyAsync(() => Task.FromResult(MeshRules.HeldAudience(carolLayout, aliceId, FeedName.Main) is { Members.Count: 2 } audience
+            && carolNet.BootstrapOf(GossipTopic.Id(FeedName.Main.FeedId(aliceId), audience.TopicKey)).Contains(EndpointKey.Parse(bobStatus.Endpoint))), ct);
+        Assert.Contains(EndpointKey.Parse(aliceStatus.Endpoint), carolNet.BootstrapOf(GossipTopic.Id(FeedName.Main.FeedId(aliceId), MeshRules.HeldAudience(carolLayout, aliceId, FeedName.Main)!.TopicKey)));
+    }
+
+    [Fact]
     public async Task AntiEntropyAsksASecondReaderEvenWhenTheOwnerAnswers()
     {
         // SPEC §9.4: heads are asked of at least two people who may read the feed. Alice's laptop answers for her, but it

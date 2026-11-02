@@ -10,6 +10,12 @@ namespace BitBook.Daemon;
 /// <param name="PresenceInterval">The least time between two presence documents (SPEC §10.3: 5 minutes).</param>
 public sealed record DaemonTimings(TimeSpan FriendRetry, TimeSpan WatchQuiet, TimeSpan FullCheck, TimeSpan AntiEntropy, TimeSpan AntiEntropyJitter, TimeSpan PresenceInterval)
 {
+    /// <summary>
+    /// The largest <c>HEADS</c> answer this daemon sends (SPEC §16: one message, 1 MiB). Only tests make it smaller, to
+    /// reach a full answer without a thousand feeds.
+    /// </summary>
+    public int HeadsReplyBytes { get; init; } = Core.Limits.MessageBytes;
+
     /// <summary>The production timings.</summary>
     public static DaemonTimings Default { get; } =
         new(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(5));

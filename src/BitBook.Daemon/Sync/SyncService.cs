@@ -44,6 +44,8 @@ public sealed partial class SyncService : IAsyncDisposable
     /// <summary>How long after start missing own chains make the rounds come sooner.</summary>
     private static readonly TimeSpan CatchUpWindow = TimeSpan.FromMinutes(2);
 
+    private readonly int _headsReplyBytes;
+
     /// <summary>The round interval while catching up.</summary>
     private static readonly TimeSpan CatchUpInterval = TimeSpan.FromSeconds(3);
 
@@ -81,6 +83,7 @@ public sealed partial class SyncService : IAsyncDisposable
         _access = access ?? throw new ArgumentNullException(nameof(access));
         ArgumentNullException.ThrowIfNull(timings);
         AntiEntropyInterval = timings.AntiEntropy;
+        _headsReplyBytes = timings.HeadsReplyBytes;
         AntiEntropyJitter = timings.AntiEntropyJitter;
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _sync = sync ?? throw new ArgumentNullException(nameof(sync));
@@ -370,22 +373,22 @@ public sealed partial class SyncService : IAsyncDisposable
             }
         }
 
-        return FittingReply(feeds);
+        return FittingReply(feeds, _headsReplyBytes);
     }
 
     /// <summary>
     /// The <c>HEADS</c> answer, within the message limit (SPEC §9.3, E15): as many feeds as fit, <c>main</c> first, then
     /// <c>self</c>, the audiences and the chats. A requester that knows the rest by name asks for them by feed ID.
     /// </summary>
-    internal static byte[] FittingReply(IReadOnlyList<FeedHeads> feeds)
+    internal static byte[] FittingReply(IReadOnlyList<FeedHeads> feeds, int limit = Limits.MessageBytes)
     {
         List<FeedHeads> ordered = [.. feeds.OrderBy(f => f.Name.Kind switch { FeedKind.Main => 0, FeedKind.Self => 1, FeedKind.Audience => 2, _ => 3 })
             .ThenBy(f => f.Name.Name, StringComparer.Ordinal).Take(Limits.FeedsPerOwner)];
         byte[] reply = new HeadsReply(ordered).ToBytes();
-        while (reply.Length > Limits.MessageBytes && ordered.Count > 0)
+        while (reply.Length > limit && ordered.Count > 0)
         {
             // Each head is about the same size, so drop the share that's over, then check again.
-            int over = (int)Math.Ceiling(ordered.Count * (1 - ((double)Limits.MessageBytes / reply.Length)));
+            int over = (int)Math.Ceiling(ordered.Count * (1 - ((double)limit / reply.Length)));
             ordered.RemoveRange(ordered.Count - Math.Max(over, 1), Math.Max(over, 1));
             reply = new HeadsReply(ordered).ToBytes();
         }
@@ -455,9 +458,27 @@ public sealed partial class SyncService : IAsyncDisposable
             }
 
             reached = true;
-            foreach (FeedHeads feed in reply.Feeds.OrderBy(f => f.Name.Kind == FeedKind.Main ? 0 : 1))
+            await SyncOwnAsync(running, reply.Feeds, cancellationToken).ConfigureAwait(false);
+
+            // An answer that didn't fit leaves feeds out (SPEC §16), and the asker can't tell for sure: own feeds this device
+            // knows by name (the self feed just synced names the audiences) and didn't get are asked for by feed ID.
+            HashSet<string> got = [.. reply.Feeds.Select(f => f.Name.Name)];
+            List<FeedName> missing = [.. KnownOwnFeeds(running).Where(f => !got.Contains(f.Name))];
+            while (missing.Count > 0)
             {
-                await SyncFeedAsync(running, running.Identity, feed.Name, feed.Heads, cancellationToken).ConfigureAwait(false);
+                List<FeedName> asked = [.. missing.Take(Limits.FeedsPerOwner)];
+                HeadsQuery ask = new(running.Identity, [.. asked.Select(f => f.FeedId(running.Identity))]);
+                HeadsReply? more = await RequestHeadsAsync(running, endpoint, ask.ToBytes(), running.Identity, running.Identity, null, cancellationToken).ConfigureAwait(false);
+                if (more is null || more.Feeds.Count == 0)
+                {
+                    break;
+                }
+
+                await SyncOwnAsync(running, more.Feeds, cancellationToken).ConfigureAwait(false);
+                got.UnionWith(more.Feeds.Select(f => f.Name.Name));
+
+                // Asked for and not in an answer that had room: the other device doesn't have them.
+                missing = IsFull(more) ? [.. missing.Where(f => !got.Contains(f.Name))] : [.. missing.Skip(asked.Count).Where(f => !got.Contains(f.Name))];
             }
         }
 
@@ -466,6 +487,37 @@ public sealed partial class SyncService : IAsyncDisposable
         await RestoreFromFriendsAsync(running, MissesOwnChains(running), cancellationToken).ConfigureAwait(false);
 
         return reached;
+    }
+
+    /// <summary>Syncs own feeds from an own device's answer, <c>main</c> first (it carries <c>devices.json</c>).</summary>
+    private async Task SyncOwnAsync(Running running, IReadOnlyList<FeedHeads> feeds, CancellationToken cancellationToken)
+    {
+        foreach (FeedHeads feed in feeds.OrderBy(f => f.Name.Kind == FeedKind.Main ? 0 : 1))
+        {
+            await SyncFeedAsync(running, running.Identity, feed.Name, feed.Heads, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Whether a <c>HEADS</c> answer filled its message, so it may have left feeds out (SPEC §16).</summary>
+    private bool IsFull(HeadsReply reply)
+    {
+        int largest = reply.Feeds.Count == 0 ? 0 : reply.Feeds.Max(f => new HeadsReply([f]).ToBytes().Length);
+        return reply.ToBytes().Length + largest > _headsReplyBytes;
+    }
+
+    /// <summary>
+    /// The own feeds this device knows by name: those it holds, every audience in the self feed (deleted ones too), and the
+    /// outbox of every chat it has a folder for (the friend's side may have arrived first).
+    /// </summary>
+    private IReadOnlyList<FeedName> KnownOwnFeeds(Running running)
+    {
+        IEnumerable<FeedName> audiences = _friends.ListAudiences().Select(a => a.Name).Concat(_friends.DeletedAudiences())
+            .Select(n => FeedName.TryParse(n, out FeedName? f) ? f : null).OfType<FeedName>();
+        string chatsDirectory = Path.Combine(running.Layout.Root, "chats");
+        IEnumerable<FeedName> chats = Directory.Exists(chatsDirectory)
+            ? Directory.EnumerateDirectories(chatsDirectory).Select(d => IdentityKey.TryParse(Path.GetFileName(d), out IdentityKey f) ? FeedName.ChatTo(f) : null).OfType<FeedName>()
+            : [];
+        return [.. FolderFeeds.Own(running.Layout).Concat(audiences).Concat(chats).DistinctBy(f => f.Name)];
     }
 
     /// <summary>
@@ -830,7 +882,11 @@ public sealed partial class SyncService : IAsyncDisposable
             await running.Network.LeaveTopicAsync(old, cancellationToken).ConfigureAwait(false);
         }
 
-        await running.Network.JoinTopicAsync(topic, _contacts.Get(owner)?.Endpoints ?? [], cancellationToken).ConfigureAwait(false);
+        // Bootstrap peers (SPEC §9.4): the owner's devices, then the known mesh peers (friends of this user in the audience).
+        IEnumerable<EndpointKey> mesh = audience.Mesh
+            ? MeshPeers(running, owner, feed).SelectMany(p => _contacts.Get(p)?.Endpoints ?? [])
+            : [];
+        await running.Network.JoinTopicAsync(topic, [.. (_contacts.Get(owner)?.Endpoints ?? []).Concat(mesh).Distinct()], cancellationToken).ConfigureAwait(false);
     }
 
     private async Task WatchNetworkAsync(Running running, IAsyncEnumerable<NetworkEvent> events)

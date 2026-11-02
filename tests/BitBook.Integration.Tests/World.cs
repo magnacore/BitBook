@@ -144,6 +144,9 @@ internal sealed class World : IAsyncDisposable
         return (device, status);
     }
 
+    /// <summary>The timings <paramref name="who"/>'s daemon starts with from now on (a restart picks them up).</summary>
+    public void SetTimings(string who, DaemonTimings timings) => _timings[who] = timings;
+
     /// <summary>The recovery phrase <paramref name="who"/>'s Init returned.</summary>
     public string PhraseOf(string who) => _phrases[who];
 
