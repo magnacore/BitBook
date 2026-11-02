@@ -231,6 +231,13 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             }
 
             AddOp op = file.Version;
+            if (op.Kind == "thumb" && op.Size > Limits.ThumbBytes)
+            {
+                // Thumbnails are always fetched (SPEC §14), so their limit is checked before anything is fetched (SPEC §6.8).
+                problems.Add($"{op.Path}: a thumbnail is at most 256 KiB (SPEC §6.8)");
+                continue;
+            }
+
             if (op.Kind is "media" && !policy.Downloads(owner, op.Size))
             {
                 waiting++;
@@ -813,6 +820,9 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
                 return CheckStateSigner(state, devices, origins);
             case "state":
                 return "a state document this version can't verify";
+            case "thumb":
+                // Its size (at most 256 KiB) was checked against the batch before it was fetched; the bytes match the batch.
+                return Media.FfmpegThumbnails.IsWebP(bytes) ? null : "a thumbnail is WebP (SPEC §6.8)";
             case "event":
                 // Self events (SPEC §7.5): signed by a full own device of the owner.
                 return feed.Kind != FeedKind.Self ? "an event outside the self feed"

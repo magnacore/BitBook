@@ -467,6 +467,37 @@ public sealed class FeedSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AThumbnailMustBeASmallWebP()
+    {
+        // SPEC §6.8: a thumbnail is WebP of at most 256 KiB. One too big is refused before it's fetched, one that isn't WebP
+        // after; the post and its other files still arrive.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Ulid id = Ulid.New(Now);
+        string big = FeedPaths.MediaPath(id, "thumb-big.webp");
+        string fake = FeedPaths.MediaPath(id, "thumb-fake.webp");
+        byte[] bigBytes = new byte[Limits.ThumbBytes + 1];
+        "RIFF\0\0\0\0WEBP"u8.CopyTo(bigBytes);
+        List<StagedFile> staged = [];
+        foreach ((string path, byte[] bytes) in new[] { (big, bigBytes), (fake, "not a picture"u8.ToArray()) })
+        {
+            string temporary = _aliceWriter.NewTemporaryPath();
+            await File.WriteAllBytesAsync(temporary, bytes, ct);
+            staged.Add(new StagedFile(path, "thumb", temporary, await BlobHasher.HashFileAsync(temporary, ct)));
+        }
+
+        string postPath = RecordValidator.ExpectedPath(RecordKind.Post, id)!;
+        await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner,
+            [new FileWrite(postPath, "post", RecordWriter.Post(new RecordHeader(id, _alice.Identity, Now), "main", [], "With odd thumbnails", _aliceSigner))], ct, staged);
+
+        SyncResult result = await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        Assert.Contains(result.Problems, p => p.StartsWith(big, StringComparison.Ordinal));
+        Assert.Contains(result.Problems, p => p.StartsWith(fake, StringComparison.Ordinal));
+        Assert.False(File.Exists(Path.Combine(CopyDirectory(), big)));
+        Assert.False(File.Exists(Path.Combine(CopyDirectory(), fake)));
+        Assert.True(File.Exists(Path.Combine(CopyDirectory(), postPath)));
+    }
+
+    [Fact]
     public async Task ACopiedRecordMustBelongToThisFeed()
     {
         // SPEC §6.7: a copied comment needs its post in this feed; a copied delete needs a copied comment of its author here.

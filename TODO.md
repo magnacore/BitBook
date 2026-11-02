@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 3** (media): next is 3.1 (thumbnails). 3.0, the code follow-ups of the SPEC 1.0 review, is done. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 3** (media): next is 3.2 (optional 1080p video downscaling). 3.0 and 3.1 are done. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -365,7 +365,15 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - 2 mutations each fail a test.
   - [-] offer to revoke lost devices on a restore from a backup (§3.6 step 2, a SHOULD): moved to 4.9. Revoking at the moment of restore would cut off what the lost devices wrote after the backup, which friends may still hold. So the GUI offers `RevokeDevice` once the restored device has fetched its feeds from friends.
   - [x] **flake under double load (also on `develop`):** `HandChangeTests.EditingAPostByHand…` sometimes timed out waiting for the edit of an edit file. Not a watcher race: the log shows the edit handled correctly, late. Two suites at once exhaust the user's 128 inotify instances (77 daemon starts in that run had no file events), so those daemons find changes only by the full check, which the load slows. With file events off entirely, all 9 hand-change tests pass. The tests' watcher waits are now 30 s. — done 2026-11-02
-- [ ] 3.1 Thumbnails: images (ImageSharp or SkiaSharp) and video (FFmpeg), WebP at most 256 KiB.
+- [x] 3.1 Thumbnails: images and video by FFmpeg (owner decision 2026-11-02, see the decisions log), WebP at most 256 KiB. — done 2026-11-02
+  - **Making them:** `Media/FfmpegThumbnails` (behind `IThumbnails`) runs FFmpeg as a process:
+    - no shell, local files only (`-protocol_whitelist file`), and a 60 s limit
+    - a video's frame 1 s in, or its first frame if it's shorter
+    - longest side 512 px, smaller again only if the result is over 256 KiB
+    - the output is checked to be non-empty WebP
+  - **Posting:** `Publisher` makes them in parallel from the staged copies of a post's, chat's or edit's images and videos, beside them as `thumb-<name>.webp`, named in each attachment's `thumb`. Without FFmpeg, or for a file it can't read, the attachment goes out without one (logged once).
+  - **Receiving:** a thumbnail over 256 KiB is refused before it's fetched, and one that isn't WebP after. That enforces the limit the 1.0 review found unenforced.
+  - The tests use the real FFmpeg and are skipped where it's missing. 3 mutations each fail a test.
 - [ ] 3.2 Optional 1080p video downscaling before posting (FFmpeg), with the original kept locally.
 - [ ] 3.3 Large files:
   - hash-sequence creation for files over 256 MiB
@@ -483,6 +491,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - Flatpak, AppImage and .deb with a systemd user service
   - the sidecar bundled for each platform
   - the media engine's native libraries bundled for each platform (D4)
+  - an LGPL build of FFmpeg for thumbnails (3.1), found by the daemon through `DaemonOptions.Ffmpeg`
 - [ ] 5.8 Code-signing certificates (Windows, macOS).
 - [ ] 5.9 `deploy/relay/`: a one-command relay (Docker Compose, plus the Pi binary with a systemd unit, dynamic DNS and Let's Encrypt), **tested by a non-developer**.
 - [ ] 5.10 **One-click friend-group node** (`deploy/node/`, owner decision 2026-09-26): one always-on box (a spare PC, Raspberry Pi, NAS or VPS) that a friend group shares, so posts keep flowing while people's computers are off. **Tested by a non-developer.**
@@ -584,6 +593,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-30 | **DHT bootstrap (TODO 2.11b, erratum E10):** presence gains an optional `dht` list rather than the sidecar running its DHT on the endpoint's port, which isn't possible (separate UDP socket). Only IPv4 addresses are paired with the DHT port, since the node listens on IPv4. With the public fallback on, friends' nodes are added to the public servers rather than replacing them, so the DHT always bootstraps; turning the fallback off keeps the IP address from public servers when friends' nodes are known. | SPEC §10.1, §10.3 |
 | 2026-10-30 | **Audiences (TODO 2.12b, erratum E11):** the mesh choice is a self event (`audience.mesh`, latest per audience) rather than a field of `audience.created`, so it can change and also covers `main`. An audience without one is mesh-served, as `main` always was. Deleting an audience closes its feed (no members, new epoch and topic key) and keeps what was posted: removing posts is the user's to do, one by one. | SPEC §7.5 |
 | 2026-10-30 | **Finding unscanned friends (TODO 2.16d2):** a mutual friend's copy of a friend's `main` only tells where to announce; the device list is still taken only from the friend's own devices after they approve. A wrong or old hint costs nothing but a refused or unanswered announcement, so the rule that a device list is bootstrapped only from own devices or the owner's stays intact. | `src/BitBook.Daemon/AGENTS.md` |
+| 2026-11-02 | **Thumbnails by FFmpeg for images and videos** (owner decision, TODO 3.1): one external tool, no new library. FFmpeg is already needed for video, and installers will carry an LGPL build. SkiaSharp (in-process for images) and ImageSharp (its licence isn't clearly GPL-compatible) were the alternatives. Only the user's own attachments are given to FFmpeg, as they post, never friends' files, so it doesn't parse untrusted input from the network. Without FFmpeg, posts go out without thumbnails. | `src/BitBook.Daemon/AGENTS.md` |
 | 2026-10-31 | **SPEC 1.0 (TODO 2.18):** the review against the implementation found seven spec defects, fixed as errata E12–E18 (no bytes changed), so the vectors stay as they are; their `meta` keeps naming 1.0-rc1, whose bytes they fix. A chat outbox's `audience.json` is single-writer (E12), because any device starts a chat and the document never changes. New fixed limits (E15): 256 devices per person (revoked ones included) and 1024 own feeds (`main`, `self`, audiences and one per chat partner, so about a thousand people chatted with), because `HEADS` must fit the 1 MiB message. Raising either later is a major version. §17.1 versions after 1.0: PATCH (wording), MINOR (compatible additions under `format: 1`, as E10 and E11 were), MAJOR (`format: 2`). Spec-conformant behaviour the code lacks went to 3.0 rather than holding the freeze, because the spec text, not the code, is what freezes. | SPEC §17.1, §17.4 |
 | 2026-10-30 | **Real-network tests (TODO 2.17):** the real-sidecar scenarios run in `./build.sh` (about a minute) rather than a separate soak target, because the exit criterion asks for them in CI. They bind to loopback with no relays, DHT or mDNS, so they need no network access and can't be affected by a firewall. The in-memory suite keeps the bulk of the scenarios: it's fast and deterministic. | `tests/AGENTS.md` |
 | 2026-09-24 | **Toolchains:** .NET in `/opt/anaconda3/envs/dotnet`, Rust 1.97.1 in `/opt/anaconda3/envs/rustvenv` (no `rustup`, pinned via `rust-version`). | AGENTS.md → Environment |
@@ -644,6 +654,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
 | 2026-10-21 | 2.4 ✅ the daemon host, its API on a private socket, the folder lock, identity creation and unlock. Erratum E7 (SPEC 1.0-rc8). |
 | 2026-10-21 | 2.5 ✅ invites: the URI format, the daemon's single-use token store and its API. Erratum E8 (SPEC 1.0-rc9). |
+| 2026-11-02 | 3.1 ✅ thumbnails: photos and videos get a small WebP preview, made by FFmpeg when they're posted. Friends always fetch it, even when the file waits for them to ask. Next: 3.2. |
 | 2026-11-02 | 3.0 ✅ the SPEC 1.0 review's code follow-ups:
 - **Forks and conflicts** are set aside in `.local/quarantine/sync/`, and the user is warned once (a new `sync_warning` event).
 - **Copied comments** must belong to their feed. A copied delete removes the comment. A reassembled large file must match its record's `file_hash`.

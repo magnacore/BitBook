@@ -37,13 +37,15 @@ public sealed partial class Publisher : IAsyncDisposable
     private readonly Devices.OwnDevices _own;
     private readonly ContactStore _contacts;
     private readonly TimeProvider _clock;
+    private readonly Media.IThumbnails? _thumbnails;
     private readonly ILogger<Publisher> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Running? _running;
 
     /// <summary>Creates the publisher and subscribes it to the writer.</summary>
-    public Publisher(DaemonOptions options, FeedWriter writer, ContactStore contacts, Devices.OwnDevices own, TimeProvider clock, ILogger<Publisher> logger)
+    public Publisher(DaemonOptions options, FeedWriter writer, ContactStore contacts, Devices.OwnDevices own, TimeProvider clock, ILogger<Publisher> logger, Media.IThumbnails? thumbnails = null)
     {
+        _thumbnails = thumbnails;
         _own = own ?? throw new ArgumentNullException(nameof(own));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
@@ -405,6 +407,7 @@ public sealed partial class Publisher : IAsyncDisposable
         Running running, Ulid owner, IReadOnlyList<string> files, IReadOnlyCollection<string> taken, List<StagedFile> staged, List<string> temporaries, CancellationToken cancellationToken)
     {
         List<Attachment> attachments = [];
+        List<string> copies = [];
         HashSet<string> used = [.. taken.Select(FeedPaths.UniquenessKey)];
         for (int i = 0; i < files.Count; i++)
         {
@@ -431,11 +434,53 @@ public sealed partial class Publisher : IAsyncDisposable
             temporaries.Add(temporary);
             BlobHashes hashes = await BlobHasher.CopyAsync(source, temporary, cancellationToken).ConfigureAwait(false);
             staged.Add(new StagedFile(path, "media", temporary, hashes));
+            copies.Add(temporary);
             attachments.Add(new Attachment(
                 path, null, MediaTypes.FromFileName(source), hashes.Size, hashes.FileHash, hashes.IsSequence ? BlobKind.HashSeq : BlobKind.Raw, hashes.Hash, hashes.PartSize));
         }
 
+        await AddThumbnailsAsync(owner, attachments, copies, used, staged, temporaries, cancellationToken).ConfigureAwait(false);
         return attachments;
+    }
+
+    /// <summary>
+    /// Thumbnails of the images and videos among <paramref name="attachments"/> (SPEC §6.8: WebP, at most 256 KiB), made
+    /// from the staged copies in parallel (the tool is CPU-bound), staged as <c>thumb</c> files beside them and named in
+    /// each attachment's <c>thumb</c>. An attachment without one is posted all the same.
+    /// </summary>
+    private async Task AddThumbnailsAsync(
+        Ulid owner, List<Attachment> attachments, List<string> copies, HashSet<string> used, List<StagedFile> staged, List<string> temporaries, CancellationToken cancellationToken)
+    {
+        if (_thumbnails is not { } thumbnails)
+        {
+            return;
+        }
+
+        string[] targets = [.. attachments.Select(_ => _writer.NewTemporaryPath())];
+        temporaries.AddRange(targets);
+        bool[] made = new bool[attachments.Count];
+        ParallelOptions parallel = new() { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) };
+        await Parallel.ForEachAsync(Enumerable.Range(0, attachments.Count), parallel, async (i, ct) =>
+            made[i] = await thumbnails.MakeAsync(copies[i], attachments[i].Mime, targets[i], ct).ConfigureAwait(false)).ConfigureAwait(false);
+
+        for (int i = 0; i < attachments.Count; i++)
+        {
+            if (!made[i])
+            {
+                continue;
+            }
+
+            string name = $"thumb-{Path.GetFileNameWithoutExtension(attachments[i].Path)}.webp";
+            string path = FeedPaths.MediaPath(owner, name);
+            for (int n = 2; !used.Add(FeedPaths.UniquenessKey(path)); n++)
+            {
+                path = FeedPaths.MediaPath(owner, $"{n}-{name}");
+            }
+
+            BlobHashes hashes = await BlobHasher.HashFileAsync(targets[i], cancellationToken).ConfigureAwait(false);
+            staged.Add(new StagedFile(path, "thumb", targets[i], hashes));
+            attachments[i] = attachments[i] with { Thumb = path };
+        }
     }
 
     /// <summary>
