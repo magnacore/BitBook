@@ -55,6 +55,14 @@ internal sealed class World : IAsyncDisposable
 
     public bool RealNetwork { get; }
 
+    /// <summary>Whether daemons make real thumbnails with FFmpeg (TODO 3.1); off unless a test needs them.</summary>
+    public bool Thumbnails { get; init; }
+
+    private sealed class NoThumbnails : Daemon.Media.IThumbnails
+    {
+        public Task<bool> MakeAsync(string source, string mime, string target, CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+
     public string Root { get; } = TestHost.NewScratch();
 
     public InMemoryNetwork Network { get; } = new();
@@ -202,6 +210,11 @@ internal sealed class World : IAsyncDisposable
             }
 
             services.AddSingleton(_timings.GetValueOrDefault(who, Fast));
+            if (!Thumbnails)
+            {
+                // Most tests attach made-up bytes: running FFmpeg on each would only add load.
+                services.AddSingleton<Daemon.Media.IThumbnails>(new NoThumbnails());
+            }
         });
         await app.StartAsync(TestContext.Current.CancellationToken);
         RunningDaemon daemon = new(app);

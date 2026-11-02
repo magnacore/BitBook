@@ -161,6 +161,49 @@ public sealed class PublishingFlowTests : IAsyncLifetime
         Assert.False(oldTopic.TryRead(out _));
     }
 
+    [Fact]
+    public async Task APhotoGetsAThumbnailThatFriendsAlwaysFetch()
+    {
+        // SPEC §6.8, §14 (TODO 3.1): the author's FFmpeg makes a WebP thumbnail beside the photo; Bob fetches it even when
+        // the photo itself waits for him to ask (his auto-download limit is 0 here).
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string photo = Path.Combine(_world.Root, "beach.jpg");
+        try
+        {
+            using System.Diagnostics.Process? ffmpeg = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ffmpeg")
+            {
+                ArgumentList = { "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=2000x1500", "-frames:v", "1", "-y", photo },
+                UseShellExecute = false,
+            });
+            await ffmpeg!.WaitForExitAsync(ct);
+            Assert.SkipUnless(ffmpeg.ExitCode == 0, "FFmpeg isn't installed here.");
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            Assert.Skip("FFmpeg isn't installed here.");
+        }
+
+        await using World world = new() { Thumbnails = true };
+        await world.InitializeAsync();
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await world.BefriendAsync(ct);
+        string settings = Path.Combine(bob.Options.Folder, "bitbook.toml");
+        await File.WriteAllTextAsync(settings, (await File.ReadAllTextAsync(settings, ct)).Replace("\nauto_download_mb = 50\n", "\nauto_download_mb = 0\n", StringComparison.Ordinal), ct);
+        bob = await world.RestartAsync(bob, "bob");
+
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Beach", AttachmentFiles = { photo } }, cancellationToken: ct);
+        IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
+        Attachment attachment = Assert.Single((await LoadMainAsync(alice, aliceId, ct)).Records.Posts.Single().Attachments);
+        Assert.NotNull(attachment.Thumb);
+        Assert.StartsWith(attachment.Path[..attachment.Path.LastIndexOf('/')], attachment.Thumb, StringComparison.Ordinal);
+
+        FolderLayout bobLayout = new(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity));
+        string thumb = bobLayout.FileInFeed(aliceId, FeedName.Main, attachment.Thumb);
+        await World.EventuallyAsync(() => Task.FromResult(File.Exists(thumb)), ct);
+        Assert.True(Daemon.Media.FfmpegThumbnails.IsWebP(await File.ReadAllBytesAsync(thumb, ct)));
+        Assert.False(File.Exists(bobLayout.FileInFeed(aliceId, FeedName.Main, attachment.Path)));
+        await World.EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
+    }
+
     /// <summary>Joins a feed's topic on <paramref name="network"/> and collects the verified announcements heard there.</summary>
     private static async Task<ChannelReader<HeadAnnounce>> ListenAsync(INetworkTransport network, Key32 feedId, Key32 topicKey, EndpointKey bootstrap, CancellationToken ct)
     {

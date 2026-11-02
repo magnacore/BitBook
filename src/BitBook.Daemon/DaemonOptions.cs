@@ -18,6 +18,9 @@ public sealed record DaemonOptions(string Folder, string RuntimeDirectory, strin
     /// </summary>
     public IReadOnlyList<string> BindAddresses { get; init; } = [];
 
+    /// <summary>The FFmpeg that makes thumbnails (TODO 3.1); <see langword="null"/> for <c>ffmpeg</c> on <c>PATH</c>.</summary>
+    public string? Ffmpeg { get; init; }
+
     /// <summary>The daemon's socket.</summary>
     public string SocketPath => DaemonEndpoint.SocketPath(Folder, RuntimeDirectory);
 

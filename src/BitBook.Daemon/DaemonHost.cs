@@ -36,6 +36,7 @@ public static class DaemonHost
             builder.Services.AddSingleton(sp => new Publishing.FeedWriter(options.Folder, sp.GetRequiredService<TimeProvider>()));
             builder.Services.AddSingleton(new Friends.ContactStore(options.Folder));
             builder.Services.AddSingleton<Friends.FriendService>();
+            builder.Services.AddSingleton<Media.IThumbnails, Media.FfmpegThumbnails>();
             builder.Services.AddSingleton<Publishing.Publisher>();
             builder.Services.AddSingleton(new Watching.PurgeList(options.Folder));
             builder.Services.AddSingleton<Watching.FolderWatcher>();
