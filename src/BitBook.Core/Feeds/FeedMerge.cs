@@ -140,11 +140,20 @@ public sealed class FeedMerge(IdentityKey owner, FeedName feed)
         }
     }
 
-    /// <summary>Adds a snapshot batch and its manifest (already matched by <see cref="BatchRules.Check"/>).</summary>
-    public void Add(Batch snapshotBatch, SnapshotManifest manifest)
+    /// <summary>
+    /// Adds a snapshot batch and its manifest (already matched by <see cref="BatchRules.Check"/>), or a normal batch
+    /// when <paramref name="manifest"/> is <see langword="null"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The manifest isn't the batch's, or a snapshot batch comes without one.</exception>
+    public void Add(Batch snapshotBatch, SnapshotManifest? manifest)
     {
         ArgumentNullException.ThrowIfNull(snapshotBatch);
-        ArgumentNullException.ThrowIfNull(manifest);
+        if (manifest is null)
+        {
+            Add(snapshotBatch);
+            return;
+        }
+
         CheckFeed(snapshotBatch);
         if (snapshotBatch.Snapshot?.Manifest != manifest.Hash)
         {

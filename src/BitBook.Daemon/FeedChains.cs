@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using BitBook.Core;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
 using BitBook.Core.Layout;
@@ -7,16 +9,23 @@ using BitBook.Core.Manifests;
 
 namespace BitBook.Daemon;
 
+/// <summary>A batch held in a chain, with its manifest when it's a snapshot batch (SPEC §8.1).</summary>
+/// <param name="Batch">The batch.</param>
+/// <param name="Manifest">Its snapshot manifest, from <c>snapshots/&lt;seq&gt;.json</c>; <see langword="null"/> for a normal batch.</param>
+public sealed record HeldBatch(Batch Batch, SnapshotManifest? Manifest);
+
 /// <summary>The batches of a feed's chains as held in its <c>.manifest/</c>, and the merged view they give.</summary>
 public static class FeedChains
 {
     /// <summary>
     /// The batches held for each chain of a feed directory, in <c>seq</c> order: parsed and named right, not yet linked or
-    /// checked against the owner's devices (callers offer them to a <see cref="ChainState"/> or a merge that does).
+    /// checked against the owner's devices (callers offer them to a <see cref="ChainState"/> or a merge that does). A
+    /// snapshot batch comes with its manifest, matched to its reference; one whose manifest is missing or wrong is left
+    /// out, as it can't be merged.
     /// </summary>
-    public static Dictionary<SigningKey, List<Batch>> ReadHeld(string directory)
+    public static Dictionary<SigningKey, List<HeldBatch>> ReadHeld(string directory)
     {
-        Dictionary<SigningKey, List<Batch>> held = [];
+        Dictionary<SigningKey, List<HeldBatch>> held = [];
         string manifests = Path.Combine(directory, ".manifest");
         foreach (string chain in Directory.Exists(manifests) ? Directory.EnumerateDirectories(manifests) : [])
         {
@@ -25,40 +34,55 @@ public static class FeedChains
                 continue;
             }
 
-            List<Batch> batches = [];
+            List<HeldBatch> batches = [];
             string folder = Path.Combine(chain, "batches");
             foreach (string file in Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*.json") : [])
             {
-                if (Batch.TryParse(File.ReadAllBytes(file), out Batch? batch, out _) && batch.Signer == signer
-                    && Path.GetFileNameWithoutExtension(file) == batch.Seq.ToString(CultureInfo.InvariantCulture))
+                if (!Batch.TryParse(File.ReadAllBytes(file), out Batch? batch, out _) || batch.Signer != signer
+                    || Path.GetFileNameWithoutExtension(file) != batch.Seq.ToString(CultureInfo.InvariantCulture))
                 {
-                    batches.Add(batch);
+                    continue;
                 }
+
+                SnapshotManifest? manifest = null;
+                if (batch.Snapshot is SnapshotRef snapshot
+                    && (!TryReadManifest(Path.Combine(chain, "snapshots", Path.GetFileName(file)), out manifest) || manifest.Reference != snapshot))
+                {
+                    continue;
+                }
+
+                batches.Add(new HeldBatch(batch, manifest));
             }
 
-            held[signer] = [.. batches.OrderBy(b => b.Seq)];
+            held[signer] = [.. batches.OrderBy(b => b.Batch.Seq)];
         }
 
         return held;
     }
 
     /// <summary>
-    /// What the batches of an own feed carry, merged (paths, versions with their origins, tombstones), without reading
-    /// any file: cheap enough to decide what to add next.
+    /// What the batches (and snapshots) of an own feed carry, merged (paths, versions with their origins, tombstones),
+    /// reading only its <c>.manifest/</c>: cheap enough to decide what to add next.
     /// </summary>
     public static FeedMergeResult MergeOwn(FolderLayout layout, FeedName feed)
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(feed);
         FeedMerge merge = new(layout.Owner, feed);
-        foreach (List<Batch> chain in ReadHeld(layout.FeedDirectory(layout.Owner, feed)).Values)
+        foreach (List<HeldBatch> chain in ReadHeld(layout.FeedDirectory(layout.Owner, feed)).Values)
         {
-            foreach (Batch batch in chain)
+            foreach (HeldBatch held in chain)
             {
-                merge.Add(batch);
+                merge.Add(held.Batch, held.Manifest);
             }
         }
 
         return merge.Build(_ => true);
+    }
+
+    private static bool TryReadManifest(string path, [NotNullWhen(true)] out SnapshotManifest? manifest)
+    {
+        manifest = null;
+        return File.Exists(path) && new FileInfo(path).Length <= Limits.SnapshotManifestBytes && SnapshotManifest.TryParse(File.ReadAllBytes(path), out manifest, out _);
     }
 }

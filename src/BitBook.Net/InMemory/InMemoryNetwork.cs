@@ -557,7 +557,7 @@ public sealed class InMemoryTransport : INetworkTransport
     public Task<byte[]> FetchBytesAsync(HashValue hash, IReadOnlyList<EndpointKey> providers, int limit, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 4 * 1024 * 1024);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, TransportLimits.FetchBytesMax);
         (StoredBlob blob, EndpointKey _) = Download(hash, providers);
         return blob.Data.Length > limit
             ? throw new NetworkException(NetworkErrorKind.TooLarge, "the blob is larger than the limit")

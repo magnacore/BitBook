@@ -9,6 +9,7 @@ using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
 using BitBook.Core.Records;
 using BitBook.Core.State;
+using BitBook.Daemon.Devices;
 using BitBook.Daemon.Publishing;
 using BitBook.Daemon.Sync;
 using BitBook.Daemon.Watching;
@@ -99,6 +100,97 @@ public sealed class FeedSyncTests : IAsyncLifetime
         Assert.Equal((1, 1), (result.NewBatches, result.Files));
         Assert.Equal(2, (await LoadCopyAsync(ct)).Records.Posts.Count);
         Assert.Equal(0, (await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct)).NewBatches);
+    }
+
+    [Fact]
+    public async Task ReadersStartFromTheAuthorsSnapshotWhenNewOrFurtherBehindThanTheAuthorKeeps()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        DaemonOptions aliceOptions = new(AliceFolder, _root, "bitbook-net", Path.Combine(_root, "a.id"), new KdfSettings(2, 65536));
+        OwnDevices own = new(aliceOptions, _aliceWriter);
+        own.Load(_alice.Identity);
+        AuthorSnapshots snapshots = new(aliceOptions, _aliceWriter, own, TimeProvider.System, NullLogger<AuthorSnapshots>.Instance);
+        Ulid one = await PostAsync("One", ct); // main: genesis 1, post 2
+        string chain = new FolderLayout(AliceFolder, _alice.Identity).ManifestDirectory(_alice.Identity, FeedName.Main, new SigningKey(_aliceSigner.PublicKey));
+
+        // A snapshot of each own feed, then a new reader: it starts from the snapshot, not from batch 1 (SPEC §8.4 step 2).
+        Assert.Equal(new SnapshotRun(2, 0), await snapshots.RunAsync(_alice.Identity, _aliceSigner, TimeSpan.Zero, _aliceNet, ct));
+        Assert.Equal(new SnapshotRun(0, 0), await snapshots.RunAsync(_alice.Identity, _aliceSigner, TimeSpan.Zero, _aliceNet, ct)); // nothing new
+        SyncResult result = await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        Assert.Empty(result.Problems);
+        Assert.Equal(1, result.NewBatches);
+        LoadedFeed copy = await LoadCopyAsync(ct);
+        Assert.Empty(copy.Problems);
+        Assert.Equal([one], copy.Records.Posts.Select(p => p.Record.Id));
+        HashValue first = Hashing.Blake3(await File.ReadAllBytesAsync(Path.Combine(chain, "batches", "1.json"), ct));
+        Assert.True(_aliceNet.Holds(first));
+
+        // Two more snapshots: the author keeps one interval of history, so batches 1–4 go from her folder and her store.
+        Ulid two = await PostAsync("Two", ct); // 4
+        Assert.Equal(new SnapshotRun(1, 2), await snapshots.RunAsync(_alice.Identity, _aliceSigner, TimeSpan.Zero, _aliceNet, ct)); // 5, prunes 1–2
+        Ulid three = await PostAsync("Three", ct); // 6
+        Assert.Equal(new SnapshotRun(1, 2), await snapshots.RunAsync(_alice.Identity, _aliceSigner, TimeSpan.Zero, _aliceNet, ct)); // 7, prunes 3–4
+        Assert.False(_aliceNet.Holds(first));
+        Assert.Equal(["5.json", "6.json", "7.json"], Directory.EnumerateFiles(Path.Combine(chain, "batches")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(["5.json", "7.json"], Directory.EnumerateFiles(Path.Combine(chain, "snapshots")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        LoadedFeed authors = await FeedLoader.LoadAsync(new FolderLayout(AliceFolder, _alice.Identity), _alice.Identity, FeedName.Main, own.Current, null, ct);
+        Assert.Empty(authors.Problems);
+        Assert.Equal(3, authors.Records.Posts.Count);
+
+        // The reader holds 3; 4 is gone, so it continues from snapshot 5.
+        result = await SyncAsync([await ServeAndHeadAsync(FeedName.Main, ct)], ct);
+        Assert.Empty(result.Problems);
+        Assert.Equal(3, result.NewBatches);
+        copy = await LoadCopyAsync(ct);
+        Assert.Empty(copy.Problems);
+        Assert.Equal([one, two, three], copy.Records.Posts.Select(p => p.Record.Id).Order());
+        string held = Path.Combine(CopyDirectory(), ".manifest", new SigningKey(_aliceSigner.PublicKey).ToString());
+        Assert.Equal(["3.json", "5.json", "6.json", "7.json"], Directory.EnumerateFiles(Path.Combine(held, "batches")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(["3.json", "5.json", "7.json"], Directory.EnumerateFiles(Path.Combine(held, "snapshots")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task PrunedHistoryStillCountsAsThisDevicesOwnAndStillGivesTheDeviceList()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        DaemonOptions aliceOptions = new(AliceFolder, _root, "bitbook-net", Path.Combine(_root, "a.id"), new KdfSettings(2, 65536));
+        OwnDevices own = new(aliceOptions, _aliceWriter);
+        own.Load(_alice.Identity);
+        AuthorSnapshots snapshots = new(aliceOptions, _aliceWriter, own, TimeProvider.System, NullLogger<AuthorSnapshots>.Instance);
+        Ulid id = await PostAsync("Mine", ct); // 2
+        await snapshots.RunAsync(_alice.Identity, _aliceSigner, TimeSpan.Zero, _aliceNet, ct); // 3
+        await PostAsync("Later", ct); // 4
+        await ServeAndHeadAsync(FeedName.Main, ct); // served, then pruned and dropped
+        await snapshots.RunAsync(_alice.Identity, _aliceSigner, TimeSpan.Zero, _aliceNet, ct); // 5, prunes 1–2 (devices.json and the post's add)
+        Head head = await ServeAndHeadAsync(FeedName.Main, ct);
+
+        // Bootstrapping an unknown owner's list walks back to the snapshot, which lists it (batch 1 is gone).
+        SyncResult result = await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, null, [head], _policy, ct, bootstrapFrom: [_aliceNet.LocalEndpoint]);
+        Assert.Empty(result.Problems);
+        Assert.Equal(2, (await LoadCopyAsync(ct)).Records.Posts.Count);
+
+        // Alice removes her post by hand. Her own sync must not take it back from Bob's copy: her snapshot says she added it.
+        string path = RecordValidator.ExpectedPath(RecordKind.Post, id)!;
+        await _bobNet.AddFileAsync(Path.Combine(CopyDirectory(), path), FeedName.Main.FeedId(_alice.Identity), ct);
+        await _bobNet.SetFeedAccessAsync(FeedName.Main.FeedId(_alice.Identity), [_aliceNet.LocalEndpoint], ct);
+        string mine = new FolderLayout(AliceFolder, _alice.Identity).FileInFeed(_alice.Identity, FeedName.Main, path);
+        File.Delete(mine);
+        FeedSync aliceSync = new(aliceOptions, _aliceWriter, new PurgeList(AliceFolder), NullLogger<FeedSync>.Instance);
+        await aliceSync.SyncAsync(_aliceNet, _alice.Identity, _alice.Identity, FeedName.Main, _aliceDevices, [], _policy, ct, [_bobNet.LocalEndpoint]);
+        Assert.False(File.Exists(mine));
+    }
+
+    [Fact]
+    public async Task ASnapshotIsNeverWrittenOverABatchPublishedMeanwhileAndPruningNeedsOne()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        FolderLayout layout = new(AliceFolder, _alice.Identity);
+        SigningKey signing = new(_aliceSigner.PublicKey);
+        SnapshotManifest manifest = FeedChains.MergeOwn(layout, FeedName.Main).ToSnapshot([]);
+        Assert.Null(await _aliceWriter.PublishSnapshotAsync(_alice.Identity, FeedName.Main, _aliceSigner, manifest, _aliceDevices, expectedTip: 7, ct));
+        Assert.False(Directory.Exists(Path.Combine(layout.ManifestDirectory(_alice.Identity, FeedName.Main, signing), "snapshots")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _aliceWriter.PruneOwnChainAsync(_alice.Identity, FeedName.Main, signing, 1, ct));
+        Assert.True(File.Exists(Path.Combine(layout.ManifestDirectory(_alice.Identity, FeedName.Main, signing), "batches", "1.json")));
     }
 
     [Fact]
@@ -338,8 +430,8 @@ public sealed class FeedSyncTests : IAsyncLifetime
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         Head head = await ServeAndHeadAsync(FeedName.Main, ct);
-        (SigningKey signer, List<Batch> batches) = Assert.Single(FeedChains.ReadHeld(new FolderLayout(AliceFolder, _alice.Identity).FeedDirectory(_alice.Identity, FeedName.Main)));
-        ReceivedChain chain = new(batches, head);
+        (SigningKey signer, List<HeldBatch> batches) = Assert.Single(FeedChains.ReadHeld(new FolderLayout(AliceFolder, _alice.Identity).FeedDirectory(_alice.Identity, FeedName.Main)));
+        ReceivedChain chain = new([.. batches.Select(b => b.Batch)], head);
 
         // Stored into Bob's folder as if Bob were another device of Alice's: allowed for others' chains only.
         await Assert.ThrowsAsync<ArgumentException>(() => _bobWriter.StoreReceivedAsync(_alice.Identity, _alice.Identity, FeedName.Main, [], [], [chain], [], ct));

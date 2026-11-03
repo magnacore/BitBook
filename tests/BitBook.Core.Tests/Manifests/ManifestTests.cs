@@ -109,6 +109,27 @@ public sealed class ManifestTests
     }
 
     [Fact]
+    public void ASnapshotAboveTheHeldTipRestartsAPrunedChain()
+    {
+        using Ed25519KeyPair laptop = DeviceSigningKey(0);
+        ChainState state = MainChain();
+        Batch one = LoadBatch("files/a-main-laptop-batch-1.json");
+        Assert.Equal(ChainOutcome.Appended, state.Offer(one).Outcome);
+
+        // Only a snapshot may skip the batches the author pruned (SPEC §8.4 step 2); a normal batch waits for its predecessor.
+        Assert.Equal(ChainOutcome.Gap, state.Offer(Batch.Create(one.Feed, one.Owner, laptop, 5, SomeHash, Time, null, [])).Outcome);
+        Batch snapshotFive = Batch.Create(one.Feed, one.Owner, laptop, 5, SomeHash, Time, new SnapshotRef(SomeHash, 10, 0), []);
+        Assert.Equal(ChainOutcome.Appended, state.Offer(snapshotFive).Outcome);
+        Assert.Equal(5, state.Tip);
+        Assert.Equal(5, state.LastSnapshot);
+        Assert.False(state.IsContiguous);
+
+        // Below the tip, a snapshot links like any batch.
+        Batch snapshotThree = Batch.Create(one.Feed, one.Owner, laptop, 3, SomeHash, Time, new SnapshotRef(SomeHash, 10, 0), []);
+        Assert.Equal(ChainOutcome.Gap, state.Offer(snapshotThree).Outcome);
+    }
+
+    [Fact]
     public void ADifferentBatchAtAHeldSeqOrABadLinkIsAFork()
     {
         using Ed25519KeyPair laptop = DeviceSigningKey(0);

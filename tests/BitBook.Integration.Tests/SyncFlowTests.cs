@@ -239,6 +239,40 @@ public sealed class SyncFlowTests : IAsyncLifetime
         Assert.False(File.Exists(copy));
     }
 
+    [Fact]
+    public async Task ANewFriendStartsTheAuthorsFeedFromHerSnapshot()
+    {
+        // SPEC §8.1, §8.4 step 2 (TODO 3.6): Alice's first batches are dated 3 days back (her clock ran behind). With a 1-day
+        // snapshot interval her restarted daemon snapshots her feeds; Bob, a friend from then on, starts from the snapshot,
+        // and so does Carol after Alice's next start (the manifest is seeded from the folder then).
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        _world.ClockOffsets["alice"] = -TimeSpan.FromDays(3);
+        (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice", timings: World.Fast with { SnapshotCheckInterval = TimeSpan.FromSeconds(1) });
+        CreatePostResponse old = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Before the snapshot" }, cancellationToken: ct);
+        string settings = Path.Combine(alice.Options.Folder, "bitbook.toml");
+        await File.WriteAllTextAsync(settings, (await File.ReadAllTextAsync(settings, ct)).Replace("snapshot_interval_days = 30", "snapshot_interval_days = 1", StringComparison.Ordinal), ct);
+        _world.ClockOffsets.Remove("alice");
+        alice = await _world.RestartAsync(alice, "alice");
+
+        IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
+        string chain = Assert.Single(Directory.GetDirectories(Path.Combine(new FolderLayout(alice.Options.Folder, aliceId).FeedDirectory(aliceId, FeedName.Main), ".manifest")));
+        await World.EventuallyAsync(() => Task.FromResult(Directory.Exists(Path.Combine(chain, "snapshots"))), ct);
+        await StartsFromTheSnapshotAsync("bob", "Bob");
+        alice = await _world.RestartAsync(alice, "alice");
+        await StartsFromTheSnapshotAsync("carol", "Carol");
+
+        async Task StartsFromTheSnapshotAsync(string who, string name)
+        {
+            (RunningDaemon friend, Status friendStatus) = await _world.PersonAsync(who, name);
+            await World.MakeFriendsAsync(alice, friend, friendStatus, ct);
+            await PostAsync(friend, old.Id, _ => true, ct);
+            string held = Path.Combine(new FolderLayout(friend.Options.Folder, IdentityKey.Parse(friendStatus.Identity)).FeedDirectory(aliceId, FeedName.Main), ".manifest", Path.GetFileName(chain));
+            Assert.NotEmpty(Directory.GetFiles(Path.Combine(held, "snapshots")));
+            Assert.False(File.Exists(Path.Combine(held, "batches", "1.json")));
+            Assert.Empty((await LoadCopyAsync(friend, friendStatus, aliceStatus, ct)).Problems);
+        }
+    }
+
     private static async Task<TimelinePost> PostAsync(RunningDaemon daemon, string id, Func<TimelinePost, bool> condition, CancellationToken ct)
     {
         TimelinePost? found = null;
