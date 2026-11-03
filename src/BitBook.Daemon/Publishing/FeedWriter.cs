@@ -140,6 +140,37 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
     }
 
     /// <summary>
+    /// Deletes files of a friend's feed for good: retention and the disk cap (SPEC §13). The caller records them as local
+    /// purges first, so they're never fetched again and the watcher doesn't take them for hand removals.
+    /// </summary>
+    /// <exception cref="ArgumentException">An own feed: retention never touches what the user wrote.</exception>
+    public async Task PruneReceivedAsync(IdentityKey self, IdentityKey owner, FeedName feed, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(paths);
+        if (owner == self)
+        {
+            throw new ArgumentException("Retention prunes friends' feeds only.", nameof(owner));
+        }
+
+        FolderLayout layout = new(folder, self);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Interlocked.Increment(ref _version);
+        try
+        {
+            foreach (string path in paths)
+            {
+                File.Delete(layout.FileInFeed(owner, feed, path));
+            }
+        }
+        finally
+        {
+            Interlocked.Increment(ref _version);
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
     /// Puts back the file a batch carries at <paramref name="path"/> (hand-edited or deleted), from the copy kept in
     /// <c>.local/originals/</c>. Returns whether a copy was there.
     /// </summary>

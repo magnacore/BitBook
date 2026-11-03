@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Core.Encodings;
+using BitBook.Core.Layout;
+using BitBook.Daemon.Publishing;
+using BitBook.Daemon.Watching;
+
+namespace BitBook.Daemon.Sync;
+
+/// <summary>What a retention run removed.</summary>
+/// <param name="Expired">Records and media older than <c>retention.months</c>.</param>
+/// <param name="Evicted">Media removed, oldest first, to bring friends' media under <c>storage.disk_cap_gb</c>.</param>
+public sealed record RetentionResult(int Expired, int Evicted);
+
+/// <summary>
+/// Receiver retention and the disk cap (SPEC §13, §15, TODO 3.6), in friends' feeds only (their outboxes to this user
+/// included), never in own ones:
+/// <list type="bullet">
+/// <item>records and their media older than <c>retention.months</c> (by their ULID time) are deleted;</item>
+/// <item>then, while friends' media take more than <c>storage.disk_cap_gb</c>, the oldest media go.</item>
+/// </list>
+/// Each removal becomes a local purge first (<see cref="PurgeList"/>), so it's never fetched again and acts as a tombstone
+/// here only (SPEC §8.3); it's never signalled to anyone. A file removed this way comes back only if the user asks for it
+/// (FetchMedia). Batches and state documents stay: chains are verified with them.
+/// </summary>
+/// <param name="options">The daemon options (the folder).</param>
+/// <param name="writer">The folder's writer, which does the deleting.</param>
+/// <param name="purged">The local purges.</param>
+/// <param name="indexer">The index, told what changed.</param>
+/// <param name="clock">The clock.</param>
+/// <param name="logger">Logging.</param>
+public sealed partial class Retention(DaemonOptions options, FeedWriter writer, PurgeList purged, FeedIndexer indexer, TimeProvider clock, ILogger<Retention> logger) : IAsyncDisposable
+{
+    private readonly Lock _lock = new();
+    private CancellationTokenSource? _stop;
+    private Task? _loop;
+
+    /// <summary>
+    /// Runs retention once <paramref name="ready"/> completes (the file watcher's first check), then every
+    /// <paramref name="interval"/>, until <see cref="StopAsync"/>.
+    /// </summary>
+    public void Start(IdentityKey self, int months, long capBytes, TimeSpan interval, Task ready)
+    {
+        ArgumentNullException.ThrowIfNull(ready);
+        lock (_lock)
+        {
+            if (_loop is not null)
+            {
+                return;
+            }
+
+            _stop = new CancellationTokenSource();
+            CancellationToken token = _stop.Token;
+            _loop = Task.Run(() => LoopAsync(self, months, capBytes, interval, ready, token), CancellationToken.None);
+        }
+    }
+
+    /// <summary>Stops the loop (a run in progress finishes its current file).</summary>
+    public async Task StopAsync()
+    {
+        CancellationTokenSource? stop;
+        Task? loop;
+        lock (_lock)
+        {
+            (stop, loop, _stop, _loop) = (_stop, _loop, null, null);
+        }
+
+        if (stop is null || loop is null)
+        {
+            return;
+        }
+
+        await stop.CancelAsync().ConfigureAwait(false);
+        await loop.ConfigureAwait(false);
+        stop.Dispose();
+    }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync()
+    {
+        return new ValueTask(StopAsync());
+    }
+
+    private async Task LoopAsync(IdentityKey self, int months, long capBytes, TimeSpan interval, Task ready, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                try
+                {
+                    await RunAsync(self, months, capBytes, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // A file in use or moved meanwhile: the next run catches up.
+                    LogRunFailed(logger, e);
+                }
+
+                await Task.Delay(interval, clock, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopping.
+        }
+    }
+
+    /// <summary>Runs once: expires old records and media, then evicts media over the cap.</summary>
+    /// <param name="self">This identity.</param>
+    /// <param name="months">How long received content is kept (<c>retention.months</c>).</param>
+    /// <param name="capBytes">The budget for friends' media (<c>storage.disk_cap_gb</c>).</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    public async Task<RetentionResult> RunAsync(IdentityKey self, int months, long capBytes, CancellationToken cancellationToken)
+    {
+        FolderLayout layout = new(options.Folder, self);
+        DateTimeOffset cutoff = clock.GetUtcNow().AddMonths(-months);
+        List<Held> media = [];
+        int expired = 0;
+        foreach ((IdentityKey owner, FeedName feed) in FolderFeeds.Received(layout).ToList())
+        {
+            List<Held> files = [.. Scan(layout, owner, feed)];
+            List<string> old = [.. files.Where(f => f.Time < cutoff).Select(f => f.Path)];
+            expired += await PruneAsync(self, owner, feed, old, cancellationToken).ConfigureAwait(false);
+            media.AddRange(files.Where(f => f.IsMedia && f.Time >= cutoff));
+        }
+
+        // Over the cap: the oldest media first, never records (they're small, and they're what the user reads).
+        long total = media.Sum(m => m.Size);
+        List<Held> evict = [];
+        foreach (Held file in media.OrderBy(m => m.Time).ThenBy(m => m.Path, StringComparer.Ordinal))
+        {
+            if (total <= capBytes)
+            {
+                break;
+            }
+
+            evict.Add(file);
+            total -= file.Size;
+        }
+
+        int evicted = 0;
+        foreach (IGrouping<(IdentityKey Owner, FeedName Feed), Held> group in evict.GroupBy(f => (f.Owner, f.Feed)))
+        {
+            evicted += await PruneAsync(self, group.Key.Owner, group.Key.Feed, [.. group.Select(f => f.Path)], cancellationToken).ConfigureAwait(false);
+        }
+
+        if (expired + evicted > 0)
+        {
+            LogPruned(logger, expired, months, evicted, capBytes / 1024 / 1024 / 1024);
+        }
+
+        return new RetentionResult(expired, evicted);
+    }
+
+    /// <summary>
+    /// The dated files of a feed: records (<c>&lt;kind&gt;/YYYY/MM/&lt;ULID&gt;.md</c>) and media and thumbnails
+    /// (<c>media/YYYY/MM/&lt;ULID&gt;/…</c>), each with its record's ULID time. State documents have none and stay.
+    /// </summary>
+    private static IEnumerable<Held> Scan(FolderLayout layout, IdentityKey owner, FeedName feed)
+    {
+        string directory = layout.FeedDirectory(owner, feed);
+        if (!Directory.Exists(directory))
+        {
+            yield break;
+        }
+
+        foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+        {
+            string path = Path.GetRelativePath(directory, file).Replace(Path.DirectorySeparatorChar, '/');
+            string[] parts = path.Split('/');
+            if (parts[0] == ".manifest" || parts.Length < 4)
+            {
+                continue;
+            }
+
+            bool isMedia = parts[0] == "media";
+            string ulid = isMedia ? parts[3] : Path.GetFileNameWithoutExtension(parts[3]);
+            if ((isMedia ? parts.Length >= 5 : parts.Length == 4 && parts[3].EndsWith(".md", StringComparison.Ordinal)) && Ulid.TryParse(ulid, out Ulid id))
+            {
+                long size;
+                try
+                {
+                    size = new FileInfo(file).Length;
+                }
+                catch (FileNotFoundException)
+                {
+                    continue;
+                }
+
+                yield return new Held(owner, feed, path, id.Time, isMedia, size);
+            }
+        }
+    }
+
+    private async Task<int> PruneAsync(IdentityKey self, IdentityKey owner, FeedName feed, List<string> paths, CancellationToken cancellationToken)
+    {
+        if (paths.Count == 0)
+        {
+            return 0;
+        }
+
+        foreach (string path in paths)
+        {
+            purged.Add(owner, feed, path);
+        }
+
+        await writer.PruneReceivedAsync(self, owner, feed, paths, cancellationToken).ConfigureAwait(false);
+        indexer.Queue(owner, feed);
+        return paths.Count;
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Retention removed {Expired} files older than {Months} months, and {Evicted} media files over the {Cap} GB cap.")]
+    private static partial void LogPruned(ILogger logger, int expired, int months, int evicted, long cap);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A retention run stopped early; the next one catches up.")]
+    private static partial void LogRunFailed(ILogger logger, Exception exception);
+
+    private sealed record Held(IdentityKey Owner, FeedName Feed, string Path, DateTimeOffset Time, bool IsMedia, long Size);
+}

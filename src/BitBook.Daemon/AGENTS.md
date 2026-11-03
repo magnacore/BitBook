@@ -53,6 +53,11 @@ Everything under `src/BitBook.Daemon/`. The API contract is `src/BitBook.Contrac
   - A friend's feed may take 10 GiB here (media asked for, in `.local/requested-media.json`, not counted), and a friend may bring 600 new batches an hour.
   - Past either, `SyncFeedAsync` skips that feed until it's under again, and `sync_warning` `QUOTA` tells the user once per pause.
   - `DaemonTimings` holds both limits, so tests can make them smaller.
+- **Retention and the disk cap (SPEC §13, `Sync/Retention`):** at unlock and every `DaemonTimings.RetentionInterval`, in friends' feeds only:
+  - records and their media older than `retention.months` (ULID time) go
+  - then the oldest friends' media go while they take more than `storage.disk_cap_gb`
+  - each removal is a local purge first (never fetched again), deleted through `FeedWriter.PruneReceivedAsync`
+  - batches, state documents and own feeds stay
 - **Seeding window (SPEC §14, `Sync/SeedingWindow`):**
   - A friend's large file (a hash sequence) is seeded as parts only within `media.seeding_window_days` of its arrival, recorded in `.local/seeding.json`.
   - After that, each round drops the parts from the store, and the file is never chunked again. Only the folder's file stays.

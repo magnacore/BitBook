@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 3** (media): next is 3.6 (retention, the disk cap, and snapshots). 3.0–3.5 are done. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 3** (media): next is the rest of 3.6 (author snapshots and starting from them), then 3.7 and 3.8. 3.0–3.5 are done, and 3.6's retention and disk cap. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -401,7 +401,14 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - **Free space:** a download never leaves less than 1 GiB free on the folder's disk (`IDiskSpace`). An automatic one waits; a requested one is refused in plain words.
   - **Per-friend quotas (SPEC §16), mapped here by the 1.0 review:** `Sync/FriendQuotas` caps a friend's feed at 10 GiB stored (media asked for not counted, `.local/requested-media.json`) and a friend at 600 new batches an hour. Past either, fetching from that feed pauses until it's under again, and a `sync_warning` of kind `QUOTA` tells the user once.
   - 9 mutations each fail a test.
-- [ ] 3.6 Retention job, disk-cap eviction, and author snapshots with pruning (SPEC §13, §8.1). Receivers then start a far-behind chain from `last_snapshot` (SPEC §8.4 step 2; `FeedSync` fetches whole chains until then).
+- [~] 3.6 Retention job, disk-cap eviction, and author snapshots with pruning (SPEC §13, §8.1). Receivers then start a far-behind chain from `last_snapshot` (SPEC §8.4 step 2; `FeedSync` fetches whole chains until then).
+  - [x] **Retention and the disk cap** (`Sync/Retention`), run at unlock and every 6 h (`DaemonTimings.RetentionInterval`), in friends' feeds only (their outboxes to this user included) — done 2026-11-03:
+    - records and their media and thumbnails older than `retention.months` (by ULID time) are deleted
+    - then, while friends' media take more than `storage.disk_cap_gb`, the oldest media go; records stay
+    - each removal is a local purge first (never fetched again, a tombstone here only, SPEC §8.3), deleted through `FeedWriter.PruneReceivedAsync`; `FetchMedia` can bring a file back
+    - batches and state documents stay; own feeds are never touched
+    - 4 mutations each fail a test
+  - [ ] author snapshots with pruning, and receivers starting from `last_snapshot`
 - [ ] 3.7 End-to-end progress events: per blob, per post and per friend, including the source and connection type.
 - [ ] 3.8 Soak tests: large files with several providers, churn (nodes joining and leaving), and killing processes during transfers.
 
@@ -673,6 +680,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
 | 2026-10-21 | 2.4 ✅ the daemon host, its API on a private socket, the folder lock, identity creation and unlock. Erratum E7 (SPEC 1.0-rc8). |
 | 2026-10-21 | 2.5 ✅ invites: the URI format, the daemon's single-use token store and its API. Erratum E8 (SPEC 1.0-rc9). |
+| 2026-11-03 | 3.6 (part) ✅ retention and the disk cap: friends' posts and media older than the retention period leave this device and aren't fetched again; over the disk cap, friends' oldest media go first. Your own posts are never touched. Next: author snapshots. |
 | 2026-11-02 | 3.5 ✅ media policy: a file over the download limit is fetched when asked (`FetchMedia`, with each attachment's state in the timeline). Downloads always leave 1 GiB free. A friend who floods your folder (over 10 GiB per feed, or 600 batches an hour) is paused, and you're told. Next: 3.6. |
 | 2026-11-02 | 3.4 ✅ seeding window: a friend's large file is kept twice (the file, and its parts for mutual friends) only for 14 days; then the parts go and the file stays. Next: 3.5. |
 | 2026-11-02 | 3.3 ✅ large files: a 260 MiB attachment now crosses between two real daemons in a test, end to end. The test found that a device restarted before its first sync couldn't find its inviter without a DHT or relay; the invite's addresses are now kept. Next: 3.4. |

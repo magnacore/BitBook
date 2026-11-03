@@ -47,6 +47,7 @@ public static class DaemonHost
             builder.Services.AddSingleton<Sync.SyncQuarantine>();
             builder.Services.AddSingleton<Sync.SeedingWindow>();
             builder.Services.AddSingleton<Sync.FriendQuotas>();
+            builder.Services.AddSingleton<Sync.Retention>();
             builder.Services.AddSingleton<Media.IDiskSpace, Media.DriveSpace>();
             builder.Services.AddSingleton<Sync.FeedSync>();
             builder.Services.AddSingleton<Sync.SyncService>();
