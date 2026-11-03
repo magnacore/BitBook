@@ -52,12 +52,36 @@ public sealed class RealNetworkTests : IAsyncLifetime
     public async Task ALargeFileTravelsAsAHashSequenceBetweenRealSidecars()
     {
         // TODO 3.3, SPEC §6.8: over 256 MiB, the daemon adds the file as 32 MiB parts, the friend's sidecar fetches them
-        // split into staging and reassembles them, and the friend's daemon checks file_hash before moving it in.
+        // split into staging and reassembles them, and the friend's daemon checks file_hash before moving it in. Bob's
+        // client follows the download (TODO 3.7): from Alice's device, directly.
         CancellationToken ct = TestContext.Current.CancellationToken;
         (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
         string settings = Path.Combine(bob.Options.Folder, "bitbook.toml");
         await File.WriteAllTextAsync(settings, (await File.ReadAllTextAsync(settings, ct)).Replace("\nauto_download_mb = 50\n", "\nauto_download_mb = 1024\n", StringComparison.Ordinal), ct);
         bob = await _world.RestartAsync(bob, "bob");
+        using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Grpc.Core.AsyncServerStreamingCall<DaemonEvent> events = bob.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        List<TransferProgress> transfers = [];
+        Task listening = Task.Run(async () =>
+        {
+            try
+            {
+                while (await events.ResponseStream.MoveNext(watching.Token))
+                {
+                    if (events.ResponseStream.Current.Transfer is TransferProgress transfer && transfer.Path.EndsWith("/long.mp4", StringComparison.Ordinal))
+                    {
+                        lock (transfers)
+                        {
+                            transfers.Add(transfer);
+                        }
+                    }
+                }
+            }
+            catch (Exception e) when (e is OperationCanceledException or Grpc.Core.RpcException)
+            {
+                // Done watching.
+            }
+        }, CancellationToken.None);
 
         string video = Path.Combine(_world.Root, "long.mp4");
         await using (FileStream file = new(video, FileMode.CreateNew))
@@ -81,6 +105,14 @@ public sealed class RealNetworkTests : IAsyncLifetime
         string copy = new Core.Layout.FolderLayout(bob.Options.Folder, Core.Encodings.IdentityKey.Parse(bobStatus.Identity)).FileInFeed(aliceId, Core.Layout.FeedName.Main, attachment.Path);
         await World.EventuallyAsync(() => Task.FromResult(File.Exists(copy) && new FileInfo(copy).Length == attachment.Size), ct, TimeSpan.FromMinutes(3));
         Assert.Equal(attachment.FileHash, await Core.Crypto.Hashing.Blake3FileAsync(copy, ct));
+
+        await World.EventuallyAsync(() => { lock (transfers) { return Task.FromResult(transfers.Any(t => t.State == TransferState.Done)); } }, ct);
+        await watching.CancelAsync();
+        await listening;
+        Assert.Equal(TransferState.Active, transfers[0].State);
+        Assert.True(transfers.Count >= 3, $"{transfers.Count} reports"); // started, moved on, done
+        Assert.All(transfers, t => Assert.Equal((post.Id, (ulong)attachment.Size), (t.RecordId, t.BytesTotal)));
+        Assert.Contains(transfers, t => t.Provider == aliceStatus.Endpoint && t.ProviderIdentity == aliceStatus.Identity && t.Connection == ConnectionKind.Direct);
     }
 
     [Fact]

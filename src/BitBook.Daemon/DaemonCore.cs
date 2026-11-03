@@ -94,6 +94,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly List<Channel<DaemonEvent>> _subscribers = [];
     private readonly Sync.Retention? _retention;
     private readonly AuthorSnapshots? _snapshots;
+    private readonly Sync.Transfers? _transfers;
     private readonly DaemonTimings _timings;
     private readonly BitBookSettings? _settings;
     private readonly string? _settingsProblem;
@@ -137,15 +138,22 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="retention">Receiver retention and the disk cap (SPEC §13), run while unlocked.</param>
     /// <param name="timings">The background timings (retention's and snapshots' intervals).</param>
     /// <param name="snapshots">Author snapshots and pruning of this device's chains (SPEC §8.1, §13), run while unlocked.</param>
+    /// <param name="transfers">Downloads in progress; each change becomes a <c>transfer</c> event (TODO 3.7).</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
         Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync,
         Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, OwnDevices own, DeviceAdder adder, DeviceRevoker revoker, DeviceRequests deviceRequests,
         RecoverySources recoverySources, ContactStore contacts, TimeProvider clock, ILogger<DaemonCore> logger, Sync.SyncQuarantine? quarantine = null,
-        Sync.Retention? retention = null, DaemonTimings? timings = null, AuthorSnapshots? snapshots = null)
+        Sync.Retention? retention = null, DaemonTimings? timings = null, AuthorSnapshots? snapshots = null, Sync.Transfers? transfers = null)
     {
         _retention = retention;
         _snapshots = snapshots;
+        _transfers = transfers;
+        if (transfers is not null)
+        {
+            transfers.Changed += (_, progress) => Publish(new DaemonEvent { Transfer = progress });
+        }
+
         _timings = timings ?? DaemonTimings.Default;
         if (quarantine is not null)
         {
@@ -1471,6 +1479,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         {
             await foreach (NetworkEvent item in events.ConfigureAwait(false))
             {
+                _transfers?.Observe(item);
                 DaemonEvent? forwarded = item switch
                 {
                     PeerConnected p => new DaemonEvent { Peer = new PeerChange { Endpoint = p.Endpoint.ToString(), Connected = true } },
@@ -1518,6 +1527,14 @@ public sealed partial class DaemonCore : IAsyncDisposable
         IdentityKey owner = IdentityKey.TryParse(feedOwner, out IdentityKey o) ? o : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "feed_owner must be an identity (bb1…).");
         FeedName name = FeedName.TryParse(feed, out FeedName? f) ? f : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "feed must be a feed name.");
         return new FetchMediaResponse { Path = await _sync.FetchMediaAsync(owner, name, path ?? string.Empty, cancellationToken).ConfigureAwait(false) };
+    }
+
+    /// <summary>The downloads running now (<c>daemon.proto</c> ListTransfers, TODO 3.7).</summary>
+    public TransferList ListTransfers()
+    {
+        TransferList list = new();
+        list.Transfers.AddRange(_transfers?.List() ?? []);
+        return list;
     }
 
     private static AttachmentInfo ToInfo(Index.IndexedAttachment attachment)

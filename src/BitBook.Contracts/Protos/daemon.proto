@@ -100,6 +100,10 @@ service Daemon {
   // owner's devices or mutual friends. Refused when it would leave less than 1 GiB free on the folder's disk.
   rpc FetchMedia(FetchMediaRequest) returns (FetchMediaResponse);
 
+  // The downloads running now (TODO 3.7), each with its post's and its friend's totals: what the `transfer` events
+  // report, for a client that starts watching mid-download.
+  rpc ListTransfers(ListTransfersRequest) returns (TransferList);
+
   // ---- Chats (SPEC §6.3, §7.4, TODO 2.13). Need RUNNING. ----
 
   // Sends a message to a friend: a record in the own outbox to them, which only they can read.
@@ -878,7 +882,61 @@ message DaemonEvent {
     DeviceRequestChange device_request = 8;
     // A sync found something that can't be kept and set it aside (SPEC §7.1, §8.3, §8.4). Raised once per finding.
     SyncWarning sync_warning = 9;
+    // A download started, moved on (at most about 4 times a second each), changed provider, or ended (TODO 3.7).
+    TransferProgress transfer = 10;
   }
+}
+
+enum TransferState {
+  TRANSFER_STATE_UNSPECIFIED = 0;
+  TRANSFER_STATE_ACTIVE = 1;
+  // Downloaded and verified.
+  TRANSFER_STATE_DONE = 2;
+  // Stopped: no provider had it, it didn't verify, or the daemon was locked. A later sync or FetchMedia tries again.
+  TRANSFER_STATE_FAILED = 3;
+}
+
+enum ConnectionKind {
+  // Not connected yet, or not known.
+  CONNECTION_KIND_UNSPECIFIED = 0;
+  CONNECTION_KIND_DIRECT = 1;
+  CONNECTION_KIND_RELAY = 2;
+}
+
+// One file being downloaded, with the totals of its post and its friend.
+message TransferProgress {
+  // The feed holding it (bech32m owner and name) and its path there, as AttachmentInfo gives them.
+  string feed_owner = 1;
+  string feed = 2;
+  string path = 3;
+  // The record it belongs to (a post's or chat message's ULID), when the path names one (media/YYYY/MM/<ULID>/…).
+  string record_id = 4;
+  TransferState state = 5;
+  uint64 bytes_done = 6;
+  uint64 bytes_total = 7;
+  // Who serves it now: the device (bech32m endpoint) and whose it is (the owner, one of this user's own devices, or a
+  // mutual friend; empty if unknown), and how it's reached.
+  string provider = 8;
+  string provider_identity = 9;
+  ConnectionKind connection = 10;
+  // Why it failed (FAILED only).
+  string error = 11;
+  // Every download of the same record, and of the same feed owner, running now or just ended with this one.
+  TransferTotals record_totals = 12;
+  TransferTotals owner_totals = 13;
+}
+
+message TransferTotals {
+  uint64 bytes_done = 1;
+  uint64 bytes_total = 2;
+  // Files still downloading.
+  uint32 active = 3;
+}
+
+message ListTransfersRequest {}
+
+message TransferList {
+  repeated TransferProgress transfers = 1;
 }
 
 enum SyncWarningKind {

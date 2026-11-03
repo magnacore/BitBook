@@ -282,6 +282,38 @@ public sealed class SyncFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AFriendsClientSeesEachDownloadWithItsPostItsSourceAndTheConnection()
+    {
+        // TODO 3.7: Bob's client hears of the attachment's download from start to end: whose post, from which device and
+        // whose it is, direct or relayed, with the post's and the friend's totals. ListTransfers shows nothing left after.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status _) = await _world.BefriendAsync(ct);
+        using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        AsyncServerStreamingCall<DaemonEvent> events = bob.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        string photo = Path.Combine(_world.Root, "photo.jpg");
+        await File.WriteAllBytesAsync(photo, new byte[3 * 1024 * 1024], ct);
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Look", AttachmentFiles = { photo } }, cancellationToken: ct);
+
+        List<TransferProgress> seen = [];
+        while (seen.LastOrDefault()?.State is not (TransferState.Done or TransferState.Failed) && await events.ResponseStream.MoveNext(ct))
+        {
+            if (events.ResponseStream.Current.Transfer is TransferProgress transfer && transfer.RecordId == post.Id)
+            {
+                seen.Add(transfer);
+            }
+        }
+
+        await watching.CancelAsync();
+        TransferProgress done = seen[^1];
+        Assert.Equal(TransferState.Active, seen[0].State);
+        Assert.Equal((TransferState.Done, aliceStatus.Identity, "main"), (done.State, done.FeedOwner, done.Feed));
+        Assert.Equal((aliceStatus.Endpoint, aliceStatus.Identity, ConnectionKind.Direct), (done.Provider, done.ProviderIdentity, done.Connection));
+        Assert.Equal((3ul * 1024 * 1024, 3ul * 1024 * 1024), (done.BytesDone, done.BytesTotal));
+        Assert.Equal((3ul * 1024 * 1024, 0u), (done.RecordTotals.BytesTotal, done.OwnerTotals.Active));
+        Assert.Empty((await bob.Client.ListTransfersAsync(new ListTransfersRequest(), cancellationToken: ct)).Transfers);
+    }
+
+    [Fact]
     public async Task LargeMediaWaitsUnderTheMediaPolicy()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
