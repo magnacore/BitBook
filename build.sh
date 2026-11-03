@@ -5,8 +5,10 @@
 #
 # Usage: ./build.sh [all|dotnet|rust|soak]   (default: all)
 #
-#   soak  runs the heavy V5 iroh-blobs soak suite (not part of `all`). The size comes from
-#         BITBOOK_SOAK_MB (default 4096). Run it on every iroh or iroh-blobs upgrade (ADR-0009).
+#   soak  runs the heavy soaks (not part of `all`): the V5 iroh-blobs suite, then the daemon soak (TODO 3.8:
+#         real daemons and sidecars, several providers, churn, kills; it writes about 9x the size to disk).
+#         The size comes from BITBOOK_SOAK_MB (default 4096). Run it on every iroh or iroh-blobs upgrade
+#         (ADR-0009). BITBOOK_SOAK_REPORT names a file for the daemon soak's timings.
 #
 # Toolchains (AGENTS.md → Environment) can be overridden with environment variables:
 #   DOTNET    path to the dotnet executable (default: dotnet on PATH, the apt install)
@@ -86,8 +88,15 @@ build_rust() {
 
 build_soak() {
     require cargo
-    step "Rust soak suite (V5, BITBOOK_SOAK_MB=${BITBOOK_SOAK_MB:-4096})"
+    require "${DOTNET}"
+    export BITBOOK_SOAK_MB="${BITBOOK_SOAK_MB:-4096}"
+    step "Rust soak suite (V5, BITBOOK_SOAK_MB=${BITBOOK_SOAK_MB})"
     cargo test --manifest-path "${SIDECAR_MANIFEST}" --release --locked --test soak -- --ignored --nocapture --test-threads=1
+    step "Daemon soak (TODO 3.8, BITBOOK_SOAK_MB=${BITBOOK_SOAK_MB})"
+    cd "${REPO_ROOT}"
+    cargo build --manifest-path "${SIDECAR_MANIFEST}" --locked
+    "${DOTNET}" build BitBook.slnx -nologo
+    "${DOTNET}" test --project tests/BitBook.Integration.Tests --no-build -- --filter-class "*SoakTests"
 }
 
 case "${TARGET}" in

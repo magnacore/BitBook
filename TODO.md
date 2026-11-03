@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 3** (media): next is 3.8 (soak tests), the last step. 3.0–3.7 are done. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 4** (applications): next is 4.1 (complete `daemon.proto`). Stage 3 is done (2026-11-03): its exit criterion is met ([docs/validation/stage-3-soak.md](docs/validation/stage-3-soak.md)). **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -422,9 +422,19 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - `ListTransfers` lists the running ones for a client that starts watching mid-download
   - checked with real sidecars: the 260 MiB file's reports come from Alice's device, directly
   - 10 mutations each fail a test
-- [ ] 3.8 Soak tests: large files with several providers, churn (nodes joining and leaving), and killing processes during transfers.
+- [x] 3.8 Soak tests: large files with several providers, churn (nodes joining and leaving), and killing processes during transfers. — done 2026-11-03, [docs/validation/stage-3-soak.md](docs/validation/stage-3-soak.md)
+  - `SoakTests` (opt-in, `./build.sh soak` after V5): four real daemons with real sidecars. A 4 GB post reaches two friends while one of them stops and starts again. With the author offline, a third friend fetches it from both at once, through a SIGKILL of his sidecar and a provider leaving and coming back. A raw file resumes after a stop. Every copy is byte for byte the author's, in 6 min 55 s.
+  - **Found and fixed:**
+    - photos never arrived between real daemons: the sidecar needs the raw file's directory to exist, the daemon didn't make it, and the in-memory fake hid it. The fake is now as strict, with a contract test, and the real-sidecar test carries a photo.
+    - every part of a large file came from one provider: split fetches now ask each part in a random order (`Shuffled`)
+    - a 10-minute cap on a whole large download: now only a stall stops one (less than 1 MiB in 2 minutes, which also stops a trickling provider)
+    - a false hash-mismatch error at every start (two presences in a row)
+  - 6 mutations each fail a test
 
-**Exit criterion:** 4 GB files transfer reliably with resume and parallel parts, retention and eviction are correct, and the soak tests are green.
+**Exit criterion:** 4 GB files transfer reliably with resume and parallel parts, retention and eviction are correct, and the soak tests are green. ✅ **Met 2026-11-03:**
+- V5 at 4 GB again: fallback, resume, SIGKILL recovery, 128 parts from 3 providers
+- the daemon soak at 4 GB: several providers, churn, a SIGKILL, resume after a stop
+- retention and the disk cap are covered by `RetentionTests` and the sync flow test (3.6)
 
 ---
 
@@ -632,6 +642,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-30 | **Audiences (TODO 2.12b, erratum E11):** the mesh choice is a self event (`audience.mesh`, latest per audience) rather than a field of `audience.created`, so it can change and also covers `main`. An audience without one is mesh-served, as `main` always was. Deleting an audience closes its feed (no members, new epoch and topic key) and keeps what was posted: removing posts is the user's to do, one by one. | SPEC §7.5 |
 | 2026-10-30 | **Finding unscanned friends (TODO 2.16d2):** a mutual friend's copy of a friend's `main` only tells where to announce; the device list is still taken only from the friend's own devices after they approve. A wrong or old hint costs nothing but a refused or unanswered announcement, so the rule that a device list is bootstrapped only from own devices or the owner's stays intact. | `src/BitBook.Daemon/AGENTS.md` |
 | 2026-11-02 | **1080p copies are H.264 and AAC in MP4** (TODO 3.2): the format every player and both media engines (D4) play. libx264 makes the bundled FFmpeg a GPL build, not the LGPL one 3.1's decision mentioned; that's allowed because BitBook is GPL-3.0-or-later (FFmpeg's GPL is v2-or-later). Videos that already fit aren't re-encoded, so the setting costs nothing for them. | TODO 5.7 |
+| 2026-11-03 | **Large downloads (TODO 3.8):** a hash sequence's parts ask the providers in a new random order each (`Shuffled`, as V5d did), so they spread over every friend who holds the file; before, every part went to the first that answered. A raw file keeps the daemon's order (the author's devices first: only they are sure to hold a new file). A download is stopped only when it stalls, never for its total time (it was 10 minutes for a hash sequence, which a 4 GB file over a slow link can't meet). The daemon soak is opt-in (`./build.sh soak`): it writes about nine times the file's size and takes many minutes, while the real-sidecar tests in `./build.sh` keep a photo and a 260 MiB file. | `src/BitBook.Daemon/AGENTS.md`, `native/bitbook-net/AGENTS.md` |
 | 2026-11-03 | **Progress events (TODO 3.7):** one event per download, carrying its post's and its friend's totals, rather than three event kinds: a client keeps no state to show any of the three. Reports are throttled to 4 a second per file, but start, provider change and end always go out. Only files fetched as blobs of their own are tracked; records and state documents are small and arrive in one piece. Uploads aren't reported: the sidecar doesn't track what it serves, and nothing in v1.0 needs it. | `src/BitBook.Daemon/AGENTS.md` |
 | 2026-11-03 | **Author snapshots (TODO 3.6):** only `full` devices snapshot (other roles' chains carry only their own documents, SPEC §3.2). A device prunes only its own chain, and only below its **previous** snapshot, so friends a little behind still follow batch by batch. Batches are small, so pruning saves little space: it's mainly about readers not walking long chains. A reader starts from a snapshot when it holds nothing of that chain, or when the batch before the snapshot can't be fetched. Otherwise it fetches the history, so forks stay detectable wherever history is available. Self-feed compaction (`state.json`, progress documents, pruning events) moved to 4.10a: it's optional, and pruning waits on node devices. | `src/BitBook.Daemon/AGENTS.md` |
 | 2026-11-02 | **Thumbnails by FFmpeg for images and videos** (owner decision, TODO 3.1): one external tool, no new library. FFmpeg is already needed for video, and installers will carry an LGPL build. SkiaSharp (in-process for images) and ImageSharp (its licence isn't clearly GPL-compatible) were the alternatives. Only the user's own attachments are given to FFmpeg, as they post, never friends' files, so it doesn't parse untrusted input from the network. Without FFmpeg, posts go out without thumbnails. | `src/BitBook.Daemon/AGENTS.md` |
@@ -695,6 +706,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
 | 2026-10-21 | 2.4 ✅ the daemon host, its API on a private socket, the folder lock, identity creation and unlock. Erratum E7 (SPEC 1.0-rc8). |
 | 2026-10-21 | 2.5 ✅ invites: the URI format, the daemon's single-use token store and its API. Erratum E8 (SPEC 1.0-rc9). |
+| 2026-11-03 | 3.8 ✅ **Stage 3 done.** A 4 GB video now reaches three friends between real daemons, while friends go offline and come back and one device crashes mid-transfer. The last friend gets it from two others at once, and every copy is exact. On the way it found that photos never arrived between real daemons (now fixed and tested). Next: Stage 4, the applications. |
 | 2026-11-03 | 3.7 ✅ progress events: a client sees each download of a friend's photo or video as it happens: how far along it is, for the whole post and for that friend, from which device (and whose), and whether it's direct or through a relay. Next: 3.8, the soak tests. |
 | 2026-11-03 | 3.6 ✅ author snapshots: every 30 days (by default) a device sums up each of its feeds in one snapshot and drops its own older history, keeping one interval. A new friend, or one far behind, starts from the snapshot and gets everything. Next: 3.7. |
 | 2026-11-03 | 3.6 (part) ✅ retention and the disk cap: friends' posts and media older than the retention period leave this device and aren't fetched again; over the disk cap, friends' oldest media go first. Your own posts are never touched. Next: author snapshots. |
