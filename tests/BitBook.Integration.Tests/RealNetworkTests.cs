@@ -29,9 +29,12 @@ public sealed class RealNetworkTests : IAsyncLifetime
         (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
         Assert.IsNotType<Net.InMemory.InMemoryTransport>(alice.Core.Network);
 
-        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Over QUIC" }, cancellationToken: ct);
+        // With a photo: a raw blob the sidecar places in a directory the daemon made (found by the TODO 3.8 soak).
+        string photo = Path.Combine(_world.Root, "photo.jpg");
+        await File.WriteAllBytesAsync(photo, [.. Enumerable.Range(0, 300_000).Select(i => (byte)(i % 251))], ct);
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Over QUIC", AttachmentFiles = { photo } }, cancellationToken: ct);
         await alice.Client.SendChatAsync(new SendChatRequest { Friend = bobStatus.Identity, Body = "Hi Bob" }, cancellationToken: ct);
-        await World.EventuallyAsync(async () => await HasAsync(bob, ct, post.Id), ct, Patience);
+        await World.EventuallyAsync(async () => (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id && p.AttachmentsHere == 1), ct, Patience);
         await World.EventuallyAsync(async () => (await ChatAsync(bob, aliceStatus, ct)).Contains("Hi Bob"), ct, Patience);
     }
 

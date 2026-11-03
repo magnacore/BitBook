@@ -22,7 +22,9 @@ use iroh::{Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMode, RelayUrl,
 use iroh_blobs::api::blobs::{
     AddBytesOptions, AddPathOptions, BlobStatus, ExportMode, ExportOptions, ImportMode,
 };
-use iroh_blobs::api::downloader::{DownloadOptions, DownloadProgressItem, Downloader, SplitStrategy};
+use iroh_blobs::api::downloader::{
+    DownloadOptions, DownloadProgressItem, Downloader, Shuffled, SplitStrategy,
+};
 use iroh_blobs::hashseq::HashSeq;
 use iroh_blobs::protocol::GetRequest;
 use iroh_blobs::store::GcConfig;
@@ -730,7 +732,13 @@ impl Node {
         limit: Option<u64>,
         progress: Option<&mpsc::Sender<Result<v1::FetchProgress, Status>>>,
     ) -> Result<(), Status> {
-        let options = DownloadOptions::new(request, providers, split);
+        // A split download asks each part of the providers in a new random order, so the parts spread over all of them
+        // (V5d); otherwise every part would go to the first one that answers. A single blob keeps the daemon's order.
+        let options = if matches!(split, SplitStrategy::Split) {
+            DownloadOptions::new(request, Shuffled::new(providers), split)
+        } else {
+            DownloadOptions::new(request, providers, split)
+        };
         let mut items = self
             .downloader
             .download_with_opts(options)

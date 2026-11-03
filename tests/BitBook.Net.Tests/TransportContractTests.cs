@@ -113,6 +113,11 @@ public abstract class TransportContractTests : IAsyncLifetime
         string outside = Path.Combine(Directory, "outside.jpg");
         Assert.Equal(NetworkErrorKind.InvalidArgument, (await Assert.ThrowsAsync<NetworkException>(() => bob.Transport.FetchAsync(fetch with { Destination = outside }, null, ct))).Kind);
         Assert.False(File.Exists(outside));
+
+        // The file's directory must exist: the transport makes no directories in the folder (the daemon does).
+        string unmade = Path.Combine(bob.Folder, "feeds", "main", "media", "2026", "photo.jpg");
+        Assert.Equal(NetworkErrorKind.InvalidArgument, (await Assert.ThrowsAsync<NetworkException>(() => bob.Transport.FetchAsync(fetch with { Destination = unmade }, null, ct))).Kind);
+        Assert.False(System.IO.Directory.Exists(Path.GetDirectoryName(unmade)));
         Assert.Equal(NetworkErrorKind.TooLarge, (await Assert.ThrowsAsync<NetworkException>(() => bob.Transport.FetchBytesAsync(added.Hash, [alice.Transport.LocalEndpoint], 100, ct))).Kind);
         Assert.Equal(content, await bob.Transport.FetchBytesAsync(added.Hash, [alice.Transport.LocalEndpoint], content.Length, ct));
     }

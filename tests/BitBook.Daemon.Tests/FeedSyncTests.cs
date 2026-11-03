@@ -370,6 +370,40 @@ public sealed class FeedSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ADownloadWithoutProgressIsStoppedAndTheNextRoundFetchesIt()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Ulid id = Ulid.New(Now);
+        string temporary = _aliceWriter.NewTemporaryPath();
+        await File.WriteAllBytesAsync(temporary, new byte[4096], ct);
+        BlobHashes hashes = await BlobHasher.HashFileAsync(temporary, ct);
+        string media = FeedPaths.MediaPath(id, "photo.jpg");
+        Attachment attachment = new(media, null, "image/jpeg", hashes.Size, hashes.FileHash, BlobKind.Raw, hashes.Hash, null);
+        byte[] record = RecordWriter.Post(new RecordHeader(id, _alice.Identity, Now), "main", [attachment], "Photo", _aliceSigner);
+        await _aliceWriter.PublishAsync(
+            _alice.Identity, FeedName.Main, _aliceSigner, [new FileWrite(RecordValidator.ExpectedPath(RecordKind.Post, id)!, "post", record)], ct, [new StagedFile(media, "media", temporary, hashes)]);
+        DaemonOptions bobOptions = new(BobFolder, _root, "bitbook-net", Path.Combine(_root, "b.id"), new KdfSettings(2, 65536));
+        FeedSync sync = new(bobOptions, _bobWriter, _purged, NullLogger<FeedSync>.Instance) { StallTimeout = TimeSpan.FromMilliseconds(300) };
+        Head head = await ServeAndHeadAsync(FeedName.Main, ct);
+
+        _network.StallFetches = true;
+        SyncResult stalled = await sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, [head], _policy, ct);
+        Assert.Contains(stalled.Problems, p => p.StartsWith(media, StringComparison.Ordinal) && p.Contains("no progress", StringComparison.Ordinal));
+        Assert.False(File.Exists(Path.Combine(CopyDirectory(), media)));
+
+        // A provider that trickles a byte at a time is stopped just the same (THREAT_MODEL A7).
+        _network.StallFetches = false;
+        _network.TrickleFetches = true;
+        SyncResult trickled = await sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, [head], _policy, ct);
+        Assert.Contains(trickled.Problems, p => p.StartsWith(media, StringComparison.Ordinal) && p.Contains("no progress", StringComparison.Ordinal));
+
+        _network.TrickleFetches = false;
+        SyncResult result = await sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, [head], _policy, ct);
+        Assert.Empty(result.Problems);
+        Assert.True(File.Exists(Path.Combine(CopyDirectory(), media)));
+    }
+
+    [Fact]
     public async Task AHashSequenceIsReassembledAndCheckedBeforeItLands()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

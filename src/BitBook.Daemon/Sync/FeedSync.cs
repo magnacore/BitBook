@@ -79,7 +79,15 @@ public sealed record SyncResult(int NewBatches, int Files, int Waiting, IReadOnl
 public sealed partial class FeedSync(
     DaemonOptions options, FeedWriter writer, PurgeList purged, ILogger<FeedSync> logger, FeedIndexer? indexer = null, SyncQuarantine? quarantine = null, Transfers? transfers = null)
 {
-    private static readonly TimeSpan FetchTimeout = TimeSpan.FromMinutes(10);
+    /// <summary>
+    /// How long a file download may go without moving <see cref="StallBytes"/> before it's stopped: a provider that stopped
+    /// sending, or trickles (THREAT_MODEL A7). A slow but moving download of a large file is never cut off; one that's
+    /// stopped resumes from what it holds in the next round.
+    /// </summary>
+    public TimeSpan StallTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>What a download must move within <see cref="StallTimeout"/> to count as moving (1 MiB, about 8.5 KiB/s).</summary>
+    public long StallBytes { get; init; } = 1024 * 1024;
 
     /// <summary>A copied record whose author has no device list here yet (SPEC §6.4).</summary>
     private const string AuthorUnknown = "no device list for the author (SPEC §6.4)";
@@ -271,7 +279,9 @@ public sealed partial class FeedSync(
                 }
                 else if (op.Kind is "media" || op.Size > Limits.MessageBytes)
                 {
-                    // Raw media goes straight to its new file: the sidecar verifies it as it streams (V7).
+                    // Raw media goes straight to its new file: the sidecar verifies it as it streams (V7). It makes no
+                    // directories in the folder, so the file's is made here.
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                     using Transfer? transfer = transfers?.Start(owner, feed, op.Path, op.Size);
                     await TrackedFetchAsync(network, new FetchRequest(op.Hash, BlobKind.Raw, providers, path, op.Size), transfer, cancellationToken).ConfigureAwait(false);
                     transfer?.Complete();
@@ -650,10 +660,8 @@ public sealed partial class FeedSync(
 
     private async Task<StagedFile> FetchSequenceAsync(INetworkTransport network, IReadOnlyList<EndpointKey> providers, IdentityKey owner, FeedName feed, AddOp op, CancellationToken cancellationToken)
     {
-        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(FetchTimeout);
         using Transfer? transfer = transfers?.Start(owner, feed, op.Path, op.Size);
-        FetchResult fetched = await TrackedFetchAsync(network, new FetchRequest(op.Hash, BlobKind.HashSeq, providers, Guid.NewGuid().ToString("N"), op.Size, Split: true), transfer, timeout.Token)
+        FetchResult fetched = await TrackedFetchAsync(network, new FetchRequest(op.Hash, BlobKind.HashSeq, providers, Guid.NewGuid().ToString("N"), op.Size, Split: true), transfer, cancellationToken)
             .ConfigureAwait(false);
 
         // Reassembled in staging: checked again in full before it's moved into the folder (SPEC §6.8).
@@ -670,12 +678,23 @@ public sealed partial class FeedSync(
         return new StagedFile(op.Path, op.Kind, fetched.Path, hashes);
     }
 
-    /// <summary>A blob fetch that reports to <paramref name="transfer"/>, which fails with the network's reason if it does.</summary>
-    private static async Task<FetchResult> TrackedFetchAsync(INetworkTransport network, FetchRequest request, Transfer? transfer, CancellationToken cancellationToken)
+    /// <summary>
+    /// A blob fetch that reports to <paramref name="transfer"/>, stopped after <see cref="StallTimeout"/> without progress.
+    /// The transfer fails with the reason if the fetch does.
+    /// </summary>
+    private async Task<FetchResult> TrackedFetchAsync(INetworkTransport network, FetchRequest request, Transfer? transfer, CancellationToken cancellationToken)
     {
+        using CancellationTokenSource stalled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        stalled.CancelAfter(StallTimeout);
         try
         {
-            return await network.FetchAsync(request, transfer, cancellationToken).ConfigureAwait(false);
+            return await network.FetchAsync(request, new StallWatch(stalled, StallTimeout, StallBytes, transfer), stalled.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            string reason = $"no progress for {StallTimeout.TotalSeconds:0} s (less than {StallBytes / 1024} KiB)";
+            transfer?.Fail(reason);
+            throw new NetworkException(NetworkErrorKind.Timeout, reason);
         }
         catch (NetworkException e)
         {
@@ -829,6 +848,7 @@ public sealed partial class FeedSync(
         AddOp op = file.Version;
         if (op.PartSize is null)
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             using Transfer? transfer = transfers?.Start(owner, feed, op.Path, op.Size);
             await TrackedFetchAsync(network, new FetchRequest(op.Hash, BlobKind.Raw, providers, path, op.Size), transfer, cancellationToken).ConfigureAwait(false);
             transfer?.Complete();
@@ -1039,4 +1059,28 @@ public sealed partial class FeedSync(
     /// <param name="Diverged">Own device lists at the winner's seq that hold something it lacks (SPEC §3.2 convergence).</param>
     private sealed record StateOutcome(
         FileWrite? Newer, string? Invalid, IReadOnlyList<StateVersion<byte[]>> Forked, IReadOnlyList<(byte[] Bytes, string Reason)> Clashes, IReadOnlyList<byte[]> Diverged);
+
+    /// <summary>Re-arms the stall timer each time the download has moved <c>bytes</c> more, and passes every report on.</summary>
+    private sealed class StallWatch(CancellationTokenSource stalled, TimeSpan timeout, long bytes, IProgress<FetchProgress>? inner) : IProgress<FetchProgress>
+    {
+        private long _armedAt;
+
+        public void Report(FetchProgress value)
+        {
+            if (value.BytesDone - Interlocked.Read(ref _armedAt) >= bytes || (value.BytesTotal > 0 && value.BytesDone >= value.BytesTotal))
+            {
+                Interlocked.Exchange(ref _armedAt, value.BytesDone);
+                try
+                {
+                    stalled.CancelAfter(timeout);
+                }
+                catch (ObjectDisposedException)
+                {
+                    // A report after the fetch ended: nothing to watch any more.
+                }
+            }
+
+            inner?.Report(value);
+        }
+    }
 }

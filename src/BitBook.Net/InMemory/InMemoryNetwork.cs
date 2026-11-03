@@ -155,6 +155,12 @@ public sealed class InMemoryNetwork(int seed = 1)
     /// </summary>
     public bool DropGossip { get; set; }
 
+    /// <summary>Makes every blob download hang without progress until cancelled (a provider that stopped sending).</summary>
+    public bool StallFetches { get; set; }
+
+    /// <summary>Makes every blob download crawl a byte every 20 ms until cancelled (a provider that trickles).</summary>
+    public bool TrickleFetches { get; set; }
+
     internal void Gossip(InMemoryTransport from, Key32 topic, byte[] message)
     {
         if (DropGossip)
@@ -538,13 +544,28 @@ public sealed class InMemoryTransport : INetworkTransport
         ArgumentNullException.ThrowIfNull(request);
         string target = request.Format == BlobKind.Raw ? NewFileInFolder(request.Destination) : NewFileInStaging(request.Destination);
         (StoredBlob blob, EndpointKey provider) = Download(request.Hash, request.Providers);
+        if (_network.StallFetches)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+        }
+
+        for (long crawled = 1; _network.TrickleFetches; crawled++)
+        {
+            progress?.Report(new FetchProgress(crawled, request.ExpectedSize, provider));
+            await Task.Delay(20, cancellationToken).ConfigureAwait(false);
+        }
+
         if (request.ExpectedSize > 0 && blob.Data.Length > request.ExpectedSize)
         {
             throw new NetworkException(NetworkErrorKind.TooLarge, "more data arrived than expected");
         }
 
         progress?.Report(new FetchProgress(blob.Data.Length, request.ExpectedSize, provider));
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        if (request.Format != BlobKind.Raw)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        }
+
         await using (FileStream file = new(target, FileMode.CreateNew, FileAccess.Write))
         {
             await file.WriteAsync(blob.Data, cancellationToken).ConfigureAwait(false);
@@ -758,6 +779,12 @@ public sealed class InMemoryTransport : INetworkTransport
         if (!IsInside(full, _folderRoot))
         {
             throw new NetworkException(NetworkErrorKind.InvalidArgument, "folder_path is outside the BitBook folder");
+        }
+
+        // As the sidecar: it checks where the directory really is, so the directory must exist.
+        if (!Directory.Exists(Path.GetDirectoryName(full)))
+        {
+            throw new NetworkException(NetworkErrorKind.InvalidArgument, "folder_path's directory: No such file or directory");
         }
 
         return MustNotExist(full);

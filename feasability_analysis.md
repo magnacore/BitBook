@@ -552,11 +552,11 @@ The only things lost in a rebuild are small conveniences, such as read/unread st
 
 | File size | Stored as | Download behaviour |
 |---|---|---|
-| **≤ 256 MB** (photos, most videos) | One blob | One friend at a time, with fallback. `Shuffled` spreads load across the group. |
+| **≤ 256 MB** (photos, most videos) | One blob | One friend at a time, with fallback, in the daemon's order: the author's devices first, then mutual friends. (Corrected 2026-11-03, TODO 3.8: not `Shuffled`. Only the author's devices are sure to hold a new file, and a mutual friend tried first may not have it yet.) |
 | **> 256 MB** | **Hash sequence of 32 MB parts** (a 4 GB file is 128 parts) | **In parallel from several friends** (`Split` plus `Shuffled`), then reassembled into one file in the folder once every part is verified |
 
 - **Speed:** if B, C and D each upload at 20 Mbit/s, E gets about 60 Mbit/s. A 4 GB file then takes about **9 minutes instead of 27**, if E's download speed allows.
-- **Resume:** a laptop sleeping, a disconnect or a restart resumes where it stopped, from any friend who has the file.
+- **Resume:** a laptop sleeping, a disconnect or a restart resumes where it stopped, from any friend who has the file. (Verified 2026-11-03 at the daemon level, docs/validation/stage-3-soak.md: after a stop and a start, a raw download continues from where it stopped. After a **hard kill** (SIGKILL) the store keeps what it wrote and the download completes byte for byte, but a partial blob may start again from 0, so a crash can cost a re-download; V5c only proved the recovery.)
 - **Seeding window:** parts stay in the blob store for **14 days by default** (configurable) so the file can be served to other friends, then they're dropped and only the reassembled file remains. This limits double storage to recently posted large files.
 - **The practical limit is home upload speed.** One 4 GB copy at 20 Mbit/s takes about 27 minutes, and 150 friends pulling from the author alone would take about 2.8 days. Download-on-tap for large files, the mesh, and parallel parts keep this manageable.
 - **Post-1.0 idea:** each piece can be checked on its own, so video playback could start before the download finishes.

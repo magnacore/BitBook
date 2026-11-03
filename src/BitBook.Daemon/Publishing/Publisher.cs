@@ -520,7 +520,7 @@ public sealed partial class Publisher : IAsyncDisposable
             Key32 feedId = published.Feed.FeedId(published.Owner);
             foreach (PublishedFile file in published.Files)
             {
-                await AddBlobAsync(running, feedId, file.FullPath, file.Hash, file.IsSequence, cancellationToken).ConfigureAwait(false);
+                await AddBlobAsync(running, feedId, file.FullPath, file.Hash, file.IsSequence, cancellationToken, FeedPaths.IsReplaceable(file.Path, published.Feed)).ConfigureAwait(false);
             }
 
             if (published.ManifestPath is string manifest)
@@ -624,14 +624,16 @@ public sealed partial class Publisher : IAsyncDisposable
         }
     }
 
-    private async Task AddBlobAsync(Running running, Key32 feedId, string path, HashValue? expected, bool sequence, CancellationToken cancellationToken)
+    private async Task AddBlobAsync(Running running, Key32 feedId, string path, HashValue? expected, bool sequence, CancellationToken cancellationToken, bool replaceable = false)
     {
         AddedBlob added = sequence
             ? await running.Network.AddChunkedAsync(path, feedId, cancellationToken).ConfigureAwait(false)
             : await running.Network.AddFileAsync(path, feedId, cancellationToken).ConfigureAwait(false);
-        if (expected is HashValue hash && added.Hash != hash)
+        if (expected is HashValue hash && added.Hash != hash && !replaceable)
         {
-            // The store and the batch disagree: readers would be refused this file. Never expected; logged loudly.
+            // The store and the batch disagree: readers would be refused this file. Never expected for content, which is
+            // never replaced; logged loudly. A state document replaced meanwhile (two presences at a start) is seeded with
+            // the batch that replaced it.
             LogHashMismatch(_logger, path, hash, added.Hash);
         }
     }
