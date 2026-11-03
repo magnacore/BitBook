@@ -431,6 +431,14 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     }
 
     /// <inheritdoc />
+    public override Task<TransferList> ListTransfers(ListTransfersRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Task.FromResult(core.ListTransfers());
+    }
+
+    /// <inheritdoc />
     public override Task<DeviceListResponse> MergeDevices(MergeDevicesRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);

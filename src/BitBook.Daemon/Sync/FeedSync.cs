@@ -75,7 +75,9 @@ public sealed record SyncResult(int NewBatches, int Files, int Waiting, IReadOnl
 /// verdict (a purge) instead of being fetched again (SPEC §13).
 /// </param>
 /// <param name="quarantine">Where forks and conflicts are set aside, and the user warned (SPEC §7.1, §8.3, §8.4).</param>
-public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, PurgeList purged, ILogger<FeedSync> logger, FeedIndexer? indexer = null, SyncQuarantine? quarantine = null)
+/// <param name="transfers">Where each file download reports its progress (TODO 3.7).</param>
+public sealed partial class FeedSync(
+    DaemonOptions options, FeedWriter writer, PurgeList purged, ILogger<FeedSync> logger, FeedIndexer? indexer = null, SyncQuarantine? quarantine = null, Transfers? transfers = null)
 {
     private static readonly TimeSpan FetchTimeout = TimeSpan.FromMinutes(10);
 
@@ -265,12 +267,14 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             {
                 if (op.PartSize is not null)
                 {
-                    staged.Add(await FetchSequenceAsync(network, providers, op, cancellationToken).ConfigureAwait(false));
+                    staged.Add(await FetchSequenceAsync(network, providers, owner, feed, op, cancellationToken).ConfigureAwait(false));
                 }
                 else if (op.Kind is "media" || op.Size > Limits.MessageBytes)
                 {
                     // Raw media goes straight to its new file: the sidecar verifies it as it streams (V7).
-                    await network.FetchAsync(new FetchRequest(op.Hash, BlobKind.Raw, providers, path, op.Size), null, cancellationToken).ConfigureAwait(false);
+                    using Transfer? transfer = transfers?.Start(owner, feed, op.Path, op.Size);
+                    await TrackedFetchAsync(network, new FetchRequest(op.Hash, BlobKind.Raw, providers, path, op.Size), transfer, cancellationToken).ConfigureAwait(false);
+                    transfer?.Complete();
                     placed++;
                     placedPaths.Add(path);
                 }
@@ -644,11 +648,12 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         return Hashing.Blake3(bytes) == snapshot.Manifest && SnapshotManifest.TryParse(bytes, out SnapshotManifest? manifest, out _) && manifest.Reference == snapshot ? manifest : null;
     }
 
-    private static async Task<StagedFile> FetchSequenceAsync(INetworkTransport network, IReadOnlyList<EndpointKey> providers, AddOp op, CancellationToken cancellationToken)
+    private async Task<StagedFile> FetchSequenceAsync(INetworkTransport network, IReadOnlyList<EndpointKey> providers, IdentityKey owner, FeedName feed, AddOp op, CancellationToken cancellationToken)
     {
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(FetchTimeout);
-        FetchResult fetched = await network.FetchAsync(new FetchRequest(op.Hash, BlobKind.HashSeq, providers, Guid.NewGuid().ToString("N"), op.Size, Split: true), null, timeout.Token)
+        using Transfer? transfer = transfers?.Start(owner, feed, op.Path, op.Size);
+        FetchResult fetched = await TrackedFetchAsync(network, new FetchRequest(op.Hash, BlobKind.HashSeq, providers, Guid.NewGuid().ToString("N"), op.Size, Split: true), transfer, timeout.Token)
             .ConfigureAwait(false);
 
         // Reassembled in staging: checked again in full before it's moved into the folder (SPEC §6.8).
@@ -656,10 +661,27 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         if (hashes.Hash != op.Hash || hashes.Size != op.Size)
         {
             File.Delete(fetched.Path);
-            throw new NetworkException(NetworkErrorKind.Internal, "the reassembled file doesn't match its hash sequence");
+            const string Mismatch = "the reassembled file doesn't match its hash sequence";
+            transfer?.Fail(Mismatch);
+            throw new NetworkException(NetworkErrorKind.Internal, Mismatch);
         }
 
+        transfer?.Complete();
         return new StagedFile(op.Path, op.Kind, fetched.Path, hashes);
+    }
+
+    /// <summary>A blob fetch that reports to <paramref name="transfer"/>, which fails with the network's reason if it does.</summary>
+    private static async Task<FetchResult> TrackedFetchAsync(INetworkTransport network, FetchRequest request, Transfer? transfer, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await network.FetchAsync(request, transfer, cancellationToken).ConfigureAwait(false);
+        }
+        catch (NetworkException e)
+        {
+            transfer?.Fail(e.Message);
+            throw;
+        }
     }
 
     /// <summary>
@@ -807,11 +829,13 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         AddOp op = file.Version;
         if (op.PartSize is null)
         {
-            await network.FetchAsync(new FetchRequest(op.Hash, BlobKind.Raw, providers, path, op.Size), null, cancellationToken).ConfigureAwait(false);
+            using Transfer? transfer = transfers?.Start(owner, feed, op.Path, op.Size);
+            await TrackedFetchAsync(network, new FetchRequest(op.Hash, BlobKind.Raw, providers, path, op.Size), transfer, cancellationToken).ConfigureAwait(false);
+            transfer?.Complete();
             return path;
         }
 
-        StagedFile staged = await FetchSequenceAsync(network, providers, op, cancellationToken).ConfigureAwait(false);
+        StagedFile staged = await FetchSequenceAsync(network, providers, owner, feed, op, cancellationToken).ConfigureAwait(false);
         if (CheckAttachment(staged, [], layout, owner, feed) is string refused)
         {
             File.Delete(staged.Source);

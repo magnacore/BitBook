@@ -50,6 +50,7 @@ public static class DaemonHost
             builder.Services.AddSingleton<Sync.Retention>();
             builder.Services.AddSingleton<Publishing.AuthorSnapshots>();
             builder.Services.AddSingleton<Media.IDiskSpace, Media.DriveSpace>();
+            builder.Services.AddSingleton<Sync.Transfers>();
             builder.Services.AddSingleton<Sync.FeedSync>();
             builder.Services.AddSingleton<Sync.SyncService>();
             builder.Services.AddSingleton<Networking.RelayRegistry>();
