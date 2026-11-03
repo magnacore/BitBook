@@ -92,6 +92,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _subscribersLock = new();
     private readonly List<Channel<DaemonEvent>> _subscribers = [];
+    private readonly Sync.Retention? _retention;
+    private readonly DaemonTimings _timings;
     private readonly BitBookSettings? _settings;
     private readonly string? _settingsProblem;
     private DaemonState _state;
@@ -131,12 +133,17 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="clock">The clock (tests set it).</param>
     /// <param name="logger">Logging.</param>
     /// <param name="quarantine">Where syncs set forks and conflicts aside; each new one becomes a <c>sync_warning</c> event.</param>
+    /// <param name="retention">Receiver retention and the disk cap (SPEC §13), run while unlocked.</param>
+    /// <param name="timings">The background timings (retention's interval).</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
         Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync,
         Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, OwnDevices own, DeviceAdder adder, DeviceRevoker revoker, DeviceRequests deviceRequests,
-        RecoverySources recoverySources, ContactStore contacts, TimeProvider clock, ILogger<DaemonCore> logger, Sync.SyncQuarantine? quarantine = null)
+        RecoverySources recoverySources, ContactStore contacts, TimeProvider clock, ILogger<DaemonCore> logger, Sync.SyncQuarantine? quarantine = null,
+        Sync.Retention? retention = null, DaemonTimings? timings = null)
     {
+        _retention = retention;
+        _timings = timings ?? DaemonTimings.Default;
         if (quarantine is not null)
         {
             quarantine.Raised += (_, alarm) => Publish(new DaemonEvent { SyncWarning = ToWarning(alarm) });
@@ -1203,11 +1210,17 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _copier.Start(secrets, identity);
         _deviceRequests.Start(network, identity);
         await _sync.StartAsync(network, identity, _settings.Media, _watcher.InitialCheck, cancellationToken).ConfigureAwait(false);
+        _retention?.Start(identity, _settings.Retention.Months, (long)_settings.Storage.DiskCapGb * 1000 * 1000 * 1000, _timings.RetentionInterval, _watcher.InitialCheck);
         LogUnlocked(_logger, network.LocalEndpoint);
     }
 
     private async Task StopNetworkAsync()
     {
+        if (_retention is not null)
+        {
+            await _retention.StopAsync().ConfigureAwait(false);
+        }
+
         await _sync.StopAsync().ConfigureAwait(false);
         _deviceRequests.Stop();
         await _copier.StopAsync().ConfigureAwait(false);

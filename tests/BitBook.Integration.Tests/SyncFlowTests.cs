@@ -218,6 +218,27 @@ public sealed class SyncFlowTests : IAsyncLifetime
         await watching.CancelAsync();
     }
 
+    [Fact]
+    public async Task AFriendsPostOlderThanTheRetentionGoesAndIsNeverFetchedAgain()
+    {
+        // SPEC §13 (TODO 3.6): Alice's clock is 8 months behind, so her post is 8 months old; Bob keeps 6 months and runs
+        // retention every second here. It leaves his timeline and folder, and a sync doesn't bring it back.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        _world.ClockOffsets["alice"] = -TimeSpan.FromDays(240);
+        (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
+        (RunningDaemon bob, Status bobStatus) = await _world.PersonAsync("bob", "Bob", timings: World.Fast with { RetentionInterval = TimeSpan.FromSeconds(1) });
+        await World.MakeFriendsAsync(bob, alice, aliceStatus, ct); // Bob invites: an invite made on Alice's clock would look expired to him
+        CreatePostResponse old = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Long ago" }, cancellationToken: ct);
+        IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
+        string copy = new FolderLayout(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity)).FileInFeed(aliceId, FeedName.Main, old.Path);
+
+        await World.EventuallyAsync(async () => !File.Exists(copy) && (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.All(p => p.Id != old.Id)
+            && bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, old.Path), ct, TimeSpan.FromSeconds(30));
+        await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+        await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+        Assert.False(File.Exists(copy));
+    }
+
     private static async Task<TimelinePost> PostAsync(RunningDaemon daemon, string id, Func<TimelinePost, bool> condition, CancellationToken ct)
     {
         TimelinePost? found = null;

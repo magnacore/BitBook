@@ -58,6 +58,14 @@ internal sealed class World : IAsyncDisposable
     /// <summary>Whether daemons make real thumbnails with FFmpeg (TODO 3.1); off unless a test needs them.</summary>
     public bool Thumbnails { get; init; }
 
+    /// <summary>Daemons whose clock runs off the real one by this much (TODO 3.6: a friend's post that's months old).</summary>
+    public Dictionary<string, TimeSpan> ClockOffsets { get; } = new(StringComparer.Ordinal);
+
+    private sealed class OffsetClock(TimeSpan offset) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + offset;
+    }
+
     /// <summary>The free space daemons see on their folder's disk, when a test fakes it (TODO 3.5); the real count otherwise.</summary>
     public long? FreeBytes { get; set; }
 
@@ -218,6 +226,11 @@ internal sealed class World : IAsyncDisposable
             }
 
             services.AddSingleton(_timings.GetValueOrDefault(who, Fast));
+            if (ClockOffsets.TryGetValue(who, out TimeSpan offset))
+            {
+                services.AddSingleton<TimeProvider>(new OffsetClock(offset));
+            }
+
             if (FreeBytes is long free)
             {
                 services.AddSingleton<Daemon.Media.IDiskSpace>(new FixedSpace(free));
