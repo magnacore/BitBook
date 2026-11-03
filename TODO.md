@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 3** (media): next is the rest of 3.6 (author snapshots and starting from them), then 3.7 and 3.8. 3.0–3.5 are done, and 3.6's retention and disk cap. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 3** (media): next is 3.7 (progress events), then 3.8 (soak tests). 3.0–3.6 are done. **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -401,14 +401,21 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - **Free space:** a download never leaves less than 1 GiB free on the folder's disk (`IDiskSpace`). An automatic one waits; a requested one is refused in plain words.
   - **Per-friend quotas (SPEC §16), mapped here by the 1.0 review:** `Sync/FriendQuotas` caps a friend's feed at 10 GiB stored (media asked for not counted, `.local/requested-media.json`) and a friend at 600 new batches an hour. Past either, fetching from that feed pauses until it's under again, and a `sync_warning` of kind `QUOTA` tells the user once.
   - 9 mutations each fail a test.
-- [~] 3.6 Retention job, disk-cap eviction, and author snapshots with pruning (SPEC §13, §8.1). Receivers then start a far-behind chain from `last_snapshot` (SPEC §8.4 step 2; `FeedSync` fetches whole chains until then).
+- [x] 3.6 Retention job, disk-cap eviction, and author snapshots with pruning (SPEC §13, §8.1). Receivers then start a far-behind chain from `last_snapshot` (SPEC §8.4 step 2). — done 2026-11-03
   - [x] **Retention and the disk cap** (`Sync/Retention`), run at unlock and every 6 h (`DaemonTimings.RetentionInterval`), in friends' feeds only (their outboxes to this user included) — done 2026-11-03:
     - records and their media and thumbnails older than `retention.months` (by ULID time) are deleted
     - then, while friends' media take more than `storage.disk_cap_gb`, the oldest media go; records stay
     - each removal is a local purge first (never fetched again, a tombstone here only, SPEC §8.3), deleted through `FeedWriter.PruneReceivedAsync`; `FetchMedia` can bring a file back
     - batches and state documents stay; own feeds are never touched
     - 4 mutations each fail a test
-  - [ ] author snapshots with pruning, and receivers starting from `last_snapshot`
+  - [x] **Author snapshots with pruning, and readers starting from them** (`Publishing/AuthorSnapshots`, `FeedSync`) — done 2026-11-03:
+    - at unlock and every 6 h (`DaemonTimings.SnapshotCheckInterval`), a `full` device snapshots each own feed it writes whose last snapshot (or first batch) is older than `retention.snapshot_interval_days` and has batches after it: the whole merged feed, every file with its origin and every removal (SPEC §8.1)
+    - it's checked as a reader would check it, never written over a batch published meanwhile, and never made of a chain that doesn't load cleanly
+    - then the device's own chain is pruned below its previous snapshot, from the folder and the blob store: one interval of history stays
+    - a reader with nothing of a chain starts at its newest snapshot; one further behind than the author keeps continues from the snapshot. The manifest is fetched, checked with its batch and stored before it; manifests are seeded with their batches
+    - device-list bootstrap and "this device added it" (hand removals) look into snapshots too
+    - a snapshot batch may now start a chain above held batches (`ChainState`), but the loader counts nothing above a refused batch (a snapshot may skip pruned history, never a fork or a refusal; found by an existing fork test)
+    - 14 mutations each fail a test
 - [ ] 3.7 End-to-end progress events: per blob, per post and per friend, including the source and connection type.
 - [ ] 3.8 Soak tests: large files with several providers, churn (nodes joining and leaving), and killing processes during transfers.
 
@@ -474,6 +481,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - after a restore from a backup, offer to revoke the other devices once friends' copies are fetched (SPEC §3.6 step 2, from 3.0)
     - the `DEVICES_DIVERGED` warning with `MergeDevices`
 - [ ] 4.10 Headless node mode (`bitbookd --headless`) with unattended unlock (SPEC §3.4).
+- [ ] 4.10a Self-feed compaction (SPEC §7.5, all MAYs; listed under 3.6 in the 1.0 review, moved here 2026-11-03): each `full` and `node` device's progress document, the primary's `state.json` (Core's `SelfFold.Compact` exists), and pruning events every device holds, never ones younger than 30 days. Pruning depends on every node's progress, so it comes with headless nodes.
 - [ ] 4.11 Accessibility (keyboard navigation, screen-reader labels) and localization-ready strings.
 - [ ] 4.12 UI tests (Avalonia headless testing) for the main flows, **at phone, tablet and desktop widths**.
 
@@ -619,6 +627,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-30 | **Audiences (TODO 2.12b, erratum E11):** the mesh choice is a self event (`audience.mesh`, latest per audience) rather than a field of `audience.created`, so it can change and also covers `main`. An audience without one is mesh-served, as `main` always was. Deleting an audience closes its feed (no members, new epoch and topic key) and keeps what was posted: removing posts is the user's to do, one by one. | SPEC §7.5 |
 | 2026-10-30 | **Finding unscanned friends (TODO 2.16d2):** a mutual friend's copy of a friend's `main` only tells where to announce; the device list is still taken only from the friend's own devices after they approve. A wrong or old hint costs nothing but a refused or unanswered announcement, so the rule that a device list is bootstrapped only from own devices or the owner's stays intact. | `src/BitBook.Daemon/AGENTS.md` |
 | 2026-11-02 | **1080p copies are H.264 and AAC in MP4** (TODO 3.2): the format every player and both media engines (D4) play. libx264 makes the bundled FFmpeg a GPL build, not the LGPL one 3.1's decision mentioned; that's allowed because BitBook is GPL-3.0-or-later (FFmpeg's GPL is v2-or-later). Videos that already fit aren't re-encoded, so the setting costs nothing for them. | TODO 5.7 |
+| 2026-11-03 | **Author snapshots (TODO 3.6):** only `full` devices snapshot (other roles' chains carry only their own documents, SPEC §3.2). A device prunes only its own chain, and only below its **previous** snapshot, so friends a little behind still follow batch by batch. Batches are small, so pruning saves little space: it's mainly about readers not walking long chains. A reader starts from a snapshot when it holds nothing of that chain, or when the batch before the snapshot can't be fetched. Otherwise it fetches the history, so forks stay detectable wherever history is available. Self-feed compaction (`state.json`, progress documents, pruning events) moved to 4.10a: it's optional, and pruning waits on node devices. | `src/BitBook.Daemon/AGENTS.md` |
 | 2026-11-02 | **Thumbnails by FFmpeg for images and videos** (owner decision, TODO 3.1): one external tool, no new library. FFmpeg is already needed for video, and installers will carry an LGPL build. SkiaSharp (in-process for images) and ImageSharp (its licence isn't clearly GPL-compatible) were the alternatives. Only the user's own attachments are given to FFmpeg, as they post, never friends' files, so it doesn't parse untrusted input from the network. Without FFmpeg, posts go out without thumbnails. | `src/BitBook.Daemon/AGENTS.md` |
 | 2026-10-31 | **SPEC 1.0 (TODO 2.18):** the review against the implementation found seven spec defects, fixed as errata E12–E18 (no bytes changed), so the vectors stay as they are; their `meta` keeps naming 1.0-rc1, whose bytes they fix. A chat outbox's `audience.json` is single-writer (E12), because any device starts a chat and the document never changes. New fixed limits (E15): 256 devices per person (revoked ones included) and 1024 own feeds (`main`, `self`, audiences and one per chat partner, so about a thousand people chatted with), because `HEADS` must fit the 1 MiB message. Raising either later is a major version. §17.1 versions after 1.0: PATCH (wording), MINOR (compatible additions under `format: 1`, as E10 and E11 were), MAJOR (`format: 2`). Spec-conformant behaviour the code lacks went to 3.0 rather than holding the freeze, because the spec text, not the code, is what freezes. | SPEC §17.1, §17.4 |
 | 2026-10-30 | **Real-network tests (TODO 2.17):** the real-sidecar scenarios run in `./build.sh` (about a minute) rather than a separate soak target, because the exit criterion asks for them in CI. They bind to loopback with no relays, DHT or mDNS, so they need no network access and can't be affected by a firewall. The in-memory suite keeps the bulk of the scenarios: it's fast and deterministic. | `tests/AGENTS.md` |
@@ -680,6 +689,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
 | 2026-10-21 | 2.4 ✅ the daemon host, its API on a private socket, the folder lock, identity creation and unlock. Erratum E7 (SPEC 1.0-rc8). |
 | 2026-10-21 | 2.5 ✅ invites: the URI format, the daemon's single-use token store and its API. Erratum E8 (SPEC 1.0-rc9). |
+| 2026-11-03 | 3.6 ✅ author snapshots: every 30 days (by default) a device sums up each of its feeds in one snapshot and drops its own older history, keeping one interval. A new friend, or one far behind, starts from the snapshot and gets everything. Next: 3.7. |
 | 2026-11-03 | 3.6 (part) ✅ retention and the disk cap: friends' posts and media older than the retention period leave this device and aren't fetched again; over the disk cap, friends' oldest media go first. Your own posts are never touched. Next: author snapshots. |
 | 2026-11-02 | 3.5 ✅ media policy: a file over the download limit is fetched when asked (`FetchMedia`, with each attachment's state in the timeline). Downloads always leave 1 GiB free. A friend who floods your folder (over 10 GiB per feed, or 600 batches an hour) is paused, and you're told. Next: 3.6. |
 | 2026-11-02 | 3.4 ✅ seeding window: a friend's large file is kept twice (the file, and its parts for mutual friends) only for 14 days; then the parts go and the file stays. Next: 3.5. |

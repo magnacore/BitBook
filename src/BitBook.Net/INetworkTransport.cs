@@ -5,6 +5,13 @@ using BitBook.Core.Settings;
 
 namespace BitBook.Net;
 
+/// <summary>Limits of the transport API.</summary>
+public static class TransportLimits
+{
+    /// <summary>The most <see cref="INetworkTransport.FetchBytesAsync"/> returns (4 MiB); larger blobs go through files.</summary>
+    public const int FetchBytesMax = 4 * 1024 * 1024;
+}
+
 /// <summary>
 /// The boundary between the daemon and the network (AGENTS.md → Architecture, ADR-0002): everything the sync
 /// engine needs from the network, in BitBook's own types. No gRPC or Iroh type crosses it. The sidecar
@@ -68,7 +75,7 @@ public interface INetworkTransport : IAsyncDisposable
     /// <summary>Downloads a blob and places it (a raw blob as a new file in the folder, a hash sequence in staging).</summary>
     public Task<FetchResult> FetchAsync(FetchRequest request, IProgress<FetchProgress>? progress, CancellationToken cancellationToken);
 
-    /// <summary>Downloads a small blob (at most <paramref name="limit"/> bytes, at most 4 MiB) and returns it.</summary>
+    /// <summary>Downloads a small blob (at most <paramref name="limit"/> bytes, at most <see cref="TransportLimits.FetchBytesMax"/>) and returns it.</summary>
     public Task<byte[]> FetchBytesAsync(HashValue hash, IReadOnlyList<EndpointKey> providers, int limit, CancellationToken cancellationToken);
 
     /// <summary>Stops keeping and serving blobs (retention, seeding window).</summary>

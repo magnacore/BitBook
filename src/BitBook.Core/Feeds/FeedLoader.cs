@@ -165,7 +165,9 @@ public static class FeedLoader
                 continue;
             }
 
+            // Nothing above a refused batch counts, not even a snapshot: it may skip pruned history, never a refusal.
             List<(Batch Batch, SnapshotManifest? Manifest)> batches = [];
+            long refusedAt = long.MaxValue;
             DirectoryInfo batchDirectory = new(Path.Combine(chainDirectory.FullName, "batches"));
             foreach (FileInfo file in batchDirectory.Exists ? batchDirectory.EnumerateFiles() : [])
             {
@@ -179,6 +181,7 @@ public static class FeedLoader
                 string? denied = BatchRules.Check(batch, feed, ownerDevices, manifest);
                 if (denied is not null)
                 {
+                    refusedAt = Math.Min(refusedAt, batch.Seq);
                     problems.Add(new LoadProblem(at, denied));
                     continue;
                 }
@@ -196,20 +199,18 @@ public static class FeedLoader
                 List<(Batch, SnapshotManifest?)> retry = [];
                 foreach ((Batch batch, SnapshotManifest? manifest) in pending)
                 {
+                    if (batch.Seq > refusedAt)
+                    {
+                        problems.Add(new LoadProblem($"{where}/batches/{batch.Seq}.json", $"follows the refused batch {refusedAt}"));
+                        continue;
+                    }
+
                     ChainResult result = chain.Offer(batch);
                     switch (result.Outcome)
                     {
                         case ChainOutcome.Appended:
                             progress = true;
-                            if (manifest is null)
-                            {
-                                merge.Add(batch);
-                            }
-                            else
-                            {
-                                merge.Add(batch, manifest);
-                            }
-
+                            merge.Add(batch, manifest);
                             break;
                         case ChainOutcome.Gap:
                             retry.Add((batch, manifest));
@@ -218,6 +219,7 @@ public static class FeedLoader
                             break;
                         default:
                             progress = true;
+                            refusedAt = Math.Min(refusedAt, batch.Seq);
                             problems.Add(new LoadProblem($"{where}/batches/{batch.Seq}.json", result.Reason ?? result.Outcome.ToString()));
                             break;
                     }

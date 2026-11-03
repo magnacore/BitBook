@@ -19,6 +19,9 @@ public sealed record DaemonTimings(TimeSpan FriendRetry, TimeSpan WatchQuiet, Ti
     /// <summary>How often retention and the disk cap run (SPEC §13; they also run at every unlock).</summary>
     public TimeSpan RetentionInterval { get; init; } = TimeSpan.FromHours(6);
 
+    /// <summary>How often own feeds are checked for a snapshot that's due (SPEC §8.1; also at every unlock).</summary>
+    public TimeSpan SnapshotCheckInterval { get; init; } = TimeSpan.FromHours(6);
+
     /// <summary>The per-friend-feed storage quota (SPEC §16: 10 GiB). Only tests make it smaller.</summary>
     public long QuotaFeedBytes { get; init; } = Sync.FriendQuotas.FeedBytes;
 

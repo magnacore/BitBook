@@ -502,8 +502,8 @@ public sealed partial class Publisher : IAsyncDisposable
     }
 
     /// <summary>
-    /// After every batch: its files and the batch itself go into the blob store under the feed (so the feed's readers
-    /// can fetch them), a new <c>topic_key</c> moves the feed to its new topic, and the head is announced.
+    /// After every batch: its files, a snapshot's manifest and the batch itself go into the blob store under the feed (so
+    /// the feed's readers can fetch them), a new <c>topic_key</c> moves the feed to its new topic, and the head is announced.
     /// </summary>
     private async Task OnPublishedAsync(PublishedBatch published, CancellationToken cancellationToken)
     {
@@ -521,6 +521,12 @@ public sealed partial class Publisher : IAsyncDisposable
             foreach (PublishedFile file in published.Files)
             {
                 await AddBlobAsync(running, feedId, file.FullPath, file.Hash, file.IsSequence, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (published.ManifestPath is string manifest)
+            {
+                // A snapshot's manifest before its batch: a reader that has the batch fetches the manifest next.
+                await AddBlobAsync(running, feedId, manifest, published.Batch.Snapshot?.Manifest, false, cancellationToken).ConfigureAwait(false);
             }
 
             await AddBlobAsync(running, feedId, published.BatchPath, published.Batch.Hash, false, cancellationToken).ConfigureAwait(false);
@@ -583,8 +589,8 @@ public sealed partial class Publisher : IAsyncDisposable
     }
 
     /// <summary>
-    /// Adds every verified file and batch of the own feeds to the blob store, so readers can fetch what was published
-    /// before this run (Init's first batches, or a store that was cleared).
+    /// Adds every verified file, batch and snapshot manifest of the own feeds to the blob store, so readers can fetch
+    /// what was published before this run (Init's first batches, or a store that was cleared).
     /// </summary>
     private async Task SeedAsync(Running running, CancellationToken cancellationToken)
     {
@@ -602,7 +608,7 @@ public sealed partial class Publisher : IAsyncDisposable
                 }
 
                 string manifests = Path.Combine(running.Layout.FeedDirectory(running.Identity, feed), ".manifest");
-                foreach (string batch in Directory.Exists(manifests) ? Directory.EnumerateFiles(manifests, "*.json", SearchOption.AllDirectories).Where(f => Path.GetFileName(Path.GetDirectoryName(f)) == "batches") : [])
+                foreach (string batch in Directory.Exists(manifests) ? Directory.EnumerateFiles(manifests, "*.json", SearchOption.AllDirectories).Where(f => Path.GetFileName(Path.GetDirectoryName(f)) is "batches" or "snapshots") : [])
                 {
                     await AddBlobAsync(running, feedId, batch, null, false, cancellationToken).ConfigureAwait(false);
                 }

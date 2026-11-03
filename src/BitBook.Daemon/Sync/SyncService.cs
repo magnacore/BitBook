@@ -839,7 +839,7 @@ public sealed partial class SyncService : IAsyncDisposable
 
                 string manifests = Path.Combine(running.Layout.FeedDirectory(owner, feed), ".manifest");
                 stored.AddRange((Directory.Exists(manifests) ? Directory.EnumerateFiles(manifests, "*.json", SearchOption.AllDirectories) : [])
-                    .Where(f => Path.GetFileName(Path.GetDirectoryName(f)) == "batches").Select(f => (f, false)));
+                    .Where(f => Path.GetFileName(Path.GetDirectoryName(f)) is "batches" or "snapshots").Select(f => (f, false)));
                 await SeedAsync(running, owner, feed, stored, cancellationToken).ConfigureAwait(false);
                 if (feed.Kind == FeedKind.ChatOutbox)
                 {

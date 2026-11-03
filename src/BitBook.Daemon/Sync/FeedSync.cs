@@ -140,19 +140,21 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         Dictionary<SigningKey, ChainState> chains = [];
         FeedMerge merge = new(owner, feed);
         HashSet<string> addedHere = new(StringComparer.Ordinal);
-        foreach ((SigningKey signer, List<Batch> batches) in FeedChains.ReadHeld(directory))
+        foreach ((SigningKey signer, List<HeldBatch> batches) in FeedChains.ReadHeld(directory))
         {
             if (signer == thisDevice)
             {
-                addedHere.UnionWith(batches.SelectMany(b => b.Ops.OfType<AddOp>()).Select(op => op.Path));
+                // What this device added, its snapshots included (a pruned chain keeps it only there).
+                addedHere.UnionWith(batches.SelectMany(b => b.Batch.Ops.OfType<AddOp>()).Select(op => op.Path));
+                addedHere.UnionWith(batches.SelectMany(b => b.Manifest?.Files ?? []).Where(f => f.Origin is { Feed: null } o && o.Signer == signer).Select(f => f.Path));
             }
 
             ChainState chain = new(feedId, owner, signer);
-            foreach (Batch batch in batches)
+            foreach (HeldBatch batch in batches)
             {
-                if (chain.Offer(batch).Outcome == ChainOutcome.Appended)
+                if (chain.Offer(batch.Batch).Outcome == ChainOutcome.Appended)
                 {
-                    merge.Add(batch);
+                    merge.Add(batch.Batch, batch.Manifest);
                 }
             }
 
@@ -190,7 +192,7 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
                 continue;
             }
 
-            (List<Batch>? fresh, Batch? fork) = await FetchChainAsync(network, providers, head, chain, feed, devices, problems, cancellationToken).ConfigureAwait(false);
+            (List<Batch>? fresh, Batch? fork, List<SnapshotManifest> manifests) = await FetchChainAsync(network, providers, head, chain, feed, devices, problems, cancellationToken).ConfigureAwait(false);
             if (fork is not null && fork.Feed == feedId && fork.Owner == owner && chain.At(chain.Tip) is Batch tip)
             {
                 Quarantine(new SyncAlarm(SyncAlarmKind.Fork, owner, feed, head.Signer, $"batch {fork.Seq} of this device follows another history than the one held: this device wrote two histories (its keys may run on two machines)"),
@@ -204,10 +206,10 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
 
             foreach (Batch batch in fresh)
             {
-                merge.Add(batch);
+                merge.Add(batch, manifests.FirstOrDefault(m => m.Reference == batch.Snapshot));
             }
 
-            received.Add(new ReceivedChain(fresh, head));
+            received.Add(new ReceivedChain(fresh, head, manifests));
         }
 
         // 2. Files: everything the merged feed carries that isn't here yet, by policy, minus local purges.
@@ -401,6 +403,8 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             .. staged.Select(f => (layout.FileInFeed(owner, feed, f.Path), true)),
             .. placedPaths.Select(p => (p, false)),
             .. received.SelectMany(c => c.Batches.Select(b => (Path.Combine(layout.ManifestDirectory(owner, feed, c.Head.Signer), "batches", $"{b.Seq.ToString(CultureInfo.InvariantCulture)}.json"), false))),
+            .. received.SelectMany(c => c.Batches.Where(b => b.Snapshot is not null)
+                .Select(b => (Path.Combine(layout.ManifestDirectory(owner, feed, c.Head.Signer), "snapshots", $"{b.Seq.ToString(CultureInfo.InvariantCulture)}.json"), false))),
         ];
         return new SyncResult(received.Sum(c => c.Batches.Count), small.Count + staged.Count + placed + removals.Count, waiting, problems, stored)
         {
@@ -410,8 +414,8 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
 
     /// <summary>
     /// The owner's device list, found in their <c>main</c> feed when nothing is known yet: each head's chain is walked
-    /// back to its newest <c>devices.json</c>, which is trusted only for its identity signature (SPEC §3.2), whoever
-    /// served it. The chains are then fetched and verified as usual against the newest list found.
+    /// back to its newest <c>devices.json</c> (in a batch or a snapshot), which is trusted only for its identity signature
+    /// (SPEC §3.2), whoever served it. The chains are then fetched and verified as usual against the newest list found.
     /// </summary>
     internal static async Task<DeviceList?> BootstrapDevicesAsync(
         INetworkTransport network, IReadOnlyList<EndpointKey> providers, IdentityKey owner, Key32 feedId, IReadOnlyList<Head> heads, CancellationToken cancellationToken)
@@ -430,7 +434,17 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
                         break;
                     }
 
-                    if (batch.Ops.OfType<AddOp>().LastOrDefault(op => op.Path == "devices.json") is AddOp found)
+                    AddOp? found = batch.Ops.OfType<AddOp>().LastOrDefault(op => op.Path == "devices.json");
+                    if (found is null && batch.Snapshot is SnapshotRef snapshot && snapshot.Size <= TransportLimits.FetchBytesMax)
+                    {
+                        // A snapshot lists the list current when it was made; what's before it may be pruned (SPEC §8.1).
+                        byte[] manifestBytes = await network.FetchBytesAsync(snapshot.Manifest, providers, (int)Math.Max(snapshot.Size, 1), cancellationToken).ConfigureAwait(false);
+                        found = Hashing.Blake3(manifestBytes) == snapshot.Manifest && SnapshotManifest.TryParse(manifestBytes, out SnapshotManifest? manifest, out _)
+                            ? manifest.Files.FirstOrDefault(f => f.Path == "devices.json")
+                            : null;
+                    }
+
+                    if (found is not null)
                     {
                         byte[] list = await network.FetchBytesAsync(found.Hash, providers, Limits.MessageBytes, cancellationToken).ConfigureAwait(false);
                         if (Hashing.Blake3(list) == found.Hash && DeviceList.TryParse(list, out DeviceList? parsed, out _) && parsed.Identity == owner)
@@ -495,9 +509,12 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
 
     /// <summary>
     /// Fetches the batches between the held tip and <paramref name="head"/>, newest first along <c>prev</c>, and checks
-    /// them oldest first: chained, signed by the head's device, for this feed, and allowed by the owner's devices.
+    /// them oldest first: chained, signed by the head's device, for this feed, and allowed by the owner's devices. The
+    /// chain may start at a snapshot batch instead (SPEC §8.4 step 2): when none of it is held (the snapshot carries the
+    /// whole feed), or when the batch before the snapshot can't be fetched (the author pruned it). Every snapshot batch
+    /// fetched comes with its manifest, checked with it.
     /// </summary>
-    private static async Task<(List<Batch>? Fresh, Batch? Fork)> FetchChainAsync(
+    private async Task<(List<Batch>? Fresh, Batch? Fork, List<SnapshotManifest> Manifests)> FetchChainAsync(
         INetworkTransport network, IReadOnlyList<EndpointKey> providers, Head head, ChainState chain, FeedName feed, DeviceList devices, List<string> problems, CancellationToken cancellationToken)
     {
         List<Batch> fetched = [];
@@ -514,14 +531,20 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
             }
             catch (NetworkException e)
             {
+                if (fetched.Count > 0 && fetched[^1].Snapshot is not null)
+                {
+                    // The author pruned what's before their snapshot: it starts the chain here.
+                    break;
+                }
+
                 problems.Add($"batch {expected} of {head.Signer}: {e.Message}");
-                return (null, null);
+                return (null, null, []);
             }
 
             if (batch is null || batch.Seq != expected || batch.Signer != head.Signer)
             {
                 problems.Add($"batch {expected} of {head.Signer} doesn't fit its chain");
-                return (null, null);
+                return (null, null, []);
             }
 
             fetched.Add(batch);
@@ -531,16 +554,21 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
                 {
                     // A different history at a seq already held: a fork (SPEC §8.4 step 2).
                     problems.Add($"batch {batch.Seq} of {head.Signer} forks the held chain");
-                    return (null, batch);
+                    return (null, batch, []);
                 }
 
+                break;
+            }
+
+            if (batch.Snapshot is not null && chain.Tip == 0)
+            {
                 break;
             }
 
             if (batch.Prev is not HashValue prev)
             {
                 problems.Add($"batch {batch.Seq} of {head.Signer} has no predecessor");
-                return (null, null);
+                return (null, null, []);
             }
 
             next = prev;
@@ -548,18 +576,72 @@ public sealed partial class FeedSync(DaemonOptions options, FeedWriter writer, P
         }
 
         fetched.Reverse();
+        List<SnapshotManifest> manifests = [];
         foreach (Batch batch in fetched)
         {
-            string? denied = BatchRules.Check(batch, feed, devices);
+            SnapshotManifest? manifest = null;
+            if (batch.Snapshot is SnapshotRef snapshot)
+            {
+                manifest = await FetchManifestAsync(network, providers, snapshot, cancellationToken).ConfigureAwait(false);
+                if (manifest is null)
+                {
+                    problems.Add($"batch {batch.Seq} of {head.Signer}: its snapshot manifest can't be fetched, or doesn't match");
+                    return (null, null, []);
+                }
+
+                manifests.Add(manifest);
+            }
+
+            string? denied = BatchRules.Check(batch, feed, devices, manifest);
             ChainResult result = denied is null ? chain.Offer(batch) : new ChainResult(ChainOutcome.WrongChain, denied);
             if (result.Outcome != ChainOutcome.Appended)
             {
                 problems.Add($"batch {batch.Seq} of {head.Signer}: {result.Reason ?? result.Outcome.ToString()}");
-                return (null, null);
+                return (null, null, []);
             }
         }
 
-        return (fetched, null);
+        return (fetched, null, manifests);
+    }
+
+    /// <summary>
+    /// A snapshot's manifest (SPEC §8.1), matched to its batch's reference: in memory when it's small, through a temporary
+    /// file in <c>.local/tmp/</c> otherwise (up to 256 MiB). <see langword="null"/> if it can't be fetched or doesn't match.
+    /// </summary>
+    private async Task<SnapshotManifest?> FetchManifestAsync(INetworkTransport network, IReadOnlyList<EndpointKey> providers, SnapshotRef snapshot, CancellationToken cancellationToken)
+    {
+        if (snapshot.Size is < 1 or > Limits.SnapshotManifestBytes)
+        {
+            return null;
+        }
+
+        byte[] bytes;
+        try
+        {
+            if (snapshot.Size <= TransportLimits.FetchBytesMax)
+            {
+                bytes = await network.FetchBytesAsync(snapshot.Manifest, providers, (int)snapshot.Size, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                string temporary = writer.NewTemporaryPath();
+                try
+                {
+                    await network.FetchAsync(new FetchRequest(snapshot.Manifest, BlobKind.Raw, providers, temporary, snapshot.Size), null, cancellationToken).ConfigureAwait(false);
+                    bytes = await File.ReadAllBytesAsync(temporary, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    File.Delete(temporary);
+                }
+            }
+        }
+        catch (NetworkException)
+        {
+            return null;
+        }
+
+        return Hashing.Blake3(bytes) == snapshot.Manifest && SnapshotManifest.TryParse(bytes, out SnapshotManifest? manifest, out _) && manifest.Reference == snapshot ? manifest : null;
     }
 
     private static async Task<StagedFile> FetchSequenceAsync(INetworkTransport network, IReadOnlyList<EndpointKey> providers, AddOp op, CancellationToken cancellationToken)

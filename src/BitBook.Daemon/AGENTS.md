@@ -58,6 +58,11 @@ Everything under `src/BitBook.Daemon/`. The API contract is `src/BitBook.Contrac
   - then the oldest friends' media go while they take more than `storage.disk_cap_gb`
   - each removal is a local purge first (never fetched again), deleted through `FeedWriter.PruneReceivedAsync`
   - batches, state documents and own feeds stay
+- **Author snapshots (SPEC §8.1, §13, `Publishing/AuthorSnapshots`):** at unlock and every `DaemonTimings.SnapshotCheckInterval`, on `full` devices only, in each own feed this device writes:
+  - when its chain has batches after its last snapshot, and that snapshot (or the first batch) is older than `retention.snapshot_interval_days`, `FeedWriter.PublishSnapshotAsync` appends a snapshot of the whole merged feed (`FeedMergeResult.ToSnapshot`, with the state documents as they are in the folder). The manifest goes to `.manifest/<signer>/snapshots/<seq>.json` before the batch, and the head carries `last_snapshot`.
+  - a snapshot is checked with `BatchRules` before it's written, never written over a batch published meanwhile (`expectedTip`), and never made of a chain that doesn't load cleanly
+  - then `FeedWriter.PruneOwnChainAsync` removes this device's batches (and their manifests) below its **previous** snapshot from the folder, and they're dropped from the blob store. One interval of history stays; other chains and friends' feeds are never pruned.
+- **Starting from a snapshot (SPEC §8.4 step 2, `FeedSync`):** a chain held empty starts at the newest snapshot batch reached walking back from the head; a chain held further back than the author keeps continues from the snapshot when the batch before it can't be fetched. Each snapshot batch is checked with its fetched manifest (in memory up to `TransportLimits.FetchBytesMax`, else through `.local/tmp/`), and `StoreReceivedAsync` writes the manifest before the batch. `FeedChains.ReadHeld` returns batches with their manifests (`HeldBatch`); merge them with `FeedMerge.Add(batch, manifest)`. Manifests are seeded with their batches.
 - **Seeding window (SPEC §14, `Sync/SeedingWindow`):**
   - A friend's large file (a hash sequence) is seeded as parts only within `media.seeding_window_days` of its arrival, recorded in `.local/seeding.json`.
   - After that, each round drops the parts from the store, and the file is never chunked again. Only the folder's file stays.

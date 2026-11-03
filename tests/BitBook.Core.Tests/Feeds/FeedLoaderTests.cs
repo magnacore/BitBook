@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
@@ -104,6 +105,29 @@ public sealed class FeedLoaderTests : IDisposable
         // Only batch 1 counts: its post is back, and batch 2's files are strays.
         Assert.Contains(main.Files, f => f.Path == Post1);
         Assert.Contains(main.Problems, p => p.Path == Comment1 && p.Reason.Contains("no valid chain", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ASnapshotDoesntSkipABatchTheRoleRulesRefused()
+    {
+        // The node Pi's chain: batch 1 adds a post, which a node may not (SPEC §3.2); batch 2 is an empty snapshot, fine on
+        // its own. It doesn't count: a snapshot may skip pruned history, never a refused batch.
+        using Ed25519KeyPair pi = Ed25519KeyPair.FromSeed(TestVectors.Json("keys.json").GetProperty("users")[0].GetProperty("devices")[1].GetProperty("signing").Hex("seed_hex"));
+        Key32 feed = FeedName.Main.FeedId(_folder.Owner);
+        DateTimeOffset time = Rfc3339.Parse("2026-09-25T12:00:00Z");
+        Batch one = Batch.Create(feed, _folder.Owner, pi, 1, null, time, null, [new AddOp("posts/2026/09/01M3C0D070GDC03V0XYDPW9HEB.md", Hashing.Blake3("x"u8), 1, "post")]);
+        SnapshotManifest manifest = SnapshotManifest.Create([], []);
+        Batch two = Batch.Create(feed, _folder.Owner, pi, 2, one.Hash, time, manifest.Reference, []);
+        string chain = Path.Combine(_folder.Layout.FeedDirectory(_folder.Owner, FeedName.Main), ".manifest", new SigningKey(pi.PublicKey).ToString());
+        Directory.CreateDirectory(Path.Combine(chain, "batches"));
+        Directory.CreateDirectory(Path.Combine(chain, "snapshots"));
+        await File.WriteAllBytesAsync(Path.Combine(chain, "batches", "1.json"), one.StoredBytes.ToArray(), TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(chain, "batches", "2.json"), two.StoredBytes.ToArray(), TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(chain, "snapshots", "2.json"), manifest.StoredBytes, TestContext.Current.CancellationToken);
+
+        LoadedFeed main = await LoadMainAsync();
+        Assert.Contains(main.Problems, p => p.Path.EndsWith("batches/1.json", StringComparison.Ordinal) && p.Reason.Contains("node", StringComparison.Ordinal));
+        Assert.Contains(main.Problems, p => p.Path.EndsWith("batches/2.json", StringComparison.Ordinal) && p.Reason.Contains("refused batch 1", StringComparison.Ordinal));
     }
 
     [Fact]

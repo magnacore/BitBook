@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Globalization;
 using BitBook.Core.Crypto;
+using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
@@ -27,7 +28,8 @@ public sealed record StagedFile(string Path, string Kind, string Source, BlobHas
 /// <summary>A friend's chain as received: its new batches (oldest first, verified) and its head.</summary>
 /// <param name="Batches">The new batches.</param>
 /// <param name="Head">The head.</param>
-public sealed record ReceivedChain(IReadOnlyList<Batch> Batches, Head Head);
+/// <param name="Manifests">The manifests of the snapshot batches among them, verified against their batches (SPEC §8.1).</param>
+public sealed record ReceivedChain(IReadOnlyList<Batch> Batches, Head Head, IReadOnlyList<SnapshotManifest>? Manifests = null);
 
 /// <summary>A file a published batch added.</summary>
 /// <param name="Path">The feed path.</param>
@@ -50,7 +52,15 @@ public sealed record PublishedBatch(IdentityKey Owner, FeedName Feed, Batch Batc
     /// not this device's publication.
     /// </summary>
     public bool FromOtherDevice { get; init; }
+
+    /// <summary>For a snapshot batch, its manifest file (a raw blob too, SPEC §8.1), seeded with the batch.</summary>
+    public string? ManifestPath { get; init; }
 }
+
+/// <summary>What pruning a chain removed (SPEC §13 author retention).</summary>
+/// <param name="Batches">The batch files removed.</param>
+/// <param name="Hashes">Their hashes, and those of the snapshot manifests removed with them, to drop from the blob store.</param>
+public sealed record PrunedChain(int Batches, IReadOnlyList<HashValue> Hashes);
 
 /// <summary>
 /// Appends batches to this device's chains (SPEC §8.1, §8.2): the folder's single writer (AGENTS.md → Parallelism).
@@ -125,18 +135,120 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
             _gate.Release();
         }
 
-        Func<PublishedBatch, CancellationToken, Task>[] observers;
-        lock (_observersLock)
-        {
-            observers = [.. _observers];
-        }
-
-        foreach (Func<PublishedBatch, CancellationToken, Task> observer in observers)
-        {
-            await observer(published, cancellationToken).ConfigureAwait(false);
-        }
-
+        await NotifyAsync(published, cancellationToken).ConfigureAwait(false);
         return published;
+    }
+
+    /// <summary>
+    /// Appends a snapshot batch (SPEC §8.1) to the chain of <paramref name="signer"/> in an own feed: the manifest goes to
+    /// <c>snapshots/&lt;seq&gt;.json</c>, then the batch (no ops, the manifest's reference), then the head with
+    /// <c>last_snapshot</c> set. The batch is checked as a reader would check it first (<see cref="BatchRules.Check"/>).
+    /// Writes nothing and returns <see langword="null"/> when the chain's tip is no longer <paramref name="expectedTip"/>:
+    /// the manifest was made before a batch published meanwhile, and would leave it out.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A reader would refuse the snapshot, or this device's chain is damaged.</exception>
+    public async Task<PublishedBatch?> PublishSnapshotAsync(
+        IdentityKey owner, FeedName feed, Ed25519KeyPair signer, SnapshotManifest manifest, DeviceList devices, long expectedTip, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(signer);
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(devices);
+        PublishedBatch published;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Interlocked.Increment(ref _version);
+        try
+        {
+            FolderLayout layout = new(folder, owner);
+            SigningKey signing = new(signer.PublicKey);
+            string chain = layout.ManifestDirectory(owner, feed, signing);
+            (long seq, HashValue? prev) = ReadTip(Path.Combine(chain, "batches"), signing);
+            if (seq != expectedTip)
+            {
+                return null;
+            }
+
+            DateTimeOffset now = clock.GetUtcNow();
+            Batch batch = Batch.Create(feed.FeedId(owner), owner, signer, seq + 1, prev, now, manifest.Reference, []);
+            string? refused = BatchRules.Check(batch, feed, devices, manifest);
+            if (refused is not null)
+            {
+                throw new InvalidOperationException($"A reader would refuse this snapshot: {refused}.");
+            }
+
+            string name = $"{batch.Seq.ToString(CultureInfo.InvariantCulture)}.json";
+            string manifestPath = Path.Combine(chain, "snapshots", name);
+            string batchPath = Path.Combine(chain, "batches", name);
+            WriteAtomically(manifestPath, manifest.StoredBytes, replace: true);
+            WriteAtomically(batchPath, batch.StoredBytes.Span, replace: false);
+            KeepOriginal(batch.StoredBytes.Span);
+            Head head = Head.Create(batch, batch.Seq, AudienceHash(layout, owner, feed), now, signer);
+            WriteAtomically(Path.Combine(chain, "head.json"), head.StoredBytes, replace: true);
+            published = new PublishedBatch(owner, feed, batch, head, batchPath, []) { ManifestPath = manifestPath };
+        }
+        finally
+        {
+            Interlocked.Increment(ref _version);
+            _gate.Release();
+        }
+
+        await NotifyAsync(published, cancellationToken).ConfigureAwait(false);
+        return published;
+    }
+
+    /// <summary>
+    /// Author retention (SPEC §13): removes the batches of this device's chain in an own feed below
+    /// <paramref name="belowSeq"/>, with the manifests of the snapshot batches among them. <paramref name="belowSeq"/> must
+    /// be a snapshot batch held with its manifest: it carries the feed's whole state, so a reader that's further behind
+    /// starts from it (SPEC §8.4 step 2) and nothing is lost.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No snapshot batch of this chain is held at <paramref name="belowSeq"/>.</exception>
+    public async Task<PrunedChain> PruneOwnChainAsync(IdentityKey owner, FeedName feed, SigningKey signer, long belowSeq, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        FolderLayout layout = new(folder, owner);
+        string chain = layout.ManifestDirectory(owner, feed, signer);
+        string batches = Path.Combine(chain, "batches");
+        string snapshots = Path.Combine(chain, "snapshots");
+        List<HashValue> hashes = [];
+        int removed = 0;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Interlocked.Increment(ref _version);
+        try
+        {
+            string keep = $"{belowSeq.ToString(CultureInfo.InvariantCulture)}.json";
+            string keptBatch = Path.Combine(batches, keep);
+            if (!File.Exists(keptBatch) || !File.Exists(Path.Combine(snapshots, keep))
+                || !Batch.TryParse(File.ReadAllBytes(keptBatch), out Batch? snapshot, out _) || snapshot.Signer != signer || snapshot.Snapshot is null)
+            {
+                throw new InvalidOperationException($"No snapshot batch {belowSeq} of this chain is held: nothing older may go.");
+            }
+
+            foreach (string file in Directory.EnumerateFiles(batches, "*.json"))
+            {
+                if (!long.TryParse(Path.GetFileNameWithoutExtension(file), NumberStyles.None, CultureInfo.InvariantCulture, out long seq) || seq >= belowSeq)
+                {
+                    continue;
+                }
+
+                hashes.Add(Hashing.Blake3(File.ReadAllBytes(file)));
+                File.Delete(file);
+                removed++;
+                string manifest = Path.Combine(snapshots, Path.GetFileName(file));
+                if (File.Exists(manifest))
+                {
+                    hashes.Add(Hashing.Blake3(File.ReadAllBytes(manifest)));
+                    File.Delete(manifest);
+                }
+            }
+        }
+        finally
+        {
+            Interlocked.Increment(ref _version);
+            _gate.Release();
+        }
+
+        return new PrunedChain(removed, hashes);
     }
 
     /// <summary>
@@ -253,7 +365,18 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 string directory = layout.ManifestDirectory(owner, feed, chain.Head.Signer);
                 foreach (Batch batch in chain.Batches)
                 {
-                    string path = Path.Combine(directory, "batches", $"{batch.Seq.ToString(CultureInfo.InvariantCulture)}.json");
+                    string name = $"{batch.Seq.ToString(CultureInfo.InvariantCulture)}.json";
+                    string path = Path.Combine(directory, "batches", name);
+                    string? manifestPath = null;
+                    if (batch.Snapshot is SnapshotRef snapshot)
+                    {
+                        // The manifest first: a snapshot batch on disk without it couldn't be loaded.
+                        SnapshotManifest manifest = chain.Manifests?.FirstOrDefault(m => m.Reference == snapshot)
+                            ?? throw new ArgumentException($"Snapshot batch {batch.Seq} comes without its manifest.", nameof(chains));
+                        manifestPath = Path.Combine(directory, "snapshots", name);
+                        WriteAtomically(manifestPath, manifest.StoredBytes, replace: true);
+                    }
+
                     if (!File.Exists(path))
                     {
                         WriteAtomically(path, batch.StoredBytes.Span, replace: false);
@@ -267,7 +390,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                             .Select(op => (Op: op, Full: layout.FileInFeed(owner, feed, op.Path)))
                             .Where(f => IsVersionOnDisk(f.Full, f.Op))
                             .Select(f => new PublishedFile(f.Op.Path, f.Full, f.Op.Hash, f.Op.PartSize is not null))])
-                        { FromOtherDevice = true });
+                        { FromOtherDevice = true, ManifestPath = manifestPath });
                     }
                 }
 
@@ -406,9 +529,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
             created.Clear(); // from here on, a batch carries them
             moved.Clear();
 
-            string audience = layout.FileInFeed(owner, feed, "audience.json");
-            HashValue? audienceHash = File.Exists(audience) ? Hashing.Blake3(File.ReadAllBytes(audience)) : null;
-            Head head = Head.Create(batch, lastSnapshot, audienceHash, now, signer);
+            Head head = Head.Create(batch, lastSnapshot, AudienceHash(layout, owner, feed), now, signer);
             WriteAtomically(Path.Combine(chain, "head.json"), head.StoredBytes, replace: true);
             foreach (string removal in removals)
             {
@@ -430,6 +551,27 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
             {
                 File.Move(path, source, overwrite: false);
             }
+        }
+    }
+
+    /// <summary>The hash of the feed's current <c>audience.json</c>, which heads carry (SPEC §8.2).</summary>
+    private static HashValue? AudienceHash(FolderLayout layout, IdentityKey owner, FeedName feed)
+    {
+        string audience = layout.FileInFeed(owner, feed, "audience.json");
+        return File.Exists(audience) ? Hashing.Blake3(File.ReadAllBytes(audience)) : null;
+    }
+
+    private async Task NotifyAsync(PublishedBatch published, CancellationToken cancellationToken)
+    {
+        Func<PublishedBatch, CancellationToken, Task>[] observers;
+        lock (_observersLock)
+        {
+            observers = [.. _observers];
+        }
+
+        foreach (Func<PublishedBatch, CancellationToken, Task> observer in observers)
+        {
+            await observer(published, cancellationToken).ConfigureAwait(false);
         }
     }
 

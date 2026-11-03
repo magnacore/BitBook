@@ -91,7 +91,7 @@ public sealed class ChainState(Key32 feed, IdentityKey owner, SigningKey signer)
 
     /// <summary>
     /// Offers a verified batch. It's added when <c>seq</c> is 1, when it links to the held batch before or after it,
-    /// or when the chain is empty and it's a snapshot batch.
+    /// or when it's a snapshot batch and the chain is empty or holds only batches below it (older ones pruned).
     /// </summary>
     public ChainResult Offer(Batch batch)
     {
@@ -126,7 +126,9 @@ public sealed class ChainState(Key32 feed, IdentityKey owner, SigningKey signer)
             return new ChainResult(ChainOutcome.Fork, $"the held batch {batch.Seq + 1} doesn't link to this batch (SPEC §8.1)");
         }
 
-        bool startsChain = batch.Seq == 1 || (_held.Count == 0 && batch.Snapshot is not null);
+        // A snapshot batch also starts (or restarts) the chain above everything held: the batches between were pruned by
+        // the author, and the snapshot carries the feed's whole state (SPEC §8.1, §8.4 step 2).
+        bool startsChain = batch.Seq == 1 || (batch.Snapshot is not null && (_held.Count == 0 || batch.Seq > Tip + 1));
         if (before is null && after is null && !startsChain)
         {
             return new ChainResult(ChainOutcome.Gap, $"batch {batch.Seq} doesn't link to any held batch yet");

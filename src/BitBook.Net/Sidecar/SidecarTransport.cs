@@ -244,7 +244,7 @@ public sealed partial class SidecarTransport : INetworkTransport
     {
         ArgumentNullException.ThrowIfNull(providers);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 4 * 1024 * 1024);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, TransportLimits.FetchBytesMax);
         Live live = await ReadyAsync(cancellationToken).ConfigureAwait(false);
         V1.FetchBytesRequest request = new() { Hash = ProtoMapping.Bytes(hash), Limit = (uint)limit };
         request.Providers.AddRange(providers.Select(ProtoMapping.Bytes));
