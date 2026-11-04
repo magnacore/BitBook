@@ -91,6 +91,27 @@ public sealed partial class FriendService : IAsyncDisposable
     /// <summary>The folded self feed changed (friends, audiences, read markers, settings): the index follows it.</summary>
     public event EventHandler<SelfState>? SelfStateChanged;
 
+    /// <summary>The shared settings the self feed holds (folded <c>setting.set</c> values, SPEC §15), while running.</summary>
+    public IReadOnlyDictionary<string, JsonValue> SharedSettings => _running?.Log.State.Settings ?? new Dictionary<string, JsonValue>();
+
+    /// <summary>Writes a shared setting as a <c>setting.set</c> self event (SPEC §7.5, §15): every own device follows.</summary>
+    /// <exception cref="InvalidOperationException">Not running.</exception>
+    public async Task SetSharedSettingAsync(string key, JsonValue value, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(value);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Running running = _running ?? throw new InvalidOperationException("The friend service isn't running.");
+            await running.Log.AppendAsync(SelfEventNames.SettingSet, new JsonObject([new("key", new JsonString(key)), new("value", value)]), running.Signer, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     /// <summary>
     /// Moves the read marker of a feed (by its feed ID) up to <paramref name="upto"/>: a <c>read.marker</c> self event
     /// (SPEC §7.5), which every own device follows. A marker never moves back: returns whether it moved.

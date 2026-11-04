@@ -107,10 +107,13 @@ public sealed class RecoveryFlowTests : IAsyncLifetime
         CreatePostResponse old = await desktop.Client.CreatePostAsync(new CreatePostRequest { Body = "Backed up" }, cancellationToken: ct);
         await World.EventuallyAsync(async () => await HasPostsAsync(bob, ct, old.Id), ct);
 
-        // The desktop is lost; its folder comes back from a backup that has no keys.
+        // The desktop is lost; its folder comes back from a backup it exported, which has no keys (TODO 4.1).
+        string restored = Path.Combine(_world.Root, "alice-restored");
+        ExportBackupResponse exported = await desktop.Client.ExportBackupAsync(new ExportBackupRequest { Destination = restored }, cancellationToken: ct);
+        Assert.True(exported.Files > 0 && exported.Bytes > 0);
+        Assert.False(Directory.Exists(Path.Combine(restored, "identity")));
+        Assert.Equal([Path.Combine(restored, ".local", "contacts")], Directory.GetDirectories(Path.Combine(restored, ".local")));
         await _world.StopAsync(desktop);
-        string backup = Path.Combine(_world.Root, "alice"), restored = Path.Combine(_world.Root, "alice-restored");
-        CopyBackup(backup, restored);
         RunningDaemon fresh = await _world.StartAsync("alice-restored");
         Status status = await fresh.Client.RestoreAsync(new RestoreRequest { RecoveryPhrase = _world.PhraseOf("alice"), Passphrase = NewPassphrase }, cancellationToken: ct);
         Assert.Equal(DaemonState.Running, status.State);
@@ -165,23 +168,6 @@ public sealed class RecoveryFlowTests : IAsyncLifetime
         Assert.True((await bob.Client.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = aliceStatus.Identity, Approve = false }, cancellationToken: ct)).Decided);
         await fresh.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
         Assert.Empty((await fresh.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).Friends);
-    }
-
-    /// <summary>A backup of the folder without its keys and caches (it's restored onto a machine that never had them).</summary>
-    private static void CopyBackup(string from, string to)
-    {
-        foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
-        {
-            string relative = Path.GetRelativePath(from, file);
-            if (relative.StartsWith("identity", StringComparison.Ordinal) || (relative.StartsWith(".local", StringComparison.Ordinal) && !relative.StartsWith(Path.Combine(".local", "contacts"), StringComparison.Ordinal)))
-            {
-                continue;
-            }
-
-            string target = Path.Combine(to, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target);
-        }
     }
 
     private static async Task<bool> HasPostsAsync(RunningDaemon device, CancellationToken ct, params string[] ids)

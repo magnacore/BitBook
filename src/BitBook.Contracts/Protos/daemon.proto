@@ -125,6 +125,28 @@ service Daemon {
   // Every sync warning kept under `.local/quarantine/sync/`, newest first (`sync_warning` events announce each once).
   rpc ListSyncWarnings(ListSyncWarningsRequest) returns (SyncWarningList);
 
+  // ---- Settings (SPEC §15, TODO 4.1) ----
+
+  // Every setting with its effective value (bitbook.toml, with the self feed's shared values over it), whether it's
+  // shared, its valid values and whether a change applies at once. Any state; `problem` says why the file can't be used.
+  rpc GetSettings(GetSettingsRequest) returns (SettingsResponse);
+
+  // Changes one setting in bitbook.toml, keeping its comments. A shared one also becomes a `setting.set` self event,
+  // so every own device follows; it needs RUNNING. Retention, storage and media settings apply at once; network and
+  // unlock ones at the next unlock. INVALID_ARGUMENT names the rule a value breaks.
+  rpc SetSetting(SetSettingRequest) returns (SetSettingResponse);
+
+  // ---- Keys and backups (TODO 4.1). LOCKED or RUNNING. ----
+
+  // Changes the passphrase that opens this device's keys. PERMISSION_DENIED if `current` is wrong.
+  rpc ChangePassphrase(ChangePassphraseRequest) returns (ChangePassphraseResponse);
+
+  // Writes a backup of the folder to `destination` (a new or empty directory outside the folder): every feed,
+  // bitbook.toml and the contacts, but nothing of `identity/` (no keys) and no other `.local/` file. Restore takes it
+  // with the recovery phrase and makes new device keys (SPEC §3.6). A file written meanwhile may be missing; after a
+  // restore, friends supply it.
+  rpc ExportBackup(ExportBackupRequest) returns (ExportBackupResponse);
+
   // ---- Chats (SPEC §6.3, §7.4, TODO 2.13). Need RUNNING. ----
 
   // Sends a message to a friend: a record in the own outbox to them, which only they can read.
@@ -969,7 +991,77 @@ message DaemonEvent {
     SyncWarning sync_warning = 9;
     // A download started, moved on (at most about 4 times a second each), changed provider, or ended (TODO 3.7).
     TransferProgress transfer = 10;
+    // Settings changed (here, or on another own device through the self feed): read them again with GetSettings.
+    SettingsChanged settings = 11;
   }
+}
+
+message SettingsChanged {
+  // The keys whose effective value changed.
+  repeated string keys = 1;
+}
+
+message ChangePassphraseRequest {
+  string current = 1;
+  string next = 2;
+}
+
+message ChangePassphraseResponse {}
+
+message ExportBackupRequest {
+  // An absolute path: a new directory, or an empty one.
+  string destination = 1;
+}
+
+message ExportBackupResponse {
+  uint64 files = 1;
+  uint64 bytes = 2;
+}
+
+message GetSettingsRequest {}
+
+// A setting's value: one of these, as its rule says.
+message SettingValue {
+  oneof value {
+    int64 integer = 1;
+    bool flag = 2;
+    string text = 3;
+    StringList list = 4;
+  }
+}
+
+message StringList {
+  repeated string items = 1;
+}
+
+message Setting {
+  // The dotted key, for example `retention.months` (SPEC §15).
+  string key = 1;
+  // Synced to the user's other devices through the self feed.
+  bool shared = 2;
+  SettingValue value = 3;
+  // The valid values, in plain words.
+  string rule = 4;
+  // A change applies at once while running (otherwise at the next unlock).
+  bool live = 5;
+}
+
+message SettingsResponse {
+  repeated Setting settings = 1;
+  // Why bitbook.toml can't be used (then `settings` is empty and the network doesn't start, SPEC §15).
+  string problem = 2;
+}
+
+message SetSettingRequest {
+  string key = 1;
+  SettingValue value = 2;
+}
+
+message SetSettingResponse {
+  // The setting as it is now.
+  Setting setting = 1;
+  // Whether it's in effect already (false: at the next unlock).
+  bool applies_now = 2;
 }
 
 enum TransferState {
