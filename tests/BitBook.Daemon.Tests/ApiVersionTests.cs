@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts.Daemon.V1;
+using BitBook.Core.Crypto;
+
+namespace BitBook.Daemon.Tests;
+
+/// <summary>
+/// The daemon API's version (TODO 4.1c): every change to <c>daemon.proto</c>'s RPCs, messages, fields or enums raises
+/// <see cref="DaemonCore.ApiVersion"/>, so a client can tell from <c>GetStatus.api_version</c> what the daemon speaks.
+/// The shape is the compiled descriptor, which has no comments: documentation changes don't count.
+/// </summary>
+public sealed class ApiVersionTests
+{
+    /// <summary>Each version's shape (the BLAKE3 hash of its compiled descriptor). Add a line with every new version.</summary>
+    private static readonly Dictionary<uint, string> Shapes = new()
+    {
+        [2] = "85e77d41f06d293781d222ff82463f0b8ec35b93690cf71c06ff8597ca5eaa23",
+    };
+
+    [Fact]
+    public void TheApiShapeMatchesItsVersion()
+    {
+        string shape = Hashing.Blake3(DaemonReflection.Descriptor.SerializedData.Span).ToHex();
+        Assert.True(Shapes.TryGetValue(DaemonCore.ApiVersion, out string? recorded), $"api_version {DaemonCore.ApiVersion} has no recorded shape: record {shape}.");
+        Assert.True(shape == recorded, $"daemon.proto's shape changed: raise DaemonCore.ApiVersion, note the change in daemon.proto's VERSIONS, and record {shape} for it here.");
+    }
+}

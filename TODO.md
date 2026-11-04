@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 4** (applications): 4.1 (complete `daemon.proto`), next 4.1c. Stage 3 is done (2026-11-03): its exit criterion is met ([docs/validation/stage-3-soak.md](docs/validation/stage-3-soak.md)). **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 4** (applications): next is 4.2 (the CLI). 4.1 is done. Stage 3 is done (2026-11-03): its exit criterion is met ([docs/validation/stage-3-soak.md](docs/validation/stage-3-soak.md)). **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -440,7 +440,8 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 ## Stage 4: Applications
 
-- [~] 4.1 Complete `daemon.proto`: every command and a unified event stream. Version it.
+- [x] 4.1 Complete `daemon.proto`: every command and a unified event stream. Version it. — done 2026-11-04
+  - every command the CLI (4.2) and the GUI screens (4.4–4.9, DESIGN §9) need is in the API; `WatchEvents` is the one event stream (states, peers, friends, posts, indexing, hand changes, device requests, sync warnings, downloads, settings)
   - [x] 4.1a **Reading** — done 2026-11-04:
     - `GetRecord` (one post, chat message or comment: CLI `show`, the post detail), `Search` (the index's full-text search), `GetProfile`
     - `MarkRead` (a `read.marker` self event; a marker never moves back) and `Unread` per friend's feed: the folded self feed now reaches the index, so markers from every own device count
@@ -455,7 +456,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
     - `ChangePassphrase` (locked or running; the new file is checked to open before it replaces the old one)
     - `ExportBackup`: feeds, settings and contacts, no keys; the restore test now restores from it
     - 9 mutations each fail a test
-  - [ ] 4.1c **Versioning:** `api_version` 2, its history in `daemon.proto`, and an architecture test that fails when the API's shape changes without a new version
+  - [x] 4.1c **Versioning** — done 2026-11-04: `api_version` 2, with each revision's contents in `daemon.proto` (VERSIONS). `ApiVersionTests` records each revision's shape (the hash of the compiled descriptor, so comments don't count) and fails when the shape changes without a new version
 - [ ] 4.2 CLI (`bitbook`), all commands:
   - `init`, `unlock`, `status`
   - `invite`, `accept`, `approve`, `reject`, `friends`, `unfriend`, `block`
@@ -722,6 +723,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
 | 2026-10-21 | 2.4 ✅ the daemon host, its API on a private socket, the folder lock, identity creation and unlock. Erratum E7 (SPEC 1.0-rc8). |
 | 2026-10-21 | 2.5 ✅ invites: the URI format, the daemon's single-use token store and its API. Erratum E8 (SPEC 1.0-rc9). |
+| 2026-11-04 | 4.1 ✅ the daemon's API is complete for the CLI and the GUI, and versioned: a client can tell what a daemon speaks, and a change can't slip in without a new version. Next: 4.2, the CLI. |
 | 2026-11-04 | 4.1b ✅ settings can be read and changed through the API (and shared ones follow you to your other devices), the passphrase can be changed, and the folder can be backed up for a restore. Next: 4.1c (versioning). |
 | 2026-11-04 | 4.1a ✅ the API can now show one post, search, track what's read across your devices, show profiles, say when each friend was last synced, and list every sync warning. Next: 4.1b (settings, passphrase, export). |
 | 2026-11-03 | 3.8 ✅ **Stage 3 done.** A 4 GB video now reaches three friends between real daemons, while friends go offline and come back and one device crashes mid-transfer. The last friend gets it from two others at once, and every copy is exact. On the way it found that photos never arrived between real daemons (now fixed and tested). Next: Stage 4, the applications. |
