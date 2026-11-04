@@ -133,6 +133,25 @@ public sealed partial class SyncService : IAsyncDisposable
     /// <summary>Random spread around the interval (SPEC §9.4: ± 60 s).</summary>
     public TimeSpan AntiEntropyJitter { get; }
 
+    /// <summary>Applies changed media settings while running (TODO 4.1): the download limits and the seeding window.</summary>
+    public void ConfigureMedia(MediaSettings media)
+    {
+        ArgumentNullException.ThrowIfNull(media);
+        if (_running is { } running)
+        {
+            running.Policy = Policy(media);
+            running.SeedingFor = TimeSpan.FromDays(media.SeedingWindowDays);
+        }
+    }
+
+    private MediaPolicy Policy(MediaSettings media)
+    {
+        return new MediaPolicy((long)media.AutoDownloadMb * 1024 * 1024, (long)media.CloseFriendsAutoDownloadMb * 1024 * 1024, id => _friends.IsInAudience("aud-close", id))
+        {
+            FreeBytes = _disk is { } disk ? () => disk.FreeBytes(_options.Folder) : null,
+        };
+    }
+
     /// <summary>
     /// Starts syncing. <paramref name="ready"/> completes once local purges are known (the file watcher's first check),
     /// so nothing purged by hand is fetched again.
@@ -142,11 +161,7 @@ public sealed partial class SyncService : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(ready);
-        MediaPolicy policy = new((long)media.AutoDownloadMb * 1024 * 1024, (long)media.CloseFriendsAutoDownloadMb * 1024 * 1024, id => _friends.IsInAudience("aud-close", id))
-        {
-            FreeBytes = _disk is { } disk ? () => disk.FreeBytes(_options.Folder) : null,
-        };
-        Running running = new(network, identity, new FolderLayout(_options.Folder, identity), policy, new CancellationTokenSource()) { SeedingFor = TimeSpan.FromDays(media.SeedingWindowDays) };
+        Running running = new(network, identity, new FolderLayout(_options.Folder, identity), Policy(media), new CancellationTokenSource()) { SeedingFor = TimeSpan.FromDays(media.SeedingWindowDays) };
         _running = running;
         _router.Register(HeadsQuery.Type, (from, _, message, ct) => AnswerAsync(running, from, message, ct));
         IAsyncEnumerable<NetworkEvent> events = network.SubscribeAsync(running.Stop.Token);
@@ -1137,10 +1152,13 @@ public sealed partial class SyncService : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Warning, Message = "Syncing {Owner}'s {Feed} failed.")]
     private static partial void LogSyncFailed(ILogger logger, IdentityKey owner, string feed, Exception exception);
 
-    private sealed record Running(INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, MediaPolicy Policy, CancellationTokenSource Stop)
+    private sealed record Running(INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, MediaPolicy InitialPolicy, CancellationTokenSource Stop)
     {
+        /// <summary>The media policy (SPEC §14), replaced when the settings change.</summary>
+        public MediaPolicy Policy { get; set; } = InitialPolicy;
+
         /// <summary>How long a received large file's parts are served (SPEC §14, <c>media.seeding_window_days</c>).</summary>
-        public TimeSpan SeedingFor { get; init; } = TimeSpan.FromDays(14);
+        public TimeSpan SeedingFor { get; set; } = TimeSpan.FromDays(14);
 
         public Dictionary<string, (Key32 Topic, IdentityKey Owner, FeedName Feed)> Topics { get; } = new(StringComparer.Ordinal);
 

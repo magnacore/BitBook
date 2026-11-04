@@ -489,6 +489,47 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     }
 
     /// <inheritdoc />
+    public override Task<ChangePassphraseResponse> ChangePassphrase(ChangePassphraseRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.ChangePassphraseAsync(request.Current, request.Next, context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<ExportBackupResponse> ExportBackup(ExportBackupRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.ExportBackupAsync(request.Destination, context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<SettingsResponse> GetSettings(GetSettingsRequest request, ServerCallContext context)
+    {
+        return Task.FromResult(core.GetSettings());
+    }
+
+    /// <inheritdoc />
+    public override Task<SetSettingResponse> SetSetting(SetSettingRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() =>
+        {
+            Core.Formats.JsonValue value = request.Value?.ValueCase switch
+            {
+                SettingValue.ValueOneofCase.Integer => new Core.Formats.JsonInt(request.Value.Integer),
+                SettingValue.ValueOneofCase.Flag => new Core.Formats.JsonBool(request.Value.Flag),
+                SettingValue.ValueOneofCase.Text => new Core.Formats.JsonString(request.Value.Text),
+                SettingValue.ValueOneofCase.List => new Core.Formats.JsonArray([.. request.Value.List.Items.Select(i => (Core.Formats.JsonValue)new Core.Formats.JsonString(i))]),
+                _ => throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Give the setting a value."),
+            };
+            return core.SetSettingAsync(request.Key, value, context.CancellationToken);
+        });
+    }
+
+    /// <inheritdoc />
     public override Task<DeviceListResponse> MergeDevices(MergeDevicesRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);

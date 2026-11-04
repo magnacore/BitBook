@@ -100,7 +100,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly AuthorSnapshots? _snapshots;
     private readonly Sync.Transfers? _transfers;
     private readonly DaemonTimings _timings;
-    private readonly BitBookSettings? _settings;
+    private readonly SettingsStore _settingsStore;
+    private volatile BitBookSettings? _settings;
     private readonly string? _settingsProblem;
     private DaemonState _state;
     private string _problem = string.Empty;
@@ -185,7 +186,11 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _indexer = indexer ?? throw new ArgumentNullException(nameof(indexer));
         _own.Changed += (_, devices) => _indexer.QueueOwner(devices.Identity);
         _indexer.Updated += (_, updated) => Publish(new DaemonEvent { FeedUpdated = updated });
-        _friends.SelfStateChanged += (_, state) => _indexer.ReplaceSelfState(state);
+        _friends.SelfStateChanged += (_, state) =>
+        {
+            _indexer.ReplaceSelfState(state);
+            FollowSharedSettings(state.Settings);
+        };
         _sync = sync ?? throw new ArgumentNullException(nameof(sync));
         _sync.DuplicateDetected += (_, detail) => _ = Task.Run(() => StopAsDuplicateAsync(detail), CancellationToken.None);
         _sync.QuotaReached += (_, paused) => Publish(new DaemonEvent
@@ -201,7 +206,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _keys = keys ?? throw new ArgumentNullException(nameof(keys));
         _networks = networks ?? throw new ArgumentNullException(nameof(networks));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        (_settings, _settingsProblem) = LoadSettings(options.Folder, _logger);
+        _settingsStore = new SettingsStore(options.Folder);
+        (_settings, _settingsProblem) = LoadSettings(_settingsStore, _logger);
         if (_settingsProblem is not null)
         {
             // An invalid bitbook.toml is never guessed at (SPEC §15, E6): the network won't start until it's fixed.
@@ -1275,6 +1281,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <summary>Starts the network with this device's endpoint key, and nothing else yet (pairing needs only this).</summary>
     private async Task OpenNetworkAsync(DeviceSecrets secrets, CancellationToken cancellationToken)
     {
+        await RefreshSettingsAsync(cancellationToken).ConfigureAwait(false);
         _secrets = secrets;
         _network = _networks.Create(secrets.EndpointSeed);
         _networkEvents = new CancellationTokenSource();
@@ -1761,15 +1768,9 @@ public sealed partial class DaemonCore : IAsyncDisposable
         LogSetAside(_logger, aside);
     }
 
-    private static (BitBookSettings? Settings, string? Problem) LoadSettings(string folder, ILogger logger)
+    private static (BitBookSettings? Settings, string? Problem) LoadSettings(SettingsStore store, ILogger logger)
     {
-        string path = Path.Combine(folder, "bitbook.toml");
-        if (!File.Exists(path))
-        {
-            return (BitBookSettings.Default, null);
-        }
-
-        bool valid = SettingsFile.TryParse(File.ReadAllText(path), out BitBookSettings? settings, out IReadOnlyList<SettingsProblem> errors, out IReadOnlyList<SettingsProblem> warnings);
+        (BitBookSettings? settings, string? problem, IReadOnlyList<SettingsProblem> warnings) = store.Load();
 
         // Unknown keys and tables are kept and ignored with a warning (SPEC §15).
         foreach (SettingsProblem warning in warnings)
@@ -1777,8 +1778,227 @@ public sealed partial class DaemonCore : IAsyncDisposable
             LogSettingsWarning(logger, warning.ToString());
         }
 
-        return valid ? (settings, null) : (null, $"bitbook.toml can't be used: {string.Join("; ", errors)}");
+        return (settings, problem);
     }
+
+    /// <summary>
+    /// Reads <c>bitbook.toml</c> again before the network starts, with the self feed's shared values over it (SPEC §15),
+    /// folded from the folder without the network, so the network and every service start with the effective values.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The file can't be used (E7).</exception>
+    private async Task RefreshSettingsAsync(CancellationToken cancellationToken)
+    {
+        (BitBookSettings? file, string? problem) = LoadSettings(_settingsStore, _logger);
+        if (file is null)
+        {
+            throw new InvalidOperationException(problem);
+        }
+
+        _settings = file;
+        if (_keys.ReadIdentity() is not IdentityKey identity || !FeedLoader.TryLoadDevices(new FolderLayout(_options.Folder, identity), identity, out DeviceList? devices, out _))
+        {
+            return;
+        }
+
+        Friends.SelfFeedLog log = new(_options.Folder, identity, _writer, _clock);
+        await log.LoadAsync(devices, cancellationToken).ConfigureAwait(false);
+        _settings = _settingsStore.ApplyShared(log.State.Settings, out _) ?? file;
+    }
+
+    /// <summary>
+    /// Follows the self feed's shared settings while running (a change here or on another own device, SPEC §15): writes
+    /// them back to <c>bitbook.toml</c>, applies what applies at once, and tells clients.
+    /// </summary>
+    private void FollowSharedSettings(IReadOnlyDictionary<string, JsonValue> shared)
+    {
+        if (_state != DaemonState.Running || _settings is not { } before || _settingsStore.ApplyShared(shared, out _) is not { } after)
+        {
+            return;
+        }
+
+        ApplySettings(before, after);
+    }
+
+    /// <summary>Takes new effective settings: applies the live ones to the running services, and announces what changed.</summary>
+    private void ApplySettings(BitBookSettings before, BitBookSettings after)
+    {
+        _settings = after;
+        Dictionary<string, string> old = SettingsFile.Describe(before).ToDictionary(s => s.Key, s => Jcs.Serialize(s.Value), StringComparer.Ordinal);
+        List<string> changed = [.. SettingsFile.Describe(after).Where(s => old[s.Key] != Jcs.Serialize(s.Value)).Select(s => s.Key)];
+        if (changed.Count == 0)
+        {
+            return;
+        }
+
+        if (_state == DaemonState.Running)
+        {
+            _publisher.ConfigureLimits((long)after.Media.MaxAttachmentMb * 1024 * 1024, after.Media.DownscaleVideo1080p);
+            _sync.ConfigureMedia(after.Media);
+            if (_retention is not null && changed.Any(k => k is "retention.months" or "storage.disk_cap_gb") && _keys.ReadIdentity() is IdentityKey identity)
+            {
+                _ = Task.Run(() => RestartRetentionAsync(identity, after), CancellationToken.None);
+            }
+        }
+
+        SettingsChanged change = new();
+        change.Keys.AddRange(changed);
+        Publish(new DaemonEvent { Settings = change });
+    }
+
+    private async Task RestartRetentionAsync(IdentityKey identity, BitBookSettings settings)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_state == DaemonState.Running && _retention is not null)
+            {
+                await _retention.StopAsync().ConfigureAwait(false);
+                _retention.Start(identity, settings.Retention.Months, (long)settings.Storage.DiskCapGb * 1000 * 1000 * 1000, _timings.RetentionInterval, Task.CompletedTask);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Whether a change of <paramref name="key"/> applies at once while running; the rest at the next unlock.</summary>
+    private static bool IsLive(string key)
+    {
+        return key is "retention.months" or "storage.disk_cap_gb" || key.StartsWith("media.", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Changes the passphrase that opens this device's keys (<c>daemon.proto</c> ChangePassphrase), locked or running.
+    /// </summary>
+    public async Task<ChangePassphraseResponse> ChangePassphraseAsync(string current, string next, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(next))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Choose a new passphrase.");
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_state is not (DaemonState.Locked or DaemonState.Running))
+            {
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, $"The passphrase can be changed once this device is set up and its keys are in place ({_state}).");
+            }
+
+            (bool changed, UnlockFailure failure) = await Task.Run(() => (_keys.TryChangePassphrase(current ?? string.Empty, next, out UnlockFailure f), f), cancellationToken).ConfigureAwait(false);
+            if (!changed)
+            {
+                if (failure == UnlockFailure.WrongPassphrase)
+                {
+                    await Task.Delay(FailedUnlockDelay, cancellationToken).ConfigureAwait(false);
+                    throw new DaemonRefusedException(DaemonRefusal.WrongPassphrase, "The current passphrase is wrong.");
+                }
+
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, $"The keys can't be opened here ({failure}).");
+            }
+
+            LogPassphraseChanged(_logger);
+            return new ChangePassphraseResponse();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Writes a backup of the folder (<c>daemon.proto</c> ExportBackup): feeds, settings and contacts, no keys.</summary>
+    public async Task<ExportBackupResponse> ExportBackupAsync(string destination, CancellationToken cancellationToken)
+    {
+        if (!_keys.HasAnyKeys)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity yet: there's nothing to back up.");
+        }
+
+        try
+        {
+            BackupResult result = await FolderBackup.ExportAsync(_options.Folder, destination ?? string.Empty, cancellationToken).ConfigureAwait(false);
+            return new ExportBackupResponse { Files = (ulong)result.Files, Bytes = (ulong)result.Bytes };
+        }
+        catch (ArgumentException e)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, e.Message);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, $"The backup couldn't be written: {e.Message}");
+        }
+    }
+
+    /// <summary>Every setting with its effective value (<c>daemon.proto</c> GetSettings).</summary>
+    public SettingsResponse GetSettings()
+    {
+        SettingsResponse response = new() { Problem = _settings is null ? _settingsProblem ?? string.Empty : string.Empty };
+        if (_settings is { } settings)
+        {
+            response.Settings.AddRange(SettingsFile.Describe(settings).Select(ToSetting));
+        }
+
+        return response;
+    }
+
+    /// <summary>
+    /// Changes one setting (<c>daemon.proto</c> SetSetting): in <c>bitbook.toml</c>, and for a shared key also in the self
+    /// feed, so every own device follows (which is why a shared key needs the daemon running).
+    /// </summary>
+    public async Task<SetSettingResponse> SetSettingAsync(string key, JsonValue value, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (!SettingsFile.IsKnown(key ?? string.Empty))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"{key} is an unknown setting.");
+        }
+
+        bool shared = SettingsFile.SharedKeys.Contains(key!);
+        bool running = _state == DaemonState.Running;
+        if (shared && !running)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, $"Unlock first: {key} is shared through the self feed, so your other devices follow.");
+        }
+
+        if (_settingsStore.Set(key!, value) is string refused)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, refused);
+        }
+
+        if (shared)
+        {
+            // The new self event folds in, and FollowSharedSettings takes it from there.
+            await _friends.SetSharedSettingAsync(key!, value, cancellationToken).ConfigureAwait(false);
+        }
+        else if (_settingsStore.ApplyShared(running ? _friends.SharedSettings : new Dictionary<string, JsonValue>(), out _) is { } after)
+        {
+            ApplySettings(_settings ?? after, after);
+        }
+
+        Setting setting = GetSettings().Settings.Single(s => s.Key == key);
+        return new SetSettingResponse { Setting = setting, AppliesNow = running && IsLive(key!) };
+    }
+
+    private static Setting ToSetting(Core.Settings.SettingValue setting)
+    {
+        return new Setting { Key = setting.Key, Shared = setting.Shared, Value = ToProto(setting.Value), Rule = setting.Rule, Live = IsLive(setting.Key) };
+    }
+
+    private static Contracts.Daemon.V1.SettingValue ToProto(JsonValue value)
+    {
+        return value switch
+        {
+            JsonInt i => new Contracts.Daemon.V1.SettingValue { Integer = i.Value },
+            JsonBool b => new Contracts.Daemon.V1.SettingValue { Flag = b.Value },
+            JsonString s => new Contracts.Daemon.V1.SettingValue { Text = s.Value },
+            JsonArray a => new Contracts.Daemon.V1.SettingValue { List = new StringList { Items = { a.Items.OfType<JsonString>().Select(s => s.Value) } } },
+            _ => new Contracts.Daemon.V1.SettingValue(),
+        };
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The passphrase was changed.")]
+    private static partial void LogPassphraseChanged(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "bitbook.toml: {Warning}")]
     private static partial void LogSettingsWarning(ILogger logger, string warning);

@@ -139,6 +139,44 @@ public sealed partial class SettingsFileTests
         Assert.Same(broken, SettingsFile.WriteShared(broken, effective));
     }
 
+    [Fact]
+    public void EverySettingIsDescribedWithItsValueAndRule()
+    {
+        IReadOnlyList<SettingValue> all = SettingsFile.Describe(BitBookSettings.Default with { Network = BitBookSettings.Default.Network with { Mdns = MdnsMode.Off } });
+        Assert.Equal(15, all.Count);
+        Assert.Equal(all.Select(s => s.Key).Order(StringComparer.Ordinal), all.Select(s => s.Key));
+        Assert.All(all, s => Assert.True(SettingsFile.IsKnown(s.Key)));
+        Assert.Equal(SettingsFile.SharedKeys.Order(StringComparer.Ordinal), all.Where(s => s.Shared).Select(s => s.Key));
+        Assert.Equal(6, Assert.IsType<JsonInt>(all.Single(s => s.Key == "retention.months").Value).Value);
+        Assert.Equal("an integer from 1 to 1200", all.Single(s => s.Key == "retention.months").Rule);
+        Assert.Equal("off", Assert.IsType<JsonString>(all.Single(s => s.Key == "network.mdns").Value).Value);
+        Assert.Equal("passphrase", Assert.IsType<JsonString>(all.Single(s => s.Key == "unlock.mode").Value).Value);
+        Assert.False(Assert.IsType<JsonBool>(all.Single(s => s.Key == "media.downscale_video_1080p").Value).Value);
+        Assert.IsType<JsonArray>(all.Single(s => s.Key == "network.relays").Value);
+    }
+
+    [Fact]
+    public void OneSettingIsSetKeepingTheRestOfTheFileAndBadOnesAreRefused()
+    {
+        Assert.Null(SettingsFile.TrySet(SettingsFile.DefaultText, "media.auto_download_mb", new JsonInt(200), out string written));
+        string[] changed = [.. SettingsFile.DefaultText.Split('\n').Zip(written.Split('\n')).Where(p => p.First != p.Second).Select(p => p.Second)];
+        Assert.Equal(["auto_download_mb = 200"], changed);
+        Assert.True(SettingsFile.TryParse(written, out BitBookSettings? reread, out _, out _));
+        Assert.Equal(200, reread.Media.AutoDownloadMb);
+
+        Assert.Null(SettingsFile.TrySet(written, "network.mdns", new JsonString("off"), out written));
+        Assert.Contains("mdns = \"off\"              # trusted | always | off", written, StringComparison.Ordinal);
+        Assert.Null(SettingsFile.TrySet("# mine\n", "network.relays", new JsonArray([new JsonString("https://relay.mine.example")]), out string added));
+        Assert.True(SettingsFile.TryParse(added, out BitBookSettings? fromEmpty, out _, out _));
+        Assert.Equal(["https://relay.mine.example"], fromEmpty.Network.Relays);
+
+        Assert.Contains("from 1 to 1200", SettingsFile.TrySet(written, "retention.months", new JsonInt(0), out string unchanged), StringComparison.Ordinal);
+        Assert.Same(written, unchanged);
+        Assert.Contains("unknown", SettingsFile.TrySet(written, "retention.forever", new JsonInt(1), out _), StringComparison.Ordinal);
+        Assert.Contains("one of", SettingsFile.TrySet(written, "unlock.mode", new JsonString("telepathy"), out _), StringComparison.Ordinal);
+        Assert.Contains("TOML", SettingsFile.TrySet("[retention\nmonths = 6\n", "retention.months", new JsonInt(7), out _), StringComparison.Ordinal);
+    }
+
     [GeneratedRegex("## 15\\. `bitbook\\.toml`\\s+```toml\\n(.*?)```", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex SpecExample();
 }

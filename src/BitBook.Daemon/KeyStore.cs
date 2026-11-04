@@ -148,22 +148,58 @@ public sealed class KeyStore(DaemonOptions options)
 
         secrets!.Dispose();
         HashValue here = MachineBinding.Compute(MachineBinding.ReadOsMachineId(), MachineBinding.LoadOrCreateInstallationId(options.InstallationIdPath));
-        byte[] rebound = KeyFiles.WithMachine(File.ReadAllBytes(DeviceKeyFile), here);
-        string temporary = DeviceKeyFile + ".new";
-        File.Delete(temporary);
-        FileStreamOptions create = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
+        Write(DeviceKeyFile, KeyFiles.WithMachine(File.ReadAllBytes(DeviceKeyFile), here), overwrite: true);
+        return true;
+    }
+
+    /// <summary>
+    /// Changes the passphrase (TODO 4.1). It protects one file: the identity key (which protects the device key), or the
+    /// device key itself when the identity key is offline. That file is encrypted again with <paramref name="next"/>,
+    /// checked to open with it, and moved over the old one, so a crash leaves either the old file or the new one.
+    /// </summary>
+    public bool TryChangePassphrase(string current, string next, out UnlockFailure failure)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(next);
+        if (!TryOpen(current, checkMachine: true, out DeviceSecrets? secrets, out failure))
         {
-            create.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            return false;
         }
 
-        using (FileStream file = new(temporary, create))
+        using (secrets)
         {
-            file.Write(rebound);
-            file.Flush(flushToDisk: true);
+            if (HoldsIdentityKey)
+            {
+                byte[] seed = OpenIdentitySeed(current) ?? throw new InvalidOperationException("The identity key opened a moment ago and doesn't now.");
+                try
+                {
+                    byte[] file = KeyFiles.CreateIdentityKeyFile(seed, next, options.Kdf);
+                    if (!KeyFiles.TryOpenIdentityKeyFile(file, next, out byte[]? check, out _))
+                    {
+                        throw new InvalidOperationException("The re-encrypted identity key doesn't open.");
+                    }
+
+                    CryptographicOperations.ZeroMemory(check);
+                    Write(IdentityKeyFile, file, overwrite: true);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(seed);
+                }
+            }
+            else
+            {
+                KeyFiles.TryReadDeviceKeyHeader(File.ReadAllBytes(DeviceKeyFile), out _, out HashValue bound, out _);
+                byte[] file = KeyFiles.CreateDeviceKeyFile(secrets!, new DeviceKeyProtection.Passphrase(next, options.Kdf), bound);
+                if (!KeyFiles.TryOpenDeviceKeyFile(file, new DeviceKeyProtection.Passphrase(next), out DeviceSecrets? check, out _))
+                {
+                    throw new InvalidOperationException("The re-encrypted device key doesn't open.");
+                }
+
+                check.Dispose();
+                Write(DeviceKeyFile, file, overwrite: true);
+            }
         }
 
-        File.Move(temporary, DeviceKeyFile, overwrite: true);
         return true;
     }
 
@@ -270,6 +306,12 @@ public sealed class KeyStore(DaemonOptions options)
     /// <summary>Writes a new file: to a temporary name, then moved into place without overwriting anything.</summary>
     private static void WriteNew(string path, byte[] content)
     {
+        Write(path, content, overwrite: false);
+    }
+
+    /// <summary>Writes a key file: to a temporary name (owner-only, flushed to disk), then moved into place.</summary>
+    private static void Write(string path, byte[] content, bool overwrite)
+    {
         string temporary = path + ".new";
         File.Delete(temporary);
         FileStreamOptions create = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write };
@@ -284,7 +326,7 @@ public sealed class KeyStore(DaemonOptions options)
             file.Flush(flushToDisk: true);
         }
 
-        File.Move(temporary, path, overwrite: false);
+        File.Move(temporary, path, overwrite);
     }
 }
 

@@ -20,6 +20,13 @@ public sealed record SettingsProblem(string Key, int Line, string Message)
     }
 }
 
+/// <summary>One setting as clients show it (SPEC §15).</summary>
+/// <param name="Key">The dotted key, for example <c>retention.months</c>.</param>
+/// <param name="Shared">Whether it syncs to the user's other devices through the self feed.</param>
+/// <param name="Value">Its value, in the shape of a <c>setting.set</c> value.</param>
+/// <param name="Rule">Its valid values, in plain words.</param>
+public sealed record SettingValue(string Key, bool Shared, JsonValue Value, string Rule);
+
 /// <summary>
 /// Reads, validates and writes back <c>bitbook.toml</c> (SPEC §15, E6). Reading is strict: a syntax error, wrong type
 /// or out-of-range value makes the whole file unusable, because guessing could delete data. Unknown keys are kept in
@@ -169,6 +176,59 @@ public static partial class SettingsFile
         return Build(values, settings);
     }
 
+    /// <summary>Every known setting with its value in <paramref name="settings"/>, sorted by key.</summary>
+    public static IReadOnlyList<SettingValue> Describe(BitBookSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return [.. Specs.Values.OrderBy(s => s.Key, StringComparer.Ordinal).Select(s => new SettingValue(s.Key, s.Shared, ToJsonValue(Current(settings, s.Key)), s.Rule))];
+    }
+
+    /// <summary>
+    /// Sets one key in the file's text, keeping comments, layout and unknown keys, and adding the key if it's missing.
+    /// Returns why it can't be set (an unknown key, an invalid value, a file that isn't valid TOML or wouldn't be valid
+    /// afterwards), with <paramref name="updated"/> the text unchanged; or <see langword="null"/>.
+    /// </summary>
+    public static string? TrySet(string text, string key, JsonValue value, out string updated)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(value);
+        updated = text;
+        if (!Specs.TryGetValue(key, out Spec? spec))
+        {
+            return $"{key} is an unknown setting";
+        }
+
+        if (spec.TryRead(value, out object? parsed) is string invalid)
+        {
+            return $"{key} {invalid}";
+        }
+
+        DocumentSyntax document = SyntaxParser.Parse(text, "bitbook.toml", validate: true);
+        if (document.HasErrors)
+        {
+            return "bitbook.toml isn't valid TOML; fix it first";
+        }
+
+        if (Entries(document, []).FirstOrDefault(e => e.Key == key).Entry is KeyValueSyntax entry)
+        {
+            Replace(entry, parsed!);
+        }
+        else
+        {
+            Append(document, key, parsed!);
+        }
+
+        string written = document.ToString();
+        if (!TryParse(written, out _, out IReadOnlyList<SettingsProblem> errors, out _))
+        {
+            return $"bitbook.toml wouldn't be valid: {string.Join("; ", errors)}";
+        }
+
+        updated = written;
+        return null;
+    }
+
     /// <summary>
     /// Writes the effective shared values back into the file's text "for readability" (SPEC §15), keeping comments,
     /// layout and unknown keys. Returns the text unchanged if nothing differs, or if the text isn't valid TOML.
@@ -297,10 +357,33 @@ public static partial class SettingsFile
         return key switch
         {
             "retention.months" => (long)s.Retention.Months,
+            "retention.snapshot_interval_days" => (long)s.Retention.SnapshotIntervalDays,
+            "storage.disk_cap_gb" => (long)s.Storage.DiskCapGb,
+            "media.auto_download_mb" => (long)s.Media.AutoDownloadMb,
+            "media.close_friends_auto_download_mb" => (long)s.Media.CloseFriendsAutoDownloadMb,
             "media.max_attachment_mb" => (long)s.Media.MaxAttachmentMb,
+            "media.seeding_window_days" => (long)s.Media.SeedingWindowDays,
             "media.downscale_video_1080p" => s.Media.DownscaleVideo1080p,
             "network.relays" => s.Network.Relays,
-            _ => throw new ArgumentException($"{key} isn't shared", nameof(key)),
+            "network.dht" => s.Network.Dht,
+            "network.dht_publish" => s.Network.DhtPublish,
+            "network.dht_public_bootstrap" => s.Network.DhtPublicBootstrap,
+            "network.mdns" => s.Network.Mdns.ToString().ToLowerInvariant(),
+            "network.mdns_trusted" => s.Network.MdnsTrusted,
+            "unlock.mode" => s.Unlock.Mode.ToString().ToLowerInvariant(),
+            _ => throw new ArgumentException($"{key} is an unknown setting", nameof(key)),
+        };
+    }
+
+    private static JsonValue ToJsonValue(object value)
+    {
+        return value switch
+        {
+            long l => new JsonInt(l),
+            bool b => new JsonBool(b),
+            string s => new JsonString(s),
+            IReadOnlyList<string> list => new JsonArray([.. list.Select(i => (JsonValue)new JsonString(i))]),
+            _ => throw new ArgumentException("unsupported setting value", nameof(value)),
         };
     }
 
@@ -315,6 +398,7 @@ public static partial class SettingsFile
         {
             long l => new IntegerValueSyntax(l),
             bool b => new BooleanValueSyntax(b),
+            string s => new StringValueSyntax(s),
             IReadOnlyList<string> list => new ArraySyntax([.. list]),
             _ => throw new ArgumentException("unsupported setting value", nameof(value)),
         };
@@ -373,12 +457,17 @@ public static partial class SettingsFile
     /// <summary>One known key and how to read and check its value.</summary>
     private abstract record Spec(string Key, bool Shared)
     {
+        /// <summary>The valid values, in plain words.</summary>
+        public abstract string Rule { get; }
+
         /// <summary>Reads a value, or returns why it's invalid.</summary>
         public abstract string? TryRead(JsonValue? value, out object? parsed);
     }
 
     private sealed record IntSpec(string Key, bool Shared, long Min, long Max) : Spec(Key, Shared)
     {
+        public override string Rule => $"an integer from {Min} to {Max}";
+
         public override string? TryRead(JsonValue? value, out object? parsed)
         {
             parsed = null;
@@ -394,6 +483,8 @@ public static partial class SettingsFile
 
     private sealed record BoolSpec(string Key, bool Shared) : Spec(Key, Shared)
     {
+        public override string Rule => "true or false";
+
         public override string? TryRead(JsonValue? value, out object? parsed)
         {
             parsed = (value as JsonBool)?.Value;
@@ -403,6 +494,8 @@ public static partial class SettingsFile
 
     private sealed record ChoiceSpec(string Key, string[] Choices) : Spec(Key, false)
     {
+        public override string Rule => $"one of {string.Join(", ", Choices.Select(c => $"\"{c}\""))}";
+
         public override string? TryRead(JsonValue? value, out object? parsed)
         {
             parsed = value is JsonString s && Choices.Contains(s.Value, StringComparer.Ordinal) ? s.Value : null;
@@ -410,8 +503,10 @@ public static partial class SettingsFile
         }
     }
 
-    private sealed record ListSpec(string Key, bool Shared, int MaxItems, Func<string, bool> IsValid, string Rule) : Spec(Key, Shared)
+    private sealed record ListSpec(string Key, bool Shared, int MaxItems, Func<string, bool> IsValid, string ItemRule) : Spec(Key, Shared)
     {
+        public override string Rule => $"up to {MaxItems} distinct values, each {ItemRule}";
+
         public override string? TryRead(JsonValue? value, out object? parsed)
         {
             parsed = null;
@@ -429,7 +524,7 @@ public static partial class SettingsFile
             string? bad = items.FirstOrDefault(i => !IsValid(i));
             if (bad is not null)
             {
-                return $"'{bad}' isn't {Rule}";
+                return $"'{bad}' isn't {ItemRule}";
             }
 
             parsed = items;

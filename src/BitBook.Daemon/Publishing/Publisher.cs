@@ -90,6 +90,16 @@ public sealed partial class Publisher : IAsyncDisposable
         running.Seeding = Task.Run(() => SeedAsync(running, running.Stop.Token), CancellationToken.None);
     }
 
+    /// <summary>Applies changed attachment settings while running (TODO 4.1): the size limit and 1080p copies.</summary>
+    public void ConfigureLimits(long maxAttachmentBytes, bool downscaleVideos)
+    {
+        if (_running is { } running)
+        {
+            running.MaxAttachmentBytes = maxAttachmentBytes;
+            running.DownscaleVideos = downscaleVideos;
+        }
+    }
+
     /// <summary>Stops: leaves the topics' state to the network (which is stopping), ends seeding, zeroes the key.</summary>
     public async Task StopAsync()
     {
@@ -652,10 +662,13 @@ public sealed partial class Publisher : IAsyncDisposable
 
     /// <summary>Everything that exists only while the device is unlocked.</summary>
     private sealed record Running(
-        INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, Ed25519KeyPair Signer, long MaxAttachmentBytes, CancellationTokenSource Stop)
+        INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, Ed25519KeyPair Signer, long InitialMaxAttachmentBytes, CancellationTokenSource Stop)
     {
+        /// <summary>The largest attachment (<c>media.max_attachment_mb</c>), replaced when the settings change.</summary>
+        public long MaxAttachmentBytes { get; set; } = InitialMaxAttachmentBytes;
+
         /// <summary>Whether larger videos are posted as 1080p copies (<c>media.downscale_video_1080p</c>, TODO 3.2).</summary>
-        public bool DownscaleVideos { get; init; }
+        public bool DownscaleVideos { get; set; }
 
         public Dictionary<string, Key32> Topics { get; } = new(StringComparer.Ordinal);
 
