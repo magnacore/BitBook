@@ -29,6 +29,9 @@ public sealed class SelfFeedLog(string folder, IdentityKey owner, FeedWriter wri
     /// <summary>The folded state.</summary>
     public SelfState State { get; private set; } = SelfFold.Fold([], DateTimeOffset.MinValue);
 
+    /// <summary>Raised after every fold (a load or a new event), with the new <see cref="State"/>.</summary>
+    public event EventHandler<SelfState>? Folded;
+
     /// <summary>Loads every verified event of the self feed and folds them.</summary>
     /// <returns>The problems found (files that failed verification), for the caller to report.</returns>
     public async Task<IReadOnlyList<LoadProblem>> LoadAsync(DeviceList ownDevices, CancellationToken cancellationToken)
@@ -103,5 +106,6 @@ public sealed class SelfFeedLog(string folder, IdentityKey owner, FeedWriter wri
         string temporary = path + ".new";
         await File.WriteAllBytesAsync(temporary, FriendsView.ToBytes(State), cancellationToken).ConfigureAwait(false);
         File.Move(temporary, path, overwrite: true);
+        Folded?.Invoke(this, State);
     }
 }

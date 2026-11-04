@@ -65,6 +65,7 @@ public sealed partial class SyncService : IAsyncDisposable
     private readonly Devices.OwnDevices _own;
     private readonly Devices.RecoverySources _sources;
     private readonly ILogger<SyncService> _logger;
+    private readonly TimeProvider _clock;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Running? _running;
 
@@ -72,8 +73,9 @@ public sealed partial class SyncService : IAsyncDisposable
     public SyncService(
         DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, AccessControl access, Publishing.CommentCopier copier,
         Devices.OwnDevices own, Devices.RecoverySources sources, DaemonTimings timings, ILogger<SyncService> logger, SeedingWindow? seeding = null, Media.IDiskSpace? disk = null,
-        FriendQuotas? quotas = null)
+        FriendQuotas? quotas = null, TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _disk = disk;
         _quotas = quotas ?? new FriendQuotas(options ?? throw new ArgumentNullException(nameof(options)), TimeProvider.System);
         _quotaBytes = (timings ?? throw new ArgumentNullException(nameof(timings))).QuotaFeedBytes;
@@ -287,6 +289,9 @@ public sealed partial class SyncService : IAsyncDisposable
             throw new DaemonRefusedException(DaemonRefusal.Unavailable, $"It couldn't be downloaded: {e.Message}");
         }
     }
+
+    /// <summary>The quota pauses in effect now (SPEC §16): whose feed, why, and since when.</summary>
+    public IReadOnlyList<(IdentityKey Owner, FeedName Feed, string Reason, DateTimeOffset Since)> QuotaPauses => _quotas.CurrentPauses();
 
     /// <summary>Raised when fetching from a friend's feed pauses at a quota (SPEC §16): the reason, in plain words.</summary>
     public event EventHandler<(IdentityKey Owner, FeedName Feed, string Reason)>? QuotaReached
@@ -921,6 +926,8 @@ public sealed partial class SyncService : IAsyncDisposable
                 return;
             }
 
+            // Synced now: the held heads with the time, for the friend's "last synced".
+            _indexer.RecordSynced(owner, feed, _clock.GetUtcNow());
             if (feed.Kind == FeedKind.Main && FeedLoader.TryLoadDevices(running.Layout, owner, out DeviceList? devices, out _)
                 && await _friends.UpdateDevicesAsync(devices, cancellationToken).ConfigureAwait(false))
             {

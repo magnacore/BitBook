@@ -32,7 +32,11 @@ public enum SyncAlarmKind
 /// <param name="Device">The device that signed both versions, when one did.</param>
 /// <param name="Detail">In plain words.</param>
 /// <param name="Evidence">Where the evidence was kept, relative to the folder.</param>
-public sealed record SyncAlarm(SyncAlarmKind Kind, IdentityKey Owner, FeedName Feed, SigningKey? Device, string Detail, string Evidence = "");
+public sealed record SyncAlarm(SyncAlarmKind Kind, IdentityKey Owner, FeedName Feed, SigningKey? Device, string Detail, string Evidence = "")
+{
+    /// <summary>When it was kept (set by <see cref="SyncQuarantine"/>).</summary>
+    public DateTimeOffset? Time { get; init; }
+}
 
 /// <summary>
 /// Keeps what a sync refused for good, and warns once (SPEC §7.1, §8.3, §8.4: quarantine and warn): the evidence goes to
@@ -62,6 +66,7 @@ public sealed class SyncQuarantine(DaemonOptions options, TimeProvider clock)
         string key = Key(alarm, evidence);
         string relative = Path.Combine(".local", "quarantine", "sync", alarm.Owner.ToString(), alarm.Feed.Name, $"{alarm.Kind.ToString().ToLowerInvariant()}-{key}");
         string directory = Path.Combine(options.Folder, relative);
+        DateTimeOffset time;
         lock (_lock)
         {
             if (Directory.Exists(directory))
@@ -90,19 +95,44 @@ public sealed class SyncQuarantine(DaemonOptions options, TimeProvider clock)
                 }
             }
 
+            time = clock.GetUtcNow();
             File.WriteAllBytes(Path.Combine(temporary, "alarm.json"), Jcs.SerializeUtf8(new JsonObject([
                 new("kind", new JsonString(alarm.Kind.ToString().ToLowerInvariant())),
                 new("owner", new JsonString(alarm.Owner.ToString())),
                 new("feed", new JsonString(alarm.Feed.Name)),
                 new("device", alarm.Device is SigningKey d ? new JsonString(d.ToString()) : JsonNull.Instance),
                 new("detail", new JsonString(alarm.Detail)),
-                new("time", new JsonString(Rfc3339.Format(clock.GetUtcNow()))),
+                new("time", new JsonString(Rfc3339.Format(time))),
             ])));
             Directory.Move(temporary, directory);
         }
 
-        Raised?.Invoke(this, alarm with { Evidence = relative.Replace(Path.DirectorySeparatorChar, '/') });
+        Raised?.Invoke(this, alarm with { Evidence = relative.Replace(Path.DirectorySeparatorChar, '/'), Time = time });
         return true;
+    }
+
+    /// <summary>Every alarm kept so far, newest first, read back from each <c>alarm.json</c>; unreadable ones are skipped.</summary>
+    public IReadOnlyList<SyncAlarm> List()
+    {
+        string root = Path.Combine(options.Folder, ".local", "quarantine", "sync");
+        List<SyncAlarm> alarms = [];
+        lock (_lock)
+        {
+            foreach (string file in Directory.Exists(root) ? Directory.EnumerateFiles(root, "alarm.json", SearchOption.AllDirectories) : [])
+            {
+                if (StrictJson.TryParse(File.ReadAllBytes(file), out JsonValue? value, out _) && value is JsonObject o
+                    && Enum.TryParse(o.GetString("kind"), ignoreCase: true, out SyncAlarmKind kind)
+                    && IdentityKey.TryParse(o.GetString("owner"), out IdentityKey owner) && FeedName.TryParse(o.GetString("feed"), out FeedName? feed)
+                    && o.GetString("detail") is string detail && Rfc3339.TryParse(o.GetString("time"), out DateTimeOffset time))
+                {
+                    SigningKey? device = SigningKey.TryParse(o.GetString("device"), out SigningKey d) ? d : null;
+                    string evidence = Path.GetRelativePath(options.Folder, Path.GetDirectoryName(file)!).Replace(Path.DirectorySeparatorChar, '/');
+                    alarms.Add(new SyncAlarm(kind, owner, feed, device, detail, evidence) { Time = time });
+                }
+            }
+        }
+
+        return [.. alarms.OrderByDescending(a => a.Time)];
     }
 
     /// <summary>The same alarm with the same evidence is the same entry, whichever order the evidence comes in.</summary>

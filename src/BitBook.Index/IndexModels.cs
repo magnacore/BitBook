@@ -73,6 +73,13 @@ public sealed record IndexedRecord(
     public DateTimeOffset Created => Key.Id.Time;
 }
 
+/// <summary>Someone's current profile, from their <c>main</c> feed's <c>profile.md</c> (SPEC §6.5).</summary>
+/// <param name="Owner">Whose it is.</param>
+/// <param name="Name">The display name.</param>
+/// <param name="Bio">The bio (the record's body).</param>
+/// <param name="Avatar">The avatar's path in their <c>main</c> feed, if any.</param>
+public sealed record IndexedProfile(IdentityKey Owner, string Name, string Bio, string? Avatar);
+
 /// <summary>How many people reacted with one reaction.</summary>
 /// <param name="Reaction">The emoji or short string.</param>
 /// <param name="Count">How many.</param>
@@ -113,6 +120,15 @@ public interface IIndexReader
 {
     /// <summary>The posts of every feed, newest first, before an optional ULID cursor.</summary>
     public Task<IReadOnlyList<IndexedRecord>> TimelineAsync(int limit, Ulid? before, CancellationToken cancellationToken);
+
+    /// <summary>One live post, chat message or comment by its author and ULID, if held.</summary>
+    public Task<IndexedRecord?> RecordAsync(RecordTarget key, CancellationToken cancellationToken);
+
+    /// <summary>Someone's current profile, if their <c>main</c> feed is held and has one.</summary>
+    public Task<IndexedProfile?> ProfileAsync(IdentityKey owner, CancellationToken cancellationToken);
+
+    /// <summary>Per feed owner, when any chain of any of their feeds was last synced (<see cref="IIndexWriter.SetChainAsync"/>).</summary>
+    public Task<IReadOnlyDictionary<IdentityKey, DateTimeOffset>> LastSyncedAsync(CancellationToken cancellationToken);
 
     /// <summary>The live comments on a record, oldest first, one per comment even when two feeds carry it.</summary>
     public Task<IReadOnlyList<IndexedRecord>> CommentsAsync(RecordTarget target, CancellationToken cancellationToken);

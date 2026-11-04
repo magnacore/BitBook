@@ -216,6 +216,11 @@ public sealed class SyncFlowTests : IAsyncLifetime
 
         Assert.Equal((SyncWarningKind.Quota, aliceStatus.Identity), (warning!.Kind, warning.Owner));
         await watching.CancelAsync();
+
+        // The pause stays listed while it lasts (TODO 4.1, the sync screen).
+        SyncWarning listed = Assert.Single((await bob.Client.ListSyncWarningsAsync(new ListSyncWarningsRequest(), cancellationToken: ct)).Warnings);
+        Assert.Equal((SyncWarningKind.Quota, aliceStatus.Identity, warning.Detail), (listed.Kind, listed.Owner, listed.Detail));
+        Assert.True(Rfc3339.TryParse(listed.Time, out _));
     }
 
     [Fact]

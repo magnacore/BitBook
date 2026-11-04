@@ -88,6 +88,36 @@ public sealed partial class FriendService : IAsyncDisposable
     /// <summary>A friend's state changed, by this user's decision or the other side's message.</summary>
     public event EventHandler<FriendChange>? Changed;
 
+    /// <summary>The folded self feed changed (friends, audiences, read markers, settings): the index follows it.</summary>
+    public event EventHandler<SelfState>? SelfStateChanged;
+
+    /// <summary>
+    /// Moves the read marker of a feed (by its feed ID) up to <paramref name="upto"/>: a <c>read.marker</c> self event
+    /// (SPEC §7.5), which every own device follows. A marker never moves back: returns whether it moved.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Not running.</exception>
+    public async Task<bool> MarkReadAsync(Key32 feedId, Ulid upto, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Running running = _running ?? throw new InvalidOperationException("The friend service isn't running.");
+            string feed = feedId.ToHex();
+            if (running.Log.State.ReadMarkers.TryGetValue(feed, out Ulid current) && current >= upto)
+            {
+                return false;
+            }
+
+            await running.Log.AppendAsync(SelfEventNames.ReadMarker, new JsonObject([new("feed", new JsonString(feed)), new("upto", new JsonString(upto.ToString()))]), running.Signer, cancellationToken)
+                .ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     /// <summary>
     /// Starts with an unlocked device: loads the self feed and the own device list, configures the network's peers,
     /// relays and address hints, takes over incoming <c>bitbook/1</c> messages, and starts retrying owed replies.
@@ -102,6 +132,7 @@ public sealed partial class FriendService : IAsyncDisposable
         DeviceList devices = _own.Current;
         Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
         SelfFeedLog log = new(_options.Folder, identity, _writer, _clock);
+        log.Folded += (_, state) => SelfStateChanged?.Invoke(this, state);
         foreach (LoadProblem problem in await log.LoadAsync(devices, cancellationToken).ConfigureAwait(false))
         {
             LogSelfProblem(_logger, problem.Path, problem.Reason);

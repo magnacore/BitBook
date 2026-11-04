@@ -5,6 +5,8 @@ using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
 using BitBook.Core.Layout;
+using BitBook.Core.Manifests;
+using BitBook.Core.SelfFeed;
 using BitBook.Daemon.Publishing;
 using BitBook.Index;
 
@@ -95,7 +97,7 @@ public sealed partial class FeedIndexer : IAsyncDisposable
     /// <summary>Asks for a feed to be indexed again soon.</summary>
     public void Queue(IdentityKey owner, FeedName feed)
     {
-        _running?.Queue.Writer.TryWrite(new IndexJob(owner, feed, null, default));
+        _running?.Queue.Writer.TryWrite(new IndexJob(owner, feed));
     }
 
     /// <summary>
@@ -104,7 +106,45 @@ public sealed partial class FeedIndexer : IAsyncDisposable
     /// </summary>
     public void SetMediaState(IdentityKey owner, FeedName feed, string path, Index.MediaState state)
     {
-        _running?.Queue.Writer.TryWrite(new IndexJob(owner, feed, path, state));
+        ArgumentNullException.ThrowIfNull(path);
+        _running?.Queue.Writer.TryWrite(new IndexJob(owner, feed, (index, ct) => index.SetMediaStateAsync(owner, feed, path, state, ct), Announce: true));
+    }
+
+    /// <summary>
+    /// Records the folded self feed (friends and read markers, SPEC §7.5), so unread counts follow every own device's
+    /// markers. Announced as a change of the self feed.
+    /// </summary>
+    public void ReplaceSelfState(SelfState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (_running is { } running)
+        {
+            running.Queue.Writer.TryWrite(new IndexJob(running.Identity, FeedName.Self, (index, ct) => index.ReplaceSelfStateAsync(state, ct), Announce: true));
+        }
+    }
+
+    /// <summary>
+    /// Records that a feed was just synced: each chain's held head (<c>.manifest/&lt;signer&gt;/head.json</c>) with the
+    /// time, which is when its owner was last synced (<c>Friend.last_synced</c>).
+    /// </summary>
+    public void RecordSynced(IdentityKey owner, FeedName feed, DateTimeOffset at)
+    {
+        if (_running is not { } running)
+        {
+            return;
+        }
+
+        running.Queue.Writer.TryWrite(new IndexJob(owner, feed, async (index, ct) =>
+        {
+            string manifests = Path.Combine(running.Layout.FeedDirectory(owner, feed), ".manifest");
+            foreach (string file in Directory.Exists(manifests) ? Directory.EnumerateFiles(manifests, "head.json", SearchOption.AllDirectories) : [])
+            {
+                if (Head.TryParse(await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false), out Head? head, out _))
+                {
+                    await index.SetChainAsync(owner, feed, head.Signer, head.Seq, head.BatchHash, at, ct).ConfigureAwait(false);
+                }
+            }
+        }));
     }
 
     /// <summary>
@@ -148,13 +188,13 @@ public sealed partial class FeedIndexer : IAsyncDisposable
                     jobs.Add(job);
                 }
 
-                // Media states first, in order, then each feed once: an indexing after a state keeps it (or finds the file).
-                foreach (IndexJob state in jobs.Where(j => j.Path is not null))
+                // Single writes first, in order, then each feed once: an indexing after a media state keeps it (or finds the file).
+                foreach (IndexJob write in jobs.Where(j => j.Write is not null))
                 {
-                    await SetStateAsync(running, state, cancellationToken).ConfigureAwait(false);
+                    await WriteAsync(running, write, cancellationToken).ConfigureAwait(false);
                 }
 
-                foreach ((IdentityKey owner, FeedName feed) in jobs.Where(j => j.Path is null).Select(j => (j.Owner, j.Feed)).Distinct())
+                foreach ((IdentityKey owner, FeedName feed) in jobs.Where(j => j.Write is null).Select(j => (j.Owner, j.Feed)).Distinct())
                 {
                     await IndexAsync(running, owner, feed, cancellationToken).ConfigureAwait(false);
                 }
@@ -166,14 +206,17 @@ public sealed partial class FeedIndexer : IAsyncDisposable
         }
     }
 
-    private async Task SetStateAsync(Running running, IndexJob job, CancellationToken cancellationToken)
+    private async Task WriteAsync(Running running, IndexJob job, CancellationToken cancellationToken)
     {
         try
         {
-            await running.Index.SetMediaStateAsync(job.Owner, job.Feed, job.Path!, job.State, cancellationToken).ConfigureAwait(false);
-            Updated?.Invoke(this, new FeedUpdated { Owner = job.Owner.ToString(), Feed = job.Feed.Name });
+            await job.Write!(running.Index, cancellationToken).ConfigureAwait(false);
+            if (job.Announce)
+            {
+                Updated?.Invoke(this, new FeedUpdated { Owner = job.Owner.ToString(), Feed = job.Feed.Name });
+            }
         }
-        catch (Microsoft.Data.Sqlite.SqliteException e)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
             LogIndexFailed(_logger, job.Owner, job.Feed.Name, e);
         }
@@ -225,8 +268,11 @@ public sealed partial class FeedIndexer : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Error, Message = "Indexing {Owner}'s {Feed} failed.")]
     private static partial void LogIndexFailed(ILogger logger, IdentityKey owner, string feed, Exception exception);
 
-    /// <summary>A job for the index's writer: index a feed again (no path), or set one attachment's state.</summary>
-    private sealed record IndexJob(IdentityKey Owner, FeedName Feed, string? Path, Index.MediaState State);
+    /// <summary>
+    /// A job for the index's writer: index a feed again (no <paramref name="Write"/>), or one write in turn (a media state,
+    /// the self state, sync times), announced as a change of the feed if <paramref name="Announce"/>.
+    /// </summary>
+    private sealed record IndexJob(IdentityKey Owner, FeedName Feed, Func<SqliteIndex, CancellationToken, Task>? Write = null, bool Announce = false);
 
     private sealed record Running(IdentityKey Identity, FolderLayout Layout, SqliteIndex Index, Channel<IndexJob> Queue, CancellationTokenSource Stop)
     {
