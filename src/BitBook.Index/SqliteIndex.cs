@@ -262,6 +262,39 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
     }
 
     /// <inheritdoc />
+    public async Task<IndexedRecord?> RecordAsync(RecordTarget key, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        IReadOnlyList<IndexedRecord> found = await QueryRecordsAsync("r.kind IN ('post', 'chat', 'comment') AND r.author = $author AND r.id = $id", "id", 1, cancellationToken,
+            ("$author", key.Author.ToString()), ("$id", key.Id.ToString())).ConfigureAwait(false);
+        return found.Count == 0 ? null : found[0];
+    }
+
+    /// <inheritdoc />
+    public async Task<IndexedProfile?> ProfileAsync(IdentityKey owner, CancellationToken cancellationToken)
+    {
+        await using SqliteConnection connection = await OpenReaderAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteCommand command = Command(connection, "SELECT name, bio, avatar FROM profiles WHERE owner = $owner", ("$owner", owner.ToString()));
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? new IndexedProfile(owner, reader.GetString(0), reader.GetString(1), NullableString(reader, 2)) : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<IdentityKey, DateTimeOffset>> LastSyncedAsync(CancellationToken cancellationToken)
+    {
+        Dictionary<IdentityKey, DateTimeOffset> synced = [];
+        await using SqliteConnection connection = await OpenReaderAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteCommand command = Command(connection, "SELECT f.owner, MAX(c.synced_ms) FROM chains c JOIN feeds f ON f.feed_key = c.feed_key GROUP BY f.owner");
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            synced[IdentityKey.Parse(reader.GetString(0))] = DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1));
+        }
+
+        return synced;
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<IndexedRecord>> CommentsAsync(RecordTarget target, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);

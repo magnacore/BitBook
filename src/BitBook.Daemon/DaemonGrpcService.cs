@@ -115,7 +115,7 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     public override Task<FriendList> ListFriends(ListFriendsRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return Refusals(() => core.Friends.ListAsync(context.CancellationToken));
+        return Refusals(() => core.ListFriendsAsync(context.CancellationToken));
     }
 
     /// <inheritdoc />
@@ -439,6 +439,56 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
     }
 
     /// <inheritdoc />
+    public override Task<TimelinePost> GetRecord(GetRecordRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.GetRecordAsync(new Core.Records.RecordTarget(Identity(request.Author), Id(request.Id)), context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<SearchResponse> Search(SearchRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.SearchAsync(request.Words, (int)Math.Min(request.Limit, 500), context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<MarkReadResponse> MarkRead(MarkReadRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() =>
+        {
+            Core.Layout.FeedName feed = Core.Layout.FeedName.TryParse(request.Feed, out Core.Layout.FeedName? f) ? f : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "feed must be a feed name.");
+            Core.Encodings.Ulid upto = Core.Encodings.Ulid.TryParse(request.Upto, out Core.Encodings.Ulid u) ? u : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "upto must be a ULID.");
+            return core.MarkReadAsync(Identity(request.FeedOwner), feed, upto, context.CancellationToken);
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<UnreadResponse> Unread(UnreadRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.UnreadAsync(context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<Profile> GetProfile(GetProfileRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(() => core.GetProfileAsync(Identity(request.Identity), context.CancellationToken));
+    }
+
+    /// <inheritdoc />
+    public override Task<SyncWarningList> ListSyncWarnings(ListSyncWarningsRequest request, ServerCallContext context)
+    {
+        return Refusals(() => Task.FromResult(core.ListSyncWarnings()));
+    }
+
+    /// <inheritdoc />
     public override Task<DeviceListResponse> MergeDevices(MergeDevicesRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -507,6 +557,7 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
                 DaemonRefusal.AlreadyExists => StatusCode.AlreadyExists,
                 DaemonRefusal.InvalidArgument => StatusCode.InvalidArgument,
                 DaemonRefusal.Unavailable => StatusCode.Unavailable,
+                DaemonRefusal.NotFound => StatusCode.NotFound,
                 _ => StatusCode.FailedPrecondition,
             };
             throw new RpcException(new Grpc.Core.Status(code, e.Message));

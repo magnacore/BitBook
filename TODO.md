@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 4** (applications): next is 4.1 (complete `daemon.proto`). Stage 3 is done (2026-11-03): its exit criterion is met ([docs/validation/stage-3-soak.md](docs/validation/stage-3-soak.md)). **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 4** (applications): 4.1 (complete `daemon.proto`), next 4.1b. Stage 3 is done (2026-11-03): its exit criterion is met ([docs/validation/stage-3-soak.md](docs/validation/stage-3-soak.md)). **SPEC 1.0 is final** (2026-10-31, errata E1–E18): every change now follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -440,7 +440,16 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 ## Stage 4: Applications
 
-- [ ] 4.1 Complete `daemon.proto`: every command and a unified event stream. Version it.
+- [~] 4.1 Complete `daemon.proto`: every command and a unified event stream. Version it.
+  - [x] 4.1a **Reading** — done 2026-11-04:
+    - `GetRecord` (one post, chat message or comment: CLI `show`, the post detail), `Search` (the index's full-text search), `GetProfile`
+    - `MarkRead` (a `read.marker` self event; a marker never moves back) and `Unread` per friend's feed: the folded self feed now reaches the index, so markers from every own device count
+    - `Friend.last_synced`: the index's `chains` table is now filled after every sync of a friend's feed
+    - `ListSyncWarnings`: the kept alarms read back, newest first, with the quota pauses in effect; `SyncWarning.time`
+    - `TimelinePost.kind`; a `NOT_FOUND` refusal
+    - 7 mutations each fail a test
+  - [ ] 4.1b **Settings, passphrase and export:** `GetSettings`/`SetSetting` (device-local keys in `bitbook.toml`, shared ones also as `setting.set`, SPEC §15), `ChangePassphrase`, `ExportBackup` (a folder backup without `.local/` or device keys, which `Restore` takes, SPEC §3.6)
+  - [ ] 4.1c **Versioning:** `api_version` 2, its history in `daemon.proto`, and an architecture test that fails when the API's shape changes without a new version
 - [ ] 4.2 CLI (`bitbook`), all commands:
   - `init`, `unlock`, `status`
   - `invite`, `accept`, `approve`, `reject`, `friends`, `unfriend`, `block`
@@ -706,6 +715,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-10-07 | 2.1 ✅ `sidecar.proto`. SPEC §11.5 says how the sidecar is launched and authenticated (a clarification, no format change). |
 | 2026-10-21 | 2.4 ✅ the daemon host, its API on a private socket, the folder lock, identity creation and unlock. Erratum E7 (SPEC 1.0-rc8). |
 | 2026-10-21 | 2.5 ✅ invites: the URI format, the daemon's single-use token store and its API. Erratum E8 (SPEC 1.0-rc9). |
+| 2026-11-04 | 4.1a ✅ the API can now show one post, search, track what's read across your devices, show profiles, say when each friend was last synced, and list every sync warning. Next: 4.1b (settings, passphrase, export). |
 | 2026-11-03 | 3.8 ✅ **Stage 3 done.** A 4 GB video now reaches three friends between real daemons, while friends go offline and come back and one device crashes mid-transfer. The last friend gets it from two others at once, and every copy is exact. On the way it found that photos never arrived between real daemons (now fixed and tested). Next: Stage 4, the applications. |
 | 2026-11-03 | 3.7 ✅ progress events: a client sees each download of a friend's photo or video as it happens: how far along it is, for the whole post and for that friend, from which device (and whose), and whether it's direct or through a relay. Next: 3.8, the soak tests. |
 | 2026-11-03 | 3.6 ✅ author snapshots: every 30 days (by default) a device sums up each of its feeds in one snapshot and drops its own older history, keeping one interval. A new friend, or one far behind, starts from the snapshot and gets everything. Next: 3.7. |

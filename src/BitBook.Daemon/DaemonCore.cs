@@ -51,6 +51,9 @@ public enum DaemonRefusal
 
     /// <summary>The other side couldn't be reached.</summary>
     Unavailable,
+
+    /// <summary>What was asked for isn't held here.</summary>
+    NotFound,
 }
 
 /// <summary>
@@ -75,6 +78,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly Messaging.RequestRouter _router;
     private readonly Sync.AccessControl _access;
     private readonly Sync.FeedIndexer _indexer;
+    private readonly Sync.SyncQuarantine? _quarantine;
     private readonly Sync.SyncService _sync;
     private readonly Networking.RelayRegistry _relays;
     private readonly Presence.PresenceService _presence;
@@ -155,6 +159,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
 
         _timings = timings ?? DaemonTimings.Default;
+        _quarantine = quarantine;
         if (quarantine is not null)
         {
             quarantine.Raised += (_, alarm) => Publish(new DaemonEvent { SyncWarning = ToWarning(alarm) });
@@ -180,6 +185,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _indexer = indexer ?? throw new ArgumentNullException(nameof(indexer));
         _own.Changed += (_, devices) => _indexer.QueueOwner(devices.Identity);
         _indexer.Updated += (_, updated) => Publish(new DaemonEvent { FeedUpdated = updated });
+        _friends.SelfStateChanged += (_, state) => _indexer.ReplaceSelfState(state);
         _sync = sync ?? throw new ArgumentNullException(nameof(sync));
         _sync.DuplicateDetected += (_, detail) => _ = Task.Run(() => StopAsDuplicateAsync(detail), CancellationToken.None);
         _sync.QuotaReached += (_, paused) => Publish(new DaemonEvent
@@ -609,26 +615,120 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
 
         TimelineResponse response = new();
-        foreach (Index.IndexedRecord post in await reader.TimelineAsync(limit is < 1 or > 500 ? 50 : limit, cursor, cancellationToken).ConfigureAwait(false))
+        response.Posts.AddRange((await reader.TimelineAsync(limit is < 1 or > 500 ? 50 : limit, cursor, cancellationToken).ConfigureAwait(false)).Select(ToPost));
+        return response;
+    }
+
+    /// <summary>One post, chat message or comment by its key (<c>daemon.proto</c> GetRecord).</summary>
+    public async Task<TimelinePost> GetRecordAsync(RecordTarget key, CancellationToken cancellationToken)
+    {
+        return await RunningReader().RecordAsync(key, cancellationToken).ConfigureAwait(false) is { } record
+            ? ToPost(record)
+            : throw new DaemonRefusedException(DaemonRefusal.NotFound, "That record isn't held here.");
+    }
+
+    /// <summary>Full-text search over held posts, chat messages and comments (<c>daemon.proto</c> Search).</summary>
+    public async Task<SearchResponse> SearchAsync(string words, int limit, CancellationToken cancellationToken)
+    {
+        SearchResponse response = new();
+        response.Results.AddRange((await RunningReader().SearchAsync(words ?? string.Empty, limit is < 1 or > 500 ? 50 : limit, cancellationToken).ConfigureAwait(false)).Select(ToPost));
+        return response;
+    }
+
+    /// <summary>Moves a feed's read marker (<c>daemon.proto</c> MarkRead): a self event every own device follows.</summary>
+    public async Task<MarkReadResponse> MarkReadAsync(IdentityKey owner, FeedName feed, Ulid upto, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        RunningReader();
+        return new MarkReadResponse { Moved = await _friends.MarkReadAsync(feed.FeedId(owner), upto, cancellationToken).ConfigureAwait(false) };
+    }
+
+    /// <summary>Unread posts and chat messages per friend's feed (<c>daemon.proto</c> Unread).</summary>
+    public async Task<UnreadResponse> UnreadAsync(CancellationToken cancellationToken)
+    {
+        Index.IIndexReader reader = RunningReader();
+        IdentityKey self = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
+        IReadOnlyDictionary<string, int> unread = await reader.UnreadAsync(cancellationToken).ConfigureAwait(false);
+        UnreadResponse response = new();
+        foreach ((IdentityKey owner, FeedName feed) in await reader.FeedsAsync(cancellationToken).ConfigureAwait(false))
         {
-            response.Posts.Add(new TimelinePost
+            if (owner != self && unread.TryGetValue(feed.FeedId(owner).ToHex(), out int count) && count > 0)
             {
-                FeedOwner = post.FeedOwner.ToString(),
-                Feed = post.Feed.Name,
-                Author = post.Key.Author.ToString(),
-                Id = post.Key.Id.ToString(),
-                AuthorName = post.AuthorName ?? string.Empty,
-                Body = post.Body,
-                Edited = post.Edited,
-                Attachments = (uint)post.Attachments.Count,
-                AttachmentsHere = (uint)post.Attachments.Count(a => a.State == Index.MediaState.Present),
-                Comments = (uint)post.CommentCount,
-                Reactions = (uint)post.ReactionCount,
-                AttachmentList = { post.Attachments.Select(ToInfo) },
-            });
+                response.Feeds.Add(new UnreadFeed { FeedOwner = owner.ToString(), Feed = feed.Name, Unread = (uint)count });
+            }
         }
 
         return response;
+    }
+
+    /// <summary>Someone's profile, as their <c>main</c> feed held here has it (<c>daemon.proto</c> GetProfile).</summary>
+    public async Task<Profile> GetProfileAsync(IdentityKey identity, CancellationToken cancellationToken)
+    {
+        return await RunningReader().ProfileAsync(identity, cancellationToken).ConfigureAwait(false) is { } profile
+            ? new Profile { Identity = identity.ToString(), Name = profile.Name, Bio = profile.Bio, Avatar = profile.Avatar ?? string.Empty }
+            : throw new DaemonRefusedException(DaemonRefusal.NotFound, "No profile of theirs is held here.");
+    }
+
+    /// <summary>The friend list, with when each was last synced (<c>daemon.proto</c> ListFriends).</summary>
+    public async Task<FriendList> ListFriendsAsync(CancellationToken cancellationToken)
+    {
+        FriendList list = await _friends.ListAsync(cancellationToken).ConfigureAwait(false);
+        if (_indexer.Reader is { } reader)
+        {
+            IReadOnlyDictionary<IdentityKey, DateTimeOffset> synced = await reader.LastSyncedAsync(cancellationToken).ConfigureAwait(false);
+            foreach (Friend friend in list.Friends)
+            {
+                if (IdentityKey.TryParse(friend.Identity, out IdentityKey identity) && synced.TryGetValue(identity, out DateTimeOffset at))
+                {
+                    friend.LastSynced = Rfc3339.Format(at);
+                }
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>The kept sync warnings and the quota pauses in effect, newest first (<c>daemon.proto</c> ListSyncWarnings).</summary>
+    public SyncWarningList ListSyncWarnings()
+    {
+        SyncWarningList list = new();
+        list.Warnings.AddRange(_quarantine?.List().Select(ToWarning) ?? []);
+        list.Warnings.AddRange(_sync.QuotaPauses.Select(p => new SyncWarning
+        {
+            Kind = SyncWarningKind.Quota,
+            Owner = p.Owner.ToString(),
+            Feed = p.Feed.Name,
+            Detail = p.Reason,
+            Time = Rfc3339.Format(p.Since),
+        }));
+        SyncWarningList sorted = new();
+        sorted.Warnings.AddRange(list.Warnings.OrderByDescending(w => w.Time, StringComparer.Ordinal));
+        return sorted;
+    }
+
+    private Index.IIndexReader RunningReader()
+    {
+        return _state == DaemonState.Running && _indexer.Reader is { } reader ? reader : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+    }
+
+    private static TimelinePost ToPost(Index.IndexedRecord record)
+    {
+        return new TimelinePost
+        {
+            FeedOwner = record.FeedOwner.ToString(),
+            Feed = record.Feed.Name,
+            Author = record.Key.Author.ToString(),
+            Id = record.Key.Id.ToString(),
+            AuthorName = record.AuthorName ?? string.Empty,
+            Body = record.Body,
+            Edited = record.Edited,
+            Attachments = (uint)record.Attachments.Count,
+            AttachmentsHere = (uint)record.Attachments.Count(a => a.State == Index.MediaState.Present),
+            Comments = (uint)record.CommentCount,
+            Reactions = (uint)record.ReactionCount,
+            AttachmentList = { record.Attachments.Select(ToInfo) },
+            Kind = record.Kind switch { RecordKind.Chat => "chat", RecordKind.Comment => "comment", _ => "post" },
+        };
     }
 
     /// <summary>Sends a chat message to an accepted friend (<c>daemon.proto</c> SendChat).</summary>
@@ -1572,6 +1672,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
             Device = alarm.Device?.ToString() ?? string.Empty,
             Detail = alarm.Detail,
             Evidence = alarm.Evidence,
+            Time = alarm.Time is DateTimeOffset time ? Rfc3339.Format(time) : string.Empty,
         };
     }
 

@@ -16,7 +16,8 @@
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
 //   a reason. PERMISSION_DENIED: a wrong passphrase. ALREADY_EXISTS: Init on a folder that has keys.
-//   INVALID_ARGUMENT: a malformed field. UNAVAILABLE: the other person's devices couldn't be reached.
+//   INVALID_ARGUMENT: a malformed field. UNAVAILABLE: the other person's devices couldn't be reached. NOT_FOUND:
+//   what was asked for isn't held here.
 
 syntax = "proto3";
 
@@ -103,6 +104,26 @@ service Daemon {
   // The downloads running now (TODO 3.7), each with its post's and its friend's totals: what the `transfer` events
   // report, for a client that starts watching mid-download.
   rpc ListTransfers(ListTransfersRequest) returns (TransferList);
+
+  // One post, chat message or comment by its author and ULID, as the timeline shows it (CLI `show`, the post detail).
+  // NOT_FOUND if it isn't held here (or was deleted).
+  rpc GetRecord(GetRecordRequest) returns (TimelinePost);
+
+  // Full-text search over the posts, chat messages and comments held here, newest first. Plain words only.
+  rpc Search(SearchRequest) returns (SearchResponse);
+
+  // Marks a feed read up to a record (a `read.marker` self event, SPEC §7.5): every own device follows. A marker
+  // never moves back.
+  rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
+
+  // Unread posts and chat messages per friend's feed, after the read markers. Own feeds are never unread.
+  rpc Unread(UnreadRequest) returns (UnreadResponse);
+
+  // Someone's profile (own, or a friend's), as their `main` feed has it. NOT_FOUND if none is held.
+  rpc GetProfile(GetProfileRequest) returns (Profile);
+
+  // Every sync warning kept under `.local/quarantine/sync/`, newest first (`sync_warning` events announce each once).
+  rpc ListSyncWarnings(ListSyncWarningsRequest) returns (SyncWarningList);
 
   // ---- Chats (SPEC §6.3, §7.4, TODO 2.13). Need RUNNING. ----
 
@@ -586,6 +607,8 @@ message Friend {
   string relay = 5;
   // FRIEND_ACCEPT hasn't reached them yet (it's retried).
   bool awaiting_delivery = 6;
+  // When one of their feeds was last synced here (RFC 3339), or empty if never.
+  string last_synced = 7;
 }
 
 message ReceivedFriendRequest {
@@ -680,6 +703,68 @@ message TimelinePost {
   uint32 reactions = 11;
   // Each attachment, with whether it's here (TODO 3.5: one left for the user is fetched with FetchMedia).
   repeated AttachmentInfo attachment_list = 12;
+  // What it is: "post", "chat" or "comment" (GetRecord and Search return all three).
+  string kind = 13;
+}
+
+message GetRecordRequest {
+  // The author (bech32m identity) and the record's ULID.
+  string author = 1;
+  string id = 2;
+}
+
+message SearchRequest {
+  // Plain words (up to 16); every one must match a whole word.
+  string words = 1;
+  // At most this many results (1 to 500; 0 means 50).
+  uint32 limit = 2;
+}
+
+message SearchResponse {
+  repeated TimelinePost results = 1;
+}
+
+message MarkReadRequest {
+  // The feed (bech32m owner and name) and the newest record read in it (a ULID).
+  string feed_owner = 1;
+  string feed = 2;
+  string upto = 3;
+}
+
+message MarkReadResponse {
+  // Whether the marker moved (false if it already was at or past `upto`).
+  bool moved = 1;
+}
+
+message UnreadRequest {}
+
+message UnreadFeed {
+  string feed_owner = 1;
+  string feed = 2;
+  uint32 unread = 3;
+}
+
+message UnreadResponse {
+  repeated UnreadFeed feeds = 1;
+}
+
+message GetProfileRequest {
+  // A bech32m identity: this user's or a friend's.
+  string identity = 1;
+}
+
+message Profile {
+  string identity = 1;
+  string name = 2;
+  string bio = 3;
+  // The avatar's path in their `main` feed, or empty.
+  string avatar = 4;
+}
+
+message ListSyncWarningsRequest {}
+
+message SyncWarningList {
+  repeated SyncWarning warnings = 1;
 }
 
 enum MediaState {
@@ -966,6 +1051,8 @@ message SyncWarning {
   string detail = 5;
   // Where the evidence is kept, relative to the folder (`.local/quarantine/sync/…`).
   string evidence = 6;
+  // When it was found (RFC 3339).
+  string time = 7;
 }
 
 message PeerChange {

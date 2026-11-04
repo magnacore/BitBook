@@ -225,6 +225,34 @@ public sealed class SqliteIndexTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARecordIsFoundByItsKeyAProfileByItsOwnerAndSyncTimesPerOwner()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Record post = Post(0, "find me");
+        Record comment = Comment(10, post, "and me");
+        ProfileRecord profile = (ProfileRecord)Read(RecordWriter.Profile(Header(Alice, 20), 2, "Alice", null, "Hello, I'm Alice.", _alice));
+        await _index.ReplaceFeedAsync(Snapshot(Alice, FeedName.Main, post, comment) with { Profile = profile }, ct);
+
+        IndexedRecord? found = await _index.RecordAsync(Key(post), ct);
+        Assert.Equal(("find me", RecordKind.Post, 1), (found?.Body, found?.Kind, found?.CommentCount));
+        Assert.Equal(RecordKind.Comment, (await _index.RecordAsync(Key(comment), ct))?.Kind);
+        Assert.Null(await _index.RecordAsync(new RecordTarget(Bob, post.Id), ct));
+
+        IndexedProfile? alice = await _index.ProfileAsync(Alice, ct);
+        Assert.Equal(("Alice", "Hello, I'm Alice."), (alice?.Name, alice?.Bio));
+        Assert.Null(await _index.ProfileAsync(Bob, ct));
+
+        // The latest sync of any chain of any of an owner's feeds.
+        using Ed25519KeyPair other = Ed25519KeyPair.Generate();
+        await _index.SetChainAsync(Bob, FeedName.Main, new SigningKey(_bob.PublicKey), 3, null, Time, ct);
+        await _index.SetChainAsync(Bob, FeedName.AudienceOf("close"), new SigningKey(other.PublicKey), 1, null, Time.AddMinutes(5), ct);
+        await _index.SetChainAsync(Bob, FeedName.Main, new SigningKey(_bob.PublicKey), 4, null, Time.AddMinutes(1), ct);
+        IReadOnlyDictionary<IdentityKey, DateTimeOffset> synced = await _index.LastSyncedAsync(ct);
+        Assert.Equal(Time.AddMinutes(5), Assert.Single(synced).Value);
+        Assert.Equal(Bob, synced.Keys.Single());
+    }
+
+    [Fact]
     public async Task ChatsShowBothOutboxesAndRemovingAFeedRemovesEverything()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

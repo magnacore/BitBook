@@ -26,7 +26,7 @@ public sealed class FriendQuotas(DaemonOptions options, TimeProvider clock)
     private readonly Lock _lock = new();
     private readonly string _requestedPath = Path.Combine(options.Folder, ".local", "requested-media.json");
     private readonly Dictionary<IdentityKey, Queue<(DateTimeOffset At, int Batches)>> _arrivals = [];
-    private readonly HashSet<string> _paused = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (IdentityKey Owner, FeedName Feed, string Reason, DateTimeOffset Since)> _paused = new(StringComparer.Ordinal);
     private HashSet<string>? _requested;
 
     /// <summary>Raised when fetching from a friend's feed pauses (once per pause): the reason, in plain words.</summary>
@@ -62,6 +62,7 @@ public sealed class FriendQuotas(DaemonOptions options, TimeProvider clock)
         }
 
         string key = $"{owner}/{feed.Name}";
+        string message = $"Fetching from {owner}'s {feed.Name} is paused: {reason} (SPEC §16).";
         lock (_lock)
         {
             if (reason is null)
@@ -70,14 +71,23 @@ public sealed class FriendQuotas(DaemonOptions options, TimeProvider clock)
                 return true;
             }
 
-            if (!_paused.Add(key))
+            if (!_paused.TryAdd(key, (owner, feed, message, clock.GetUtcNow())))
             {
                 return false;
             }
         }
 
-        Paused?.Invoke(this, (owner, feed, $"Fetching from {owner}'s {feed.Name} is paused: {reason} (SPEC §16)."));
+        Paused?.Invoke(this, (owner, feed, message));
         return false;
+    }
+
+    /// <summary>The pauses in effect now: whose feed, why, and since when.</summary>
+    public IReadOnlyList<(IdentityKey Owner, FeedName Feed, string Reason, DateTimeOffset Since)> CurrentPauses()
+    {
+        lock (_lock)
+        {
+            return [.. _paused.Values.OrderByDescending(p => p.Since)];
+        }
     }
 
     /// <summary>Counts the new batches a sync of a friend's feed stored.</summary>
