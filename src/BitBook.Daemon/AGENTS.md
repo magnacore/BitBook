@@ -6,7 +6,7 @@
 
 ## Ownership
 
-Everything under `src/BitBook.Daemon/`. The API contract is `src/BitBook.Contracts/Protos/daemon.proto`; socket paths come from `BitBook.Contracts.DaemonEndpoint`.
+Everything under `src/BitBook.Daemon/`. The API contract is `src/BitBook.Contracts/Protos/daemon.proto`; socket paths come from `BitBook.Contracts.DaemonEndpoint`. The API only grows (new RPCs, fields, enum values), and every change raises `DaemonCore.ApiVersion` with a line in the proto's VERSIONS (`ApiVersionTests` enforces it).
 
 ## Local Contracts
 

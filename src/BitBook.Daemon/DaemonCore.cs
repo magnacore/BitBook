@@ -64,7 +64,7 @@ public enum DaemonRefusal
 public sealed partial class DaemonCore : IAsyncDisposable
 {
     /// <summary>The API revision the daemon speaks (<c>daemon.proto</c>).</summary>
-    public const uint ApiVersion = 1;
+    public const uint ApiVersion = 2;
 
     private static readonly TimeSpan FailedUnlockDelay = TimeSpan.FromSeconds(1);
 

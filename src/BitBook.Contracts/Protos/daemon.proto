@@ -10,8 +10,18 @@
 //   (docs/design/plugin-api.md §5), and sandboxed plugins can't see this one.
 //
 // VERSIONING
-// - Package v1 grows only by adding fields, RPCs and enum values. `GetStatus.api_version` says which revision
-//   the daemon speaks.
+// - Package v1 grows only by adding fields, RPCs and enum values: a client never breaks on a newer daemon.
+// - `GetStatus.api_version` says which revision the daemon speaks. Every change to an RPC, message, field or enum
+//   raises it (comments don't count), and `ApiVersionTests` records each revision's shape, so none slips through.
+// - A client needing something newer checks `api_version` first and says which BitBook version it needs.
+//
+// VERSIONS
+// - 1 (TODO 2.4–3.7): the daemon's states, invites, friends, posts and the timeline, chats, comments and
+//   reactions, edits and deletes, devices, audiences, recovery, moved or copied folders, media on request, and
+//   download progress.
+// - 2 (TODO 4.1): GetRecord, Search, MarkRead, Unread, GetProfile, ListSyncWarnings, GetSettings, SetSetting,
+//   ChangePassphrase, ExportBackup; `TimelinePost.kind`, `Friend.last_synced`, `SyncWarning.time`; the `settings`
+//   event; NOT_FOUND.
 //
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with

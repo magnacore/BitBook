@@ -70,7 +70,7 @@ public sealed class DaemonTests : IAsyncLifetime
         Assert.True(File.Exists(Path.Combine(Folder, "identity", "identity.key.enc")));
         Assert.True(File.Exists(Path.Combine(Folder, "bitbook.toml")), "a new folder gets the default settings");
         Status status = await daemon.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct);
-        Assert.Equal((DaemonState.Locked, created.Identity, 1u), (status.State, status.Identity, status.ApiVersion));
+        Assert.Equal((DaemonState.Locked, created.Identity, DaemonCore.ApiVersion), (status.State, status.Identity, status.ApiVersion));
 
         byte[] deviceKey = await File.ReadAllBytesAsync(Path.Combine(Folder, "identity", "device-key.enc"), ct);
         RpcException again = await Assert.ThrowsAsync<RpcException>(async () => await daemon.Client.InitAsync(new InitRequest { Passphrase = "other" }, cancellationToken: ct));
