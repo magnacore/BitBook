@@ -614,7 +614,15 @@ public sealed partial class Publisher : IAsyncDisposable
                 {
                     bool sequence = loaded.Merge.Files.TryGetValue(file.Path, out MergedFile? merged) && merged.Version.PartSize is not null;
                     HashValue hash = merged?.Version.Hash ?? file.Hash;
-                    await AddBlobAsync(running, feedId, running.Layout.FileInFeed(running.Identity, feed, file.Path), hash, sequence, cancellationToken).ConfigureAwait(false);
+                    string path = running.Layout.FileInFeed(running.Identity, feed, file.Path);
+                    try
+                    {
+                        await AddBlobAsync(running, feedId, path, hash, sequence, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception e) when (e is NetworkException or IOException && !File.Exists(path))
+                    {
+                        // Removed since the feed was read (a prune, a delete, retention): nothing to serve, the rest goes on.
+                    }
                 }
 
                 string manifests = Path.Combine(running.Layout.FeedDirectory(running.Identity, feed), ".manifest");

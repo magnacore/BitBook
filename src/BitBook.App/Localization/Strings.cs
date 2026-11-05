@@ -754,6 +754,9 @@ public static class Strings
     /// <summary>"Your recovery phrase. Write it on paper and keep it safe: it's the only way back if you lose every device. It's shown once."</summary>
     public static string YourRecoveryPhraseWriteItOn => Get(nameof(YourRecoveryPhraseWriteItOn));
 
+    /// <summary>"It's an always-on node (a home server: it keeps and serves your posts, and can unlock by itself)"</summary>
+    public static string AddAsNode => Get(nameof(AddAsNode));
+
     /// <summary>The text named <paramref name="name"/>.</summary>
     public static string Get(string name)
     {

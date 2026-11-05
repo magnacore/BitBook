@@ -29,6 +29,7 @@ public static class DaemonHost
             builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(options.SocketPath, listen => listen.Protocols = HttpProtocols.Http2));
             builder.Services.AddSingleton(options);
             builder.Services.AddSingleton(folderLock);
+            builder.Services.AddSingleton<IKeyring, SecretToolKeyring>();
             builder.Services.AddSingleton<KeyStore>();
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton(DaemonTimings.Default);
@@ -76,6 +77,12 @@ public static class DaemonHost
                 if (!OperatingSystem.IsWindows())
                 {
                     File.SetUnixFileMode(options.SocketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                }
+
+                if (options.Headless)
+                {
+                    // A headless node unlocks itself, if its key allows (TODO 4.10); the API answers meanwhile.
+                    _ = app.Services.GetRequiredService<DaemonCore>().UnlockUnattendedAsync(app.Lifetime.ApplicationStopping);
                 }
             });
             app.Lifetime.ApplicationStopped.Register(() => File.Delete(options.SocketPath));
