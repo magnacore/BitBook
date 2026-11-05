@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The post card (DESIGN.md §6): avatar, author, time, the audience badge, the text, the media block, the counts. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -10,12 +11,12 @@
     <StackPanel Spacing="{StaticResource Space3}">
       <DockPanel>
         <Border DockPanel.Dock="Left" Classes="Avatar" Margin="0,0,12,0"><TextBlock Text="{Binding Initials}" /></Border>
-        <Border DockPanel.Dock="Right" Classes="Badge" VerticalAlignment="Top" ToolTip.Tip="Who can see this"><TextBlock Text="{Binding Audience}" /></Border>
+        <Border DockPanel.Dock="Right" Classes="Badge" VerticalAlignment="Top" ToolTip.Tip="{x:Static l:Strings.WhoCanSeeThis}"><TextBlock Text="{Binding Audience}" /></Border>
         <StackPanel>
           <TextBlock Classes="TitleMedium" Text="{Binding Author}" />
           <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
             <TextBlock Classes="BodySmall Variant" Text="{Binding When}" />
-            <TextBlock Classes="BodySmall Variant" Text="· edited" IsVisible="{Binding Edited}" />
+            <TextBlock Classes="BodySmall Variant" Text="{x:Static l:Strings.Edited}" IsVisible="{Binding Edited}" />
           </StackPanel>
         </StackPanel>
       </DockPanel>

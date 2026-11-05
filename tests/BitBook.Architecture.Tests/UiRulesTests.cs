@@ -68,6 +68,23 @@ public sealed partial class UiRulesTests
     }
 
     [Fact]
+    public void ViewsTakeTheirTextFromTheStringsResource()
+    {
+        List<string> found = [];
+        foreach (string file in Directory.EnumerateFiles(RepositoryRoot.PathOf(App), "*.axaml", SearchOption.AllDirectories).Where(NotBuildOutput))
+        {
+            string xaml = Comment().Replace(File.ReadAllText(file), string.Empty);
+            found.AddRange(LiteralText().Matches(xaml).Where(m => !Technical(m.Groups[2].Value)).Select(m => $"{Relative(file)}: {m.Value}"));
+            found.AddRange(LiteralFormat().Matches(xaml).Where(m => !Technical(m.Groups[1].Value)).Select(m => $"{Relative(file)}: {m.Value}"));
+        }
+
+        Assert.Empty(found);
+        Assert.Matches(LiteralText(), "<Button Content=\"Delete\" />");
+        Assert.DoesNotMatch(LiteralText(), "<Button Content=\"{x:Static l:Strings.Delete}\" />");
+        Assert.Matches(LiteralFormat(), "Text=\"{Binding Count, StringFormat='{0} friends'}\"");
+    }
+
+    [Fact]
     public void TheRuleFindsHardCodedValues()
     {
         Assert.Matches(HexColour(), "<Border Background=\"#FF0000\" />");
@@ -109,6 +126,13 @@ public sealed partial class UiRulesTests
         }
     }
 
+    /// <summary>Not words for people: links, URL schemes, emoji and symbols.</summary>
+    private static bool Technical(string value)
+    {
+        return value.StartsWith("bitbook:", StringComparison.Ordinal) || value.StartsWith("https://", StringComparison.Ordinal)
+            || !value.Any(char.IsAsciiLetter);
+    }
+
     private static bool NotBuildOutput(string path)
     {
         string relative = Relative(path);
@@ -119,6 +143,12 @@ public sealed partial class UiRulesTests
     {
         return Path.GetRelativePath(RepositoryRoot.Directory.FullName, path).Replace('\\', '/');
     }
+
+    [GeneratedRegex("(?<![\\w.])(Text|Content|PlaceholderText|Watermark|AutomationProperties\\.Name|ToolTip\\.Tip|OnContent|OffContent|Title)=\"([^\"{][^\"]*)\"", RegexOptions.CultureInvariant)]
+    private static partial Regex LiteralText();
+
+    [GeneratedRegex("StringFormat='([^']*)'", RegexOptions.CultureInvariant)]
+    private static partial Regex LiteralFormat();
 
     [GeneratedRegex("<!--.*?-->", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex Comment();

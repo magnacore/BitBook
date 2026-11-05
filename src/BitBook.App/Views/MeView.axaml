@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Me (TODO 4.9): your profile, devices and settings. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -17,12 +18,12 @@
           <SelectableTextBlock Classes="BodySmall" Text="{Binding Identity}" Foreground="{DynamicResource OnSurfaceVariant}" TextWrapping="Wrap" />
         </StackPanel>
       </DockPanel>
-      <TextBox Text="{Binding Name}" Watermark="Your name" AutomationProperties.Name="Your name" />
-      <TextBox Text="{Binding Bio}" Watermark="A few words about you" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.Name="Bio" />
-      <Button Classes="Filled" HorizontalAlignment="Left" Command="{Binding SaveProfileCommand}" Content="Save profile" />
+      <TextBox Text="{Binding Name}" PlaceholderText="{x:Static l:Strings.YourName}" AutomationProperties.Name="{x:Static l:Strings.YourName}" />
+      <TextBox Text="{Binding Bio}" PlaceholderText="{x:Static l:Strings.AFewWordsAboutYou}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.Name="{x:Static l:Strings.Bio}" />
+      <Button Classes="Filled" HorizontalAlignment="Left" Command="{Binding SaveProfileCommand}" Content="{x:Static l:Strings.SaveProfile}" />
       <Border Classes="Divider" />
-      <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ShowDevicesCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconDevices}" /><TextBlock Classes="LabelLarge" Text="Devices" VerticalAlignment="Center" /></StackPanel></Button>
-      <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ShowSettingsCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconSettings}" /><TextBlock Classes="LabelLarge" Text="Settings" VerticalAlignment="Center" /></StackPanel></Button>
+      <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ShowDevicesCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconDevices}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.Devices}" VerticalAlignment="Center" /></StackPanel></Button>
+      <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ShowSettingsCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconSettings}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.Settings}" VerticalAlignment="Center" /></StackPanel></Button>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

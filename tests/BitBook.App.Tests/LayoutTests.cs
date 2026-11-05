@@ -243,6 +243,7 @@ public sealed class LayoutTests
     private static void Capture(Window window, string name)
     {
         HeadlessUi.Settle();
+        Accessibility.AssertNamed(window, name);
         string folder = Path.Combine(AppContext.BaseDirectory, "layouts");
         Directory.CreateDirectory(folder);
         using WriteableBitmap? frame = window.CaptureRenderedFrame();

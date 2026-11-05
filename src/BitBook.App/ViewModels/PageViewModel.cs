@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.App.Localization;
 using BitBook.App.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Grpc.Core;
@@ -69,7 +70,7 @@ public abstract partial class PageViewModel(PlatformServices services, IUiThread
         }
         catch (RpcException e) when (e.StatusCode != StatusCode.Cancelled)
         {
-            Error = e.StatusCode == StatusCode.Unavailable && e.Status.DebugException is HttpRequestException ? "BitBook's background service isn't running." : e.Status.Detail;
+            Error = e.StatusCode == StatusCode.Unavailable && e.Status.DebugException is HttpRequestException ? Strings.ServiceNotRunning : e.Status.Detail;
             return false;
         }
         finally

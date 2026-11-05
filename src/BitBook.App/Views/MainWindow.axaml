@@ -3,9 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="using:BitBook.App.Views"
         xmlns:vm="using:BitBook.App.ViewModels"
+        xmlns:l="using:BitBook.App.Localization"
         x:Class="BitBook.App.Views.MainWindow"
         x:DataType="vm:ShellViewModel"
-        Title="BitBook"
+        Title="{x:Static l:Strings.AppName}"
         Width="1024" Height="720"
         MinWidth="360" MinHeight="480">
   <views:ShellView />

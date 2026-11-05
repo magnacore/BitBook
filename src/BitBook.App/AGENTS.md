@@ -29,6 +29,8 @@ Everything in `src/BitBook.App/`. Platform implementations live in the heads, no
   - launching files or URLs
   - clipboard
   - the daemon connection
+- **Every user-visible text comes from `Localization/Strings.resx`** (TODO 4.11): views use `{x:Static l:Strings.Key}` (also inside `StringFormat`), code uses `Strings.Key` or `Loc.Format(Strings.Key, …)` for texts with values. `Strings.cs` is checked in (one property per name; `StringsTests` checks it matches the `.resx`), because `dotnet format` never sees a class generated at build time. A translation is `Strings.<culture>.resx` with the same names. `UiRulesTests` fails on a literal text attribute in a view. (Setting rules and refusal reasons come from the daemon in English.)
+- **Accessible** (DESIGN.md §10): every button, toggle, text field, list item and image a screen reader meets has a name (its text, a placeholder, or `AutomationProperties.Name`), checked on every screen at every width by `LayoutTests`. Keyboard: Escape closes the detail, Ctrl+N writes a post, Ctrl+1–4 go to a destination, F5 syncs; the shell takes focus when shown so the keys work at once.
 - **Adaptive layouts:** every screen works at phone, tablet and desktop widths.
 - **Touch-friendly:** no hover-only or right-click-only features.
 - **Plugins contribute UI declaratively**, and this project renders it. Plugins never ship UI code (analysis §9.1).

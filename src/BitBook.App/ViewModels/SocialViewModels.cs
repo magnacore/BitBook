@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.App.Localization;
 using System.Collections.ObjectModel;
 using BitBook.App.Services;
 using BitBook.Contracts.Daemon.V1;
@@ -27,7 +28,7 @@ public sealed record ConversationItem(string Identity, string Name, uint Unread)
 public sealed partial class ChatsViewModel(PlatformServices services, IUiThread ui, INavigator navigator) : PageViewModel(services, ui), IFollowsEvents
 {
     /// <inheritdoc />
-    public override string Title => "Chats";
+    public override string Title => Strings.TitleChats;
 
     /// <summary>The conversations.</summary>
     public ObservableCollection<ConversationItem> Conversations { get; } = [];
@@ -144,7 +145,7 @@ public sealed partial class ConversationViewModel(PlatformServices services, IUi
     [RelayCommand]
     public async Task AttachAsync()
     {
-        foreach (string file in await Services.Files.PickFilesAsync("Send", multiple: true, CancellationToken.None))
+        foreach (string file in await Services.Files.PickFilesAsync(Strings.SendTitle, multiple: true, CancellationToken.None))
         {
             Files.Add(file);
         }
@@ -198,7 +199,7 @@ public sealed partial class ConversationViewModel(PlatformServices services, IUi
 public sealed partial class FriendsViewModel(PlatformServices services, IUiThread ui, INavigator navigator) : PageViewModel(services, ui), IFollowsEvents
 {
     /// <inheritdoc />
-    public override string Title => "Friends";
+    public override string Title => Strings.TitleFriends;
 
     /// <summary>Friends.</summary>
     public ObservableCollection<Friend> Friends { get; } = [];
@@ -253,23 +254,23 @@ public sealed partial class FriendsViewModel(PlatformServices services, IUiThrea
 
     /// <summary>Approves a request.</summary>
     [RelayCommand]
-    public Task ApproveAsync(ReceivedFriendRequest request) => ActAsync(() => Daemon.AcceptFriendAsync(new AcceptFriendRequest { Identity = request.Identity }).ResponseAsync, "Approved");
+    public Task ApproveAsync(ReceivedFriendRequest request) => ActAsync(() => Daemon.AcceptFriendAsync(new AcceptFriendRequest { Identity = request.Identity }).ResponseAsync, Strings.Approved);
 
     /// <summary>Rejects a request.</summary>
     [RelayCommand]
-    public Task RejectAsync(ReceivedFriendRequest request) => ActAsync(() => Daemon.RejectFriendAsync(new FriendActionRequest { Identity = request.Identity }).ResponseAsync, "Rejected");
+    public Task RejectAsync(ReceivedFriendRequest request) => ActAsync(() => Daemon.RejectFriendAsync(new FriendActionRequest { Identity = request.Identity }).ResponseAsync, Strings.Rejected);
 
     /// <summary>Ends a friendship.</summary>
     [RelayCommand]
-    public Task UnfriendAsync(Friend friend) => ActAsync(() => Daemon.RemoveFriendAsync(new FriendActionRequest { Identity = friend.Identity }).ResponseAsync, "Unfriended");
+    public Task UnfriendAsync(Friend friend) => ActAsync(() => Daemon.RemoveFriendAsync(new FriendActionRequest { Identity = friend.Identity }).ResponseAsync, Strings.Unfriended);
 
     /// <summary>Blocks someone.</summary>
     [RelayCommand]
-    public Task BlockAsync(Friend friend) => ActAsync(() => Daemon.BlockIdentityAsync(new FriendActionRequest { Identity = friend.Identity }).ResponseAsync, "Blocked");
+    public Task BlockAsync(Friend friend) => ActAsync(() => Daemon.BlockIdentityAsync(new FriendActionRequest { Identity = friend.Identity }).ResponseAsync, Strings.BlockedDone);
 
     /// <summary>Unblocks someone.</summary>
     [RelayCommand]
-    public Task UnblockAsync(string identity) => ActAsync(() => Daemon.UnblockIdentityAsync(new FriendActionRequest { Identity = identity }).ResponseAsync, "Unblocked");
+    public Task UnblockAsync(string identity) => ActAsync(() => Daemon.UnblockIdentityAsync(new FriendActionRequest { Identity = identity }).ResponseAsync, Strings.Unblocked);
 
     /// <inheritdoc />
     public void OnEvent(DaemonEvent item)
@@ -306,7 +307,7 @@ public sealed partial class FriendsViewModel(PlatformServices services, IUiThrea
 public sealed partial class InviteViewModel(PlatformServices services, IUiThread ui) : PageViewModel(services, ui)
 {
     /// <inheritdoc />
-    public override string Title => "Invite a friend";
+    public override string Title => Strings.TitleInvite;
 
     /// <summary>The invite link.</summary>
     [ObservableProperty]
@@ -323,7 +324,7 @@ public sealed partial class InviteViewModel(PlatformServices services, IUiThread
         if (await RunAsync(async () => invite = await Daemon.CreateInviteAsync(new CreateInviteRequest { ValidSeconds = 15 * 60 }, cancellationToken: cancellationToken)))
         {
             Uri = invite!.Uri;
-            Expires = DateTimeOffset.TryParse(invite.Expires, System.Globalization.CultureInfo.InvariantCulture, out DateTimeOffset at) ? at.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture) : invite.Expires;
+            Expires = DateTimeOffset.TryParse(invite.Expires, System.Globalization.CultureInfo.InvariantCulture, out DateTimeOffset at) ? at.ToLocalTime().ToString(Strings.TimeFormat, System.Globalization.CultureInfo.CurrentCulture) : invite.Expires;
         }
     }
 
@@ -339,7 +340,7 @@ public sealed partial class InviteViewModel(PlatformServices services, IUiThread
 public sealed partial class AddFriendViewModel(PlatformServices services, IUiThread ui, INavigator navigator) : PageViewModel(services, ui)
 {
     /// <inheritdoc />
-    public override string Title => "Add a friend";
+    public override string Title => Strings.TitleAddFriend;
 
     /// <summary>The invite link.</summary>
     [ObservableProperty]
@@ -366,7 +367,7 @@ public sealed partial class AddFriendViewModel(PlatformServices services, IUiThr
             }
             else
             {
-                Error = "No QR code was found.";
+                Error = Strings.NoQrFound;
             }
         }
         finally
@@ -386,13 +387,13 @@ public sealed partial class AddFriendViewModel(PlatformServices services, IUiThr
     [RelayCommand]
     public async Task OpenImageAsync()
     {
-        IReadOnlyList<string> files = await Services.Files.PickFilesAsync("A picture of the QR code", multiple: false, CancellationToken.None);
+        IReadOnlyList<string> files = await Services.Files.PickFilesAsync(Strings.PictureOfQr, multiple: false, CancellationToken.None);
         if (files.Count == 1)
         {
             string? link = Services.Qr.Decode(await File.ReadAllBytesAsync(files[0]));
             if (link is null)
             {
-                Error = "No QR code was found in that picture.";
+                Error = Strings.NoQrInPicture;
                 return;
             }
 
@@ -408,7 +409,7 @@ public sealed partial class AddFriendViewModel(PlatformServices services, IUiThr
         if (await RunAsync(async () => sent = await Daemon.SendFriendRequestAsync(new SendFriendRequestRequest { InviteUri = Link.Trim() })))
         {
             Code = sent!.Code;
-            navigator.Notify($"Request sent to {(sent.Name.Length > 0 ? sent.Name : Display.Abbreviate(sent.Identity))}");
+            navigator.Notify(Loc.Format(Strings.RequestSentTo, sent.Name.Length > 0 ? sent.Name : Display.Abbreviate(sent.Identity)));
         }
     }
 }
@@ -419,7 +420,7 @@ public sealed partial class AddFriendViewModel(PlatformServices services, IUiThr
 public sealed partial class AudiencesViewModel(PlatformServices services, IUiThread ui) : PageViewModel(services, ui)
 {
     /// <inheritdoc />
-    public override string Title => "Audiences";
+    public override string Title => Strings.TitleAudiences;
 
     /// <summary>The audiences, each with its members to switch on or off.</summary>
     public ObservableCollection<AudienceItem> Audiences { get; } = [];
@@ -535,10 +536,10 @@ public sealed partial class AudienceItem : ObservableObject
     public string Name => Info.Name;
 
     /// <summary>How it reads: "Friends (everyone)", "close".</summary>
-    public string Label => Info.Name == "main" ? "Friends (everyone)" : Info.Name.StartsWith("aud-", StringComparison.Ordinal) ? Info.Name["aud-".Length..] : Info.Name;
+    public string Label => Info.Name == "main" ? Strings.FriendsEveryone : Info.Name.StartsWith("aud-", StringComparison.Ordinal) ? Info.Name["aud-".Length..] : Info.Name;
 
     /// <summary>"3 friends".</summary>
-    public string Count => Info.Members.Count == 1 ? "1 friend" : $"{Info.Members.Count} friends";
+    public string Count => Info.Members.Count == 1 ? Strings.OneFriend : Loc.Format(Strings.NFriends, Info.Members.Count);
 
     /// <summary>Whether its members can be chosen (every audience but <c>main</c>).</summary>
     public bool CanEdit => Info.Name != "main";
@@ -602,11 +603,11 @@ public sealed partial class MemberChoice : ObservableObject
 public sealed partial class SyncViewModel(PlatformServices services, IUiThread ui) : PageViewModel(services, ui)
 {
     /// <inheritdoc />
-    public override string Title => "Sync";
+    public override string Title => Strings.TitleSync;
 
     /// <summary>The overall state in a few words: "Synced", "Syncing", "Offline", "No relay".</summary>
     [ObservableProperty]
-    public partial string Summary { get; set; } = "Connecting…";
+    public partial string Summary { get; set; } = Strings.Connecting;
 
     /// <summary>Friends and when each was last synced.</summary>
     public ObservableCollection<Friend> Friends { get; } = [];
@@ -670,7 +671,7 @@ public sealed partial class SyncViewModel(PlatformServices services, IUiThread u
 
             NoRelay = settings!.Settings.FirstOrDefault(s => s.Key == "network.relays")?.Value.List?.Items.Count is null or 0;
             DiskLow = status!.DiskLow;
-            FreeSpace = status.DiskFreeBytes > 0 ? $"{Display.Size(status.DiskFreeBytes)} free" : string.Empty;
+            FreeSpace = status.DiskFreeBytes > 0 ? Loc.Format(Strings.SpaceFree, Display.Size(status.DiskFreeBytes)) : string.Empty;
             HasWarnings = Warnings.Count > 0 || NoRelay || DiskLow;
             Summarize();
         }
@@ -714,10 +715,11 @@ public sealed partial class SyncViewModel(PlatformServices services, IUiThread u
 
     private void Summarize()
     {
-        Summary = Services.Daemon.State != ConnectionState.Connected ? "Offline"
-            : DiskLow ? "Disk nearly full"
-            : NoRelay ? "No relay"
-            : Transfers.Count > 0 ? $"Syncing {Transfers.Count} file{(Transfers.Count == 1 ? string.Empty : "s")}"
-            : "Synced";
+        Summary = Services.Daemon.State != ConnectionState.Connected ? Strings.Offline
+            : DiskLow ? Strings.DiskNearlyFull
+            : NoRelay ? Strings.NoRelay
+            : Transfers.Count == 1 ? Strings.SyncingOneFile
+            : Transfers.Count > 1 ? Loc.Format(Strings.SyncingFiles, Transfers.Count)
+            : Strings.Synced;
     }
 }

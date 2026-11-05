@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.App.Localization;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using BitBook.App.Services;
@@ -15,7 +16,7 @@ namespace BitBook.App.ViewModels;
 public sealed partial class MeViewModel(PlatformServices services, IUiThread ui, INavigator navigator) : PageViewModel(services, ui)
 {
     /// <inheritdoc />
-    public override string Title => "Me";
+    public override string Title => Strings.TitleMe;
 
     /// <summary>Your name.</summary>
     [ObservableProperty]
@@ -52,7 +53,7 @@ public sealed partial class MeViewModel(PlatformServices services, IUiThread ui,
         if (await RunAsync(() => Daemon.SetProfileAsync(new SetProfileRequest { Name = Name.Trim(), Bio = Bio.Trim() }).ResponseAsync))
         {
             OnPropertyChanged(nameof(Initials));
-            navigator.Notify("Profile saved");
+            navigator.Notify(Strings.ProfileSaved);
         }
     }
 
@@ -72,7 +73,7 @@ public sealed partial class MeViewModel(PlatformServices services, IUiThread ui,
 public sealed partial class DevicesViewModel(PlatformServices services, IUiThread ui, INavigator navigator) : PageViewModel(services, ui)
 {
     /// <inheritdoc />
-    public override string Title => "Devices";
+    public override string Title => Strings.TitleDevices;
 
     /// <summary>This account's devices.</summary>
     public ObservableCollection<DeviceInfo> Devices { get; } = [];
@@ -154,30 +155,30 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
         {
             Preview = null;
             PairingCode = Passphrase = string.Empty;
-            navigator.Notify("Device added");
+            navigator.Notify(Strings.DeviceAdded);
             await LoadAsync(CancellationToken.None);
         }
     }
 
     /// <summary>Revokes a lost device.</summary>
     [RelayCommand]
-    public Task RevokeAsync(DeviceInfo device) => ChangeAsync(() => Daemon.RevokeDeviceAsync(new RevokeDeviceRequest { Endpoint = device.Endpoint, Passphrase = Passphrase }).ResponseAsync, "Revoked");
+    public Task RevokeAsync(DeviceInfo device) => ChangeAsync(() => Daemon.RevokeDeviceAsync(new RevokeDeviceRequest { Endpoint = device.Endpoint, Passphrase = Passphrase }).ResponseAsync, Strings.Revoked);
 
     /// <summary>Makes another device the primary.</summary>
     [RelayCommand]
-    public Task MakePrimaryAsync(DeviceInfo device) => ChangeAsync(() => Daemon.MakePrimaryAsync(new MakePrimaryRequest { Endpoint = device.Endpoint, Passphrase = Passphrase }).ResponseAsync, "Primary changed");
+    public Task MakePrimaryAsync(DeviceInfo device) => ChangeAsync(() => Daemon.MakePrimaryAsync(new MakePrimaryRequest { Endpoint = device.Endpoint, Passphrase = Passphrase }).ResponseAsync, Strings.PrimaryChanged);
 
     /// <summary>Merges two disagreeing versions of the device list (after a DEVICES_DIVERGED warning).</summary>
     [RelayCommand]
-    public Task MergeAsync() => ChangeAsync(() => Daemon.MergeDevicesAsync(new MergeDevicesRequest { Passphrase = Passphrase }).ResponseAsync, "Merged");
+    public Task MergeAsync() => ChangeAsync(() => Daemon.MergeDevicesAsync(new MergeDevicesRequest { Passphrase = Passphrase }).ResponseAsync, Strings.Merged);
 
     /// <summary>Approves a friend's new devices.</summary>
     [RelayCommand]
-    public Task ApproveAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = true }).ResponseAsync, "Approved");
+    public Task ApproveAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = true }).ResponseAsync, Strings.Approved);
 
     /// <summary>Refuses a friend's new devices.</summary>
     [RelayCommand]
-    public Task DenyAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = false }).ResponseAsync, "Refused");
+    public Task DenyAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = false }).ResponseAsync, Strings.Refused);
 
     private async Task ChangeAsync<T>(Func<Task<T>> call, string done)
     {
@@ -215,7 +216,7 @@ public sealed partial class SettingItem : ObservableObject
     public string Key => Setting.Key;
 
     /// <summary>Its label: the key in words ("Retention · Months", "Network · mDNS trusted", "Appearance · Theme").</summary>
-    public string Label => string.Join(" · ", Key.Split('.').Select((part, i) => i == 0 && part == "ui" ? "Appearance" : Words(part)));
+    public string Label => string.Join(" · ", Key.Split('.').Select((part, i) => i == 0 && part == "ui" ? Strings.SettingsAppearance : Words(part)));
 
     private static string Words(string part)
     {
@@ -231,7 +232,7 @@ public sealed partial class SettingItem : ObservableObject
     }
 
     /// <summary>What it takes, and whether it's shared or applies later.</summary>
-    public string Hint => $"{Setting.Rule}{(Setting.Shared ? " · shared with your devices" : string.Empty)}{(Setting.Live ? string.Empty : " · from the next unlock")}";
+    public string Hint => $"{Setting.Rule}{(Setting.Shared ? Strings.SettingShared : string.Empty)}{(Setting.Live ? string.Empty : Strings.SettingNextUnlock)}";
 
     /// <summary>Whether it's a switch.</summary>
     public bool IsFlag => Setting.Value.ValueCase == SettingValue.ValueOneofCase.Flag;
@@ -273,7 +274,7 @@ public sealed partial class SettingItem : ObservableObject
 public sealed partial class SettingsViewModel(PlatformServices services, IUiThread ui, INavigator navigator) : PageViewModel(services, ui)
 {
     /// <inheritdoc />
-    public override string Title => "Settings";
+    public override string Title => Strings.TitleSettings;
 
     /// <summary>The settings.</summary>
     public ObservableCollection<SettingItem> Settings { get; } = [];
@@ -309,14 +310,14 @@ public sealed partial class SettingsViewModel(PlatformServices services, IUiThre
         ArgumentNullException.ThrowIfNull(item);
         if (item.Value is not SettingValue value)
         {
-            Error = $"{item.Label}: {item.Setting.Rule}.";
+            Error = Loc.Format(Strings.SettingInvalid, item.Label, item.Setting.Rule);
             return;
         }
 
         SetSettingResponse? saved = null;
         if (await RunAsync(async () => saved = await Daemon.SetSettingAsync(new SetSettingRequest { Key = item.Key, Value = value })))
         {
-            navigator.Notify(saved!.AppliesNow ? "Saved" : "Saved: it takes effect at the next unlock");
+            navigator.Notify(saved!.AppliesNow ? Strings.Saved : Strings.SavedNextUnlock);
             await LoadAsync(CancellationToken.None);
         }
     }
@@ -325,11 +326,11 @@ public sealed partial class SettingsViewModel(PlatformServices services, IUiThre
     [RelayCommand]
     public async Task ExportAsync()
     {
-        string? folder = await Services.Files.PickFolderAsync("Back up to (an empty folder)", CancellationToken.None);
+        string? folder = await Services.Files.PickFolderAsync(Strings.BackUpTo, CancellationToken.None);
         ExportBackupResponse? done = null;
         if (folder is not null && await RunAsync(async () => done = await Daemon.ExportBackupAsync(new ExportBackupRequest { Destination = folder })))
         {
-            navigator.Notify($"Backed up {done!.Files} files ({Display.Size(done.Bytes)})");
+            navigator.Notify(Loc.Format(Strings.BackedUp, done!.Files, Display.Size(done.Bytes)));
         }
     }
 
@@ -340,7 +341,7 @@ public sealed partial class SettingsViewModel(PlatformServices services, IUiThre
         if (await RunAsync(() => Daemon.ChangePassphraseAsync(new ChangePassphraseRequest { Current = CurrentPassphrase, Next = NewPassphrase }).ResponseAsync))
         {
             CurrentPassphrase = NewPassphrase = string.Empty;
-            navigator.Notify("Passphrase changed");
+            navigator.Notify(Strings.PassphraseChanged);
         }
     }
 }

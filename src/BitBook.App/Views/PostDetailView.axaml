@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- A post with its comments and reactions; comment, react, and for your own post edit or delete. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -14,21 +15,21 @@
         <ContentControl.ContentTemplate><DataTemplate x:DataType="vm:PostViewModel"><views:PostCard /></DataTemplate></ContentControl.ContentTemplate>
       </ContentControl>
       <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
-        <Button Classes="Tonal" Content="👍" Command="{Binding ReactCommand}" CommandParameter="👍" AutomationProperties.Name="Like" />
-        <Button Classes="Tonal" Content="❤" Command="{Binding ReactCommand}" CommandParameter="❤" AutomationProperties.Name="Love" />
-        <Button Classes="Tonal" Content="😂" Command="{Binding ReactCommand}" CommandParameter="😂" AutomationProperties.Name="Laugh" />
+        <Button Classes="Tonal" Content="👍" Command="{Binding ReactCommand}" CommandParameter="👍" AutomationProperties.Name="{x:Static l:Strings.Like}" />
+        <Button Classes="Tonal" Content="❤" Command="{Binding ReactCommand}" CommandParameter="❤" AutomationProperties.Name="{x:Static l:Strings.Love}" />
+        <Button Classes="Tonal" Content="😂" Command="{Binding ReactCommand}" CommandParameter="😂" AutomationProperties.Name="{x:Static l:Strings.Laugh}" />
         <TextBlock Classes="BodyMedium Variant" Text="{Binding Reactions}" VerticalAlignment="Center" />
       </StackPanel>
       <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}" IsVisible="{Binding Post.IsOwn, FallbackValue=False}">
-        <Button Classes="Outlined" Content="Edit" Command="{Binding StartEditCommand}" />
-        <Button Classes="Text" Content="Delete" Command="{Binding DeleteCommand}" />
+        <Button Classes="Outlined" Content="{x:Static l:Strings.Edit}" Command="{Binding StartEditCommand}" />
+        <Button Classes="Text" Content="{x:Static l:Strings.Delete}" Command="{Binding DeleteCommand}" />
       </StackPanel>
       <StackPanel IsVisible="{Binding IsEditing}" Spacing="{StaticResource Space2}">
-        <TextBox Text="{Binding EditText}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" AutomationProperties.Name="Edit the post" />
-        <Button Classes="Filled" Content="Save" Command="{Binding SaveEditCommand}" HorizontalAlignment="Right" />
+        <TextBox Text="{Binding EditText}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" AutomationProperties.Name="{x:Static l:Strings.EditThePost}" />
+        <Button Classes="Filled" Content="{x:Static l:Strings.Save}" Command="{Binding SaveEditCommand}" HorizontalAlignment="Right" />
       </StackPanel>
       <Border Classes="Divider" />
-      <TextBlock Classes="TitleSmall" Text="Comments" />
+      <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.Comments}" />
       <ItemsControl ItemsSource="{Binding Comments}">
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space2}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
@@ -41,8 +42,8 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
       <DockPanel>
-        <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding CommentCommand}" AutomationProperties.Name="Send comment"><PathIcon Data="{StaticResource IconSend}" /></Button>
-        <TextBox Text="{Binding NewComment}" Watermark="Write a comment" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Comment" />
+        <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding CommentCommand}" AutomationProperties.Name="{x:Static l:Strings.SendComment}"><PathIcon Data="{StaticResource IconSend}" /></Button>
+        <TextBox Text="{Binding NewComment}" PlaceholderText="{x:Static l:Strings.WriteAComment}" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{x:Static l:Strings.Comment}" />
       </DockPanel>
     </StackPanel>
   </ScrollViewer>

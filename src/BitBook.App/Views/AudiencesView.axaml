@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Audiences (TODO 4.5): groups of friends you post to. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -11,8 +12,8 @@
     <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
       <DockPanel>
-        <Button DockPanel.Dock="Right" Classes="Tonal" Content="Create" Command="{Binding CreateCommand}" Margin="8,0,0,0" />
-        <TextBox Text="{Binding NewName}" Watermark="New audience, for example close" AutomationProperties.Name="New audience name" />
+        <Button DockPanel.Dock="Right" Classes="Tonal" Content="{x:Static l:Strings.Create}" Command="{Binding CreateCommand}" Margin="8,0,0,0" />
+        <TextBox Text="{Binding NewName}" PlaceholderText="{x:Static l:Strings.NewAudienceForExampleClose}" AutomationProperties.Name="{x:Static l:Strings.NewAudienceName}" />
       </DockPanel>
       <ItemsControl ItemsSource="{Binding Audiences}">
         <ItemsControl.ItemTemplate>
@@ -20,15 +21,15 @@
             <Border Classes="CardHigh" Margin="0,0,0,8">
               <StackPanel Spacing="{StaticResource Space2}">
                 <DockPanel>
-                  <Button DockPanel.Dock="Right" Classes="Text" Content="Delete" IsVisible="{Binding CanEdit}"
+                  <Button DockPanel.Dock="Right" Classes="Text" Content="{x:Static l:Strings.Delete}" IsVisible="{Binding CanEdit}"
                           Command="{Binding $parent[UserControl].((vm:AudiencesViewModel)DataContext).DeleteCommand}" CommandParameter="{Binding}" />
                   <StackPanel>
                     <TextBlock Classes="TitleMedium" Text="{Binding Label}" />
                     <TextBlock Classes="BodySmall Variant" Text="{Binding Count}" />
                   </StackPanel>
                 </DockPanel>
-                <ToggleSwitch IsChecked="{Binding Mesh}" IsVisible="{Binding CanEdit}" OnContent="Members pass posts on to each other" OffContent="Only you serve its posts"
-                              AutomationProperties.Name="Members pass posts on to each other" />
+                <ToggleSwitch IsChecked="{Binding Mesh}" IsVisible="{Binding CanEdit}" OnContent="{x:Static l:Strings.MembersPassPostsOnToEach}" OffContent="{x:Static l:Strings.OnlyYouServeItsPosts}"
+                              AutomationProperties.Name="{x:Static l:Strings.MembersPassPostsOnToEach}" />
                 <ItemsControl ItemsSource="{Binding Members}" IsVisible="{Binding CanEdit}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:MemberChoice">

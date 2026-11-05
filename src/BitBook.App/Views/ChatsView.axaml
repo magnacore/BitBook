@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The conversation list (TODO 4.7). -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -9,7 +10,7 @@
              x:DataType="vm:ChatsViewModel">
   <DockPanel>
     <StackPanel DockPanel.Dock="Top" Margin="{StaticResource PadPage}"><Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border></StackPanel>
-    <TextBlock DockPanel.Dock="Top" Classes="BodyLarge Variant" Margin="{StaticResource PadPage}" IsVisible="{Binding !Conversations.Count}" Text="No conversations yet. Friends appear here once you have some." />
+    <TextBlock DockPanel.Dock="Top" Classes="BodyLarge Variant" Margin="{StaticResource PadPage}" IsVisible="{Binding !Conversations.Count}" Text="{x:Static l:Strings.NoConversationsYetFriendsAppearHere}" />
     <ScrollViewer>
       <ItemsControl ItemsSource="{Binding Conversations}" Margin="{StaticResource PadPage}">
         <ItemsControl.ItemTemplate>

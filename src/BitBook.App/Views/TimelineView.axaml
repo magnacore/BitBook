@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The timeline (TODO 4.6): chronological, a 'new posts' pill instead of jumping, an empty state. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -10,12 +11,12 @@
   <DockPanel>
     <StackPanel DockPanel.Dock="Top" Margin="{StaticResource PadPage}" Spacing="{StaticResource Space2}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
-      <Button Classes="Tonal" HorizontalAlignment="Center" IsVisible="{Binding HasNewPosts}" Command="{Binding RefreshCommand}" Content="New posts" />
+      <Button Classes="Tonal" HorizontalAlignment="Center" IsVisible="{Binding HasNewPosts}" Command="{Binding RefreshCommand}" Content="{x:Static l:Strings.NewPosts}" />
     </StackPanel>
     <Panel>
       <StackPanel IsVisible="{Binding IsEmpty}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="{StaticResource Space3}" Margin="{StaticResource Pad6}">
         <PathIcon Data="{StaticResource IconPeople}" Width="{StaticResource Space12}" Height="{StaticResource Space12}" />
-        <TextBlock Classes="BodyLarge Variant" Text="No posts yet. Invite a friend face to face." TextAlignment="Center" />
+        <TextBlock Classes="BodyLarge Variant" Text="{x:Static l:Strings.NoPostsYetInviteAFriend}" TextAlignment="Center" />
       </StackPanel>
       <ScrollViewer IsVisible="{Binding !IsEmpty}">
         <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" MaxWidth="720">
@@ -31,7 +32,7 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <Button Classes="Text" HorizontalAlignment="Center" Command="{Binding LoadMoreCommand}" Content="Older posts" />
+          <Button Classes="Text" HorizontalAlignment="Center" Command="{Binding LoadMoreCommand}" Content="{x:Static l:Strings.OlderPosts}" />
         </StackPanel>
       </ScrollViewer>
     </Panel>

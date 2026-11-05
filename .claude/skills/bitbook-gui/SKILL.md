@@ -9,6 +9,8 @@ Contract: [src/BitBook.App/AGENTS.md](../../../src/BitBook.App/AGENTS.md). Desig
 
 ## Adding a screen
 
+Texts: add each to `Localization/Strings.resx` **and** a property line to `Localization/Strings.cs` (`StringsTests` fails on a mismatch); views use `{x:Static l:Strings.Key}`, code `Strings.Key` or `Loc.Format(...)`. Don't use the SDK's typed-resource generation: `dotnet format` (in `build.sh`) doesn't see build-generated classes and reports their `using`s as unnecessary.
+
 1. A view model deriving from `PageViewModel` (takes `PlatformServices`, `IUiThread`; `RunAsync` turns an `RpcException` into `Error`). Implement `IFollowsEvents` if it reacts to daemon events.
 2. A view `Views/<Name>View.axaml` with `x:DataType="vm:<Name>ViewModel"` (compiled bindings are on), and a code-behind that only calls `InitializeComponent()`.
 3. Register the pair in `Views/ViewLocator.cs` (a table, no reflection).

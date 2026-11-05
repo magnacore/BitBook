@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- One conversation (TODO 4.7): bubbles (yours in PrimaryContainer), sending with attachments. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -9,9 +10,9 @@
              x:DataType="vm:ConversationViewModel">
   <DockPanel>
     <DockPanel DockPanel.Dock="Bottom" Margin="{StaticResource PadPage}">
-      <Button DockPanel.Dock="Left" Classes="Icon" Command="{Binding AttachCommand}" AutomationProperties.Name="Attach"><PathIcon Data="{StaticResource IconAttach}" /></Button>
-      <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding SendCommand}" AutomationProperties.Name="Send"><PathIcon Data="{StaticResource IconSend}" /></Button>
-      <TextBox Text="{Binding Draft}" Watermark="Message" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Message" />
+      <Button DockPanel.Dock="Left" Classes="Icon" Command="{Binding AttachCommand}" AutomationProperties.Name="{x:Static l:Strings.Attach}"><PathIcon Data="{StaticResource IconAttach}" /></Button>
+      <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding SendCommand}" AutomationProperties.Name="{x:Static l:Strings.Send}"><PathIcon Data="{StaticResource IconSend}" /></Button>
+      <TextBox Text="{Binding Draft}" PlaceholderText="{x:Static l:Strings.Message}" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{x:Static l:Strings.Message}" />
     </DockPanel>
     <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding Files}" Margin="{StaticResource PadPage}">
       <ItemsControl.ItemTemplate>
