@@ -3,24 +3,37 @@
      detail side by side from expanded up, the detail over the list below that. The gate screens (onboarding, unlock,
      the SPEC §3.7 prompts) replace it while the daemon isn't running. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              x:Class="BitBook.App.Views.ShellView"
              x:DataType="vm:ShellViewModel"
-             Classes="Screen">
+             Classes="Screen"
+             Focusable="True">
+  <!-- Keyboard (TODO 4.11, DESIGN.md §10): Escape closes the detail, Ctrl+N writes a post, Ctrl+1–4 go to a destination,
+       F5 syncs now. Everything else is reachable with Tab and Enter. -->
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CloseDetailCommand}" />
+    <KeyBinding Gesture="Ctrl+N" Command="{Binding ComposeCommand}" />
+    <KeyBinding Gesture="Ctrl+D1" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:Destination.Timeline}" />
+    <KeyBinding Gesture="Ctrl+D2" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:Destination.Chats}" />
+    <KeyBinding Gesture="Ctrl+D3" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:Destination.Friends}" />
+    <KeyBinding Gesture="Ctrl+D4" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:Destination.Me}" />
+    <KeyBinding Gesture="F5" Command="{Binding Sync.SyncNowCommand}" />
+  </UserControl.KeyBindings>
   <Panel>
     <!-- Waiting, no daemon, failed -->
     <StackPanel IsVisible="{Binding IsWaiting}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="{StaticResource Space4}">
       <ProgressBar IsIndeterminate="True" Width="160" />
-      <TextBlock Classes="BodyLarge Variant" Text="Connecting to BitBook…" HorizontalAlignment="Center" />
+      <TextBlock Classes="BodyLarge Variant" Text="{x:Static l:Strings.ConnectingToBitBook}" HorizontalAlignment="Center" />
     </StackPanel>
     <StackPanel IsVisible="{Binding IsNoDaemon}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="{StaticResource Space4}" MaxWidth="480" Margin="{StaticResource Pad6}">
       <PathIcon Data="{StaticResource IconWarning}" Width="{StaticResource Space12}" Height="{StaticResource Space12}" />
-      <TextBlock Classes="HeadlineSmall" Text="BitBook's background service isn't running" TextAlignment="Center" />
-      <TextBlock Classes="BodyLarge Variant" Text="It starts with the app. If it doesn't, start bitbookd, or reinstall BitBook. Retrying…" TextAlignment="Center" />
+      <TextBlock Classes="HeadlineSmall" Text="{x:Static l:Strings.BitBooksBackgroundServiceIsntRunning}" TextAlignment="Center" />
+      <TextBlock Classes="BodyLarge Variant" Text="{x:Static l:Strings.ItStartsWithTheAppIf}" TextAlignment="Center" />
     </StackPanel>
     <StackPanel IsVisible="{Binding IsProblem}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="{StaticResource Space4}" MaxWidth="560" Margin="{StaticResource Pad6}">
-      <TextBlock Classes="HeadlineSmall" Text="BitBook can't start" TextAlignment="Center" />
+      <TextBlock Classes="HeadlineSmall" Text="{x:Static l:Strings.BitBookCantStart}" TextAlignment="Center" />
       <Border Classes="ErrorBanner"><TextBlock Classes="BodyLarge" Text="{Binding Problem}" /></Border>
     </StackPanel>
 
@@ -33,20 +46,20 @@
     <Grid IsVisible="{Binding IsMain}" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,*,Auto">
       <!-- Rail: compose, then the destinations -->
       <DockPanel Grid.Column="0" Grid.RowSpan="3" IsVisible="{Binding ShowRail}" Width="88" Background="{DynamicResource SurfaceContainer}">
-        <Button DockPanel.Dock="Top" Classes="Fab" Margin="{StaticResource Pad4}" HorizontalAlignment="Center" Command="{Binding ComposeCommand}" ToolTip.Tip="New post" AutomationProperties.Name="New post">
+        <Button DockPanel.Dock="Top" Classes="Fab" Margin="{StaticResource Pad4}" HorizontalAlignment="Center" Command="{Binding ComposeCommand}" ToolTip.Tip="{x:Static l:Strings.NewPost}" AutomationProperties.Name="{x:Static l:Strings.NewPost}">
           <PathIcon Data="{StaticResource IconEdit}" />
         </Button>
         <ListBox x:Name="Rail" Classes="Navigation" SelectedIndex="{Binding NavIndex}">
-          <ListBoxItem AutomationProperties.Name="Timeline"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconHome}" /><TextBlock Classes="LabelMedium" Text="Timeline" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
-          <ListBoxItem AutomationProperties.Name="Chats"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconChat}" /><TextBlock Classes="LabelMedium" Text="Chats" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
-          <ListBoxItem AutomationProperties.Name="Friends"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconPeople}" /><TextBlock Classes="LabelMedium" Text="Friends" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
-          <ListBoxItem AutomationProperties.Name="Me"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconPerson}" /><TextBlock Classes="LabelMedium" Text="Me" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Timeline}"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconHome}" /><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Timeline}" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Chats}"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconChat}" /><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Chats}" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Friends}"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconPeople}" /><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Friends}" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Me}"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconPerson}" /><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Me}" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
         </ListBox>
       </DockPanel>
 
       <!-- Top bar: the page's title, and the quiet sync indicator -->
       <DockPanel Grid.Column="1" Grid.Row="0" Margin="{StaticResource PadPage}">
-        <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding ShowSyncCommand}" AutomationProperties.Name="Sync status">
+        <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding ShowSyncCommand}" AutomationProperties.Name="{x:Static l:Strings.SyncStatus}">
           <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
             <PathIcon Data="{StaticResource IconWarning}" IsVisible="{Binding Sync.HasWarnings}" />
             <PathIcon Data="{StaticResource IconSync}" IsVisible="{Binding !Sync.HasWarnings}" />
@@ -62,7 +75,7 @@
       <!-- Detail over the page (compact, medium) -->
       <DockPanel Grid.Column="1" Grid.Row="0" Grid.RowSpan="2" IsVisible="{Binding ShowDetailOverlay}" Background="{DynamicResource Surface}">
         <DockPanel DockPanel.Dock="Top" Margin="{StaticResource PadPage}">
-          <Button Classes="Icon" Command="{Binding CloseDetailCommand}" AutomationProperties.Name="Back"><PathIcon Data="{StaticResource IconBack}" /></Button>
+          <Button Classes="Icon" Command="{Binding CloseDetailCommand}" AutomationProperties.Name="{x:Static l:Strings.Back}"><PathIcon Data="{StaticResource IconBack}" /></Button>
           <TextBlock Classes="TitleLarge" Text="{Binding Detail.Title}" VerticalAlignment="Center" Margin="{StaticResource Pad2}" />
         </DockPanel>
         <ContentControl Content="{Binding Detail}" />
@@ -72,7 +85,7 @@
       <Border Grid.Column="2" Grid.Row="0" Grid.RowSpan="2" IsVisible="{Binding ShowDetailPane}" Width="440" Background="{DynamicResource SurfaceContainerLow}">
         <DockPanel>
           <DockPanel DockPanel.Dock="Top" Margin="{StaticResource PadPage}">
-            <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding CloseDetailCommand}" AutomationProperties.Name="Close"><PathIcon Data="{StaticResource IconClose}" /></Button>
+            <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding CloseDetailCommand}" AutomationProperties.Name="{x:Static l:Strings.Close}"><PathIcon Data="{StaticResource IconClose}" /></Button>
             <TextBlock Classes="TitleLarge" Text="{Binding Detail.Title}" VerticalAlignment="Center" />
           </DockPanel>
           <ContentControl Content="{Binding Detail}" />
@@ -81,17 +94,17 @@
 
       <!-- Compose (compact, medium) -->
       <Button Grid.Column="1" Grid.Row="1" Classes="Fab" IsVisible="{Binding ShowFab}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="{StaticResource Pad4}"
-              Command="{Binding ComposeCommand}" AutomationProperties.Name="New post" ToolTip.Tip="New post">
+              Command="{Binding ComposeCommand}" AutomationProperties.Name="{x:Static l:Strings.NewPost}" ToolTip.Tip="{x:Static l:Strings.NewPost}">
         <PathIcon Data="{StaticResource IconEdit}" />
       </Button>
 
       <!-- Navigation bar (compact) -->
       <ListBox Grid.Column="0" Grid.ColumnSpan="3" Grid.Row="2" Classes="Navigation" IsVisible="{Binding IsCompact}" SelectedIndex="{Binding NavIndex}">
         <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ListBox.ItemsPanel>
-        <ListBoxItem AutomationProperties.Name="Timeline"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconHome}" /><TextBlock Classes="LabelMedium" Text="Timeline" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
-        <ListBoxItem AutomationProperties.Name="Chats"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconChat}" /><TextBlock Classes="LabelMedium" Text="Chats" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
-        <ListBoxItem AutomationProperties.Name="Friends"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconPeople}" /><TextBlock Classes="LabelMedium" Text="Friends" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
-        <ListBoxItem AutomationProperties.Name="Me"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconPerson}" /><TextBlock Classes="LabelMedium" Text="Me" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
+        <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Timeline}"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconHome}" /><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Timeline}" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
+        <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Chats}"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconChat}" /><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Chats}" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
+        <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Friends}"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconPeople}" /><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Friends}" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
+        <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Me}"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconPerson}" /><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Me}" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
       </ListBox>
     </Grid>
 

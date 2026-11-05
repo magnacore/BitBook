@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.App.Localization;
 using System.Globalization;
 
 namespace BitBook.App.ViewModels;
@@ -40,11 +41,11 @@ public static class Display
         }
 
         TimeSpan ago = now - t;
-        return ago.TotalMinutes < 1 ? "now"
-            : ago.TotalHours < 1 ? $"{(int)ago.TotalMinutes}m"
-            : ago.TotalDays < 1 ? $"{(int)ago.TotalHours}h"
-            : ago.TotalDays < 7 ? $"{(int)ago.TotalDays}d"
-            : t.ToLocalTime().ToString("d MMM yyyy", CultureInfo.CurrentCulture);
+        return ago.TotalMinutes < 1 ? Strings.TimeNow
+            : ago.TotalHours < 1 ? Loc.Format(Strings.TimeMinutes, (int)ago.TotalMinutes)
+            : ago.TotalDays < 1 ? Loc.Format(Strings.TimeHours, (int)ago.TotalHours)
+            : ago.TotalDays < 7 ? Loc.Format(Strings.TimeDays, (int)ago.TotalDays)
+            : t.ToLocalTime().ToString(Strings.DateFormat, CultureInfo.CurrentCulture);
     }
 
     /// <summary>
@@ -55,11 +56,11 @@ public static class Display
     {
         if (string.IsNullOrEmpty(rfc3339) || !DateTimeOffset.TryParse(rfc3339, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset time))
         {
-            return "never";
+            return Strings.Never;
         }
 
         string relative = Relative(time, now);
-        return relative == "now" ? "just now" : (now - time).TotalDays < 7 ? $"{relative} ago" : relative;
+        return relative == Strings.TimeNow ? Strings.JustNow : (now - time).TotalDays < 7 ? Loc.Format(Strings.TimeAgo, relative) : relative;
     }
 
     /// <summary>A size in plain units: "512 KB", "1.3 GB".</summary>
@@ -67,9 +68,9 @@ public static class Display
     {
         return bytes switch
         {
-            < 1024 * 1024 => $"{bytes / 1024.0:0} KB",
-            < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024:0.0} MB",
-            _ => $"{bytes / 1024.0 / 1024 / 1024:0.0} GB",
+            < 1024 * 1024 => Loc.Format(Strings.SizeKB, bytes / 1024.0),
+            < 1024L * 1024 * 1024 => Loc.Format(Strings.SizeMB, bytes / 1024.0 / 1024),
+            _ => Loc.Format(Strings.SizeGB, bytes / 1024.0 / 1024 / 1024),
         };
     }
 

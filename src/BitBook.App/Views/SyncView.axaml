@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The sync sheet (TODO 4.8): connection, friends and when each was last synced, downloads with their source, warnings. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -11,15 +12,15 @@
     <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
       <DockPanel>
-        <Button DockPanel.Dock="Right" Classes="Tonal" Command="{Binding SyncNowCommand}" Content="Sync now" />
+        <Button DockPanel.Dock="Right" Classes="Tonal" Command="{Binding SyncNowCommand}" Content="{x:Static l:Strings.SyncNow}" />
         <TextBlock Classes="TitleLarge" Text="{Binding Summary}" VerticalAlignment="Center" TextWrapping="Wrap" />
       </DockPanel>
       <TextBlock Classes="BodySmall Variant" Text="{Binding FreeSpace}" />
       <Border Classes="ErrorBanner" IsVisible="{Binding DiskLow}">
-        <TextBlock Classes="BodyMedium" TextWrapping="Wrap" Text="Your disk is nearly full. BitBook always leaves 1 GB free, so downloads will stop soon. Lower the disk cap or retention in Settings, or free some space." />
+        <TextBlock Classes="BodyMedium" TextWrapping="Wrap" Text="{x:Static l:Strings.YourDiskIsNearlyFullBitBook}" />
       </Border>
       <Border Classes="ErrorBanner" IsVisible="{Binding NoRelay}">
-        <TextBlock Classes="BodyMedium" TextWrapping="Wrap" Text="No relay is set: friends behind strict networks may not reach you. Add one in Settings (Network · Relays)." />
+        <TextBlock Classes="BodyMedium" TextWrapping="Wrap" Text="{x:Static l:Strings.NoRelayIsSetFriendsBehind}" />
       </Border>
       <ItemsControl ItemsSource="{Binding Warnings}">
         <ItemsControl.ItemTemplate>
@@ -39,7 +40,7 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <TextBlock Classes="TitleSmall" Text="Friends" />
+      <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.Friends}" />
       <ItemsControl ItemsSource="{Binding Friends}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="pb:Friend">

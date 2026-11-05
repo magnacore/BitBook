@@ -1,0 +1,756 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Every user-visible text of BitBook.App, in English (TODO 4.11). A translation is Strings.<culture>.resx with the same
+     names; code and views use the generated Strings class, never literals. -->
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AFewWordsAboutYou" xml:space="preserve">
+    <value>A few words about you</value>
+  </data>
+  <data name="APassphraseForThisDevice" xml:space="preserve">
+    <value>A passphrase for this device</value>
+  </data>
+  <data name="APrivateSocialNetworkBetweenFriends" xml:space="preserve">
+    <value>A private social network between friends who met face to face. Your posts live in a folder on your devices, and sync straight to your friends.</value>
+  </data>
+  <data name="ARelayHelpsYourFriendsReach" xml:space="preserve">
+    <value>A relay helps your friends reach you when a direct connection isn't possible. It can't read anything. Use your own, or a friend's.</value>
+  </data>
+  <data name="AddADevice" xml:space="preserve">
+    <value>Add a device</value>
+  </data>
+  <data name="AddAFriend" xml:space="preserve">
+    <value>Add a friend</value>
+  </data>
+  <data name="AddThisDeviceToMyAccount" xml:space="preserve">
+    <value>Add this device to my account</value>
+  </data>
+  <data name="AnotherMachineUsedThisDevicesKeys" xml:space="preserve">
+    <value>Another machine used this device's keys, so this device stopped posting to protect your account. Give it new keys, pair it again with one of your devices, and revoke the old entry.</value>
+  </data>
+  <data name="Approve" xml:space="preserve">
+    <value>Approve</value>
+  </data>
+  <data name="AreYouAtHomeOnA" xml:space="preserve">
+    <value>Are you at home? On a network you trust, your devices and friends nearby find each other directly.</value>
+  </data>
+  <data name="Attach" xml:space="preserve">
+    <value>Attach</value>
+  </data>
+  <data name="AttachFiles" xml:space="preserve">
+    <value>Attach files</value>
+  </data>
+  <data name="Audience" xml:space="preserve">
+    <value>Audience</value>
+  </data>
+  <data name="Audiences" xml:space="preserve">
+    <value>Audiences</value>
+  </data>
+  <data name="Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="BackUpNow" xml:space="preserve">
+    <value>Back up…</value>
+  </data>
+  <data name="Backup" xml:space="preserve">
+    <value>Backup</value>
+  </data>
+  <data name="Bio" xml:space="preserve">
+    <value>Bio</value>
+  </data>
+  <data name="BitBookCantStart" xml:space="preserve">
+    <value>BitBook can't start</value>
+  </data>
+  <data name="BitBookFriendsMeetFaceToFace" xml:space="preserve">
+    <value>BitBook friends meet face to face. When you're with a friend, show them your code.</value>
+  </data>
+  <data name="BitBooksBackgroundServiceIsntRunning" xml:space="preserve">
+    <value>BitBook's background service isn't running</value>
+  </data>
+  <data name="Block" xml:space="preserve">
+    <value>Block</value>
+  </data>
+  <data name="Blocked0" xml:space="preserve">
+    <value>Blocked: {0}</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="ChangePassphrase" xml:space="preserve">
+    <value>Change passphrase</value>
+  </data>
+  <data name="Chats" xml:space="preserve">
+    <value>Chats</value>
+  </data>
+  <data name="Check" xml:space="preserve">
+    <value>Check</value>
+  </data>
+  <data name="Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="Comment" xml:space="preserve">
+    <value>Comment</value>
+  </data>
+  <data name="Comments" xml:space="preserve">
+    <value>Comments</value>
+  </data>
+  <data name="ConnectingToBitBook" xml:space="preserve">
+    <value>Connecting to BitBook…</value>
+  </data>
+  <data name="Continue" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="CopyLink" xml:space="preserve">
+    <value>Copy link</value>
+  </data>
+  <data name="Create" xml:space="preserve">
+    <value>Create</value>
+  </data>
+  <data name="CreateMyAccount" xml:space="preserve">
+    <value>Create my account</value>
+  </data>
+  <data name="CurrentPassphrase" xml:space="preserve">
+    <value>Current passphrase</value>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="DeviceName" xml:space="preserve">
+    <value>Device name</value>
+  </data>
+  <data name="Devices" xml:space="preserve">
+    <value>Devices</value>
+  </data>
+  <data name="DoesTheNewDeviceShowThe" xml:space="preserve">
+    <value>Does the new device show the same code?</value>
+  </data>
+  <data name="DoesYourOtherDeviceShowThis" xml:space="preserve">
+    <value>Does your other device show this code?</value>
+  </data>
+  <data name="Done" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Download" xml:space="preserve">
+    <value>Download</value>
+  </data>
+  <data name="Edit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="EditThePost" xml:space="preserve">
+    <value>Edit the post</value>
+  </data>
+  <data name="Edited" xml:space="preserve">
+    <value>· edited</value>
+  </data>
+  <data name="Friends" xml:space="preserve">
+    <value>Friends</value>
+  </data>
+  <data name="FriendsNewDevices" xml:space="preserve">
+    <value>Friends' new devices</value>
+  </data>
+  <data name="GiveThisDeviceNewKeys" xml:space="preserve">
+    <value>Give this device new keys</value>
+  </data>
+  <data name="ICopiedIt" xml:space="preserve">
+    <value>I copied it</value>
+  </data>
+  <data name="IMovedItHere" xml:space="preserve">
+    <value>I moved it here</value>
+  </data>
+  <data name="IWroteItDown" xml:space="preserve">
+    <value>I wrote it down</value>
+  </data>
+  <data name="ImNewToBitBook" xml:space="preserve">
+    <value>I'm new to BitBook</value>
+  </data>
+  <data name="InviteLink" xml:space="preserve">
+    <value>Invite link</value>
+  </data>
+  <data name="InviteQRCode" xml:space="preserve">
+    <value>Invite QR code</value>
+  </data>
+  <data name="ItStartsWithTheAppIf" xml:space="preserve">
+    <value>It starts with the app. If it doesn't, start bitbookd, or reinstall BitBook. Retrying…</value>
+  </data>
+  <data name="LastSeen0" xml:space="preserve">
+    <value>Last seen {0}</value>
+  </data>
+  <data name="LastSynced0" xml:space="preserve">
+    <value>Last synced {0}</value>
+  </data>
+  <data name="Laugh" xml:space="preserve">
+    <value>Laugh</value>
+  </data>
+  <data name="Like" xml:space="preserve">
+    <value>Like</value>
+  </data>
+  <data name="Love" xml:space="preserve">
+    <value>Love</value>
+  </data>
+  <data name="MakePrimary" xml:space="preserve">
+    <value>Make primary</value>
+  </data>
+  <data name="Me" xml:space="preserve">
+    <value>Me</value>
+  </data>
+  <data name="MeetAFriendAndScanTheir" xml:space="preserve">
+    <value>Meet a friend and scan their code: your account comes back from their copy of your posts.</value>
+  </data>
+  <data name="MembersPassPostsOnToEach" xml:space="preserve">
+    <value>Members pass posts on to each other</value>
+  </data>
+  <data name="MergeDeviceListsAfterAWarning" xml:space="preserve">
+    <value>Merge device lists (after a warning)</value>
+  </data>
+  <data name="Message" xml:space="preserve">
+    <value>Message</value>
+  </data>
+  <data name="N0OfYourPhraseSeparatedBy" xml:space="preserve">
+    <value>{0} of your phrase, separated by spaces:</value>
+  </data>
+  <data name="NewAudienceForExampleClose" xml:space="preserve">
+    <value>New audience, for example close</value>
+  </data>
+  <data name="NewAudienceName" xml:space="preserve">
+    <value>New audience name</value>
+  </data>
+  <data name="NewPassphrase" xml:space="preserve">
+    <value>New passphrase</value>
+  </data>
+  <data name="NewPost" xml:space="preserve">
+    <value>New post</value>
+  </data>
+  <data name="NewPosts" xml:space="preserve">
+    <value>New posts</value>
+  </data>
+  <data name="No" xml:space="preserve">
+    <value>No</value>
+  </data>
+  <data name="NoConversationsYetFriendsAppearHere" xml:space="preserve">
+    <value>No conversations yet. Friends appear here once you have some.</value>
+  </data>
+  <data name="NoFriendsYetBitBookFriendsMeet" xml:space="preserve">
+    <value>No friends yet. BitBook friends meet face to face: show your code, or scan theirs.</value>
+  </data>
+  <data name="NoPostsYetInviteAFriend" xml:space="preserve">
+    <value>No posts yet. Invite a friend face to face.</value>
+  </data>
+  <data name="NoRelayIsSetFriendsBehind" xml:space="preserve">
+    <value>No relay is set: friends behind strict networks may not reach you. Add one in Settings (Network · Relays).</value>
+  </data>
+  <data name="NotNow" xml:space="preserve">
+    <value>Not now</value>
+  </data>
+  <data name="OlderPosts" xml:space="preserve">
+    <value>Older posts</value>
+  </data>
+  <data name="OnYourOtherDeviceOpenMe" xml:space="preserve">
+    <value>On your other device, open Me, Devices, and scan this code (or paste the link).</value>
+  </data>
+  <data name="OnlyYouServeItsPosts" xml:space="preserve">
+    <value>Only you serve its posts</value>
+  </data>
+  <data name="Open" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="OpenAPictureOfIt" xml:space="preserve">
+    <value>Open a picture of it</value>
+  </data>
+  <data name="OrPasteTheirLink" xml:space="preserve">
+    <value>Or paste their link</value>
+  </data>
+  <data name="PairingCode" xml:space="preserve">
+    <value>Pairing code</value>
+  </data>
+  <data name="PairingQRCode" xml:space="preserve">
+    <value>Pairing QR code</value>
+  </data>
+  <data name="Passphrase" xml:space="preserve">
+    <value>Passphrase</value>
+  </data>
+  <data name="PassphraseAgain" xml:space="preserve">
+    <value>Passphrase again</value>
+  </data>
+  <data name="PasteTheLink" xml:space="preserve">
+    <value>Paste the link</value>
+  </data>
+  <data name="Post" xml:space="preserve">
+    <value>Post</value>
+  </data>
+  <data name="PostText" xml:space="preserve">
+    <value>Post text</value>
+  </data>
+  <data name="Primary" xml:space="preserve">
+    <value>Primary</value>
+  </data>
+  <data name="Recover" xml:space="preserve">
+    <value>Recover</value>
+  </data>
+  <data name="RecoveryPhrase" xml:space="preserve">
+    <value>Recovery phrase</value>
+  </data>
+  <data name="Refuse" xml:space="preserve">
+    <value>Refuse</value>
+  </data>
+  <data name="Reject" xml:space="preserve">
+    <value>Reject</value>
+  </data>
+  <data name="RelayAddress" xml:space="preserve">
+    <value>Relay address</value>
+  </data>
+  <data name="Remove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="Restore" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="RestoreWithMyRecoveryPhrase" xml:space="preserve">
+    <value>Restore with my recovery phrase</value>
+  </data>
+  <data name="Revoke" xml:space="preserve">
+    <value>Revoke</value>
+  </data>
+  <data name="Revoked" xml:space="preserve">
+    <value>Revoked</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Save0" xml:space="preserve">
+    <value>Save {0}</value>
+  </data>
+  <data name="SaveProfile" xml:space="preserve">
+    <value>Save profile</value>
+  </data>
+  <data name="ScanItsCode" xml:space="preserve">
+    <value>Scan its code</value>
+  </data>
+  <data name="ScanTheirCode" xml:space="preserve">
+    <value>Scan their code</value>
+  </data>
+  <data name="Send" xml:space="preserve">
+    <value>Send</value>
+  </data>
+  <data name="SendComment" xml:space="preserve">
+    <value>Send comment</value>
+  </data>
+  <data name="SendFriendRequest" xml:space="preserve">
+    <value>Send friend request</value>
+  </data>
+  <data name="SentCheckThatTheirScreenShows" xml:space="preserve">
+    <value>Sent. Check that their screen shows the code {0}.</value>
+  </data>
+  <data name="Settings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="ShowMyCode" xml:space="preserve">
+    <value>Show my code</value>
+  </data>
+  <data name="ShowMyCodeNow" xml:space="preserve">
+    <value>Show my code now</value>
+  </data>
+  <data name="SyncNow" xml:space="preserve">
+    <value>Sync now</value>
+  </data>
+  <data name="SyncStatus" xml:space="preserve">
+    <value>Sync status</value>
+  </data>
+  <data name="ThePassphraseAgain" xml:space="preserve">
+    <value>The passphrase again</value>
+  </data>
+  <data name="ThisDevice" xml:space="preserve">
+    <value>This device</value>
+  </data>
+  <data name="ThisDeviceGetsItsOwnKeys" xml:space="preserve">
+    <value>This device gets its own keys. One of your devices then adds it, after you compare a code on both screens.</value>
+  </data>
+  <data name="ThisDevicesName" xml:space="preserve">
+    <value>This device's name</value>
+  </data>
+  <data name="ThisDevicesNameForExampleLaptop" xml:space="preserve">
+    <value>This device's name, for example Laptop</value>
+  </data>
+  <data name="ThisDevicesNameIfItPairs" xml:space="preserve">
+    <value>This device's name (if it pairs again)</value>
+  </data>
+  <data name="ThisFolderWasLastUsedOn" xml:space="preserve">
+    <value>This folder was last used on another computer or user account. If you moved it here, it carries on as before. If you copied it to add this computer, this copy becomes a new device of your account.</value>
+  </data>
+  <data name="Timeline" xml:space="preserve">
+    <value>Timeline</value>
+  </data>
+  <data name="TypeYourRecoveryPhraseIfThis" xml:space="preserve">
+    <value>Type your recovery phrase. If this folder holds a backup, it comes back as it was; otherwise a friend brings it back.</value>
+  </data>
+  <data name="Unblock" xml:space="preserve">
+    <value>Unblock</value>
+  </data>
+  <data name="Unfriend" xml:space="preserve">
+    <value>Unfriend</value>
+  </data>
+  <data name="Unlock" xml:space="preserve">
+    <value>Unlock</value>
+  </data>
+  <data name="UseThePastedCode" xml:space="preserve">
+    <value>Use the pasted code</value>
+  </data>
+  <data name="ValidUntil0" xml:space="preserve">
+    <value>Valid until {0}</value>
+  </data>
+  <data name="WantsToBeFriendsCheckTheir" xml:space="preserve">
+    <value>Wants to be friends. Check their screen shows {0}.</value>
+  </data>
+  <data name="WelcomeBack" xml:space="preserve">
+    <value>Welcome back</value>
+  </data>
+  <data name="WhatsNew" xml:space="preserve">
+    <value>What's new?</value>
+  </data>
+  <data name="WhoCanSeeIt" xml:space="preserve">
+    <value>Who can see it</value>
+  </data>
+  <data name="WhoCanSeeThis" xml:space="preserve">
+    <value>Who can see this</value>
+  </data>
+  <data name="WordsOfTheRecoveryPhrase" xml:space="preserve">
+    <value>Words of the recovery phrase</value>
+  </data>
+  <data name="WriteAComment" xml:space="preserve">
+    <value>Write a comment</value>
+  </data>
+  <data name="YesAddIt" xml:space="preserve">
+    <value>Yes, add it</value>
+  </data>
+  <data name="YesITrustThisNetwork" xml:space="preserve">
+    <value>Yes, I trust this network</value>
+  </data>
+  <data name="YesItMatches" xml:space="preserve">
+    <value>Yes, it matches</value>
+  </data>
+  <data name="YourAccountIsBackTheDevices" xml:space="preserve">
+    <value>Your account is back. The devices you lost still hold its keys: revoke each one you no longer have (type your passphrase below), so nobody can post as you with it.</value>
+  </data>
+  <data name="YourDiskIsNearlyFullBitBook" xml:space="preserve">
+    <value>Your disk is nearly full. BitBook always leaves 1 GB free, so downloads will stop soon. Lower the disk cap or retention in Settings, or free some space.</value>
+  </data>
+  <data name="YourFeedsSettingsAndContactsWithout" xml:space="preserve">
+    <value>Your feeds, settings and contacts, without keys. Restore it with your recovery phrase.</value>
+  </data>
+  <data name="YourFriendScansThisCodeWith" xml:space="preserve">
+    <value>Your friend scans this code with BitBook. It works once, for 15 minutes.</value>
+  </data>
+  <data name="YourName" xml:space="preserve">
+    <value>Your name</value>
+  </data>
+  <data name="YourNameAsFriendsSeeIt" xml:space="preserve">
+    <value>Your name, as friends see it</value>
+  </data>
+  <data name="YourPassphrase" xml:space="preserve">
+    <value>Your passphrase</value>
+  </data>
+  <data name="YourPassphraseToAddRevokeOr" xml:space="preserve">
+    <value>Your passphrase (to add, revoke or change the primary)</value>
+  </data>
+  <data name="YourRecoveryPhraseWriteItOn" xml:space="preserve">
+    <value>Your recovery phrase. Write it on paper and keep it safe: it's the only way back if you lose every device. It's shown once.</value>
+  </data>
+  <data name="TimeNow" xml:space="preserve">
+    <value>now</value>
+  </data>
+  <data name="TimeMinutes" xml:space="preserve">
+    <value>{0}m</value>
+  </data>
+  <data name="TimeHours" xml:space="preserve">
+    <value>{0}h</value>
+  </data>
+  <data name="TimeDays" xml:space="preserve">
+    <value>{0}d</value>
+  </data>
+  <data name="DateFormat" xml:space="preserve">
+    <value>d MMM yyyy</value>
+  </data>
+  <data name="JustNow" xml:space="preserve">
+    <value>just now</value>
+  </data>
+  <data name="TimeAgo" xml:space="preserve">
+    <value>{0} ago</value>
+  </data>
+  <data name="Never" xml:space="preserve">
+    <value>never</value>
+  </data>
+  <data name="SizeKB" xml:space="preserve">
+    <value>{0:0} KB</value>
+  </data>
+  <data name="SizeMB" xml:space="preserve">
+    <value>{0:0.0} MB</value>
+  </data>
+  <data name="SizeGB" xml:space="preserve">
+    <value>{0:0.0} GB</value>
+  </data>
+  <data name="ServiceNotRunning" xml:space="preserve">
+    <value>BitBook's background service isn't running.</value>
+  </data>
+  <data name="TitleUnlock" xml:space="preserve">
+    <value>Unlock</value>
+  </data>
+  <data name="TitleDuplicate" xml:space="preserve">
+    <value>This device's keys are in use elsewhere</value>
+  </data>
+  <data name="TitleMoveOrCopy" xml:space="preserve">
+    <value>Was this folder moved or copied?</value>
+  </data>
+  <data name="WelcomeToBitBook" xml:space="preserve">
+    <value>Welcome to BitBook</value>
+  </data>
+  <data name="PhraseWord" xml:space="preserve">
+    <value>{0}. {1}</value>
+  </data>
+  <data name="ConfirmWordsPrompt" xml:space="preserve">
+    <value>Words {0}</value>
+  </data>
+  <data name="WordsDontMatch" xml:space="preserve">
+    <value>Those words don't match. Here's the phrase again.</value>
+  </data>
+  <data name="RelayNeedsHttps" xml:space="preserve">
+    <value>Enter the relay's address, starting with https:// (your own, or a friend's).</value>
+  </data>
+  <data name="ChooseAPassphrase" xml:space="preserve">
+    <value>Choose a passphrase.</value>
+  </data>
+  <data name="PassphrasesDiffer" xml:space="preserve">
+    <value>The two passphrases differ.</value>
+  </data>
+  <data name="TitleMe" xml:space="preserve">
+    <value>Me</value>
+  </data>
+  <data name="ProfileSaved" xml:space="preserve">
+    <value>Profile saved</value>
+  </data>
+  <data name="TitleDevices" xml:space="preserve">
+    <value>Devices</value>
+  </data>
+  <data name="DeviceAdded" xml:space="preserve">
+    <value>Device added</value>
+  </data>
+  <data name="PrimaryChanged" xml:space="preserve">
+    <value>Primary changed</value>
+  </data>
+  <data name="Merged" xml:space="preserve">
+    <value>Merged</value>
+  </data>
+  <data name="Approved" xml:space="preserve">
+    <value>Approved</value>
+  </data>
+  <data name="Refused" xml:space="preserve">
+    <value>Refused</value>
+  </data>
+  <data name="SettingsAppearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="SettingShared" xml:space="preserve">
+    <value> · shared with your devices</value>
+  </data>
+  <data name="SettingNextUnlock" xml:space="preserve">
+    <value> · from the next unlock</value>
+  </data>
+  <data name="TitleSettings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="SettingInvalid" xml:space="preserve">
+    <value>{0}: {1}.</value>
+  </data>
+  <data name="Saved" xml:space="preserve">
+    <value>Saved</value>
+  </data>
+  <data name="SavedNextUnlock" xml:space="preserve">
+    <value>Saved: it takes effect at the next unlock</value>
+  </data>
+  <data name="BackUpTo" xml:space="preserve">
+    <value>Back up to (an empty folder)</value>
+  </data>
+  <data name="BackedUp" xml:space="preserve">
+    <value>Backed up {0} files ({1})</value>
+  </data>
+  <data name="PassphraseChanged" xml:space="preserve">
+    <value>Passphrase changed</value>
+  </data>
+  <data name="AttachmentNotDownloaded" xml:space="preserve">
+    <value>{0} · {1} · tap to download</value>
+  </data>
+  <data name="AttachmentDownloading" xml:space="preserve">
+    <value>{0} of {1}</value>
+  </data>
+  <data name="AttachmentChecking" xml:space="preserve">
+    <value>{0} · checking</value>
+  </data>
+  <data name="AttachmentFailed" xml:space="preserve">
+    <value>{0} · download failed, tap to retry</value>
+  </data>
+  <data name="AttachmentReady" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="FromSource" xml:space="preserve">
+    <value>from {0}</value>
+  </data>
+  <data name="Relayed" xml:space="preserve">
+    <value>relayed</value>
+  </data>
+  <data name="Direct" xml:space="preserve">
+    <value>direct</value>
+  </data>
+  <data name="AudienceFriends" xml:space="preserve">
+    <value>Friends</value>
+  </data>
+  <data name="AudienceMessage" xml:space="preserve">
+    <value>Message</value>
+  </data>
+  <data name="OneComment" xml:space="preserve">
+    <value>1 comment</value>
+  </data>
+  <data name="NComments" xml:space="preserve">
+    <value>{0} comments</value>
+  </data>
+  <data name="OneReaction" xml:space="preserve">
+    <value>1 reaction</value>
+  </data>
+  <data name="NReactions" xml:space="preserve">
+    <value>{0} reactions</value>
+  </data>
+  <data name="TitleTimeline" xml:space="preserve">
+    <value>Timeline</value>
+  </data>
+  <data name="TitlePost" xml:space="preserve">
+    <value>Post</value>
+  </data>
+  <data name="CommentSent" xml:space="preserve">
+    <value>Comment sent</value>
+  </data>
+  <data name="Deleted" xml:space="preserve">
+    <value>Deleted</value>
+  </data>
+  <data name="TitleNewPost" xml:space="preserve">
+    <value>New post</value>
+  </data>
+  <data name="AttachTitle" xml:space="preserve">
+    <value>Attach</value>
+  </data>
+  <data name="WriteOrAttach" xml:space="preserve">
+    <value>Write something, or attach a file.</value>
+  </data>
+  <data name="Posted" xml:space="preserve">
+    <value>Posted</value>
+  </data>
+  <data name="TitleChats" xml:space="preserve">
+    <value>Chats</value>
+  </data>
+  <data name="SendTitle" xml:space="preserve">
+    <value>Send</value>
+  </data>
+  <data name="TitleFriends" xml:space="preserve">
+    <value>Friends</value>
+  </data>
+  <data name="Rejected" xml:space="preserve">
+    <value>Rejected</value>
+  </data>
+  <data name="Unfriended" xml:space="preserve">
+    <value>Unfriended</value>
+  </data>
+  <data name="BlockedDone" xml:space="preserve">
+    <value>Blocked</value>
+  </data>
+  <data name="Unblocked" xml:space="preserve">
+    <value>Unblocked</value>
+  </data>
+  <data name="TitleInvite" xml:space="preserve">
+    <value>Invite a friend</value>
+  </data>
+  <data name="TimeFormat" xml:space="preserve">
+    <value>HH:mm</value>
+  </data>
+  <data name="TitleAddFriend" xml:space="preserve">
+    <value>Add a friend</value>
+  </data>
+  <data name="NoQrFound" xml:space="preserve">
+    <value>No QR code was found.</value>
+  </data>
+  <data name="PictureOfQr" xml:space="preserve">
+    <value>A picture of the QR code</value>
+  </data>
+  <data name="NoQrInPicture" xml:space="preserve">
+    <value>No QR code was found in that picture.</value>
+  </data>
+  <data name="RequestSentTo" xml:space="preserve">
+    <value>Request sent to {0}</value>
+  </data>
+  <data name="TitleAudiences" xml:space="preserve">
+    <value>Audiences</value>
+  </data>
+  <data name="FriendsEveryone" xml:space="preserve">
+    <value>Friends (everyone)</value>
+  </data>
+  <data name="OneFriend" xml:space="preserve">
+    <value>1 friend</value>
+  </data>
+  <data name="NFriends" xml:space="preserve">
+    <value>{0} friends</value>
+  </data>
+  <data name="TitleSync" xml:space="preserve">
+    <value>Sync</value>
+  </data>
+  <data name="Connecting" xml:space="preserve">
+    <value>Connecting…</value>
+  </data>
+  <data name="SpaceFree" xml:space="preserve">
+    <value>{0} free</value>
+  </data>
+  <data name="Offline" xml:space="preserve">
+    <value>Offline</value>
+  </data>
+  <data name="DiskNearlyFull" xml:space="preserve">
+    <value>Disk nearly full</value>
+  </data>
+  <data name="NoRelay" xml:space="preserve">
+    <value>No relay</value>
+  </data>
+  <data name="SyncingOneFile" xml:space="preserve">
+    <value>Syncing 1 file</value>
+  </data>
+  <data name="SyncingFiles" xml:space="preserve">
+    <value>Syncing {0} files</value>
+  </data>
+  <data name="Synced" xml:space="preserve">
+    <value>Synced</value>
+  </data>
+  <data name="LookingForSource" xml:space="preserve">
+    <value>Looking for a source…</value>
+  </data>
+  <data name="RoleNode" xml:space="preserve">
+    <value>Always-on node</value>
+  </data>
+  <data name="RoleStorage" xml:space="preserve">
+    <value>Storage (keeps encrypted copies)</value>
+  </data>
+  <data name="RoleFull" xml:space="preserve">
+    <value>Full device</value>
+  </data>
+  <data name="AppName" xml:space="preserve">
+    <value>BitBook</value>
+  </data>
+  <data name="OpenBitBook" xml:space="preserve">
+    <value>Open BitBook</value>
+  </data>
+  <data name="Quit" xml:space="preserve">
+    <value>Quit</value>
+  </data>
+</root>

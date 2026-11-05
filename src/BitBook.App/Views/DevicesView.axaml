@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Devices (TODO 4.9): the list, pairing a new one with the confirmation code, revoking, the primary, friends' new devices. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -11,62 +12,62 @@
     <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
       <Border Classes="InfoBanner" IsVisible="{Binding AfterRestore}">
-        <TextBlock Classes="BodyMedium" TextWrapping="Wrap" Text="Your account is back. The devices you lost still hold its keys: revoke each one you no longer have (type your passphrase below), so nobody can post as you with it." />
+        <TextBlock Classes="BodyMedium" TextWrapping="Wrap" Text="{x:Static l:Strings.YourAccountIsBackTheDevices}" />
       </Border>
       <ItemsControl ItemsSource="{Binding Devices}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="pb:DeviceInfo">
             <DockPanel Margin="0,4">
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" IsVisible="{Binding !ThisDevice}">
-                <Button Classes="Text" Content="Make primary" IsVisible="{Binding !Primary}" Command="{Binding $parent[UserControl].((vm:DevicesViewModel)DataContext).MakePrimaryCommand}" CommandParameter="{Binding}" />
-                <Button Classes="Text" Content="Revoke" IsVisible="{Binding !Revoked}" Command="{Binding $parent[UserControl].((vm:DevicesViewModel)DataContext).RevokeCommand}" CommandParameter="{Binding}" />
+                <Button Classes="Text" Content="{x:Static l:Strings.MakePrimary}" IsVisible="{Binding !Primary}" Command="{Binding $parent[UserControl].((vm:DevicesViewModel)DataContext).MakePrimaryCommand}" CommandParameter="{Binding}" />
+                <Button Classes="Text" Content="{x:Static l:Strings.Revoke}" IsVisible="{Binding !Revoked}" Command="{Binding $parent[UserControl].((vm:DevicesViewModel)DataContext).RevokeCommand}" CommandParameter="{Binding}" />
               </StackPanel>
               <StackPanel>
                 <TextBlock Classes="TitleMedium" Text="{Binding Name}" />
                 <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
-                  <TextBlock Classes="BodySmall Variant" Text="Primary" IsVisible="{Binding Primary}" />
-                  <TextBlock Classes="BodySmall Variant" Text="This device" IsVisible="{Binding ThisDevice}" />
-                  <TextBlock Classes="BodySmall Error" Text="Revoked" IsVisible="{Binding Revoked}" />
+                  <TextBlock Classes="BodySmall Variant" Text="{x:Static l:Strings.Primary}" IsVisible="{Binding Primary}" />
+                  <TextBlock Classes="BodySmall Variant" Text="{x:Static l:Strings.ThisDevice}" IsVisible="{Binding ThisDevice}" />
+                  <TextBlock Classes="BodySmall Error" Text="{x:Static l:Strings.Revoked}" IsVisible="{Binding Revoked}" />
                 </StackPanel>
                 <TextBlock Classes="BodySmall Variant" Text="{Binding Role, Converter={x:Static views:DeviceRoleConverter.Instance}}" />
-                <TextBlock Classes="BodySmall Variant" Text="{Binding LastSeen, Converter={x:Static views:SinceConverter.Instance}, StringFormat='Last seen {0}'}" IsVisible="{Binding !ThisDevice}" />
+                <TextBlock Classes="BodySmall Variant" Text="{Binding LastSeen, Converter={x:Static views:SinceConverter.Instance}, StringFormat={x:Static l:Strings.LastSeen0}}" IsVisible="{Binding !ThisDevice}" />
               </StackPanel>
             </DockPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <TextBox Text="{Binding Passphrase}" PasswordChar="•" Watermark="Your passphrase (to add, revoke or change the primary)" AutomationProperties.Name="Passphrase" />
+      <TextBox Text="{Binding Passphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.YourPassphraseToAddRevokeOr}" AutomationProperties.Name="{x:Static l:Strings.Passphrase}" />
       <Border Classes="Divider" />
-      <TextBlock Classes="TitleSmall" Text="Add a device" />
+      <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.AddADevice}" />
       <WrapPanel>
-        <Button Classes="Filled" Margin="0,0,8,8" Command="{Binding ScanCommand}" Content="Scan its code" />
-        <Button Classes="Outlined" Margin="0,0,8,8" Command="{Binding PreviewCommand}" Content="Use the pasted code" />
+        <Button Classes="Filled" Margin="0,0,8,8" Command="{Binding ScanCommand}" Content="{x:Static l:Strings.ScanItsCode}" />
+        <Button Classes="Outlined" Margin="0,0,8,8" Command="{Binding PreviewCommand}" Content="{x:Static l:Strings.UseThePastedCode}" />
       </WrapPanel>
-      <TextBox Text="{Binding PairingCode}" Watermark="bitbook:pair?…" AutomationProperties.Name="Pairing code" />
+      <TextBox Text="{Binding PairingCode}" PlaceholderText="bitbook:pair?…" AutomationProperties.Name="{x:Static l:Strings.PairingCode}" />
       <Border Classes="InfoBanner" IsVisible="{Binding Preview, Converter={x:Static ObjectConverters.IsNotNull}}">
         <StackPanel Spacing="{StaticResource Space2}">
           <TextBlock Classes="TitleMedium" Text="{Binding Preview.Name}" />
           <TextBlock Classes="HeadlineSmall" Text="{Binding Preview.Code}" />
-          <TextBlock Classes="BodyMedium" Text="Does the new device show the same code?" />
-          <Button Classes="Filled" Content="Yes, add it" Command="{Binding AddCommand}" />
+          <TextBlock Classes="BodyMedium" Text="{x:Static l:Strings.DoesTheNewDeviceShowThe}" />
+          <Button Classes="Filled" Content="{x:Static l:Strings.YesAddIt}" Command="{Binding AddCommand}" />
         </StackPanel>
       </Border>
       <Border Classes="Divider" />
-      <TextBlock Classes="TitleSmall" Text="Friends' new devices" />
+      <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.FriendsNewDevices}" />
       <ItemsControl ItemsSource="{Binding Requests}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="pb:PendingDeviceList">
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button Classes="Text" Content="Approve" Command="{Binding $parent[UserControl].((vm:DevicesViewModel)DataContext).ApproveCommand}" CommandParameter="{Binding}" />
-                <Button Classes="Text" Content="Refuse" Command="{Binding $parent[UserControl].((vm:DevicesViewModel)DataContext).DenyCommand}" CommandParameter="{Binding}" />
+                <Button Classes="Text" Content="{x:Static l:Strings.Approve}" Command="{Binding $parent[UserControl].((vm:DevicesViewModel)DataContext).ApproveCommand}" CommandParameter="{Binding}" />
+                <Button Classes="Text" Content="{x:Static l:Strings.Refuse}" Command="{Binding $parent[UserControl].((vm:DevicesViewModel)DataContext).DenyCommand}" CommandParameter="{Binding}" />
               </StackPanel>
               <TextBlock Classes="BodyMedium" Text="{Binding Identity}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </DockPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <Button Classes="Text" HorizontalAlignment="Left" Command="{Binding MergeCommand}" Content="Merge device lists (after a warning)" />
+      <Button Classes="Text" HorizontalAlignment="Left" Command="{Binding MergeCommand}" Content="{x:Static l:Strings.MergeDeviceListsAfterAWarning}" />
     </StackPanel>
   </ScrollViewer>
 </UserControl>

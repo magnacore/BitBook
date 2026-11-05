@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.App.Localization;
 using System.Globalization;
 using Avalonia.Data.Converters;
 using Avalonia.Media.Imaging;
@@ -78,11 +79,11 @@ public sealed class TransferSourceConverter : IValueConverter
         string who = t.ProviderIdentity.Length > 0 ? t.ProviderIdentity : t.Provider;
         string how = t.Connection switch
         {
-            ConnectionKind.Direct => "direct",
-            ConnectionKind.Relay => "relayed",
+            ConnectionKind.Direct => Strings.Direct,
+            ConnectionKind.Relay => Strings.Relayed,
             _ => string.Empty,
         };
-        return who.Length == 0 ? "Looking for a source…" : string.Join(", ", new[] { $"from {Display.Abbreviate(who)}", how }.Where(p => p.Length > 0));
+        return who.Length == 0 ? Strings.LookingForSource : string.Join(", ", new[] { Loc.Format(Strings.FromSource, Display.Abbreviate(who)), how }.Where(p => p.Length > 0));
     }
 
     /// <inheritdoc />
@@ -103,9 +104,9 @@ public sealed class DeviceRoleConverter : IValueConverter
     {
         return value switch
         {
-            DeviceRole.Node => "Always-on node",
-            DeviceRole.Storage => "Storage (keeps encrypted copies)",
-            _ => "Full device",
+            DeviceRole.Node => Strings.RoleNode,
+            DeviceRole.Storage => Strings.RoleStorage,
+            _ => Strings.RoleFull,
         };
     }
 

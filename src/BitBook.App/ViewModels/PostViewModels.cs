@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.App.Localization;
 using System.Collections.ObjectModel;
 using BitBook.App.Services;
 using BitBook.Contracts.Daemon.V1;
@@ -104,11 +105,11 @@ public sealed partial class AttachmentViewModel : ObservableObject
     /// <summary>A line for the media block: the name and size, or the progress, or what to do.</summary>
     public string Label => State switch
     {
-        AttachmentState.NotDownloaded => $"{FileName} · {Display.Size(Size)} · tap to download",
-        AttachmentState.Downloading => $"{Display.Size((ulong)(Size * Progress))} of {Display.Size(Size)}{(Source.Length > 0 ? $" · {Source}" : string.Empty)}",
-        AttachmentState.Verifying => $"{FileName} · checking",
-        AttachmentState.Failed => $"{FileName} · download failed, tap to retry",
-        _ => $"{FileName} · {Display.Size(Size)}",
+        AttachmentState.NotDownloaded => Loc.Format(Strings.AttachmentNotDownloaded, FileName, Display.Size(Size)),
+        AttachmentState.Downloading => Loc.Format(Strings.AttachmentDownloading, Display.Size((ulong)(Size * Progress)), Display.Size(Size)) + (Source.Length > 0 ? $" · {Source}" : string.Empty),
+        AttachmentState.Verifying => Loc.Format(Strings.AttachmentChecking, FileName),
+        AttachmentState.Failed => Loc.Format(Strings.AttachmentFailed, FileName),
+        _ => Loc.Format(Strings.AttachmentReady, FileName, Display.Size(Size)),
     };
 
     /// <summary>Downloads it (the media policy left it for the user to ask for).</summary>
@@ -143,7 +144,7 @@ public sealed partial class AttachmentViewModel : ObservableObject
         {
             Progress = t.BytesTotal == 0 ? 0 : (double)t.BytesDone / t.BytesTotal;
             Source = t.ProviderIdentity.Length > 0 || t.Provider.Length > 0
-                ? $"from {Display.Abbreviate(t.ProviderIdentity.Length > 0 ? t.ProviderIdentity : t.Provider)}{(t.Connection == ConnectionKind.Relay ? ", relayed" : t.Connection == ConnectionKind.Direct ? ", direct" : string.Empty)}"
+                ? Loc.Format(Strings.FromSource, Display.Abbreviate(t.ProviderIdentity.Length > 0 ? t.ProviderIdentity : t.Provider)) + (t.Connection == ConnectionKind.Relay ? $", {Strings.Relayed}" : t.Connection == ConnectionKind.Direct ? $", {Strings.Direct}" : string.Empty)
                 : string.Empty;
             State = t.State switch
             {
@@ -188,9 +189,9 @@ public sealed partial class PostViewModel : ObservableObject
     /// <summary>Who can see it (DESIGN.md §1: every post shows its audience).</summary>
     public string Audience => Post.Feed switch
     {
-        "main" => "Friends",
+        "main" => Strings.AudienceFriends,
         string f when f.StartsWith("aud-", StringComparison.Ordinal) => f["aud-".Length..],
-        string f when f.StartsWith("chat-", StringComparison.Ordinal) => "Message",
+        string f when f.StartsWith("chat-", StringComparison.Ordinal) => Strings.AudienceMessage,
         string f => f,
     };
 
@@ -205,13 +206,13 @@ public sealed partial class PostViewModel : ObservableObject
 
     /// <summary>"3 comments · 2 reactions", or empty.</summary>
     public string Counts => Post.Comments + Post.Reactions == 0 ? string.Empty
-        : string.Join(" · ", new[] { Count(Post.Comments, "comment"), Count(Post.Reactions, "reaction") }.OfType<string>());
+        : string.Join(" · ", new[] { Count(Post.Comments, Strings.OneComment, Strings.NComments), Count(Post.Reactions, Strings.OneReaction, Strings.NReactions) }.OfType<string>());
 
-    private static string? Count(uint n, string word) => n switch
+    private static string? Count(uint n, string one, string many) => n switch
     {
         0 => null,
-        1 => $"1 {word}",
-        _ => $"{n} {word}s",
+        1 => one,
+        _ => Loc.Format(many, n),
     };
 
     /// <summary>Its attachments.</summary>
@@ -243,7 +244,7 @@ public static class FolderPaths
 public sealed partial class TimelineViewModel(PlatformServices services, IUiThread ui, INavigator navigator) : PageViewModel(services, ui), IFollowsEvents
 {
     /// <inheritdoc />
-    public override string Title => "Timeline";
+    public override string Title => Strings.TitleTimeline;
 
     /// <summary>The posts shown.</summary>
     public ObservableCollection<PostViewModel> Posts { get; } = [];
@@ -349,7 +350,7 @@ public sealed partial class TimelineViewModel(PlatformServices services, IUiThre
 public sealed partial class PostDetailViewModel(PlatformServices services, IUiThread ui, INavigator navigator, string author, string id) : PageViewModel(services, ui), IFollowsEvents
 {
     /// <inheritdoc />
-    public override string Title => "Post";
+    public override string Title => Strings.TitlePost;
 
     /// <summary>The post.</summary>
     [ObservableProperty]
@@ -407,7 +408,7 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
             // A comment shows once the post's author has copied it under the post (SPEC §6.4): at once on your own post,
             // otherwise when their device next syncs. The detail reloads when it arrives (OnEvent).
             NewComment = string.Empty;
-            navigator.Notify("Comment sent");
+            navigator.Notify(Strings.CommentSent);
             await LoadAsync(CancellationToken.None);
         }
     }
@@ -450,7 +451,7 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
         if (await RunAsync(() => Daemon.DeleteRecordAsync(new DeleteRecordRequest { Id = id }).ResponseAsync))
         {
             navigator.CloseDetail();
-            navigator.Notify("Deleted");
+            navigator.Notify(Strings.Deleted);
         }
     }
 
@@ -490,7 +491,7 @@ public sealed partial class ComposeViewModel(PlatformServices services, IUiThrea
     private static string _lastAudience = "main";
 
     /// <inheritdoc />
-    public override string Title => "New post";
+    public override string Title => Strings.TitleNewPost;
 
     /// <summary>The text.</summary>
     [ObservableProperty]
@@ -515,12 +516,12 @@ public sealed partial class ComposeViewModel(PlatformServices services, IUiThrea
             Audiences.Clear();
             foreach (AudienceInfo a in list!.Audiences)
             {
-                Audiences.Add(new AudienceChoice(a.Name, a.Name == "main" ? "Friends" : a.Name.StartsWith("aud-", StringComparison.Ordinal) ? a.Name["aud-".Length..] : a.Name, a.Members.Count));
+                Audiences.Add(new AudienceChoice(a.Name, a.Name == "main" ? Strings.AudienceFriends : a.Name.StartsWith("aud-", StringComparison.Ordinal) ? a.Name["aud-".Length..] : a.Name, a.Members.Count));
             }
 
             if (Audiences.All(a => a.Name != "main"))
             {
-                Audiences.Insert(0, new AudienceChoice("main", "Friends", 0));
+                Audiences.Insert(0, new AudienceChoice("main", Strings.AudienceFriends, 0));
             }
 
             Audience = Audiences.FirstOrDefault(a => a.Name == _lastAudience) ?? Audiences[0];
@@ -531,7 +532,7 @@ public sealed partial class ComposeViewModel(PlatformServices services, IUiThrea
     [RelayCommand]
     public async Task AttachAsync()
     {
-        foreach (string file in await Services.Files.PickFilesAsync("Attach", multiple: true, CancellationToken.None))
+        foreach (string file in await Services.Files.PickFilesAsync(Strings.AttachTitle, multiple: true, CancellationToken.None))
         {
             Files.Add(file);
         }
@@ -550,7 +551,7 @@ public sealed partial class ComposeViewModel(PlatformServices services, IUiThrea
     {
         if (Body.Trim().Length == 0 && Files.Count == 0)
         {
-            Error = "Write something, or attach a file.";
+            Error = Strings.WriteOrAttach;
             return;
         }
 
@@ -561,7 +562,7 @@ public sealed partial class ComposeViewModel(PlatformServices services, IUiThrea
         {
             _lastAudience = audience;
             navigator.CloseDetail();
-            navigator.Notify("Posted");
+            navigator.Notify(Strings.Posted);
         }
     }
 }

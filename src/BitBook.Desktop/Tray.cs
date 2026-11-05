@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using BitBook.App.Localization;
 
 namespace BitBook.Desktop;
 
@@ -27,7 +28,7 @@ internal static class Tray
             window.Icon = icon;
         }
 
-        NativeMenuItem open = new("Open BitBook");
+        NativeMenuItem open = new(Strings.OpenBitBook);
         open.Click += (_, _) =>
         {
             if (lifetime.MainWindow is { } w)
@@ -37,9 +38,9 @@ internal static class Tray
                 w.Activate();
             }
         };
-        NativeMenuItem quit = new("Quit");
+        NativeMenuItem quit = new(Strings.Quit);
         quit.Click += (_, _) => lifetime.Shutdown();
-        TrayIcon tray = new() { Icon = icon, ToolTipText = "BitBook", Menu = [open, quit] };
+        TrayIcon tray = new() { Icon = icon, ToolTipText = Strings.AppName, Menu = [open, quit] };
         tray.Clicked += (_, _) => lifetime.MainWindow?.Activate();
         TrayIcon.SetIcons(app, [tray]);
     }

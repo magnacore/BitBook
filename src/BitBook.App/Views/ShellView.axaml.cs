@@ -14,6 +14,15 @@ public sealed partial class ShellView : UserControl
     }
 
     /// <inheritdoc />
+    protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+
+        // Keyboard shortcuts work from the start: keys reach the shell's bindings only through a focused element in it.
+        Focus();
+    }
+
+    /// <inheritdoc />
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);

@@ -5,6 +5,7 @@
   <PropertyGroup>
     <Description>BitBook shared Avalonia UI (platform-neutral).</Description>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <NeutralLanguage>en</NeutralLanguage>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />

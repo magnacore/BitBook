@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The composer (DESIGN.md 6): the text, attachments, and the audience, which is always chosen. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -10,29 +11,29 @@
   <ScrollViewer>
     <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
-      <TextBlock Classes="TitleSmall" Text="Who can see it" />
-      <ListBox Classes="Chips" ItemsSource="{Binding Audiences}" SelectedItem="{Binding Audience}" SelectionMode="Single,AlwaysSelected" AutomationProperties.Name="Audience">
+      <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.WhoCanSeeIt}" />
+      <ListBox Classes="Chips" ItemsSource="{Binding Audiences}" SelectedItem="{Binding Audience}" SelectionMode="Single,AlwaysSelected" AutomationProperties.Name="{x:Static l:Strings.Audience}">
         <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:AudienceChoice"><TextBlock Classes="LabelLarge" Text="{Binding Label}" /></DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
-      <TextBox Text="{Binding Body}" Watermark="What's new?" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="160" AutomationProperties.Name="Post text" />
+      <TextBox Text="{Binding Body}" PlaceholderText="{x:Static l:Strings.WhatsNew}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="160" AutomationProperties.Name="{x:Static l:Strings.PostText}" />
       <ItemsControl ItemsSource="{Binding Files}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="x:String">
             <DockPanel>
-              <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding $parent[UserControl].((vm:ComposeViewModel)DataContext).RemoveCommand}" CommandParameter="{Binding}" AutomationProperties.Name="Remove"><PathIcon Data="{StaticResource IconClose}" /></Button>
+              <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding $parent[UserControl].((vm:ComposeViewModel)DataContext).RemoveCommand}" CommandParameter="{Binding}" AutomationProperties.Name="{x:Static l:Strings.Remove}"><PathIcon Data="{StaticResource IconClose}" /></Button>
               <TextBlock Classes="BodyMedium" Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </DockPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
       <DockPanel>
-        <Button DockPanel.Dock="Left" Classes="Outlined" Command="{Binding AttachCommand}" AutomationProperties.Name="Attach files">
-          <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconAttach}" /><TextBlock Classes="LabelLarge" Text="Attach" VerticalAlignment="Center" /></StackPanel>
+        <Button DockPanel.Dock="Left" Classes="Outlined" Command="{Binding AttachCommand}" AutomationProperties.Name="{x:Static l:Strings.AttachFiles}">
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconAttach}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.Attach}" VerticalAlignment="Center" /></StackPanel>
         </Button>
-        <Button Classes="Filled" HorizontalAlignment="Right" Command="{Binding PostCommand}" Content="Post" IsEnabled="{Binding !IsBusy}" />
+        <Button Classes="Filled" HorizontalAlignment="Right" Command="{Binding PostCommand}" Content="{x:Static l:Strings.Post}" IsEnabled="{Binding !IsBusy}" />
       </DockPanel>
     </StackPanel>
   </ScrollViewer>

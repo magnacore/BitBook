@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.App.Localization;
 using BitBook.App.Services;
 using BitBook.Contracts.Daemon.V1;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -210,6 +211,11 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
     [RelayCommand]
     public void Navigate(Destination destination)
     {
+        if (!IsMain)
+        {
+            return;
+        }
+
         Destination = destination;
         Detail = null;
         if (!_pages.TryGetValue(destination, out PageViewModel? page))
@@ -232,6 +238,11 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
     [RelayCommand]
     public void Compose()
     {
+        if (!IsMain)
+        {
+            return;
+        }
+
         ShowDetail(new ComposeViewModel(_services, _ui, this));
     }
 
@@ -378,7 +389,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
 
         if (item.Published is { } published && published.Feed == "main")
         {
-            Notify("Posted");
+            Notify(Strings.Posted);
         }
     }
 }

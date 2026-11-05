@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.App.Localization;
 using System.Security.Cryptography;
 using BitBook.App.Services;
 using BitBook.Contracts.Daemon.V1;
@@ -13,7 +14,7 @@ namespace BitBook.App.ViewModels;
 public sealed partial class UnlockViewModel(PlatformServices services, IUiThread ui) : PageViewModel(services, ui)
 {
     /// <inheritdoc />
-    public override string Title => "Unlock";
+    public override string Title => Strings.TitleUnlock;
 
     /// <summary>The passphrase being typed.</summary>
     [ObservableProperty]
@@ -40,7 +41,7 @@ public sealed partial class UnlockViewModel(PlatformServices services, IUiThread
 public sealed partial class MoveOrCopyViewModel(PlatformServices services, IUiThread ui, bool duplicate) : PageViewModel(services, ui)
 {
     /// <inheritdoc />
-    public override string Title => IsDuplicate ? "This device's keys are in use elsewhere" : "Was this folder moved or copied?";
+    public override string Title => IsDuplicate ? Strings.TitleDuplicate : Strings.TitleMoveOrCopy;
 
     /// <summary>Whether this is the duplicate-keys prompt.</summary>
     public bool IsDuplicate { get; } = duplicate;
@@ -137,7 +138,7 @@ public sealed partial class OnboardingViewModel : PageViewModel
     }
 
     /// <inheritdoc />
-    public override string Title => "Welcome to BitBook";
+    public override string Title => Strings.WelcomeToBitBook;
 
     /// <summary>The current step.</summary>
     [ObservableProperty]
@@ -153,7 +154,7 @@ public sealed partial class OnboardingViewModel : PageViewModel
         || Step is OnboardingStep.ShowPhrase or OnboardingStep.ConfirmPhrase or OnboardingStep.Relay or OnboardingStep.TrustNetwork or OnboardingStep.FirstInvite;
 
     /// <summary>The recovery phrase as numbered words ("1. abandon"), to copy onto paper in order.</summary>
-    public IReadOnlyList<string> PhraseWords => [.. RecoveryPhrase.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((w, i) => $"{i + 1}. {w}")];
+    public IReadOnlyList<string> PhraseWords => [.. RecoveryPhrase.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((w, i) => Loc.Format(Strings.PhraseWord, i + 1, w))];
 
     /// <summary>The onboarding is done; the shell shows the app.</summary>
     public event EventHandler? Finished;
@@ -253,7 +254,7 @@ public sealed partial class OnboardingViewModel : PageViewModel
     public void PhraseWritten()
     {
         _positions = [.. Enumerable.Range(0, _phrase.Length).OrderBy(_ => RandomNumberGenerator.GetInt32(int.MaxValue)).Take(3).Order()];
-        ConfirmPrompt = $"Words {string.Join(", ", _positions.Select(p => p + 1))}";
+        ConfirmPrompt = Loc.Format(Strings.ConfirmWordsPrompt, string.Join(", ", _positions.Select(p => p + 1)));
         ConfirmWords = string.Empty;
         RecoveryPhrase = string.Empty;
         Step = OnboardingStep.ConfirmPhrase;
@@ -272,7 +273,7 @@ public sealed partial class OnboardingViewModel : PageViewModel
             return;
         }
 
-        Error = "Those words don't match. Here's the phrase again.";
+        Error = Strings.WordsDontMatch;
         RecoveryPhrase = string.Join(' ', _phrase);
         Step = OnboardingStep.ShowPhrase;
     }
@@ -284,7 +285,7 @@ public sealed partial class OnboardingViewModel : PageViewModel
         string relay = Relay.Trim();
         if (!Uri.TryCreate(relay, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
         {
-            Error = "Enter the relay's address, starting with https:// (your own, or a friend's).";
+            Error = Strings.RelayNeedsHttps;
             return;
         }
 
@@ -323,7 +324,7 @@ public sealed partial class OnboardingViewModel : PageViewModel
     {
         Step = OnboardingStep.Choose;
         Finished?.Invoke(this, EventArgs.Empty);
-        _navigator.Notify("Welcome to BitBook");
+        _navigator.Notify(Strings.WelcomeToBitBook);
     }
 
     /// <summary>Adding this device: makes its keys and shows the pairing code.</summary>
@@ -397,7 +398,7 @@ public sealed partial class OnboardingViewModel : PageViewModel
     {
         if (Passphrase.Length == 0 || Passphrase != PassphraseAgain)
         {
-            Error = Passphrase.Length == 0 ? "Choose a passphrase." : "The two passphrases differ.";
+            Error = Passphrase.Length == 0 ? Strings.ChooseAPassphrase : Strings.PassphrasesDiffer;
             return false;
         }
 

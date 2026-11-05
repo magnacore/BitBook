@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The onboarding (TODO 4.4, DESIGN.md 9): create an identity, add this device to an account, or restore. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -11,95 +12,95 @@
     <TextBlock Classes="HeadlineMedium" Text="{Binding Title}" />
     <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Choose}}" Spacing="{StaticResource Space3}">
-      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="A private social network between friends who met face to face. Your posts live in a folder on your devices, and sync straight to your friends." />
-      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:OnboardingStep.Create}" Content="I'm new to BitBook" />
-      <Button Classes="Tonal" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:OnboardingStep.Join}" Content="Add this device to my account" />
-      <Button Classes="Text" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:OnboardingStep.Restore}" Content="Restore with my recovery phrase" />
+      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.APrivateSocialNetworkBetweenFriends}" />
+      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:OnboardingStep.Create}" Content="{x:Static l:Strings.ImNewToBitBook}" />
+      <Button Classes="Tonal" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:OnboardingStep.Join}" Content="{x:Static l:Strings.AddThisDeviceToMyAccount}" />
+      <Button Classes="Text" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:OnboardingStep.Restore}" Content="{x:Static l:Strings.RestoreWithMyRecoveryPhrase}" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Create}}" Spacing="{StaticResource Space3}">
-      <TextBox Text="{Binding Name}" Watermark="Your name, as friends see it" AutomationProperties.Name="Your name" />
-      <TextBox Text="{Binding DeviceName}" Watermark="This device's name, for example Laptop" AutomationProperties.Name="Device name" />
-      <TextBox Text="{Binding Passphrase}" PasswordChar="•" Watermark="A passphrase for this device" AutomationProperties.Name="Passphrase" />
-      <TextBox Text="{Binding PassphraseAgain}" PasswordChar="•" Watermark="The passphrase again" AutomationProperties.Name="Passphrase again" />
-      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding CreateCommand}" Content="Create my account" />
-      <Button Classes="Text" Command="{Binding BackCommand}" Content="Back" />
+      <TextBox Text="{Binding Name}" PlaceholderText="{x:Static l:Strings.YourNameAsFriendsSeeIt}" AutomationProperties.Name="{x:Static l:Strings.YourName}" />
+      <TextBox Text="{Binding DeviceName}" PlaceholderText="{x:Static l:Strings.ThisDevicesNameForExampleLaptop}" AutomationProperties.Name="{x:Static l:Strings.DeviceName}" />
+      <TextBox Text="{Binding Passphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.APassphraseForThisDevice}" AutomationProperties.Name="{x:Static l:Strings.Passphrase}" />
+      <TextBox Text="{Binding PassphraseAgain}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.ThePassphraseAgain}" AutomationProperties.Name="{x:Static l:Strings.PassphraseAgain}" />
+      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding CreateCommand}" Content="{x:Static l:Strings.CreateMyAccount}" />
+      <Button Classes="Text" Command="{Binding BackCommand}" Content="{x:Static l:Strings.Back}" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.ShowPhrase}}" Spacing="{StaticResource Space3}">
-      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="Your recovery phrase. Write it on paper and keep it safe: it's the only way back if you lose every device. It's shown once." />
+      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.YourRecoveryPhraseWriteItOn}" />
       <Border Classes="CardHigh">
-        <ItemsControl ItemsSource="{Binding PhraseWords}" AutomationProperties.Name="Recovery phrase">
+        <ItemsControl ItemsSource="{Binding PhraseWords}" AutomationProperties.Name="{x:Static l:Strings.RecoveryPhrase}">
           <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemWidth="136" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="x:String"><SelectableTextBlock Classes="TitleMedium" Text="{Binding}" Margin="0,4" /></DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
       </Border>
-      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding PhraseWrittenCommand}" Content="I wrote it down" />
+      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding PhraseWrittenCommand}" Content="{x:Static l:Strings.IWroteItDown}" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.ConfirmPhrase}}" Spacing="{StaticResource Space3}">
-      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{Binding ConfirmPrompt, StringFormat='{}{0} of your phrase, separated by spaces:'}" />
-      <TextBox Text="{Binding ConfirmWords}" AutomationProperties.Name="Words of the recovery phrase" />
-      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding ConfirmPhraseCommand}" Content="Check" />
+      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{Binding ConfirmPrompt, StringFormat={x:Static l:Strings.N0OfYourPhraseSeparatedBy}}" />
+      <TextBox Text="{Binding ConfirmWords}" AutomationProperties.Name="{x:Static l:Strings.WordsOfTheRecoveryPhrase}" />
+      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding ConfirmPhraseCommand}" Content="{x:Static l:Strings.Check}" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Relay}}" Spacing="{StaticResource Space3}">
-      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="A relay helps your friends reach you when a direct connection isn't possible. It can't read anything. Use your own, or a friend's." />
-      <TextBox Text="{Binding Relay}" Watermark="https://relay.example.org" AutomationProperties.Name="Relay address" />
-      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding SaveRelayCommand}" Content="Continue" />
+      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.ARelayHelpsYourFriendsReach}" />
+      <TextBox Text="{Binding Relay}" PlaceholderText="https://relay.example.org" AutomationProperties.Name="{x:Static l:Strings.RelayAddress}" />
+      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding SaveRelayCommand}" Content="{x:Static l:Strings.Continue}" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.TrustNetwork}}" Spacing="{StaticResource Space3}">
-      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="Are you at home? On a network you trust, your devices and friends nearby find each other directly." />
-      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding TrustNetworkCommand}" CommandParameter="{x:True}" Content="Yes, I trust this network" />
-      <Button Classes="Text" HorizontalAlignment="Stretch" Command="{Binding TrustNetworkCommand}" CommandParameter="{x:False}" Content="Not now" />
+      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.AreYouAtHomeOnA}" />
+      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding TrustNetworkCommand}" CommandParameter="{x:True}" Content="{x:Static l:Strings.YesITrustThisNetwork}" />
+      <Button Classes="Text" HorizontalAlignment="Stretch" Command="{Binding TrustNetworkCommand}" CommandParameter="{x:False}" Content="{x:Static l:Strings.NotNow}" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.FirstInvite}}" Spacing="{StaticResource Space3}">
-      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="BitBook friends meet face to face. When you're with a friend, show them your code." />
-      <Button Classes="Tonal" HorizontalAlignment="Stretch" Command="{Binding MakeInviteCommand}" Content="Show my code now" />
+      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.BitBookFriendsMeetFaceToFace}" />
+      <Button Classes="Tonal" HorizontalAlignment="Stretch" Command="{Binding MakeInviteCommand}" Content="{x:Static l:Strings.ShowMyCodeNow}" />
       <Border Classes="QrPanel" HorizontalAlignment="Center" IsVisible="{Binding FirstInviteUri, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-        <Image Source="{Binding FirstInviteUri, Converter={x:Static views:QrImageConverter.Instance}}" Width="240" Height="240" AutomationProperties.Name="Invite QR code" />
+        <Image Source="{Binding FirstInviteUri, Converter={x:Static views:QrImageConverter.Instance}}" Width="240" Height="240" AutomationProperties.Name="{x:Static l:Strings.InviteQRCode}" />
       </Border>
-      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding FinishCommand}" Content="Done" />
+      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding FinishCommand}" Content="{x:Static l:Strings.Done}" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Join}}" Spacing="{StaticResource Space3}">
-      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="This device gets its own keys. One of your devices then adds it, after you compare a code on both screens." />
-      <TextBox Text="{Binding DeviceName}" Watermark="This device's name, for example Laptop" AutomationProperties.Name="Device name" />
-      <TextBox Text="{Binding Passphrase}" PasswordChar="•" Watermark="A passphrase for this device" AutomationProperties.Name="Passphrase" />
-      <TextBox Text="{Binding PassphraseAgain}" PasswordChar="•" Watermark="The passphrase again" AutomationProperties.Name="Passphrase again" />
-      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding StartJoinCommand}" Content="Continue" />
-      <Button Classes="Text" Command="{Binding BackCommand}" Content="Back" />
+      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.ThisDeviceGetsItsOwnKeys}" />
+      <TextBox Text="{Binding DeviceName}" PlaceholderText="{x:Static l:Strings.ThisDevicesNameForExampleLaptop}" AutomationProperties.Name="{x:Static l:Strings.DeviceName}" />
+      <TextBox Text="{Binding Passphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.APassphraseForThisDevice}" AutomationProperties.Name="{x:Static l:Strings.Passphrase}" />
+      <TextBox Text="{Binding PassphraseAgain}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.ThePassphraseAgain}" AutomationProperties.Name="{x:Static l:Strings.PassphraseAgain}" />
+      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding StartJoinCommand}" Content="{x:Static l:Strings.Continue}" />
+      <Button Classes="Text" Command="{Binding BackCommand}" Content="{x:Static l:Strings.Back}" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Pairing}}" Spacing="{StaticResource Space3}">
-      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="On your other device, open Me, Devices, and scan this code (or paste the link)." />
+      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.OnYourOtherDeviceOpenMe}" />
       <Border Classes="QrPanel" HorizontalAlignment="Center">
-        <Image Source="{Binding PairingUri, Converter={x:Static views:QrImageConverter.Instance}}" Width="240" Height="240" AutomationProperties.Name="Pairing QR code" />
+        <Image Source="{Binding PairingUri, Converter={x:Static views:QrImageConverter.Instance}}" Width="240" Height="240" AutomationProperties.Name="{x:Static l:Strings.PairingQRCode}" />
       </Border>
       <SelectableTextBlock Classes="BodySmall" Text="{Binding PairingUri}" TextWrapping="Wrap" />
       <Border Classes="InfoBanner" IsVisible="{Binding PairingCode, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
         <StackPanel Spacing="{StaticResource Space2}">
-          <TextBlock Classes="BodyLarge" Text="Does your other device show this code?" />
+          <TextBlock Classes="BodyLarge" Text="{x:Static l:Strings.DoesYourOtherDeviceShowThis}" />
           <TextBlock Classes="HeadlineMedium" Text="{Binding PairingCode}" />
           <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
-            <Button Classes="Filled" Command="{Binding ConfirmPairingCommand}" CommandParameter="{x:True}" Content="Yes, it matches" />
-            <Button Classes="Outlined" Command="{Binding ConfirmPairingCommand}" CommandParameter="{x:False}" Content="No" />
+            <Button Classes="Filled" Command="{Binding ConfirmPairingCommand}" CommandParameter="{x:True}" Content="{x:Static l:Strings.YesItMatches}" />
+            <Button Classes="Outlined" Command="{Binding ConfirmPairingCommand}" CommandParameter="{x:False}" Content="{x:Static l:Strings.No}" />
           </StackPanel>
         </StackPanel>
       </Border>
-      <Button Classes="Text" Command="{Binding CancelPairingCommand}" Content="Cancel" />
+      <Button Classes="Text" Command="{Binding CancelPairingCommand}" Content="{x:Static l:Strings.Cancel}" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Restore}}" Spacing="{StaticResource Space3}">
-      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="Type your recovery phrase. If this folder holds a backup, it comes back as it was; otherwise a friend brings it back." />
-      <TextBox Text="{Binding RecoveryPhrase}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" AutomationProperties.Name="Recovery phrase" />
-      <TextBox Text="{Binding DeviceName}" Watermark="This device's name" AutomationProperties.Name="Device name" />
-      <TextBox Text="{Binding Passphrase}" PasswordChar="•" Watermark="A passphrase for this device" AutomationProperties.Name="Passphrase" />
-      <TextBox Text="{Binding PassphraseAgain}" PasswordChar="•" Watermark="The passphrase again" AutomationProperties.Name="Passphrase again" />
-      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding RestoreCommand}" Content="Restore" />
-      <Button Classes="Text" Command="{Binding BackCommand}" Content="Back" />
+      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.TypeYourRecoveryPhraseIfThis}" />
+      <TextBox Text="{Binding RecoveryPhrase}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" AutomationProperties.Name="{x:Static l:Strings.RecoveryPhrase}" />
+      <TextBox Text="{Binding DeviceName}" PlaceholderText="{x:Static l:Strings.ThisDevicesName}" AutomationProperties.Name="{x:Static l:Strings.DeviceName}" />
+      <TextBox Text="{Binding Passphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.APassphraseForThisDevice}" AutomationProperties.Name="{x:Static l:Strings.Passphrase}" />
+      <TextBox Text="{Binding PassphraseAgain}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.ThePassphraseAgain}" AutomationProperties.Name="{x:Static l:Strings.PassphraseAgain}" />
+      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding RestoreCommand}" Content="{x:Static l:Strings.Restore}" />
+      <Button Classes="Text" Command="{Binding BackCommand}" Content="{x:Static l:Strings.Back}" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Recover}}" Spacing="{StaticResource Space3}">
-      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="Meet a friend and scan their code: your account comes back from their copy of your posts." />
-      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding ScanInviteCommand}" Content="Scan their code" />
-      <TextBox Text="{Binding InviteLink}" Watermark="Or paste their link" AutomationProperties.Name="Invite link" />
-      <TextBox Text="{Binding Passphrase}" PasswordChar="•" Watermark="Your passphrase" AutomationProperties.Name="Passphrase" />
-      <Button Classes="Tonal" HorizontalAlignment="Stretch" Command="{Binding RecoverCommand}" Content="Recover" />
+      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.MeetAFriendAndScanTheir}" />
+      <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding ScanInviteCommand}" Content="{x:Static l:Strings.ScanTheirCode}" />
+      <TextBox Text="{Binding InviteLink}" PlaceholderText="{x:Static l:Strings.OrPasteTheirLink}" AutomationProperties.Name="{x:Static l:Strings.InviteLink}" />
+      <TextBox Text="{Binding Passphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.YourPassphrase}" AutomationProperties.Name="{x:Static l:Strings.Passphrase}" />
+      <Button Classes="Tonal" HorizontalAlignment="Stretch" Command="{Binding RecoverCommand}" Content="{x:Static l:Strings.Recover}" />
     </StackPanel>
     <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
   </StackPanel>

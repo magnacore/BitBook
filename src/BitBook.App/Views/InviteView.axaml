@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Your invite as a QR code (the QR panel, DESIGN.md 6), the link to copy, and when it expires. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -9,11 +10,11 @@
              x:DataType="vm:InviteViewModel">
   <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" HorizontalAlignment="Center">
     <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
-    <TextBlock Classes="BodyLarge" Text="Your friend scans this code with BitBook. It works once, for 15 minutes." TextAlignment="Center" TextWrapping="Wrap" />
+    <TextBlock Classes="BodyLarge" Text="{x:Static l:Strings.YourFriendScansThisCodeWith}" TextAlignment="Center" TextWrapping="Wrap" />
     <Border Classes="QrPanel" HorizontalAlignment="Center">
-      <Image Source="{Binding Uri, Converter={x:Static views:QrImageConverter.Instance}}" Width="240" Height="240" AutomationProperties.Name="Invite QR code" />
+      <Image Source="{Binding Uri, Converter={x:Static views:QrImageConverter.Instance}}" Width="240" Height="240" AutomationProperties.Name="{x:Static l:Strings.InviteQRCode}" />
     </Border>
-    <TextBlock Classes="BodySmall Variant" Text="{Binding Expires, StringFormat='Valid until {0}'}" HorizontalAlignment="Center" />
-    <Button Classes="Tonal" HorizontalAlignment="Center" Command="{Binding CopyCommand}" Content="Copy link" />
+    <TextBlock Classes="BodySmall Variant" Text="{Binding Expires, StringFormat={x:Static l:Strings.ValidUntil0}}" HorizontalAlignment="Center" />
+    <Button Classes="Tonal" HorizontalAlignment="Center" Command="{Binding CopyCommand}" Content="{x:Static l:Strings.CopyLink}" />
   </StackPanel>
 </UserControl>

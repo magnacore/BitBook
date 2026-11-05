@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Using a friend's invite (TODO 4.5): scan it with the webcam, paste the link, or open a picture of it. -->
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
              xmlns:views="using:BitBook.App.Views"
@@ -9,15 +10,15 @@
              x:DataType="vm:AddFriendViewModel">
   <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
     <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
-    <Button Classes="Filled" Command="{Binding ScanCommand}" IsVisible="{Binding CanScan}" Content="Scan their code" />
+    <Button Classes="Filled" Command="{Binding ScanCommand}" IsVisible="{Binding CanScan}" Content="{x:Static l:Strings.ScanTheirCode}" />
     <WrapPanel>
-      <Button Classes="Outlined" Margin="0,0,8,8" Command="{Binding PasteCommand}" Content="Paste the link" />
-      <Button Classes="Outlined" Margin="0,0,8,8" Command="{Binding OpenImageCommand}" Content="Open a picture of it" />
+      <Button Classes="Outlined" Margin="0,0,8,8" Command="{Binding PasteCommand}" Content="{x:Static l:Strings.PasteTheLink}" />
+      <Button Classes="Outlined" Margin="0,0,8,8" Command="{Binding OpenImageCommand}" Content="{x:Static l:Strings.OpenAPictureOfIt}" />
     </WrapPanel>
-    <TextBox Text="{Binding Link}" Watermark="bitbook:invite?…" AutomationProperties.Name="Invite link" />
-    <Button Classes="Tonal" Command="{Binding SendCommand}" Content="Send friend request" />
+    <TextBox Text="{Binding Link}" PlaceholderText="bitbook:invite?…" AutomationProperties.Name="{x:Static l:Strings.InviteLink}" />
+    <Button Classes="Tonal" Command="{Binding SendCommand}" Content="{x:Static l:Strings.SendFriendRequest}" />
     <Border Classes="InfoBanner" IsVisible="{Binding Code, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{Binding Code, StringFormat='Sent. Check that their screen shows the code {0}.'}" />
+      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{Binding Code, StringFormat={x:Static l:Strings.SentCheckThatTheirScreenShows}}" />
     </Border>
   </StackPanel>
 </UserControl>
