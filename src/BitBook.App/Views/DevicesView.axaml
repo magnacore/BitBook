@@ -10,6 +10,9 @@
   <ScrollViewer>
     <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
+      <Border Classes="InfoBanner" IsVisible="{Binding AfterRestore}">
+        <TextBlock Classes="BodyMedium" TextWrapping="Wrap" Text="Your account is back. The devices you lost still hold its keys: revoke each one you no longer have (type your passphrase below), so nobody can post as you with it." />
+      </Border>
       <ItemsControl ItemsSource="{Binding Devices}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="pb:DeviceInfo">
@@ -25,6 +28,8 @@
                   <TextBlock Classes="BodySmall Variant" Text="This device" IsVisible="{Binding ThisDevice}" />
                   <TextBlock Classes="BodySmall Error" Text="Revoked" IsVisible="{Binding Revoked}" />
                 </StackPanel>
+                <TextBlock Classes="BodySmall Variant" Text="{Binding Role, Converter={x:Static views:DeviceRoleConverter.Instance}}" />
+                <TextBlock Classes="BodySmall Variant" Text="{Binding LastSeen, Converter={x:Static views:SinceConverter.Instance}, StringFormat='Last seen {0}'}" IsVisible="{Binding !ThisDevice}" />
               </StackPanel>
             </DockPanel>
           </DataTemplate>

@@ -12,26 +12,26 @@
   </Style>
 
   <!-- Type scale. Text inherits its colour (OnSurface from the window, OnPrimary inside a filled button…) -->
-  <Style Selector="TextBlock">
+  <Style Selector=":is(TextBlock)">
     <Setter Property="FontSize" Value="{StaticResource BodyMediumSize}" />
     <Setter Property="LineHeight" Value="{StaticResource BodyMediumLine}" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
-  <Style Selector="TextBlock.DisplaySmall"><Setter Property="FontSize" Value="{StaticResource DisplaySmallSize}" /><Setter Property="LineHeight" Value="{StaticResource DisplaySmallLine}" /></Style>
-  <Style Selector="TextBlock.HeadlineMedium"><Setter Property="FontSize" Value="{StaticResource HeadlineMediumSize}" /><Setter Property="LineHeight" Value="{StaticResource HeadlineMediumLine}" /></Style>
-  <Style Selector="TextBlock.HeadlineSmall"><Setter Property="FontSize" Value="{StaticResource HeadlineSmallSize}" /><Setter Property="LineHeight" Value="{StaticResource HeadlineSmallLine}" /></Style>
-  <Style Selector="TextBlock.TitleLarge"><Setter Property="FontSize" Value="{StaticResource TitleLargeSize}" /><Setter Property="LineHeight" Value="{StaticResource TitleLargeLine}" /></Style>
-  <Style Selector="TextBlock.TitleMedium"><Setter Property="FontSize" Value="{StaticResource TitleMediumSize}" /><Setter Property="LineHeight" Value="{StaticResource TitleMediumLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
-  <Style Selector="TextBlock.TitleSmall"><Setter Property="FontSize" Value="{StaticResource TitleSmallSize}" /><Setter Property="LineHeight" Value="{StaticResource TitleSmallLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
-  <Style Selector="TextBlock.BodyLarge"><Setter Property="FontSize" Value="{StaticResource BodyLargeSize}" /><Setter Property="LineHeight" Value="{StaticResource BodyLargeLine}" /></Style>
-  <Style Selector="TextBlock.BodyMedium"><Setter Property="FontSize" Value="{StaticResource BodyMediumSize}" /><Setter Property="LineHeight" Value="{StaticResource BodyMediumLine}" /></Style>
-  <Style Selector="TextBlock.BodySmall"><Setter Property="FontSize" Value="{StaticResource BodySmallSize}" /><Setter Property="LineHeight" Value="{StaticResource BodySmallLine}" /></Style>
-  <Style Selector="TextBlock.LabelLarge"><Setter Property="FontSize" Value="{StaticResource LabelLargeSize}" /><Setter Property="LineHeight" Value="{StaticResource LabelLargeLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
-  <Style Selector="TextBlock.LabelMedium"><Setter Property="FontSize" Value="{StaticResource LabelMediumSize}" /><Setter Property="LineHeight" Value="{StaticResource LabelMediumLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
-  <Style Selector="TextBlock.LabelSmall"><Setter Property="FontSize" Value="{StaticResource LabelSmallSize}" /><Setter Property="LineHeight" Value="{StaticResource LabelSmallLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
-  <Style Selector="TextBlock.Variant"><Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" /></Style>
-  <Style Selector="TextBlock.Error"><Setter Property="Foreground" Value="{DynamicResource Error}" /></Style>
-  <Style Selector="TextBlock.Primary"><Setter Property="Foreground" Value="{DynamicResource Primary}" /></Style>
+  <Style Selector=":is(TextBlock).DisplaySmall"><Setter Property="FontSize" Value="{StaticResource DisplaySmallSize}" /><Setter Property="LineHeight" Value="{StaticResource DisplaySmallLine}" /></Style>
+  <Style Selector=":is(TextBlock).HeadlineMedium"><Setter Property="FontSize" Value="{StaticResource HeadlineMediumSize}" /><Setter Property="LineHeight" Value="{StaticResource HeadlineMediumLine}" /></Style>
+  <Style Selector=":is(TextBlock).HeadlineSmall"><Setter Property="FontSize" Value="{StaticResource HeadlineSmallSize}" /><Setter Property="LineHeight" Value="{StaticResource HeadlineSmallLine}" /></Style>
+  <Style Selector=":is(TextBlock).TitleLarge"><Setter Property="FontSize" Value="{StaticResource TitleLargeSize}" /><Setter Property="LineHeight" Value="{StaticResource TitleLargeLine}" /></Style>
+  <Style Selector=":is(TextBlock).TitleMedium"><Setter Property="FontSize" Value="{StaticResource TitleMediumSize}" /><Setter Property="LineHeight" Value="{StaticResource TitleMediumLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
+  <Style Selector=":is(TextBlock).TitleSmall"><Setter Property="FontSize" Value="{StaticResource TitleSmallSize}" /><Setter Property="LineHeight" Value="{StaticResource TitleSmallLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
+  <Style Selector=":is(TextBlock).BodyLarge"><Setter Property="FontSize" Value="{StaticResource BodyLargeSize}" /><Setter Property="LineHeight" Value="{StaticResource BodyLargeLine}" /></Style>
+  <Style Selector=":is(TextBlock).BodyMedium"><Setter Property="FontSize" Value="{StaticResource BodyMediumSize}" /><Setter Property="LineHeight" Value="{StaticResource BodyMediumLine}" /></Style>
+  <Style Selector=":is(TextBlock).BodySmall"><Setter Property="FontSize" Value="{StaticResource BodySmallSize}" /><Setter Property="LineHeight" Value="{StaticResource BodySmallLine}" /></Style>
+  <Style Selector=":is(TextBlock).LabelLarge"><Setter Property="FontSize" Value="{StaticResource LabelLargeSize}" /><Setter Property="LineHeight" Value="{StaticResource LabelLargeLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
+  <Style Selector=":is(TextBlock).LabelMedium"><Setter Property="FontSize" Value="{StaticResource LabelMediumSize}" /><Setter Property="LineHeight" Value="{StaticResource LabelMediumLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
+  <Style Selector=":is(TextBlock).LabelSmall"><Setter Property="FontSize" Value="{StaticResource LabelSmallSize}" /><Setter Property="LineHeight" Value="{StaticResource LabelSmallLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
+  <Style Selector=":is(TextBlock).Variant"><Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" /></Style>
+  <Style Selector=":is(TextBlock).Error"><Setter Property="Foreground" Value="{DynamicResource Error}" /></Style>
+  <Style Selector=":is(TextBlock).Primary"><Setter Property="Foreground" Value="{DynamicResource Primary}" /></Style>
 
   <!-- Buttons: filled, tonal, outlined, text, icon, and the floating compose button -->
   <Style Selector="Button">
@@ -99,6 +99,19 @@
     <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
     <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
     <Setter Property="Opacity" Value="0.92" />
+  </Style>
+  <!-- A whole list row or card that opens something: no button look, the content's own colours -->
+  <Style Selector="Button.Item">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="{StaticResource ShapeMedium}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.Item:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainerHigh}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
   </Style>
   <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Opacity" Value="0.38" />

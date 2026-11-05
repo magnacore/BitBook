@@ -65,7 +65,8 @@ public sealed partial class ChatsViewModel(PlatformServices services, IUiThread 
     public void OnEvent(DaemonEvent item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        if (item.FeedUpdated is { } updated && updated.Feed.StartsWith("chat-", StringComparison.Ordinal))
+        // New messages, or read markers (the self feed) clearing a badge.
+        if (item.FeedUpdated is { } updated && (updated.Feed.StartsWith("chat-", StringComparison.Ordinal) || updated.Feed == "self"))
         {
             _ = LoadAsync(CancellationToken.None);
         }
@@ -76,7 +77,15 @@ public sealed partial class ChatsViewModel(PlatformServices services, IUiThread 
 /// <param name="Message">The message.</param>
 /// <param name="IsOwn">Whether you wrote it.</param>
 /// <param name="When">When, relative to now.</param>
-public sealed record MessageItem(ChatMessage Message, bool IsOwn, string When);
+/// <param name="Attachments">Its files, each with its download state.</param>
+public sealed record MessageItem(ChatMessage Message, bool IsOwn, string When, IReadOnlyList<AttachmentViewModel> Attachments)
+{
+    /// <summary>Whether it has files.</summary>
+    public bool HasAttachments => Attachments.Count > 0;
+
+    /// <summary>Whether it has text.</summary>
+    public bool HasBody => Message.Body.Trim().Length > 0;
+}
 
 /// <summary>One conversation (TODO 4.7): messages oldest to newest, sending with attachments, marked read when shown.</summary>
 /// <param name="services">The platform services.</param>
@@ -107,13 +116,23 @@ public sealed partial class ConversationViewModel(PlatformServices services, IUi
         ChatResponse? chat = null;
         if (await RunAsync(async () => chat = await Daemon.ChatAsync(new ChatRequest { Friend = Friend, Limit = 200 }, cancellationToken: cancellationToken)))
         {
+            string self = Services.Daemon.Status?.Identity ?? string.Empty;
             Messages.Clear();
             foreach (ChatMessage m in chat!.Messages.Reverse())
             {
-                Messages.Add(new MessageItem(m, m.Author != Friend, Display.Relative(Display.TimeOf(m.Id), DateTimeOffset.UtcNow)));
+                bool own = m.Author != Friend;
+
+                // Your messages are in your outbox to them (chat-<friend>), theirs in their outbox to you (chat-<you>).
+                (string owner, string feed) = own ? (self, $"chat-{Friend}") : (Friend, $"chat-{self}");
+                List<AttachmentViewModel> files = [.. m.AttachmentList.Select(a => new AttachmentViewModel(Services, Ui, owner, feed, a))];
+                foreach (AttachmentViewModel a in files.Where(a => a.IsReady))
+                {
+                    a.LocalPath = FolderPaths.FileInFeed(Services.Folder.Folder, self, owner, feed, a.Path);
+                }
+
+                Messages.Add(new MessageItem(m, own, Display.Relative(Display.TimeOf(m.Id), DateTimeOffset.UtcNow), files));
             }
 
-            string self = Services.Daemon.Status?.Identity ?? string.Empty;
             if (chat.Messages.FirstOrDefault(m => m.Author == Friend) is { } newest)
             {
                 await RunAsync(() => Daemon.MarkReadAsync(new MarkReadRequest { FeedOwner = Friend, Feed = $"chat-{self}", Upto = newest.Id }, cancellationToken: cancellationToken).ResponseAsync);
@@ -154,9 +173,20 @@ public sealed partial class ConversationViewModel(PlatformServices services, IUi
     public void OnEvent(DaemonEvent item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        if (item.FeedUpdated is { } updated && updated.Owner == Friend && updated.Feed.StartsWith("chat-", StringComparison.Ordinal))
+        // Their outbox to you, or yours to them (a message you sent shows once indexed, from any of your devices).
+        string self = Services.Daemon.Status?.Identity ?? string.Empty;
+        if (item.FeedUpdated is { } updated
+            && ((updated.Owner == Friend && updated.Feed.StartsWith("chat-", StringComparison.Ordinal)) || (updated.Owner == self && updated.Feed == $"chat-{Friend}")))
         {
             _ = LoadAsync(CancellationToken.None);
+        }
+
+        if (item.Transfer is { } transfer)
+        {
+            foreach (AttachmentViewModel a in Messages.SelectMany(m => m.Attachments).Where(a => a.FeedOwner == transfer.FeedOwner && a.Feed == transfer.Feed && a.Path == transfer.Path))
+            {
+                a.OnTransfer(transfer);
+            }
         }
     }
 }
@@ -391,8 +421,8 @@ public sealed partial class AudiencesViewModel(PlatformServices services, IUiThr
     /// <inheritdoc />
     public override string Title => "Audiences";
 
-    /// <summary>The audiences.</summary>
-    public ObservableCollection<AudienceInfo> Audiences { get; } = [];
+    /// <summary>The audiences, each with its members to switch on or off.</summary>
+    public ObservableCollection<AudienceItem> Audiences { get; } = [];
 
     /// <summary>Friends, to add to an audience.</summary>
     public ObservableCollection<Friend> Friends { get; } = [];
@@ -412,12 +442,14 @@ public sealed partial class AudiencesViewModel(PlatformServices services, IUiThr
             friends = await Daemon.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: cancellationToken);
         }))
         {
-            Show(list!);
+            // Friends first: each audience lists them with their switches.
             Friends.Clear();
             foreach (Friend f in friends!.Friends)
             {
                 Friends.Add(f);
             }
+
+            Show(list!);
         }
     }
 
@@ -435,8 +467,9 @@ public sealed partial class AudiencesViewModel(PlatformServices services, IUiThr
 
     /// <summary>Deletes an audience.</summary>
     [RelayCommand]
-    public async Task DeleteAsync(AudienceInfo audience)
+    public async Task DeleteAsync(AudienceItem audience)
     {
+        ArgumentNullException.ThrowIfNull(audience);
         AudienceList? list = null;
         if (await RunAsync(async () => list = await Daemon.DeleteAudienceAsync(new AudienceRequest { Name = audience.Name })))
         {
@@ -469,8 +502,99 @@ public sealed partial class AudiencesViewModel(PlatformServices services, IUiThr
         Audiences.Clear();
         foreach (AudienceInfo a in list.Audiences)
         {
-            Audiences.Add(a);
+            Audiences.Add(new AudienceItem(a, Friends, this));
         }
+    }
+}
+
+/// <summary>
+/// One audience on the audiences page: its friends, each with a switch, and whether members pass its posts on to each
+/// other (mesh). <c>main</c> is every friend, so it has no switches.
+/// </summary>
+public sealed partial class AudienceItem : ObservableObject
+{
+    private readonly AudiencesViewModel _page;
+    private bool _loading = true;
+
+    /// <summary>Creates the item.</summary>
+    public AudienceItem(AudienceInfo info, IEnumerable<Friend> friends, AudiencesViewModel page)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(friends);
+        Info = info;
+        _page = page;
+        Members = [.. friends.Select(f => new MemberChoice(this, f.Identity, f.Name.Length > 0 ? f.Name : Display.Abbreviate(f.Identity), info.Members.Contains(f.Identity)))];
+        Mesh = info.Mesh;
+        _loading = false;
+    }
+
+    /// <summary>The audience as the daemon gave it.</summary>
+    public AudienceInfo Info { get; }
+
+    /// <summary>Its feed name (<c>main</c>, <c>aud-…</c>).</summary>
+    public string Name => Info.Name;
+
+    /// <summary>How it reads: "Friends (everyone)", "close".</summary>
+    public string Label => Info.Name == "main" ? "Friends (everyone)" : Info.Name.StartsWith("aud-", StringComparison.Ordinal) ? Info.Name["aud-".Length..] : Info.Name;
+
+    /// <summary>"3 friends".</summary>
+    public string Count => Info.Members.Count == 1 ? "1 friend" : $"{Info.Members.Count} friends";
+
+    /// <summary>Whether its members can be chosen (every audience but <c>main</c>).</summary>
+    public bool CanEdit => Info.Name != "main";
+
+    /// <summary>Every friend, with whether they're in it.</summary>
+    public IReadOnlyList<MemberChoice> Members { get; }
+
+    /// <summary>Whether members pass its posts on to each other (SPEC §11.3).</summary>
+    [ObservableProperty]
+    public partial bool Mesh { get; set; }
+
+    partial void OnMeshChanged(bool value)
+    {
+        if (!_loading)
+        {
+            _ = _page.SetMeshAsync(Name, value);
+        }
+    }
+
+    /// <summary>A member switched on or off.</summary>
+    internal void Toggle(MemberChoice member)
+    {
+        if (!_loading)
+        {
+            _ = _page.SetMemberAsync(Name, member.Identity, member.IsMember);
+        }
+    }
+}
+
+/// <summary>A friend in an audience's member list, with the switch.</summary>
+public sealed partial class MemberChoice : ObservableObject
+{
+    private readonly AudienceItem _audience;
+
+    /// <summary>Creates the choice.</summary>
+    public MemberChoice(AudienceItem audience, string identity, string name, bool isMember)
+    {
+        _audience = audience;
+        Identity = identity;
+        Name = name;
+        IsMember = isMember;
+    }
+
+    /// <summary>The friend.</summary>
+    public string Identity { get; }
+
+    /// <summary>Their name.</summary>
+    public string Name { get; }
+
+    /// <summary>Whether they're in the audience.</summary>
+    [ObservableProperty]
+    public partial bool IsMember { get; set; }
+
+    partial void OnIsMemberChanged(bool value)
+    {
+        _audience?.Toggle(this);
     }
 }
 
@@ -497,6 +621,14 @@ public sealed partial class SyncViewModel(PlatformServices services, IUiThread u
     [ObservableProperty]
     public partial bool NoRelay { get; set; }
 
+    /// <summary>Whether the folder's disk is nearly full (downloads will soon stop, SPEC §14).</summary>
+    [ObservableProperty]
+    public partial bool DiskLow { get; set; }
+
+    /// <summary>The free space, in plain units ("3.2 GB free").</summary>
+    [ObservableProperty]
+    public partial string FreeSpace { get; set; } = string.Empty;
+
     /// <summary>Whether there are warnings (the indicator shows ⚠).</summary>
     [ObservableProperty]
     public partial bool HasWarnings { get; set; }
@@ -508,8 +640,10 @@ public sealed partial class SyncViewModel(PlatformServices services, IUiThread u
         TransferList? transfers = null;
         SyncWarningList? warnings = null;
         SettingsResponse? settings = null;
+        Status? status = null;
         if (await RunAsync(async () =>
         {
+            status = await Daemon.GetStatusAsync(new GetStatusRequest(), cancellationToken: cancellationToken);
             friends = await Daemon.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: cancellationToken);
             transfers = await Daemon.ListTransfersAsync(new ListTransfersRequest(), cancellationToken: cancellationToken);
             warnings = await Daemon.ListSyncWarningsAsync(new ListSyncWarningsRequest(), cancellationToken: cancellationToken);
@@ -535,7 +669,9 @@ public sealed partial class SyncViewModel(PlatformServices services, IUiThread u
             }
 
             NoRelay = settings!.Settings.FirstOrDefault(s => s.Key == "network.relays")?.Value.List?.Items.Count is null or 0;
-            HasWarnings = Warnings.Count > 0 || NoRelay;
+            DiskLow = status!.DiskLow;
+            FreeSpace = status.DiskFreeBytes > 0 ? $"{Display.Size(status.DiskFreeBytes)} free" : string.Empty;
+            HasWarnings = Warnings.Count > 0 || NoRelay || DiskLow;
             Summarize();
         }
     }
@@ -579,6 +715,7 @@ public sealed partial class SyncViewModel(PlatformServices services, IUiThread u
     private void Summarize()
     {
         Summary = Services.Daemon.State != ConnectionState.Connected ? "Offline"
+            : DiskLow ? "Disk nearly full"
             : NoRelay ? "No relay"
             : Transfers.Count > 0 ? $"Syncing {Transfers.Count} file{(Transfers.Count == 1 ? string.Empty : "s")}"
             : "Synced";

@@ -89,6 +89,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
     private readonly IUiThread _ui;
     private readonly Dictionary<Destination, PageViewModel> _pages = [];
     private int _snack;
+    private bool _restored;
 
     /// <summary>Creates the shell and starts following the daemon.</summary>
     public ShellViewModel(PlatformServices services, IUiThread ui)
@@ -286,10 +287,16 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
                 DaemonState.MovedOrCopied => ShellScreen.MoveOrCopy,
                 DaemonState.DuplicateDevice => ShellScreen.Duplicate,
                 DaemonState.Failed => ShellScreen.Problem,
+
+                // Starting after a restore or a pairing: the onboarding stays (its place and input with it).
+                DaemonState.Starting when Screen == ShellScreen.Onboarding => ShellScreen.Onboarding,
                 _ => ShellScreen.Connecting,
             },
         };
         Problem = daemon.Status?.Problem ?? string.Empty;
+
+        // A restore was seen: once the app shows, it offers to revoke the lost devices.
+        _restored |= daemon.Status?.State == DaemonState.Restoring;
         if (Gate is OnboardingViewModel { KeepsScreen: true })
         {
             // A new identity runs already, but its first steps come before the app.
@@ -316,6 +323,12 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
             Navigate(Destination);
             _ = Sync.LoadAsync(CancellationToken.None);
             _ = LoadThemeAsync();
+            if (_restored)
+            {
+                _restored = false;
+                // The lost devices still hold keys: offer to revoke them, once friends' copies are back (SPEC §3.6).
+                ShowDetail(new DevicesViewModel(_services, _ui, this) { AfterRestore = true });
+            }
         }
     }
 

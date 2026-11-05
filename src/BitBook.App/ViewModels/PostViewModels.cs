@@ -205,7 +205,14 @@ public sealed partial class PostViewModel : ObservableObject
 
     /// <summary>"3 comments · 2 reactions", or empty.</summary>
     public string Counts => Post.Comments + Post.Reactions == 0 ? string.Empty
-        : string.Join(" · ", new[] { Post.Comments > 0 ? $"{Post.Comments} comments" : null, Post.Reactions > 0 ? $"{Post.Reactions} reactions" : null }.OfType<string>());
+        : string.Join(" · ", new[] { Count(Post.Comments, "comment"), Count(Post.Reactions, "reaction") }.OfType<string>());
+
+    private static string? Count(uint n, string word) => n switch
+    {
+        0 => null,
+        1 => $"1 {word}",
+        _ => $"{n} {word}s",
+    };
 
     /// <summary>Its attachments.</summary>
     public IReadOnlyList<AttachmentViewModel> Attachments { get; }
@@ -397,7 +404,10 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
         string text = NewComment.Trim();
         if (text.Length > 0 && await RunAsync(() => Daemon.CommentAsync(new CommentRequest { PostAuthor = author, PostId = id, Body = text }).ResponseAsync))
         {
+            // A comment shows once the post's author has copied it under the post (SPEC §6.4): at once on your own post,
+            // otherwise when their device next syncs. The detail reloads when it arrives (OnEvent).
             NewComment = string.Empty;
+            navigator.Notify("Comment sent");
             await LoadAsync(CancellationToken.None);
         }
     }
@@ -448,6 +458,12 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
     public void OnEvent(DaemonEvent item)
     {
         ArgumentNullException.ThrowIfNull(item);
+        if (item.FeedUpdated is { } updated && updated.Owner == author && !updated.Feed.StartsWith("chat-", StringComparison.Ordinal))
+        {
+            // New comments, reactions or an edit under this post.
+            _ = LoadAsync(CancellationToken.None);
+        }
+
         if (item.Transfer is { } transfer && Post is { } post)
         {
             foreach (AttachmentViewModel a in post.Attachments.Where(a => a.Path == transfer.Path && a.FeedOwner == transfer.FeedOwner))

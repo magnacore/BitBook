@@ -64,7 +64,7 @@ public enum DaemonRefusal
 public sealed partial class DaemonCore : IAsyncDisposable
 {
     /// <summary>The API revision the daemon speaks (<c>daemon.proto</c>).</summary>
-    public const uint ApiVersion = 2;
+    public const uint ApiVersion = 3;
 
     private static readonly TimeSpan FailedUnlockDelay = TimeSpan.FromSeconds(1);
 
@@ -99,6 +99,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly Sync.Retention? _retention;
     private readonly AuthorSnapshots? _snapshots;
     private readonly Sync.Transfers? _transfers;
+    private readonly Media.IDiskSpace? _disk;
     private readonly DaemonTimings _timings;
     private readonly SettingsStore _settingsStore;
     private volatile BitBookSettings? _settings;
@@ -144,13 +145,16 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="timings">The background timings (retention's and snapshots' intervals).</param>
     /// <param name="snapshots">Author snapshots and pruning of this device's chains (SPEC §8.1, §13), run while unlocked.</param>
     /// <param name="transfers">Downloads in progress; each change becomes a <c>transfer</c> event (TODO 3.7).</param>
+    /// <param name="disk">Measures the folder's free space, for <c>Status.disk_low</c> (TODO 4.8).</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
         Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync,
         Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, OwnDevices own, DeviceAdder adder, DeviceRevoker revoker, DeviceRequests deviceRequests,
         RecoverySources recoverySources, ContactStore contacts, TimeProvider clock, ILogger<DaemonCore> logger, Sync.SyncQuarantine? quarantine = null,
-        Sync.Retention? retention = null, DaemonTimings? timings = null, AuthorSnapshots? snapshots = null, Sync.Transfers? transfers = null)
+        Sync.Retention? retention = null, DaemonTimings? timings = null, AuthorSnapshots? snapshots = null, Sync.Transfers? transfers = null,
+        Media.IDiskSpace? disk = null)
     {
+        _disk = disk;
         _retention = retention;
         _snapshots = snapshots;
         _transfers = transfers;
@@ -245,6 +249,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     public Status GetStatus()
     {
         JoinSession? join = _join;
+        long free = FreeBytes();
         return new Status
         {
             State = _state,
@@ -258,7 +263,22 @@ public sealed partial class DaemonCore : IAsyncDisposable
             ApiVersion = ApiVersion,
             NetworkRestarts = (uint)Volatile.Read(ref _restarts),
             Problem = _problem,
+            DiskFreeBytes = (ulong)Math.Max(0, free),
+            DiskLow = free is > 0 and < 2 * Sync.MediaPolicy.ReserveBytes,
         };
+    }
+
+    /// <summary>The free bytes on the folder's disk, or 0 if they can't be measured.</summary>
+    private long FreeBytes()
+    {
+        try
+        {
+            return _disk?.FreeBytes(_options.Folder) ?? 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return 0;
+        }
     }
 
     /// <summary>
@@ -1210,8 +1230,49 @@ public sealed partial class DaemonCore : IAsyncDisposable
         INetworkTransport network = _state == DaemonState.Running && _network is not null ? _network : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         DeviceList devices = _own.Current;
         DeviceListResponse response = new() { Seq = (ulong)devices.Seq };
-        response.Devices.AddRange(devices.Devices.Select(d => ToInfo(d, devices, network.LocalEndpoint)));
+        Dictionary<EndpointKey, DateTimeOffset> seen = LastSeen(devices);
+        DateTimeOffset now = _clock.GetUtcNow();
+        response.Devices.AddRange(devices.Devices.Select(d =>
+        {
+            DeviceInfo info = ToInfo(d, devices, network.LocalEndpoint);
+            info.LastSeen = d.Endpoint == network.LocalEndpoint ? Rfc3339.Format(now) : seen.TryGetValue(d.Endpoint, out DateTimeOffset at) ? Rfc3339.Format(at) : string.Empty;
+            return info;
+        }));
         return response;
+    }
+
+    /// <summary>When each own device last published its presence: its verified presence document in the main feed.</summary>
+    private Dictionary<EndpointKey, DateTimeOffset> LastSeen(DeviceList devices)
+    {
+        Dictionary<EndpointKey, DateTimeOffset> seen = [];
+        if (_keys.ReadIdentity() is not { } identity)
+        {
+            return seen;
+        }
+
+        string directory = Path.Combine(new FolderLayout(_options.Folder, identity).FeedDirectory(identity, FeedName.Main), "presence");
+        if (!Directory.Exists(directory))
+        {
+            return seen;
+        }
+
+        foreach (string file in Directory.EnumerateFiles(directory, "*.json"))
+        {
+            try
+            {
+                if (Core.State.PresenceDocument.TryParse(File.ReadAllBytes(file), out Core.State.PresenceDocument? presence, out _)
+                    && presence.CheckBinding(devices, $"presence/{Path.GetFileName(file)}") is null)
+                {
+                    seen[presence.Endpoint] = presence.Time;
+                }
+            }
+            catch (IOException)
+            {
+                // Being replaced by a sync: the next listing reads it.
+            }
+        }
+
+        return seen;
     }
 
     /// <summary>Events from the moment of this call.</summary>

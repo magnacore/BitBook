@@ -26,7 +26,14 @@
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.ShowPhrase}}" Spacing="{StaticResource Space3}">
       <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="Your recovery phrase. Write it on paper and keep it safe: it's the only way back if you lose every device. It's shown once." />
-      <Border Classes="CardHigh"><SelectableTextBlock Classes="TitleLarge" Text="{Binding RecoveryPhrase}" TextWrapping="Wrap" /></Border>
+      <Border Classes="CardHigh">
+        <ItemsControl ItemsSource="{Binding PhraseWords}" AutomationProperties.Name="Recovery phrase">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemWidth="136" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String"><SelectableTextBlock Classes="TitleMedium" Text="{Binding}" Margin="0,4" /></DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Border>
       <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding PhraseWrittenCommand}" Content="I wrote it down" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.ConfirmPhrase}}" Spacing="{StaticResource Space3}">

@@ -14,7 +14,7 @@
       <ItemsControl ItemsSource="{Binding Conversations}" Margin="{StaticResource PadPage}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:ConversationItem">
-            <Button Classes="Text" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+            <Button Classes="Item" Padding="{StaticResource Pad2}"
                     Command="{Binding $parent[UserControl].((vm:ChatsViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name}">
               <DockPanel>
                 <Border DockPanel.Dock="Left" Classes="Avatar" Margin="0,0,12,0"><TextBlock Text="{Binding Initials}" /></Border>
