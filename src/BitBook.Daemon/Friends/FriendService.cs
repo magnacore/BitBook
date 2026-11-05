@@ -168,6 +168,7 @@ public sealed partial class FriendService : IAsyncDisposable
             // A new primary (a recovered or promoted device) takes over the shared state at once (SPEC §3.2.1).
             await ReconcileAudiencesAsync(running, cancellationToken).ConfigureAwait(false);
             await ApplyNetworkAsync(running, cancellationToken).ConfigureAwait(false);
+            await MaintainSelfFeedLockedAsync(running, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -960,6 +961,7 @@ public sealed partial class FriendService : IAsyncDisposable
 
     private async Task RetryLoopAsync(CancellationToken cancellationToken)
     {
+        DateTimeOffset maintained = _clock.GetUtcNow();
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -970,6 +972,12 @@ public sealed partial class FriendService : IAsyncDisposable
                     foreach (Contact contact in _contacts.List().Where(c => c.Deliver != PendingDelivery.None))
                     {
                         await DeliverAsync(running, contact.Identity, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    if (_clock.GetUtcNow() - maintained >= _timings.SelfMaintenanceInterval)
+                    {
+                        maintained = _clock.GetUtcNow();
+                        await MaintainSelfFeedAsync(cancellationToken).ConfigureAwait(false);
                     }
                 }
 
@@ -1175,6 +1183,7 @@ public sealed partial class FriendService : IAsyncDisposable
 
             await ReconcileAudiencesAsync(running, running.Stop.Token).ConfigureAwait(false);
             await ApplyNetworkAsync(running, running.Stop.Token).ConfigureAwait(false);
+            await MaintainSelfFeedLockedAsync(running, running.Stop.Token).ConfigureAwait(false);
             SelfState after = running.Log.State;
             foreach (IdentityKey identity in after.Friends.Keys.Union(after.PendingIn.Keys).Union(after.PendingOut.Keys))
             {
@@ -1379,6 +1388,57 @@ public sealed partial class FriendService : IAsyncDisposable
     /// <summary>Everything that exists only while the device is unlocked.</summary>
     [LoggerMessage(Level = LogLevel.Information, Message = "Rebuilt the friend list from main's audience: {Count} friends.")]
     private static partial void LogSelfRebuilt(ILogger logger, int count);
+
+    /// <summary>
+    /// The self feed's upkeep (SPEC §7.5, TODO 4.10a): this device's progress document, and on the primary
+    /// <c>state.json</c> and pruning. Runs at unlock, after other own devices' events, and every
+    /// <see cref="DaemonTimings.SelfMaintenanceInterval"/>.
+    /// </summary>
+    internal async Task MaintainSelfFeedAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_running is { } running)
+            {
+                await MaintainSelfFeedLockedAsync(running, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task MaintainSelfFeedLockedAsync(Running running, CancellationToken cancellationToken)
+    {
+        DeviceList devices = _own.Current;
+        EndpointKey self = running.Network.LocalEndpoint;
+        if (devices.FindByEndpoint(self) is not { IsRevoked: false, Role: DeviceRole.Full or DeviceRole.Node })
+        {
+            return;
+        }
+
+        try
+        {
+            (bool compacted, int pruned) = await running.Log.CompactAsync(devices, self, running.Signer, _timings.SelfCompactionThreshold, cancellationToken).ConfigureAwait(false);
+            await running.Log.WriteProgressAsync(self, running.Signer, cancellationToken).ConfigureAwait(false);
+            if (compacted || pruned > 0)
+            {
+                LogCompacted(_logger, compacted, pruned);
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            LogMaintenanceFailed(_logger, e);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Self feed compacted: new state.json {Compacted}, {Pruned} events pruned (SPEC §7.5).")]
+    private static partial void LogCompacted(ILogger logger, bool compacted, int pruned);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The self feed's upkeep failed.")]
+    private static partial void LogMaintenanceFailed(ILogger logger, Exception exception);
 
     private sealed record Running(
         INetworkTransport Network, IdentityKey Identity, FolderLayout Layout, Ed25519KeyPair Signer, SelfFeedLog Log,

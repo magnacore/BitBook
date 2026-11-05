@@ -273,6 +273,25 @@ public sealed record ProgressDocument(SignedState State, EndpointKey Endpoint, D
         return true;
     }
 
+    /// <summary>Signs this device's progress document (SPEC §7.5): the self-feed chains it holds, as a version vector.</summary>
+    /// <exception cref="ArgumentException">The content isn't a valid progress document.</exception>
+    public static ProgressDocument Create(EndpointKey endpoint, long seq, DateTimeOffset time, IReadOnlyDictionary<SigningKey, long> held, Ed25519KeyPair signer)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        ArgumentNullException.ThrowIfNull(signer);
+        JsonObject doc = new([
+            new("format", new JsonInt(ProtocolConstants.FormatVersion)),
+            new("type", new JsonString("self-progress")),
+            new("endpoint", new JsonString(endpoint.ToString())),
+            new("seq", new JsonInt(seq)),
+            new("time", new JsonString(Rfc3339.Format(time))),
+            new("held", StateParsing.HeldObject(held)),
+            new("signer", new JsonString(new SigningKey(signer.PublicKey).ToString())),
+        ]);
+        byte[] stored = SignedJson.Sign(doc, DomainTags.Self, signer);
+        return TryParse(stored, out ProgressDocument? progress, out string? error) ? progress : throw new ArgumentException($"Invalid progress document: {error}.");
+    }
+
     /// <summary>The binding of SPEC §7.5: the endpoint and signer are one entry, and the path matches.</summary>
     public string? CheckBinding(DeviceList ownDevices, string path)
     {
@@ -293,6 +312,29 @@ public sealed record CompactedEvent(SigningKey OriginSigner, long OriginSeq, Jso
 /// <param name="Events">The winning events, with their origins.</param>
 public sealed record SelfStateDocument(SignedState State, IReadOnlyDictionary<SigningKey, long> Held, IReadOnlyList<CompactedEvent> Events)
 {
+    /// <summary>Signs <c>state.json</c> (SPEC §7.5): what folding the self feed up to <paramref name="held"/> keeps.</summary>
+    /// <exception cref="ArgumentException">The content isn't a valid <c>state.json</c>.</exception>
+    public static SelfStateDocument Create(long seq, IReadOnlyDictionary<SigningKey, long> held, IEnumerable<CompactedEvent> events, Ed25519KeyPair signer)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(signer);
+        JsonArray items = new(events.Select(e => (JsonValue)new JsonObject([
+            new("origin", new JsonObject([new("signer", new JsonString(e.OriginSigner.ToString())), new("seq", new JsonInt(e.OriginSeq))])),
+            new("event", e.Event),
+        ])));
+        JsonObject doc = new([
+            new("format", new JsonInt(ProtocolConstants.FormatVersion)),
+            new("type", new JsonString("self-state")),
+            new("seq", new JsonInt(seq)),
+            new("held", StateParsing.HeldObject(held)),
+            new("events", items),
+            new("signer", new JsonString(new SigningKey(signer.PublicKey).ToString())),
+        ]);
+        byte[] stored = SignedJson.Sign(doc, DomainTags.Self, signer);
+        return TryParse(stored, out SelfStateDocument? state, out string? error) ? state : throw new ArgumentException($"Invalid state.json: {error}.");
+    }
+
     /// <summary>Parses and verifies <c>state.json</c> (the embedded events are checked by the self-feed fold).</summary>
     public static bool TryParse(ReadOnlySpan<byte> stored, [NotNullWhen(true)] out SelfStateDocument? selfState, [NotNullWhen(false)] out string? error)
     {
@@ -443,6 +485,12 @@ internal static class StateParsing
         values = list;
         error = null;
         return true;
+    }
+
+    /// <summary>A <c>held</c> version vector as JSON: signing key → batch <c>seq</c>, keys in byte order.</summary>
+    public static JsonObject HeldObject(IReadOnlyDictionary<SigningKey, long> held)
+    {
+        return new JsonObject([.. held.Select(h => new KeyValuePair<string, JsonValue>(h.Key.ToString(), new JsonInt(h.Value))).OrderBy(m => m.Key, StringComparer.Ordinal)]);
     }
 
     /// <summary>A <c>held</c> version vector: signing key → batch <c>seq</c> ≥ 0.</summary>

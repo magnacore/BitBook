@@ -22,6 +22,12 @@ public sealed record DaemonTimings(TimeSpan FriendRetry, TimeSpan WatchQuiet, Ti
     /// <summary>How often own feeds are checked for a snapshot that's due (SPEC §8.1; also at every unlock).</summary>
     public TimeSpan SnapshotCheckInterval { get; init; } = TimeSpan.FromHours(6);
 
+    /// <summary>How often the self feed's progress document and compaction are looked at (SPEC §7.5; also at unlock and after other own devices' events).</summary>
+    public TimeSpan SelfMaintenanceInterval { get; init; } = TimeSpan.FromHours(6);
+
+    /// <summary>How many self events beyond the current <c>state.json</c> make the primary write a new one (SPEC §7.5).</summary>
+    public int SelfCompactionThreshold { get; init; } = 500;
+
     /// <summary>The per-friend-feed storage quota (SPEC §16: 10 GiB). Only tests make it smaller.</summary>
     public long QuotaFeedBytes { get; init; } = Sync.FriendQuotas.FeedBytes;
 

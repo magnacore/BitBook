@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using BitBook.Daemon;
 
-// bitbookd [--folder <path>] [--sidecar <path>]: one daemon per BitBook folder (TODO 2.4).
+// bitbookd [--folder <path>] [--sidecar <path>] [--headless]: one daemon per BitBook folder (TODO 2.4, 4.10).
 DaemonOptions options;
 try
 {
@@ -9,7 +9,7 @@ try
 }
 catch (ArgumentException e)
 {
-    await Console.Error.WriteLineAsync($"bitbookd: {e.Message}\nusage: bitbookd [--folder <path>] [--sidecar <path>]").ConfigureAwait(false);
+    await Console.Error.WriteLineAsync($"bitbookd: {e.Message}\nusage: bitbookd [--folder <path>] [--sidecar <path>] [--headless]").ConfigureAwait(false);
     return 2;
 }
 

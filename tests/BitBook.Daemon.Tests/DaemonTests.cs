@@ -288,7 +288,8 @@ public sealed class DaemonOptionsTests
     public void FolderAndSidecarAreReadAndAnythingElseIsRefused()
     {
         DaemonOptions options = DaemonOptions.FromArgs(["--folder", "/x/Book", "--sidecar", "/opt/bn"]);
-        Assert.Equal(("/x/Book", "/opt/bn"), (options.Folder, options.SidecarBinary));
+        Assert.Equal(("/x/Book", "/opt/bn", false), (options.Folder, options.SidecarBinary, options.Headless));
+        Assert.True(DaemonOptions.FromArgs(["--headless", "--folder", "/x/Book"]).Headless);
         Assert.EndsWith("api.sock", options.SocketPath, StringComparison.Ordinal);
         Assert.Contains("Unknown option --bogus", Assert.Throws<ArgumentException>(() => DaemonOptions.FromArgs(["--bogus"])).Message, StringComparison.Ordinal);
         Assert.Contains("needs a value", Assert.Throws<ArgumentException>(() => DaemonOptions.FromArgs(["--folder"])).Message, StringComparison.Ordinal);

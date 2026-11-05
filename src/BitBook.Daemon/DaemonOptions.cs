@@ -21,6 +21,12 @@ public sealed record DaemonOptions(string Folder, string RuntimeDirectory, strin
     /// <summary>The FFmpeg that makes thumbnails (TODO 3.1); <see langword="null"/> for <c>ffmpeg</c> on <c>PATH</c>.</summary>
     public string? Ffmpeg { get; init; }
 
+    /// <summary>
+    /// Runs as a headless node (<c>--headless</c>, TODO 4.10): unlocks at start when the device key opens unattended
+    /// (<c>unlock.mode</c> keyring or plaintext, SPEC §3.4).
+    /// </summary>
+    public bool Headless { get; init; }
+
     /// <summary>The daemon's socket.</summary>
     public string SocketPath => DaemonEndpoint.SocketPath(Folder, RuntimeDirectory);
 
@@ -31,8 +37,15 @@ public sealed record DaemonOptions(string Folder, string RuntimeDirectory, strin
         ArgumentNullException.ThrowIfNull(args);
         string folder = Environment.GetEnvironmentVariable("BITBOOK_FOLDER") is { Length: > 0 } fromEnv ? fromEnv : DaemonEndpoint.DefaultFolder();
         string sidecar = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "bitbook-net.exe" : "bitbook-net");
+        bool headless = false;
         for (int i = 0; i < args.Count; i++)
         {
+            if (args[i] == "--headless")
+            {
+                headless = true;
+                continue;
+            }
+
             if (args[i] is not ("--folder" or "--sidecar"))
             {
                 throw new ArgumentException($"Unknown option {args[i]}.");
@@ -52,6 +65,9 @@ public sealed record DaemonOptions(string Folder, string RuntimeDirectory, strin
             i++;
         }
 
-        return new DaemonOptions(Path.GetFullPath(folder), DaemonEndpoint.RuntimeDirectory(), sidecar, MachineBinding.DefaultInstallationIdPath(), KdfSettings.Default);
+        return new DaemonOptions(Path.GetFullPath(folder), DaemonEndpoint.RuntimeDirectory(), sidecar, MachineBinding.DefaultInstallationIdPath(), KdfSettings.Default)
+        {
+            Headless = headless,
+        };
     }
 }

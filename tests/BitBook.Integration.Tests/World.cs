@@ -61,6 +61,9 @@ internal sealed class World : IAsyncDisposable
     /// <summary>Daemons whose clock runs off the real one by this much (TODO 3.6: a friend's post that's months old).</summary>
     public Dictionary<string, TimeSpan> ClockOffsets { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>The OS keyring each daemon sees (TODO 4.10); without one, it has none.</summary>
+    public Dictionary<string, IKeyring> Keyrings { get; } = new(StringComparer.Ordinal);
+
     private sealed class OffsetClock(TimeSpan offset) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + offset;
@@ -148,13 +151,14 @@ internal sealed class World : IAsyncDisposable
 
     /// <summary><paramref name="existing"/>'s user pairs a new device <paramref name="who"/> (SPEC §3.5), confirming both codes.</summary>
     public async Task<(RunningDaemon Daemon, Status Status)> PairAsync(
-        RunningDaemon existing, string who, string deviceName, string passphrase = Passphrase, DaemonTimings? timings = null, bool canAddDevices = false)
+        RunningDaemon existing, string who, string deviceName, string passphrase = Passphrase, DaemonTimings? timings = null, bool canAddDevices = false,
+        Contracts.Daemon.V1.DeviceRole role = Contracts.Daemon.V1.DeviceRole.Full)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         _timings[who] = timings ?? Fast;
         RunningDaemon device = await StartAsync(who);
         Status pairing = await device.Client.StartJoinAsync(new StartJoinRequest { Passphrase = passphrase, DeviceName = deviceName }, cancellationToken: ct);
-        Task<AddDeviceResponse> adding = existing.Client.AddDeviceAsync(new AddDeviceRequest { PairingUri = pairing.Pairing.Uri, Passphrase = Passphrase, CanAddDevices = canAddDevices }, cancellationToken: ct).ResponseAsync;
+        Task<AddDeviceResponse> adding = existing.Client.AddDeviceAsync(new AddDeviceRequest { PairingUri = pairing.Pairing.Uri, Passphrase = Passphrase, CanAddDevices = canAddDevices, Role = role }, cancellationToken: ct).ResponseAsync;
         await EventuallyAsync(async () => (await device.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).Pairing?.Code.Length > 0, ct);
         await device.Client.ConfirmJoinAsync(new ConfirmJoinRequest { CodesMatch = true }, cancellationToken: ct);
         await adding;
@@ -199,12 +203,13 @@ internal sealed class World : IAsyncDisposable
     }
 
     /// <summary>Starts <paramref name="who"/>'s daemon; <paramref name="machine"/> names another installation (a move or copy, SPEC §3.7).</summary>
-    public async Task<RunningDaemon> StartAsync(string who, string? machine = null)
+    public async Task<RunningDaemon> StartAsync(string who, string? machine = null, bool headless = false)
     {
         string folder = Path.Combine(Root, who);
         DaemonOptions options = new(folder, Path.Combine(Root, "r"), SidecarBinary(), Path.Combine(Root, $"{machine ?? who}.id"), FastKdf)
         {
             BindAddresses = RealNetwork ? ["127.0.0.1:0"] : [],
+            Headless = headless,
         };
         string settings = Path.Combine(folder, "bitbook.toml");
         if (RealNetwork && !File.Exists(settings))
@@ -226,6 +231,7 @@ internal sealed class World : IAsyncDisposable
             }
 
             services.AddSingleton(_timings.GetValueOrDefault(who, Fast));
+            services.AddSingleton(Keyrings.TryGetValue(who, out IKeyring? keyring) ? keyring : new NoKeyring());
             if (ClockOffsets.TryGetValue(who, out TimeSpan offset))
             {
                 services.AddSingleton<TimeProvider>(new OffsetClock(offset));
@@ -283,5 +289,39 @@ internal sealed class World : IAsyncDisposable
             Assert.True(DateTime.UtcNow < deadline, "the condition never became true");
             await Task.Delay(50, ct);
         }
+    }
+}
+
+/// <summary>A machine without an OS keyring.</summary>
+internal sealed class NoKeyring : IKeyring
+{
+    public bool IsAvailable(out string? why)
+    {
+        why = "No OS keyring here.";
+        return false;
+    }
+
+    public byte[]? Read(string name) => null;
+
+    public bool Store(string name, ReadOnlySpan<byte> secret) => false;
+}
+
+/// <summary>An OS keyring in memory: what it holds can be taken away, as when a user locks or clears theirs.</summary>
+internal sealed class MemoryKeyring : IKeyring
+{
+    public Dictionary<string, byte[]> Entries { get; } = new(StringComparer.Ordinal);
+
+    public bool IsAvailable(out string? why)
+    {
+        why = null;
+        return true;
+    }
+
+    public byte[]? Read(string name) => Entries.TryGetValue(name, out byte[]? secret) ? [.. secret] : null;
+
+    public bool Store(string name, ReadOnlySpan<byte> secret)
+    {
+        Entries[name] = secret.ToArray();
+        return true;
     }
 }

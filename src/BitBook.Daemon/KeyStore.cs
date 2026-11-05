@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using BitBook.Core.Crypto;
 using BitBook.Core.Encodings;
 using BitBook.Core.Keys;
+using BitBook.Core.Settings;
 
 namespace BitBook.Daemon;
 
@@ -18,8 +19,11 @@ public enum UnlockFailure
     /// <summary>The device key belongs to another computer or user account (SPEC §3.7).</summary>
     MovedOrCopied,
 
-    /// <summary>The key is protected another way (keyring or plaintext: unattended unlock, TODO 4.10).</summary>
+    /// <summary>The key file names a protection this version doesn't know.</summary>
     UnsupportedProtection,
+
+    /// <summary>The device key is in the OS keyring, and the keyring didn't give it (locked, missing, or no keyring).</summary>
+    KeyringUnavailable,
 
     /// <summary>A key file is damaged.</summary>
     Damaged,
@@ -27,7 +31,8 @@ public enum UnlockFailure
 
 /// <summary>The keys in <c>identity/</c> (SPEC §3.1, §3.4): creating a new identity and unlocking the device key.</summary>
 /// <param name="options">Where the folder and the installation ID are.</param>
-public sealed class KeyStore(DaemonOptions options)
+/// <param name="keyring">The OS keyring, for <c>unlock.mode = "keyring"</c> (none: that mode is refused).</param>
+public sealed class KeyStore(DaemonOptions options, IKeyring? keyring = null)
 {
     private string IdentityDirectory => Path.Combine(options.Folder, "identity");
 
@@ -39,6 +44,122 @@ public sealed class KeyStore(DaemonOptions options)
 
     /// <summary>Whether the folder has a device key.</summary>
     public bool HasIdentity => File.Exists(DeviceKeyFile);
+
+    /// <summary>
+    /// How the device key is protected now (its <c>kdf.alg</c>: <c>argon2id</c>, <c>identity</c>, <c>keyring</c> or
+    /// <c>none</c>), or <see langword="null"/> without one.
+    /// </summary>
+    public string? DeviceKeyAlgorithm => HasIdentity && KeyFiles.TryReadDeviceKeyHeader(File.ReadAllBytes(DeviceKeyFile), out string? algorithm, out _, out _) ? algorithm : null;
+
+    /// <summary>Whether the device key opens without a passphrase (<c>keyring</c> or <c>none</c>): an unattended node.</summary>
+    public bool OpensUnattended => DeviceKeyAlgorithm is "keyring" or "none";
+
+    /// <summary>
+    /// Why <paramref name="mode"/> can't protect this device's key, in plain words, or <see langword="null"/> if it can.
+    /// An unattended device MUST NOT store the identity key (SPEC §3.4), and the keyring must be there.
+    /// </summary>
+    public string? ProtectionProblem(UnlockMode mode)
+    {
+        if (mode is UnlockMode.Passphrase)
+        {
+            return null;
+        }
+
+        if (HoldsIdentityKey)
+        {
+            return "This device holds the identity key, which an unattended device must not (SPEC §3.4). Use a node paired without --can-add-devices.";
+        }
+
+        return mode == UnlockMode.Keyring && (keyring is null || !keyring.IsAvailable(out _))
+            ? (keyring is not null && !keyring.IsAvailable(out string? why) ? why : "No OS keyring is available.")
+            : null;
+    }
+
+    /// <summary>
+    /// Protects the device key as <paramref name="mode"/> says (SPEC §3.4 table), if it isn't already: a random key in the
+    /// OS keyring, no encryption (the file stays 0600), or the passphrase again (the identity key's, if this device holds
+    /// it). The new file is checked to open before it replaces the old one. Returns whether the file changed.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The mode can't be used here (<see cref="ProtectionProblem"/>), or a
+    /// passphrase is needed and none was given.</exception>
+    public bool Reprotect(DeviceSecrets secrets, UnlockMode mode, string passphrase)
+    {
+        ArgumentNullException.ThrowIfNull(secrets);
+        string? current = DeviceKeyAlgorithm;
+        bool already = mode switch
+        {
+            UnlockMode.Plaintext => current == "none",
+            UnlockMode.Keyring => current == "keyring",
+            _ => current is "argon2id" or "identity",
+        };
+        if (already)
+        {
+            return false;
+        }
+
+        if (ProtectionProblem(mode) is { } problem)
+        {
+            throw new InvalidOperationException(problem);
+        }
+
+        KeyFiles.TryReadDeviceKeyHeader(File.ReadAllBytes(DeviceKeyFile), out _, out HashValue bound, out _);
+        byte[]? wrapping = null;
+        byte[]? identitySeed = null;
+        try
+        {
+            DeviceKeyProtection protection;
+            switch (mode)
+            {
+                case UnlockMode.Plaintext:
+                    protection = new DeviceKeyProtection.None();
+                    break;
+                case UnlockMode.Keyring:
+                    wrapping = RandomNumberGenerator.GetBytes(32);
+                    if (!keyring!.Store(KeyringName, wrapping))
+                    {
+                        throw new InvalidOperationException("The OS keyring didn't store the key.");
+                    }
+
+                    protection = new DeviceKeyProtection.Keyring(new Key32(wrapping));
+                    break;
+                default:
+                    if (string.IsNullOrEmpty(passphrase))
+                    {
+                        throw new InvalidOperationException("A passphrase is needed to protect the device key again.");
+                    }
+
+                    identitySeed = HoldsIdentityKey ? OpenIdentitySeed(passphrase) : null;
+                    protection = identitySeed is not null ? new DeviceKeyProtection.Identity(identitySeed) : new DeviceKeyProtection.Passphrase(passphrase, options.Kdf);
+                    break;
+            }
+
+            byte[] file = KeyFiles.CreateDeviceKeyFile(secrets, protection, bound);
+            DeviceKeyProtection check = protection is DeviceKeyProtection.Passphrase ? new DeviceKeyProtection.Passphrase(passphrase) : protection;
+            if (!KeyFiles.TryOpenDeviceKeyFile(file, check, out DeviceSecrets? opened, out _))
+            {
+                throw new InvalidOperationException("The re-protected device key doesn't open.");
+            }
+
+            opened.Dispose();
+            Write(DeviceKeyFile, file, overwrite: true);
+            return true;
+        }
+        finally
+        {
+            if (wrapping is not null)
+            {
+                CryptographicOperations.ZeroMemory(wrapping);
+            }
+
+            if (identitySeed is not null)
+            {
+                CryptographicOperations.ZeroMemory(identitySeed);
+            }
+        }
+    }
+
+    /// <summary>The keyring entry for this installation's device key (SPEC §3.4).</summary>
+    private string KeyringName => $"bitbook-device-key-{Convert.ToHexStringLower(MachineBinding.LoadOrCreateInstallationId(options.InstallationIdPath))}";
 
     /// <summary>The folder's identity from <c>identity/identity.pub</c>, if present and valid.</summary>
     public IdentityKey? ReadIdentity()
@@ -269,6 +390,21 @@ public sealed class KeyStore(DaemonOptions options)
                 break;
             case "argon2id":
                 protection = new DeviceKeyProtection.Passphrase(passphrase);
+                break;
+            case "none":
+                // An unattended node (SPEC §3.4): the file's 0600 permissions are its protection.
+                protection = new DeviceKeyProtection.None();
+                break;
+            case "keyring":
+                byte[]? stored = keyring?.Read(KeyringName);
+                if (stored is null)
+                {
+                    failure = UnlockFailure.KeyringUnavailable;
+                    return false;
+                }
+
+                protection = new DeviceKeyProtection.Keyring(new Key32(stored));
+                CryptographicOperations.ZeroMemory(stored);
                 break;
             default:
                 failure = UnlockFailure.UnsupportedProtection;

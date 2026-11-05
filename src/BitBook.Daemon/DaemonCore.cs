@@ -359,6 +359,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
                 await RefuseUnlockAsync(failure, cancellationToken).ConfigureAwait(false);
             }
 
+            ProtectAsSettingsSay(secrets!, passphrase ?? string.Empty);
             SetState(DaemonState.Starting);
             try
             {
@@ -1311,6 +1312,70 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _folderLock.Dispose();
     }
 
+    /// <summary>
+    /// Protects the device key as <c>unlock.mode</c> says, now that it's open (SPEC §3.4): a node switched to
+    /// <c>plaintext</c> or <c>keyring</c> unlocks unattended from its next start; switched back to <c>passphrase</c>, the
+    /// passphrase given now protects it again. A mode that can't be applied leaves the key as it was, and says why.
+    /// </summary>
+    private void ProtectAsSettingsSay(DeviceSecrets secrets, string passphrase)
+    {
+        if (_settings is not { } settings)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_keys.Reprotect(secrets, settings.Unlock.Mode, passphrase))
+            {
+                LogReprotected(_logger, settings.Unlock.Mode);
+            }
+        }
+        catch (InvalidOperationException e)
+        {
+            LogNotReprotected(_logger, settings.Unlock.Mode, e.Message);
+        }
+    }
+
+    /// <summary>
+    /// Unlocks without anyone there (<c>bitbookd --headless</c>, TODO 4.10): when the device key opens unattended
+    /// (<c>keyring</c> or <c>plaintext</c>). Otherwise the daemon waits, locked, for <c>bitbook unlock</c>.
+    /// </summary>
+    public async Task UnlockUnattendedAsync(CancellationToken cancellationToken)
+    {
+        if (_state != DaemonState.Locked)
+        {
+            return;
+        }
+
+        if (!_keys.OpensUnattended)
+        {
+            LogNeedsPassphrase(_logger);
+            return;
+        }
+
+        try
+        {
+            await UnlockAsync(string.Empty, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DaemonRefusedException e)
+        {
+            LogUnattendedFailed(_logger, e.Message);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The device key is now protected as unlock.mode = {Mode} says.")]
+    private static partial void LogReprotected(ILogger logger, UnlockMode mode);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "unlock.mode = {Mode} wasn't applied: {Reason}")]
+    private static partial void LogNotReprotected(ILogger logger, UnlockMode mode, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Headless, but the device key needs a passphrase: run `bitbook unlock`, or set unlock.mode to plaintext or keyring and unlock once.")]
+    private static partial void LogNeedsPassphrase(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The unattended unlock failed: {Reason}")]
+    private static partial void LogUnattendedFailed(ILogger logger, string reason);
+
     private async Task RefuseUnlockAsync(UnlockFailure failure, CancellationToken cancellationToken)
     {
         switch (failure)
@@ -1323,7 +1388,9 @@ public sealed partial class DaemonCore : IAsyncDisposable
                 SetState(DaemonState.MovedOrCopied, "This folder was moved or copied from another computer or user account. Decide whether it was moved or copied before unlocking (SPEC §3.7).");
                 throw new DaemonRefusedException(DaemonRefusal.WrongState, _problem);
             case UnlockFailure.UnsupportedProtection:
-                throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device key is protected for unattended use (keyring or plaintext), which comes with headless mode.");
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device key is protected in a way this version of BitBook doesn't know.");
+            case UnlockFailure.KeyringUnavailable:
+                throw new DaemonRefusedException(DaemonRefusal.WrongState, "The device key is in the OS keyring, which didn't give it (locked or missing). Unlock the keyring, then try again.");
             case UnlockFailure.NoIdentity:
                 SetState(DaemonState.NoIdentity);
                 throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity yet.");
@@ -2020,6 +2087,15 @@ public sealed partial class DaemonCore : IAsyncDisposable
         if (shared && !running)
         {
             throw new DaemonRefusedException(DaemonRefusal.WrongState, $"Unlock first: {key} is shared through the self feed, so your other devices follow.");
+        }
+
+        // An unattended mode must be possible here before it's saved: the next unlock applies it (SPEC §3.4).
+        UnlockMode? unattended = key == "unlock.mode" && value is JsonString chosen
+            ? chosen.Value switch { "plaintext" => UnlockMode.Plaintext, "keyring" => UnlockMode.Keyring, _ => null }
+            : null;
+        if (unattended is { } mode && _keys.HasIdentity && _keys.ProtectionProblem(mode) is { } cannot)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, cannot);
         }
 
         if (_settingsStore.Set(key!, value) is string refused)

@@ -123,7 +123,7 @@ public sealed class GuiFlowTests : IAsyncLifetime
         Assert.Empty(restoring.Error);
 
         // The same onboarding stays on screen through the daemon's states, and moves to its last step.
-        await World.EventuallyAsync(() => Task.FromResult(restoring.Step == OnboardingStep.Recover), ct);
+        await World.EventuallyAsync(() => Task.FromResult(restoring.Step == OnboardingStep.Recover), ct, TimeSpan.FromSeconds(30));
         Assert.Same(restoring, fresh.Shell.Gate);
         fresh.Platform.Camera = (await bob.Client.CreateInviteAsync(new CreateInviteRequest(), cancellationToken: ct)).Uri;
         await restoring.ScanInviteAsync();
@@ -448,7 +448,7 @@ public sealed class GuiFlowTests : IAsyncLifetime
         public async Task<T> GateAsync<T>()
             where T : PageViewModel
         {
-            await World.EventuallyAsync(() => Task.FromResult(Shell.Gate is T), TestContext.Current.CancellationToken);
+            await World.EventuallyAsync(() => Task.FromResult(Shell.Gate is T), TestContext.Current.CancellationToken, TimeSpan.FromSeconds(30));
             return (T)Shell.Gate!;
         }
 

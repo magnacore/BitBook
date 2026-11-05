@@ -753,4 +753,7 @@
   <data name="Quit" xml:space="preserve">
     <value>Quit</value>
   </data>
+  <data name="AddAsNode" xml:space="preserve">
+    <value>It's an always-on node (a home server: it keeps and serves your posts, and can unlock by itself)</value>
+  </data>
 </root>

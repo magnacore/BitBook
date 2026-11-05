@@ -125,6 +125,13 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     [ObservableProperty]
     public partial bool AfterRestore { get; set; }
 
+    /// <summary>
+    /// Whether the new device is an always-on node (a home server: it serves and stores, doesn't post, and may unlock by
+    /// itself, TODO 4.10), not a full device.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool AsNode { get; set; }
+
     /// <summary>Scans the new device's pairing QR code.</summary>
     [RelayCommand]
     public async Task ScanAsync()
@@ -151,7 +158,7 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     [RelayCommand]
     public async Task AddAsync()
     {
-        if (await RunAsync(() => Daemon.AddDeviceAsync(new AddDeviceRequest { PairingUri = PairingCode.Trim(), Passphrase = Passphrase, Role = DeviceRole.Full }).ResponseAsync))
+        if (await RunAsync(() => Daemon.AddDeviceAsync(new AddDeviceRequest { PairingUri = PairingCode.Trim(), Passphrase = Passphrase, Role = AsNode ? DeviceRole.Node : DeviceRole.Full }).ResponseAsync))
         {
             Preview = null;
             PairingCode = Passphrase = string.Empty;
