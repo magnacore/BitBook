@@ -9,9 +9,15 @@
     <PackageVersion Include="Avalonia.Desktop" Version="12.1.3" />
     <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.1.3" />
     <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.1.3" />
+    <!-- Tests only: the headless platform and Skia, to render views without a display (owner-approved 2026-11-05, MIT;
+         used without Avalonia.Headless.XUnit, which needs xunit.v3 3.x) -->
+    <PackageVersion Include="Avalonia.Headless" Version="12.1.3" />
+    <PackageVersion Include="Avalonia.Skia" Version="12.1.3" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <!-- QR codes for invites and pairing (owner-approved 2026-11-05, MIT) -->
     <PackageVersion Include="QRCoder" Version="1.6.0" />
+    <!-- Reading QR codes from pictures and webcam frames (owner-approved 2026-11-05, Apache-2.0) -->
+    <PackageVersion Include="ZXing.Net" Version="0.16.10" />
   </ItemGroup>
   <ItemGroup Label="Hosting and CLI (MIT)">
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.12" />

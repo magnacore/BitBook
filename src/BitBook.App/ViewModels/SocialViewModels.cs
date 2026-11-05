@@ -1,0 +1,586 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Collections.ObjectModel;
+using BitBook.App.Services;
+using BitBook.Contracts.Daemon.V1;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace BitBook.App.ViewModels;
+
+/// <summary>A conversation in the list: the friend, and how many messages are unread.</summary>
+/// <param name="Identity">The friend.</param>
+/// <param name="Name">Their name.</param>
+/// <param name="Unread">Unread messages.</param>
+public sealed record ConversationItem(string Identity, string Name, uint Unread)
+{
+    /// <summary>The avatar's initials.</summary>
+    public string Initials => Display.Initials(Name);
+
+    /// <summary>Whether anything is unread.</summary>
+    public bool HasUnread => Unread > 0;
+}
+
+/// <summary>The conversation list (TODO 4.7): one per friend, unread ones marked.</summary>
+/// <param name="services">The platform services.</param>
+/// <param name="ui">The UI thread.</param>
+/// <param name="navigator">Opens a conversation.</param>
+public sealed partial class ChatsViewModel(PlatformServices services, IUiThread ui, INavigator navigator) : PageViewModel(services, ui), IFollowsEvents
+{
+    /// <inheritdoc />
+    public override string Title => "Chats";
+
+    /// <summary>The conversations.</summary>
+    public ObservableCollection<ConversationItem> Conversations { get; } = [];
+
+    /// <inheritdoc />
+    public override async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        FriendList? friends = null;
+        UnreadResponse? unread = null;
+        if (await RunAsync(async () =>
+        {
+            friends = await Daemon.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: cancellationToken);
+            unread = await Daemon.UnreadAsync(new UnreadRequest(), cancellationToken: cancellationToken);
+        }))
+        {
+            string self = Services.Daemon.Status?.Identity ?? string.Empty;
+            Conversations.Clear();
+            foreach (Friend f in friends!.Friends)
+            {
+                uint count = unread!.Feeds.FirstOrDefault(u => u.FeedOwner == f.Identity && u.Feed == $"chat-{self}")?.Unread ?? 0;
+                Conversations.Add(new ConversationItem(f.Identity, f.Name.Length > 0 ? f.Name : Display.Abbreviate(f.Identity), count));
+            }
+        }
+    }
+
+    /// <summary>Opens a conversation.</summary>
+    [RelayCommand]
+    public void Open(ConversationItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        navigator.ShowDetail(new ConversationViewModel(Services, Ui, item.Identity, item.Name));
+    }
+
+    /// <inheritdoc />
+    public void OnEvent(DaemonEvent item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.FeedUpdated is { } updated && updated.Feed.StartsWith("chat-", StringComparison.Ordinal))
+        {
+            _ = LoadAsync(CancellationToken.None);
+        }
+    }
+}
+
+/// <summary>A message in a conversation.</summary>
+/// <param name="Message">The message.</param>
+/// <param name="IsOwn">Whether you wrote it.</param>
+/// <param name="When">When, relative to now.</param>
+public sealed record MessageItem(ChatMessage Message, bool IsOwn, string When);
+
+/// <summary>One conversation (TODO 4.7): messages oldest to newest, sending with attachments, marked read when shown.</summary>
+/// <param name="services">The platform services.</param>
+/// <param name="ui">The UI thread.</param>
+/// <param name="friend">The friend.</param>
+/// <param name="name">Their name.</param>
+public sealed partial class ConversationViewModel(PlatformServices services, IUiThread ui, string friend, string name) : PageViewModel(services, ui), IFollowsEvents
+{
+    /// <inheritdoc />
+    public override string Title => name;
+
+    /// <summary>The friend.</summary>
+    public string Friend { get; } = friend;
+
+    /// <summary>The messages, oldest first.</summary>
+    public ObservableCollection<MessageItem> Messages { get; } = [];
+
+    /// <summary>A message being written.</summary>
+    [ObservableProperty]
+    public partial string Draft { get; set; } = string.Empty;
+
+    /// <summary>Files to send with it.</summary>
+    public ObservableCollection<string> Files { get; } = [];
+
+    /// <inheritdoc />
+    public override async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        ChatResponse? chat = null;
+        if (await RunAsync(async () => chat = await Daemon.ChatAsync(new ChatRequest { Friend = Friend, Limit = 200 }, cancellationToken: cancellationToken)))
+        {
+            Messages.Clear();
+            foreach (ChatMessage m in chat!.Messages.Reverse())
+            {
+                Messages.Add(new MessageItem(m, m.Author != Friend, Display.Relative(Display.TimeOf(m.Id), DateTimeOffset.UtcNow)));
+            }
+
+            string self = Services.Daemon.Status?.Identity ?? string.Empty;
+            if (chat.Messages.FirstOrDefault(m => m.Author == Friend) is { } newest)
+            {
+                await RunAsync(() => Daemon.MarkReadAsync(new MarkReadRequest { FeedOwner = Friend, Feed = $"chat-{self}", Upto = newest.Id }, cancellationToken: cancellationToken).ResponseAsync);
+            }
+        }
+    }
+
+    /// <summary>Attaches files.</summary>
+    [RelayCommand]
+    public async Task AttachAsync()
+    {
+        foreach (string file in await Services.Files.PickFilesAsync("Send", multiple: true, CancellationToken.None))
+        {
+            Files.Add(file);
+        }
+    }
+
+    /// <summary>Sends the message.</summary>
+    [RelayCommand]
+    public async Task SendAsync()
+    {
+        if (Draft.Trim().Length == 0 && Files.Count == 0)
+        {
+            return;
+        }
+
+        SendChatRequest request = new() { Friend = Friend, Body = Draft.Trim() };
+        request.AttachmentFiles.AddRange(Files);
+        if (await RunAsync(() => Daemon.SendChatAsync(request).ResponseAsync))
+        {
+            Draft = string.Empty;
+            Files.Clear();
+            await LoadAsync(CancellationToken.None);
+        }
+    }
+
+    /// <inheritdoc />
+    public void OnEvent(DaemonEvent item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.FeedUpdated is { } updated && updated.Owner == Friend && updated.Feed.StartsWith("chat-", StringComparison.Ordinal))
+        {
+            _ = LoadAsync(CancellationToken.None);
+        }
+    }
+}
+
+/// <summary>Friends (TODO 4.5): the list with when each was last synced, requests to approve, blocks, and adding friends.</summary>
+/// <param name="services">The platform services.</param>
+/// <param name="ui">The UI thread.</param>
+/// <param name="navigator">Opens the invite and the audiences.</param>
+public sealed partial class FriendsViewModel(PlatformServices services, IUiThread ui, INavigator navigator) : PageViewModel(services, ui), IFollowsEvents
+{
+    /// <inheritdoc />
+    public override string Title => "Friends";
+
+    /// <summary>Friends.</summary>
+    public ObservableCollection<Friend> Friends { get; } = [];
+
+    /// <summary>Requests waiting for you.</summary>
+    public ObservableCollection<ReceivedFriendRequest> Requests { get; } = [];
+
+    /// <summary>Requests you sent.</summary>
+    public ObservableCollection<SentFriendRequest> Sent { get; } = [];
+
+    /// <summary>Blocked identities.</summary>
+    public ObservableCollection<string> Blocked { get; } = [];
+
+    /// <summary>Whether there's nobody yet (the empty state).</summary>
+    [ObservableProperty]
+    public partial bool IsEmpty { get; set; }
+
+    /// <inheritdoc />
+    public override async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        FriendList? list = null;
+        if (await RunAsync(async () => list = await Daemon.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: cancellationToken)))
+        {
+            Replace(Friends, list!.Friends);
+            Replace(Requests, list.PendingIn);
+            Replace(Sent, list.PendingOut);
+            Replace(Blocked, list.Blocked);
+            IsEmpty = Friends.Count + Requests.Count + Sent.Count == 0;
+        }
+    }
+
+    /// <summary>Shows your invite QR code (face to face).</summary>
+    [RelayCommand]
+    public void ShowInvite()
+    {
+        navigator.ShowDetail(new InviteViewModel(Services, Ui));
+    }
+
+    /// <summary>Uses a friend's invite: scan it, paste the link, or open a picture of it.</summary>
+    [RelayCommand]
+    public void AddFriend()
+    {
+        navigator.ShowDetail(new AddFriendViewModel(Services, Ui, navigator));
+    }
+
+    /// <summary>Manages audiences.</summary>
+    [RelayCommand]
+    public void ShowAudiences()
+    {
+        navigator.ShowDetail(new AudiencesViewModel(Services, Ui));
+    }
+
+    /// <summary>Approves a request.</summary>
+    [RelayCommand]
+    public Task ApproveAsync(ReceivedFriendRequest request) => ActAsync(() => Daemon.AcceptFriendAsync(new AcceptFriendRequest { Identity = request.Identity }).ResponseAsync, "Approved");
+
+    /// <summary>Rejects a request.</summary>
+    [RelayCommand]
+    public Task RejectAsync(ReceivedFriendRequest request) => ActAsync(() => Daemon.RejectFriendAsync(new FriendActionRequest { Identity = request.Identity }).ResponseAsync, "Rejected");
+
+    /// <summary>Ends a friendship.</summary>
+    [RelayCommand]
+    public Task UnfriendAsync(Friend friend) => ActAsync(() => Daemon.RemoveFriendAsync(new FriendActionRequest { Identity = friend.Identity }).ResponseAsync, "Unfriended");
+
+    /// <summary>Blocks someone.</summary>
+    [RelayCommand]
+    public Task BlockAsync(Friend friend) => ActAsync(() => Daemon.BlockIdentityAsync(new FriendActionRequest { Identity = friend.Identity }).ResponseAsync, "Blocked");
+
+    /// <summary>Unblocks someone.</summary>
+    [RelayCommand]
+    public Task UnblockAsync(string identity) => ActAsync(() => Daemon.UnblockIdentityAsync(new FriendActionRequest { Identity = identity }).ResponseAsync, "Unblocked");
+
+    /// <inheritdoc />
+    public void OnEvent(DaemonEvent item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.Friend is not null)
+        {
+            _ = LoadAsync(CancellationToken.None);
+        }
+    }
+
+    private async Task ActAsync(Func<Task<FriendActionResponse>> call, string done)
+    {
+        if (await RunAsync(call))
+        {
+            navigator.Notify(done);
+            await LoadAsync(CancellationToken.None);
+        }
+    }
+
+    private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> items)
+    {
+        target.Clear();
+        foreach (T item in items)
+        {
+            target.Add(item);
+        }
+    }
+}
+
+/// <summary>Your invite as a QR code (the QR panel, DESIGN.md §6): the code, the link to copy, and when it expires.</summary>
+/// <param name="services">The platform services.</param>
+/// <param name="ui">The UI thread.</param>
+public sealed partial class InviteViewModel(PlatformServices services, IUiThread ui) : PageViewModel(services, ui)
+{
+    /// <inheritdoc />
+    public override string Title => "Invite a friend";
+
+    /// <summary>The invite link.</summary>
+    [ObservableProperty]
+    public partial string Uri { get; set; } = string.Empty;
+
+    /// <summary>When it stops working.</summary>
+    [ObservableProperty]
+    public partial string Expires { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public override async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        InviteInfo? invite = null;
+        if (await RunAsync(async () => invite = await Daemon.CreateInviteAsync(new CreateInviteRequest { ValidSeconds = 15 * 60 }, cancellationToken: cancellationToken)))
+        {
+            Uri = invite!.Uri;
+            Expires = DateTimeOffset.TryParse(invite.Expires, System.Globalization.CultureInfo.InvariantCulture, out DateTimeOffset at) ? at.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture) : invite.Expires;
+        }
+    }
+
+    /// <summary>Copies the link.</summary>
+    [RelayCommand]
+    public Task CopyAsync() => Services.Clipboard.SetTextAsync(Uri, CancellationToken.None);
+}
+
+/// <summary>Using a friend's invite (TODO 4.5): scanned with the camera, pasted, or read from a picture; then the code to compare.</summary>
+/// <param name="services">The platform services.</param>
+/// <param name="ui">The UI thread.</param>
+/// <param name="navigator">Says when it's sent.</param>
+public sealed partial class AddFriendViewModel(PlatformServices services, IUiThread ui, INavigator navigator) : PageViewModel(services, ui)
+{
+    /// <inheritdoc />
+    public override string Title => "Add a friend";
+
+    /// <summary>The invite link.</summary>
+    [ObservableProperty]
+    public partial string Link { get; set; } = string.Empty;
+
+    /// <summary>The code their device must show, once the request is sent.</summary>
+    [ObservableProperty]
+    public partial string Code { get; set; } = string.Empty;
+
+    /// <summary>Whether a camera can be used.</summary>
+    public bool CanScan => Services.Qr.CanScanCamera;
+
+    /// <summary>Scans their QR code with the camera.</summary>
+    [RelayCommand]
+    public async Task ScanAsync()
+    {
+        IsBusy = true;
+        try
+        {
+            if (await Services.Qr.ScanCameraAsync(CancellationToken.None) is string link)
+            {
+                Link = link;
+                await SendAsync();
+            }
+            else
+            {
+                Error = "No QR code was found.";
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>Pastes the link.</summary>
+    [RelayCommand]
+    public async Task PasteAsync()
+    {
+        Link = (await Services.Clipboard.GetTextAsync(CancellationToken.None))?.Trim() ?? string.Empty;
+    }
+
+    /// <summary>Reads the QR code from a picture.</summary>
+    [RelayCommand]
+    public async Task OpenImageAsync()
+    {
+        IReadOnlyList<string> files = await Services.Files.PickFilesAsync("A picture of the QR code", multiple: false, CancellationToken.None);
+        if (files.Count == 1)
+        {
+            string? link = Services.Qr.Decode(await File.ReadAllBytesAsync(files[0]));
+            if (link is null)
+            {
+                Error = "No QR code was found in that picture.";
+                return;
+            }
+
+            Link = link;
+        }
+    }
+
+    /// <summary>Sends the friend request.</summary>
+    [RelayCommand]
+    public async Task SendAsync()
+    {
+        SendFriendRequestResponse? sent = null;
+        if (await RunAsync(async () => sent = await Daemon.SendFriendRequestAsync(new SendFriendRequestRequest { InviteUri = Link.Trim() })))
+        {
+            Code = sent!.Code;
+            navigator.Notify($"Request sent to {(sent.Name.Length > 0 ? sent.Name : Display.Abbreviate(sent.Identity))}");
+        }
+    }
+}
+
+/// <summary>Audiences (TODO 4.5): groups of friends you post to; create, delete, members, mesh.</summary>
+/// <param name="services">The platform services.</param>
+/// <param name="ui">The UI thread.</param>
+public sealed partial class AudiencesViewModel(PlatformServices services, IUiThread ui) : PageViewModel(services, ui)
+{
+    /// <inheritdoc />
+    public override string Title => "Audiences";
+
+    /// <summary>The audiences.</summary>
+    public ObservableCollection<AudienceInfo> Audiences { get; } = [];
+
+    /// <summary>Friends, to add to an audience.</summary>
+    public ObservableCollection<Friend> Friends { get; } = [];
+
+    /// <summary>A new audience's name.</summary>
+    [ObservableProperty]
+    public partial string NewName { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public override async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        AudienceList? list = null;
+        FriendList? friends = null;
+        if (await RunAsync(async () =>
+        {
+            list = await Daemon.ListAudiencesAsync(new ListAudiencesRequest(), cancellationToken: cancellationToken);
+            friends = await Daemon.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: cancellationToken);
+        }))
+        {
+            Show(list!);
+            Friends.Clear();
+            foreach (Friend f in friends!.Friends)
+            {
+                Friends.Add(f);
+            }
+        }
+    }
+
+    /// <summary>Creates an audience.</summary>
+    [RelayCommand]
+    public async Task CreateAsync()
+    {
+        string name = NewName.Trim().ToLowerInvariant();
+        if (name.Length > 0 && await RunAsync(() => Daemon.CreateAudienceAsync(new CreateAudienceRequest { Name = name, Mesh = true }).ResponseAsync))
+        {
+            NewName = string.Empty;
+            await LoadAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>Deletes an audience.</summary>
+    [RelayCommand]
+    public async Task DeleteAsync(AudienceInfo audience)
+    {
+        AudienceList? list = null;
+        if (await RunAsync(async () => list = await Daemon.DeleteAudienceAsync(new AudienceRequest { Name = audience.Name })))
+        {
+            Show(list!);
+        }
+    }
+
+    /// <summary>Adds a friend to an audience, or removes them.</summary>
+    public async Task SetMemberAsync(string audience, string identity, bool member)
+    {
+        AudienceList? list = null;
+        if (await RunAsync(async () => list = await Daemon.SetAudienceMemberAsync(new SetAudienceMemberRequest { Name = audience, Identity = identity, Member = member })))
+        {
+            Show(list!);
+        }
+    }
+
+    /// <summary>Whether members pass the audience's posts on to each other.</summary>
+    public async Task SetMeshAsync(string audience, bool mesh)
+    {
+        AudienceList? list = null;
+        if (await RunAsync(async () => list = await Daemon.SetAudienceMeshAsync(new SetAudienceMeshRequest { Name = audience, Mesh = mesh })))
+        {
+            Show(list!);
+        }
+    }
+
+    private void Show(AudienceList list)
+    {
+        Audiences.Clear();
+        foreach (AudienceInfo a in list.Audiences)
+        {
+            Audiences.Add(a);
+        }
+    }
+}
+
+/// <summary>The sync sheet (TODO 4.8): connection, last synced per friend, downloads, and warnings.</summary>
+public sealed partial class SyncViewModel(PlatformServices services, IUiThread ui) : PageViewModel(services, ui)
+{
+    /// <inheritdoc />
+    public override string Title => "Sync";
+
+    /// <summary>The overall state in a few words: "Synced", "Syncing", "Offline", "No relay".</summary>
+    [ObservableProperty]
+    public partial string Summary { get; set; } = "Connecting…";
+
+    /// <summary>Friends and when each was last synced.</summary>
+    public ObservableCollection<Friend> Friends { get; } = [];
+
+    /// <summary>Downloads running now.</summary>
+    public ObservableCollection<TransferProgress> Transfers { get; } = [];
+
+    /// <summary>What sync set aside, and the paused friends.</summary>
+    public ObservableCollection<SyncWarning> Warnings { get; } = [];
+
+    /// <summary>Whether no relay is set (a warning, DESIGN.md §8).</summary>
+    [ObservableProperty]
+    public partial bool NoRelay { get; set; }
+
+    /// <summary>Whether there are warnings (the indicator shows ⚠).</summary>
+    [ObservableProperty]
+    public partial bool HasWarnings { get; set; }
+
+    /// <inheritdoc />
+    public override async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        FriendList? friends = null;
+        TransferList? transfers = null;
+        SyncWarningList? warnings = null;
+        SettingsResponse? settings = null;
+        if (await RunAsync(async () =>
+        {
+            friends = await Daemon.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: cancellationToken);
+            transfers = await Daemon.ListTransfersAsync(new ListTransfersRequest(), cancellationToken: cancellationToken);
+            warnings = await Daemon.ListSyncWarningsAsync(new ListSyncWarningsRequest(), cancellationToken: cancellationToken);
+            settings = await Daemon.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: cancellationToken);
+        }))
+        {
+            Friends.Clear();
+            foreach (Friend f in friends!.Friends)
+            {
+                Friends.Add(f);
+            }
+
+            Transfers.Clear();
+            foreach (TransferProgress t in transfers!.Transfers)
+            {
+                Transfers.Add(t);
+            }
+
+            Warnings.Clear();
+            foreach (SyncWarning w in warnings!.Warnings)
+            {
+                Warnings.Add(w);
+            }
+
+            NoRelay = settings!.Settings.FirstOrDefault(s => s.Key == "network.relays")?.Value.List?.Items.Count is null or 0;
+            HasWarnings = Warnings.Count > 0 || NoRelay;
+            Summarize();
+        }
+    }
+
+    /// <summary>Syncs now.</summary>
+    [RelayCommand]
+    public async Task SyncNowAsync()
+    {
+        if (await RunAsync(() => Daemon.SyncNowAsync(new SyncNowRequest()).ResponseAsync))
+        {
+            await LoadAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>Follows downloads and warnings from the event stream.</summary>
+    public void OnEvent(DaemonEvent item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.Transfer is { } t)
+        {
+            TransferProgress? shown = Transfers.FirstOrDefault(x => x.Path == t.Path && x.FeedOwner == t.FeedOwner);
+            if (shown is not null)
+            {
+                Transfers.Remove(shown);
+            }
+
+            if (t.State == TransferState.Active)
+            {
+                Transfers.Add(t);
+            }
+
+            Summarize();
+        }
+        else if (item.SyncWarning is { } w)
+        {
+            Warnings.Insert(0, w);
+            HasWarnings = true;
+        }
+    }
+
+    private void Summarize()
+    {
+        Summary = Services.Daemon.State != ConnectionState.Connected ? "Offline"
+            : NoRelay ? "No relay"
+            : Transfers.Count > 0 ? $"Syncing {Transfers.Count} file{(Transfers.Count == 1 ? string.Empty : "s")}"
+            : "Synced";
+    }
+}

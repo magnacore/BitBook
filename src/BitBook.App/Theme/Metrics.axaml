@@ -1,0 +1,69 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Type, shape, spacing, elevation and motion tokens (DESIGN.md §3.2–§3.3). Views use these keys, never literal values. -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="using:System">
+  <!-- Type scale: size, line height (Inter, scaled by the OS text size) -->
+  <sys:Double x:Key="DisplaySmallSize">36</sys:Double>
+  <sys:Double x:Key="DisplaySmallLine">44</sys:Double>
+  <sys:Double x:Key="HeadlineMediumSize">28</sys:Double>
+  <sys:Double x:Key="HeadlineMediumLine">36</sys:Double>
+  <sys:Double x:Key="HeadlineSmallSize">24</sys:Double>
+  <sys:Double x:Key="HeadlineSmallLine">32</sys:Double>
+  <sys:Double x:Key="TitleLargeSize">22</sys:Double>
+  <sys:Double x:Key="TitleLargeLine">28</sys:Double>
+  <sys:Double x:Key="TitleMediumSize">16</sys:Double>
+  <sys:Double x:Key="TitleMediumLine">24</sys:Double>
+  <sys:Double x:Key="TitleSmallSize">14</sys:Double>
+  <sys:Double x:Key="TitleSmallLine">20</sys:Double>
+  <sys:Double x:Key="BodyLargeSize">16</sys:Double>
+  <sys:Double x:Key="BodyLargeLine">24</sys:Double>
+  <sys:Double x:Key="BodyMediumSize">14</sys:Double>
+  <sys:Double x:Key="BodyMediumLine">20</sys:Double>
+  <sys:Double x:Key="BodySmallSize">12</sys:Double>
+  <sys:Double x:Key="BodySmallLine">16</sys:Double>
+  <sys:Double x:Key="LabelLargeSize">14</sys:Double>
+  <sys:Double x:Key="LabelLargeLine">20</sys:Double>
+  <sys:Double x:Key="LabelMediumSize">12</sys:Double>
+  <sys:Double x:Key="LabelMediumLine">16</sys:Double>
+  <sys:Double x:Key="LabelSmallSize">11</sys:Double>
+  <sys:Double x:Key="LabelSmallLine">16</sys:Double>
+
+  <!-- Shape -->
+  <CornerRadius x:Key="ShapeNone">0</CornerRadius>
+  <CornerRadius x:Key="ShapeExtraSmall">4</CornerRadius>
+  <CornerRadius x:Key="ShapeSmall">8</CornerRadius>
+  <CornerRadius x:Key="ShapeMedium">12</CornerRadius>
+  <CornerRadius x:Key="ShapeLarge">16</CornerRadius>
+  <CornerRadius x:Key="ShapeExtraLarge">28</CornerRadius>
+  <CornerRadius x:Key="ShapeFull">999</CornerRadius>
+
+  <!-- Spacing: a 4-pixel grid, as numbers and as uniform thicknesses -->
+  <sys:Double x:Key="Space1">4</sys:Double>
+  <sys:Double x:Key="Space2">8</sys:Double>
+  <sys:Double x:Key="Space3">12</sys:Double>
+  <sys:Double x:Key="Space4">16</sys:Double>
+  <sys:Double x:Key="Space6">24</sys:Double>
+  <sys:Double x:Key="Space8">32</sys:Double>
+  <sys:Double x:Key="Space12">48</sys:Double>
+  <Thickness x:Key="Pad1">4</Thickness>
+  <Thickness x:Key="Pad2">8</Thickness>
+  <Thickness x:Key="Pad3">12</Thickness>
+  <Thickness x:Key="Pad4">16</Thickness>
+  <Thickness x:Key="Pad6">24</Thickness>
+  <Thickness x:Key="Pad8">32</Thickness>
+  <Thickness x:Key="PadPage">16,8</Thickness>
+
+  <!-- Touch targets and icons -->
+  <sys:Double x:Key="TouchTarget">48</sys:Double>
+  <sys:Double x:Key="IconSize">24</sys:Double>
+  <sys:Double x:Key="AvatarSize">40</sys:Double>
+
+  <!-- Motion -->
+  <sys:TimeSpan x:Key="MotionShort">0:0:0.1</sys:TimeSpan>
+  <sys:TimeSpan x:Key="MotionMedium">0:0:0.25</sys:TimeSpan>
+  <sys:TimeSpan x:Key="MotionLong">0:0:0.4</sys:TimeSpan>
+
+  <!-- The scrim behind modals and the media viewer: Shadow at 32% (Material 3) -->
+  <sys:Double x:Key="ScrimOpacity">0.32</sys:Double>
+</ResourceDictionary>

@@ -30,7 +30,7 @@ Items marked **[OPEN]** are resolved by the Stage 0 spikes V13 and V14 (§12).
 
 BitBook follows **Material Design 3** (Material You): colour roles, tonal elevation, the type scale, shape and motion.
 
-- **Implementation:** **BitBook's own Material 3 theme** (ADR-0013): Avalonia `ControlTheme`s for the §6 components, driven only by our tokens. **Material.Icons.Avalonia** (MIT, Avalonia 12) provides icons.
+- **Implementation:** **BitBook's own Material 3 theme** (ADR-0013): Avalonia `ControlTheme`s for the §6 components, driven only by our tokens. Icons: Material Symbols shapes as 24×24 geometries in `Theme/Icons.axaml`, named by key, so Material.Icons.Avalonia (MIT, approved in D7) can supply them later by changing that file alone.
 - **Colours:** **MaterialColorUtilities** (Apache-2.0, a C# port of Google's official library) generates the palettes from the seed colour (§3.1).
 
 **Resolved by V14:** Material.Avalonia 3.20 turned out to implement **Material Design 2's** colour model, with no Material 3 roles, so BitBook builds its own Material 3 theme from the tokens (ADR-0013). The tokens and components in this document are unchanged.
@@ -60,7 +60,7 @@ BitBook follows **Material Design 3** (Material You): colour roles, tonal elevat
 | `InverseSurface` / `InverseOnSurface` | Snackbars |
 | `Scrim` | Behind modal dialogs and the media viewer |
 
-- **Theme mode:** **System** (the default, following the OS light or dark setting live), **Light** or **Dark**. The choice is a shared setting that syncs through the self feed (SPEC §15).
+- **Theme mode:** **System** (the default, following the OS light or dark setting live), **Light** or **Dark**. The choice is the shared setting `ui.theme` (`system`, `light`, `dark`), which syncs through the self feed (SPEC §15, 1.1). Whenever the OS asks for high contrast, the high-contrast scheme of the chosen mode is used.
 - **High contrast:** follows the OS high-contrast setting and uses the generated high-contrast schemes.
 
 ### 3.2 Typography
@@ -88,16 +88,16 @@ The font is **Inter** (bundled, already referenced by the desktop head) with Mat
 - **Spacing:** a 4-pixel grid. The tokens are `Space1` 4 · `Space2` 8 · `Space3` 12 · `Space4` 16 (the default padding) · `Space6` 24 · `Space8` 32 · `Space12` 48.
 - **Elevation:** tonal, using surface container roles rather than shadows. Levels 0–5 map to `Surface` → `SurfaceContainerHighest`. Shadows are used only for the compose button and menus.
 - **Motion:** Material 3 durations (`Short` 100 ms, `Medium` 250 ms, `Long` 400 ms) and easings (`Standard`, `Emphasized`). **Reduced motion** (the OS setting) replaces movement with fades or nothing.
-- **Icons:** Material Symbols (outlined by default, filled for the selected state), 24 px, via Material.Icons.Avalonia.
+- **Icons:** Material Symbols shapes, 24 px, as geometries in `Theme/Icons.axaml` (used through `PathIcon`, coloured by the surrounding component).
 - **Touch targets:** at least 48 × 48 px on every size class, even when the visible icon is smaller.
 
 ---
 
 ## 4. Theming mechanics
 
-- `BitBook.App/Theme/Tokens.axaml` defines the colours (light, dark and high-contrast resource dictionaries, switched by `ThemeVariant`), plus type, shape, spacing and motion.
-- `BitBookApplication` applies the stored theme mode at startup and listens for OS changes when the mode is **System**.
-- Material.Avalonia's theme (or the V14 fallback) takes its colours **from our tokens**, never from its named palettes.
+- `BitBook.App/Theme/Colors.axaml` defines the colours (light, dark and high-contrast resource dictionaries, switched by `ThemeVariant`), and `Theme/Metrics.axaml` type, shape, spacing and motion.
+- `BitBookApplication` applies the theme mode (`ThemeChoice`) once the daemon runs and whenever `ui.theme` changes, and follows the OS's mode and contrast live.
+- The base control templates (Avalonia's Fluent theme, `Theme/FluentBase.axaml`) take their colours **from our tokens**, never from a named palette.
 - **Enforcement:** an architecture test (TODO 4.3g) fails the build if an `.axaml` view contains a hard-coded colour (`#…`, a named colour) or a literal font size outside `Theme/`.
 
 ---

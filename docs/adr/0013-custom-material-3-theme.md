@@ -13,7 +13,8 @@ ADR-0011 chose Material 3 as the design language and Material.Avalonia as the im
 - BitBook ships **its own Material 3 theme** in `BitBook.App/Theme/`:
   - Avalonia `ControlTheme`s and styles for exactly the components in DESIGN.md §6, on Avalonia's standard controls
   - driven only by the design tokens (colours from docs/design/color-tokens.md, type, shape, spacing, motion)
-- **Material.Icons.Avalonia** (MIT) is kept for Material Symbols icons.
+- **Material.Icons.Avalonia** (MIT) is kept for Material Symbols icons. *Update 2026-11-05 (TODO 4.3):* the first build draws its 18 icons as geometries in `Theme/Icons.axaml`; views use icons only by key, so the package can supply them later by changing that file alone.
+- *Update 2026-11-05 (TODO 4.3):* the components are **styles with classes on Avalonia's standard controls** (`Button.Filled`, `Border.Card`, `TextBlock.TitleMedium`) over Avalonia's Fluent theme as the base templates, its palette mapped to the tokens (`Theme/FluentBase.axaml`), rather than full `ControlTheme`s for each control. The same look, far less template code; a component that needs its own template later can get a `ControlTheme` without touching the views.
 - **MaterialColorUtilities** is used only as a design-time generator for docs/design/color-tokens.md.
 
 ## Alternatives considered

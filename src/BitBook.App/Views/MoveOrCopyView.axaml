@@ -1,0 +1,23 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The SPEC 3.7 prompts: a moved or copied folder, or this device's keys seen running elsewhere. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             xmlns:pb="using:BitBook.Contracts.Daemon.V1"
+             x:Class="BitBook.App.Views.MoveOrCopyView"
+             x:DataType="vm:MoveOrCopyViewModel">
+  <StackPanel Spacing="{StaticResource Space4}" MinWidth="280">
+    <TextBlock Classes="HeadlineSmall" Text="{Binding Title}" TextWrapping="Wrap" />
+    <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
+    <TextBlock Classes="BodyLarge" TextWrapping="Wrap" IsVisible="{Binding !IsDuplicate}" Text="This folder was last used on another computer or user account. If you moved it here, it carries on as before. If you copied it to add this computer, this copy becomes a new device of your account." />
+    <TextBlock Classes="BodyLarge" TextWrapping="Wrap" IsVisible="{Binding IsDuplicate}" Text="Another machine used this device's keys, so this device stopped posting to protect your account. Give it new keys, pair it again with one of your devices, and revoke the old entry." />
+    <TextBox Text="{Binding Passphrase}" PasswordChar="•" Watermark="Passphrase" AutomationProperties.Name="Passphrase" />
+    <TextBox Text="{Binding DeviceName}" Watermark="This device's name (if it pairs again)" AutomationProperties.Name="Device name" />
+    <WrapPanel IsVisible="{Binding !IsDuplicate}">
+      <Button Classes="Filled" Margin="0,0,8,8" Command="{Binding MovedCommand}" Content="I moved it here" />
+      <Button Classes="Outlined" Margin="0,0,8,8" Command="{Binding CopiedCommand}" Content="I copied it" />
+    </WrapPanel>
+    <Button Classes="Filled" IsVisible="{Binding IsDuplicate}" Command="{Binding RekeyCommand}" Content="Give this device new keys" />
+  </StackPanel>
+</UserControl>

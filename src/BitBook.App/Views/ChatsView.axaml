@@ -1,0 +1,30 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The conversation list (TODO 4.7). -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             xmlns:pb="using:BitBook.Contracts.Daemon.V1"
+             x:Class="BitBook.App.Views.ChatsView"
+             x:DataType="vm:ChatsViewModel">
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Margin="{StaticResource PadPage}"><Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border></StackPanel>
+    <TextBlock DockPanel.Dock="Top" Classes="BodyLarge Variant" Margin="{StaticResource PadPage}" IsVisible="{Binding !Conversations.Count}" Text="No conversations yet. Friends appear here once you have some." />
+    <ScrollViewer>
+      <ItemsControl ItemsSource="{Binding Conversations}" Margin="{StaticResource PadPage}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ConversationItem">
+            <Button Classes="Text" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                    Command="{Binding $parent[UserControl].((vm:ChatsViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name}">
+              <DockPanel>
+                <Border DockPanel.Dock="Left" Classes="Avatar" Margin="0,0,12,0"><TextBlock Text="{Binding Initials}" /></Border>
+                <Border DockPanel.Dock="Right" Classes="Badge" IsVisible="{Binding HasUnread}"><TextBlock Text="{Binding Unread}" /></Border>
+                <TextBlock Classes="TitleMedium" Text="{Binding Name}" VerticalAlignment="Center" />
+              </DockPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

@@ -5,7 +5,7 @@
 - style `TonalSpot`
 - **MaterialColorUtilities 0.3.0** (Apache-2.0, a C# port of Google's material-color-utilities)
 
-Stage 4 (TODO 4.3f) turns these values into the resources in `src/BitBook.App/Theme/Tokens.axaml`. **Don't hand-edit the values.** To change them, regenerate with the procedure at the end, and commit this file and the resources together.
+Stage 4 (TODO 4.3f) turns these values into the resources in `src/BitBook.App/Theme/Colors.axaml`. **Don't hand-edit the values.** To change them, regenerate with the procedure at the end, and commit this file and the resources together.
 
 ## Light and dark schemes
 
@@ -83,4 +83,4 @@ Measured ratios: light high-contrast 8.85–20.00:1, dark high-contrast 10.85–
 1. In a scratch .NET 10 console project, reference `MaterialColorUtilities` 0.3.0.
 2. Run `CorePalette.Of(0xFF<seed>, Style.TonalSpot)`, then `new LightSchemeMapper().Map(core)` and `new DarkSchemeMapper().Map(core)`, and print each `Scheme.Enumerate()` entry and palette tone.
 3. Rerun the WCAG checks from docs/validation/V14.md (AA for the standard schemes, AAA for high contrast).
-4. Replace this file and `Theme/Tokens.axaml` in the same commit.
+4. Replace this file and `Theme/Colors.axaml` in the same commit.

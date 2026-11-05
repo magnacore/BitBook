@@ -25,7 +25,7 @@ Every project under `src/`, except where a child AGENTS.md below takes over. Rep
 | `BitBook.Daemon` (`bitbookd`) | The only writer of the folder and index | Core, Sync, Net, Index, Contracts, Plugins.Host |
 | `BitBook.Cli` (`bitbook`) | Thin gRPC client: every command is one or a few daemon calls (`CliApp`, commands by area). No state of its own, never touches the folder. Prompts and errors go to stderr, answers to stdout (`--json`: one JSON object per line); exit codes 0 done, 1 refused, 2 usage, 3 no daemon. Passphrases are read without echo, never taken as arguments. | Contracts |
 | `BitBook.App` | Shared Avalonia UI (see child doc) | Contracts, Plugins.Abstractions |
-| `BitBook.Desktop` (`BitBook`) | Desktop head | App |
+| `BitBook.Desktop` (`BitBook`) | Desktop head: `BitBook [--folder <path>]`. The folder, starting `bitbookd` when none answers (next to the app or on `PATH`), webcam QR through FFmpeg (`WebcamQrScanner`: greyscale frames over a pipe, never on disk), notifications (`notify-send`, `osascript`; none on Windows yet), the tray icon | App, Contracts |
 
 - Libraries never reference UI projects, executables or Avalonia.
 - A new project must be added to `BitBook.slnx` (a test checks this), must use central package versions, and must get a row in this table.

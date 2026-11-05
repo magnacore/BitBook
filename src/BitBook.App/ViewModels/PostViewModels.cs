@@ -1,0 +1,551 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Collections.ObjectModel;
+using BitBook.App.Services;
+using BitBook.Contracts.Daemon.V1;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace BitBook.App.ViewModels;
+
+/// <summary>Where an attachment stands (DESIGN.md §7.1).</summary>
+public enum AttachmentState
+{
+    /// <summary>Not downloaded: over the automatic limit (tap to download).</summary>
+    NotDownloaded,
+
+    /// <summary>Downloading, with progress.</summary>
+    Downloading,
+
+    /// <summary>Downloaded, being checked.</summary>
+    Verifying,
+
+    /// <summary>Here and verified.</summary>
+    Ready,
+
+    /// <summary>The download failed (tap to retry).</summary>
+    Failed,
+}
+
+/// <summary>One attachment of a post or message: its state machine (DESIGN.md §7.1) and what can be done with it.</summary>
+public sealed partial class AttachmentViewModel : ObservableObject
+{
+    private readonly PlatformServices _services;
+    private readonly IUiThread _ui;
+
+    /// <summary>Creates it from the daemon's description.</summary>
+    public AttachmentViewModel(PlatformServices services, IUiThread ui, string feedOwner, string feed, AttachmentInfo info)
+    {
+        _services = services;
+        _ui = ui;
+        ArgumentNullException.ThrowIfNull(info);
+        FeedOwner = feedOwner;
+        Feed = feed;
+        Path = info.Path;
+        Mime = info.Mime;
+        Size = info.Size;
+        State = info.State switch
+        {
+            MediaState.Present => AttachmentState.Ready,
+            MediaState.Downloading => AttachmentState.Downloading,
+            MediaState.Failed => AttachmentState.Failed,
+            _ => AttachmentState.NotDownloaded,
+        };
+    }
+
+    /// <summary>The feed's owner (bech32m).</summary>
+    public string FeedOwner { get; }
+
+    /// <summary>The feed.</summary>
+    public string Feed { get; }
+
+    /// <summary>Its path in the feed.</summary>
+    public string Path { get; }
+
+    /// <summary>Its MIME type.</summary>
+    public string Mime { get; }
+
+    /// <summary>Its size in bytes.</summary>
+    public ulong Size { get; }
+
+    /// <summary>Its file name.</summary>
+    public string FileName => System.IO.Path.GetFileName(Path);
+
+    /// <summary>Whether it's an image (shown inline), a video or audio (played in the app, DESIGN.md §7).</summary>
+    public bool IsImage => Mime.StartsWith("image/", StringComparison.Ordinal);
+
+    /// <summary>Whether it's a video.</summary>
+    public bool IsVideo => Mime.StartsWith("video/", StringComparison.Ordinal);
+
+    /// <summary>Whether it's audio.</summary>
+    public bool IsAudio => Mime.StartsWith("audio/", StringComparison.Ordinal);
+
+    /// <summary>The state.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Label), nameof(IsReady))]
+    public partial AttachmentState State { get; set; }
+
+    /// <summary>How far a download is (0 to 1).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Label))]
+    public partial double Progress { get; set; }
+
+    /// <summary>Where it comes from, while downloading ("from Anna, direct").</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Label))]
+    public partial string Source { get; set; } = string.Empty;
+
+    /// <summary>Its full path in the folder, once here.</summary>
+    [ObservableProperty]
+    public partial string LocalPath { get; set; } = string.Empty;
+
+    /// <summary>Whether it's here.</summary>
+    public bool IsReady => State == AttachmentState.Ready;
+
+    /// <summary>A line for the media block: the name and size, or the progress, or what to do.</summary>
+    public string Label => State switch
+    {
+        AttachmentState.NotDownloaded => $"{FileName} · {Display.Size(Size)} · tap to download",
+        AttachmentState.Downloading => $"{Display.Size((ulong)(Size * Progress))} of {Display.Size(Size)}{(Source.Length > 0 ? $" · {Source}" : string.Empty)}",
+        AttachmentState.Verifying => $"{FileName} · checking",
+        AttachmentState.Failed => $"{FileName} · download failed, tap to retry",
+        _ => $"{FileName} · {Display.Size(Size)}",
+    };
+
+    /// <summary>Downloads it (the media policy left it for the user to ask for).</summary>
+    [RelayCommand]
+    public async Task DownloadAsync()
+    {
+        State = AttachmentState.Downloading;
+        try
+        {
+            FetchMediaResponse done = await _services.Daemon.Client.FetchMediaAsync(new FetchMediaRequest { FeedOwner = FeedOwner, Feed = Feed, Path = Path });
+            LocalPath = done.Path;
+            State = AttachmentState.Ready;
+        }
+        catch (Grpc.Core.RpcException)
+        {
+            State = AttachmentState.Failed;
+        }
+    }
+
+    /// <summary>Opens it with the system (or the in-app viewer, through the view).</summary>
+    [RelayCommand]
+    public Task OpenAsync()
+    {
+        return LocalPath.Length > 0 ? _services.Launcher.OpenFileAsync(LocalPath, CancellationToken.None) : Task.CompletedTask;
+    }
+
+    /// <summary>Follows a download's progress (TODO 3.7 transfer events).</summary>
+    public void OnTransfer(TransferProgress t)
+    {
+        ArgumentNullException.ThrowIfNull(t);
+        _ui.Post(() =>
+        {
+            Progress = t.BytesTotal == 0 ? 0 : (double)t.BytesDone / t.BytesTotal;
+            Source = t.ProviderIdentity.Length > 0 || t.Provider.Length > 0
+                ? $"from {Display.Abbreviate(t.ProviderIdentity.Length > 0 ? t.ProviderIdentity : t.Provider)}{(t.Connection == ConnectionKind.Relay ? ", relayed" : t.Connection == ConnectionKind.Direct ? ", direct" : string.Empty)}"
+                : string.Empty;
+            State = t.State switch
+            {
+                TransferState.Done => AttachmentState.Ready,
+                TransferState.Failed => AttachmentState.Failed,
+                _ => Progress >= 1 ? AttachmentState.Verifying : AttachmentState.Downloading,
+            };
+        });
+    }
+}
+
+/// <summary>A post card (DESIGN.md §6): author, time, audience badge, body, media, counts, and what you can do.</summary>
+public sealed partial class PostViewModel : ObservableObject
+{
+    /// <summary>Creates a card from the daemon's post.</summary>
+    public PostViewModel(PlatformServices services, IUiThread ui, TimelinePost post, string self)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(post);
+        Post = post;
+        IsOwn = post.Author == self;
+        Attachments = [.. post.AttachmentList.Select(a => new AttachmentViewModel(services, ui, post.FeedOwner, post.Feed, a))];
+        string folder = services.Folder.Folder;
+        foreach (AttachmentViewModel a in Attachments.Where(a => a.IsReady))
+        {
+            a.LocalPath = FolderPaths.FileInFeed(folder, self, post.FeedOwner, post.Feed, a.Path);
+        }
+    }
+
+    /// <summary>The post as the daemon gave it.</summary>
+    public TimelinePost Post { get; }
+
+    /// <summary>The author's name.</summary>
+    public string Author => Post.AuthorName.Length > 0 ? Post.AuthorName : Display.Abbreviate(Post.Author);
+
+    /// <summary>The avatar's initials.</summary>
+    public string Initials => Display.Initials(Author);
+
+    /// <summary>When it was posted, relative to now.</summary>
+    public string When => Display.Relative(Display.TimeOf(Post.Id), DateTimeOffset.UtcNow);
+
+    /// <summary>Who can see it (DESIGN.md §1: every post shows its audience).</summary>
+    public string Audience => Post.Feed switch
+    {
+        "main" => "Friends",
+        string f when f.StartsWith("aud-", StringComparison.Ordinal) => f["aud-".Length..],
+        string f when f.StartsWith("chat-", StringComparison.Ordinal) => "Message",
+        string f => f,
+    };
+
+    /// <summary>The text.</summary>
+    public string Body => Post.Body;
+
+    /// <summary>Whether it was edited.</summary>
+    public bool Edited => Post.Edited;
+
+    /// <summary>Whether it's yours (edit and delete).</summary>
+    public bool IsOwn { get; }
+
+    /// <summary>"3 comments · 2 reactions", or empty.</summary>
+    public string Counts => Post.Comments + Post.Reactions == 0 ? string.Empty
+        : string.Join(" · ", new[] { Post.Comments > 0 ? $"{Post.Comments} comments" : null, Post.Reactions > 0 ? $"{Post.Reactions} reactions" : null }.OfType<string>());
+
+    /// <summary>Its attachments.</summary>
+    public IReadOnlyList<AttachmentViewModel> Attachments { get; }
+
+    /// <summary>Whether it has any.</summary>
+    public bool HasAttachments => Attachments.Count > 0;
+}
+
+/// <summary>Where files are in the folder (SPEC §4.1), for opening a downloaded attachment.</summary>
+public static class FolderPaths
+{
+    /// <summary>The full path of a file in a feed, as this folder's owner stores it.</summary>
+    public static string FileInFeed(string folder, string self, string owner, string feed, string path)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(path);
+        string directory = feed.StartsWith("chat-", StringComparison.Ordinal)
+            ? owner == self ? Path.Combine("chats", feed["chat-".Length..], "out") : Path.Combine("chats", owner, "in")
+            : owner == self ? Path.Combine("feeds", feed) : Path.Combine("feeds", "peers", owner, feed);
+        return Path.Combine(folder, directory, path.Replace('/', Path.DirectorySeparatorChar));
+    }
+}
+
+/// <summary>The timeline (TODO 4.6): newest first, chronological, with a "new posts" pill instead of jumping.</summary>
+/// <param name="services">The platform services.</param>
+/// <param name="ui">The UI thread.</param>
+/// <param name="navigator">Opens a post.</param>
+public sealed partial class TimelineViewModel(PlatformServices services, IUiThread ui, INavigator navigator) : PageViewModel(services, ui), IFollowsEvents
+{
+    /// <inheritdoc />
+    public override string Title => "Timeline";
+
+    /// <summary>The posts shown.</summary>
+    public ObservableCollection<PostViewModel> Posts { get; } = [];
+
+    /// <summary>New posts arrived since the list was loaded (the pill; tap to show them).</summary>
+    [ObservableProperty]
+    public partial bool HasNewPosts { get; set; }
+
+    /// <summary>Whether the timeline is empty (the empty state).</summary>
+    [ObservableProperty]
+    public partial bool IsEmpty { get; set; }
+
+    /// <inheritdoc />
+    public override async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        string self = Services.Daemon.Status?.Identity ?? string.Empty;
+        TimelineResponse? timeline = null;
+        if (await RunAsync(async () => timeline = await Daemon.TimelineAsync(new TimelineRequest { Limit = 50 }, cancellationToken: cancellationToken)))
+        {
+            Posts.Clear();
+            foreach (TimelinePost post in timeline!.Posts)
+            {
+                Posts.Add(new PostViewModel(Services, Ui, post, self));
+            }
+
+            HasNewPosts = false;
+            IsEmpty = Posts.Count == 0;
+            await MarkReadAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>Loads older posts below the last one shown.</summary>
+    [RelayCommand]
+    public async Task LoadMoreAsync()
+    {
+        if (Posts.Count == 0)
+        {
+            return;
+        }
+
+        string self = Services.Daemon.Status?.Identity ?? string.Empty;
+        TimelineResponse? older = null;
+        if (await RunAsync(async () => older = await Daemon.TimelineAsync(new TimelineRequest { Limit = 50, Before = Posts[^1].Post.Id })))
+        {
+            foreach (TimelinePost post in older!.Posts)
+            {
+                Posts.Add(new PostViewModel(Services, Ui, post, self));
+            }
+        }
+    }
+
+    /// <summary>Shows the new posts (the pill).</summary>
+    [RelayCommand]
+    public Task RefreshAsync()
+    {
+        return LoadAsync(CancellationToken.None);
+    }
+
+    /// <summary>Opens a post with its comments.</summary>
+    [RelayCommand]
+    public void Open(PostViewModel post)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        navigator.ShowDetail(new PostDetailViewModel(Services, Ui, navigator, post.Post.Author, post.Post.Id));
+    }
+
+    /// <inheritdoc />
+    public void OnEvent(DaemonEvent item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.FeedUpdated is { } updated && updated.Feed != "self" && !updated.Feed.StartsWith("chat-", StringComparison.Ordinal))
+        {
+            HasNewPosts = true;
+        }
+
+        if (item.Transfer is { } transfer)
+        {
+            foreach (AttachmentViewModel a in Posts.SelectMany(p => p.Attachments).Where(a => a.FeedOwner == transfer.FeedOwner && a.Feed == transfer.Feed && a.Path == transfer.Path))
+            {
+                a.OnTransfer(transfer);
+            }
+        }
+    }
+
+    /// <summary>What's shown is read: each friend's feed is marked read up to its newest post shown (SPEC §7.5).</summary>
+    private async Task MarkReadAsync(CancellationToken cancellationToken)
+    {
+        string self = Services.Daemon.Status?.Identity ?? string.Empty;
+        foreach (IGrouping<(string Owner, string Feed), PostViewModel> feed in Posts.Where(p => p.Post.FeedOwner != self).GroupBy(p => (p.Post.FeedOwner, p.Post.Feed)))
+        {
+            string newest = feed.Select(p => p.Post.Id).Order(StringComparer.Ordinal).Last();
+            await RunAsync(() => Daemon.MarkReadAsync(new MarkReadRequest { FeedOwner = feed.Key.Owner, Feed = feed.Key.Feed, Upto = newest }, cancellationToken: cancellationToken).ResponseAsync);
+        }
+    }
+}
+
+/// <summary>A post with its comments and reactions (the detail), where you comment, react, edit or delete.</summary>
+/// <param name="services">The platform services.</param>
+/// <param name="ui">The UI thread.</param>
+/// <param name="navigator">Closes the detail after a delete.</param>
+/// <param name="author">The post's author.</param>
+/// <param name="id">The post's ULID.</param>
+public sealed partial class PostDetailViewModel(PlatformServices services, IUiThread ui, INavigator navigator, string author, string id) : PageViewModel(services, ui), IFollowsEvents
+{
+    /// <inheritdoc />
+    public override string Title => "Post";
+
+    /// <summary>The post.</summary>
+    [ObservableProperty]
+    public partial PostViewModel? Post { get; set; }
+
+    /// <summary>Its comments, oldest first.</summary>
+    public ObservableCollection<PostComment> Comments { get; } = [];
+
+    /// <summary>Its reactions: "👍 3".</summary>
+    [ObservableProperty]
+    public partial string Reactions { get; set; } = string.Empty;
+
+    /// <summary>A comment being written.</summary>
+    [ObservableProperty]
+    public partial string NewComment { get; set; } = string.Empty;
+
+    /// <summary>The post's text while editing it.</summary>
+    [ObservableProperty]
+    public partial string EditText { get; set; } = string.Empty;
+
+    /// <summary>Whether the post is being edited.</summary>
+    [ObservableProperty]
+    public partial bool IsEditing { get; set; }
+
+    /// <inheritdoc />
+    public override async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        string self = Services.Daemon.Status?.Identity ?? string.Empty;
+        TimelinePost? post = null;
+        CommentsResponse? comments = null;
+        if (await RunAsync(async () =>
+        {
+            post = await Daemon.GetRecordAsync(new GetRecordRequest { Author = author, Id = id }, cancellationToken: cancellationToken);
+            comments = await Daemon.CommentsAsync(new CommentsRequest { PostAuthor = author, PostId = id }, cancellationToken: cancellationToken);
+        }))
+        {
+            Post = new PostViewModel(Services, Ui, post!, self);
+            Comments.Clear();
+            foreach (PostComment comment in comments!.Comments)
+            {
+                Comments.Add(comment);
+            }
+
+            Reactions = string.Join("   ", comments.Reactions.Select(r => $"{r.Reaction} {r.Count}"));
+        }
+    }
+
+    /// <summary>Sends the comment.</summary>
+    [RelayCommand]
+    public async Task CommentAsync()
+    {
+        string text = NewComment.Trim();
+        if (text.Length > 0 && await RunAsync(() => Daemon.CommentAsync(new CommentRequest { PostAuthor = author, PostId = id, Body = text }).ResponseAsync))
+        {
+            NewComment = string.Empty;
+            await LoadAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>Reacts.</summary>
+    [RelayCommand]
+    public async Task ReactAsync(string reaction)
+    {
+        if (await RunAsync(() => Daemon.ReactAsync(new ReactRequest { PostAuthor = author, PostId = id, Reaction = reaction }).ResponseAsync))
+        {
+            await LoadAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>Starts editing your post.</summary>
+    [RelayCommand]
+    public void StartEdit()
+    {
+        EditText = Post?.Body ?? string.Empty;
+        IsEditing = true;
+    }
+
+    /// <summary>Saves the edit (attachments kept).</summary>
+    [RelayCommand]
+    public async Task SaveEditAsync()
+    {
+        EditRecordRequest request = new() { Id = id, Body = EditText };
+        request.KeepAttachments.AddRange(Post?.Attachments.Select(a => a.Path) ?? []);
+        if (await RunAsync(() => Daemon.EditRecordAsync(request).ResponseAsync))
+        {
+            IsEditing = false;
+            await LoadAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>Deletes your post (friends remove it too).</summary>
+    [RelayCommand]
+    public async Task DeleteAsync()
+    {
+        if (await RunAsync(() => Daemon.DeleteRecordAsync(new DeleteRecordRequest { Id = id }).ResponseAsync))
+        {
+            navigator.CloseDetail();
+            navigator.Notify("Deleted");
+        }
+    }
+
+    /// <inheritdoc />
+    public void OnEvent(DaemonEvent item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.Transfer is { } transfer && Post is { } post)
+        {
+            foreach (AttachmentViewModel a in post.Attachments.Where(a => a.Path == transfer.Path && a.FeedOwner == transfer.FeedOwner))
+            {
+                a.OnTransfer(transfer);
+            }
+        }
+    }
+}
+
+/// <summary>An audience to post to (the audience selector's chips, DESIGN.md §6).</summary>
+/// <param name="Name">The feed name: main or aud-….</param>
+/// <param name="Label">How it reads: "Friends", "close".</param>
+/// <param name="Members">How many friends are in it.</param>
+public sealed record AudienceChoice(string Name, string Label, int Members);
+
+/// <summary>The composer (DESIGN.md §6): text, attachments, and the audience, which is required.</summary>
+/// <param name="services">The platform services.</param>
+/// <param name="ui">The UI thread.</param>
+/// <param name="navigator">Closes the composer when posted.</param>
+public sealed partial class ComposeViewModel(PlatformServices services, IUiThread ui, INavigator navigator) : PageViewModel(services, ui)
+{
+    /// <summary>The audience last posted to: the composer starts with it (DESIGN.md §6).</summary>
+    private static string _lastAudience = "main";
+
+    /// <inheritdoc />
+    public override string Title => "New post";
+
+    /// <summary>The text.</summary>
+    [ObservableProperty]
+    public partial string Body { get; set; } = string.Empty;
+
+    /// <summary>Files to attach (local paths).</summary>
+    public ObservableCollection<string> Files { get; } = [];
+
+    /// <summary>The audiences to choose from.</summary>
+    public ObservableCollection<AudienceChoice> Audiences { get; } = [];
+
+    /// <summary>The chosen audience.</summary>
+    [ObservableProperty]
+    public partial AudienceChoice? Audience { get; set; }
+
+    /// <inheritdoc />
+    public override async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        AudienceList? list = null;
+        if (await RunAsync(async () => list = await Daemon.ListAudiencesAsync(new ListAudiencesRequest(), cancellationToken: cancellationToken)))
+        {
+            Audiences.Clear();
+            foreach (AudienceInfo a in list!.Audiences)
+            {
+                Audiences.Add(new AudienceChoice(a.Name, a.Name == "main" ? "Friends" : a.Name.StartsWith("aud-", StringComparison.Ordinal) ? a.Name["aud-".Length..] : a.Name, a.Members.Count));
+            }
+
+            if (Audiences.All(a => a.Name != "main"))
+            {
+                Audiences.Insert(0, new AudienceChoice("main", "Friends", 0));
+            }
+
+            Audience = Audiences.FirstOrDefault(a => a.Name == _lastAudience) ?? Audiences[0];
+        }
+    }
+
+    /// <summary>Adds files.</summary>
+    [RelayCommand]
+    public async Task AttachAsync()
+    {
+        foreach (string file in await Services.Files.PickFilesAsync("Attach", multiple: true, CancellationToken.None))
+        {
+            Files.Add(file);
+        }
+    }
+
+    /// <summary>Removes a file.</summary>
+    [RelayCommand]
+    public void Remove(string file)
+    {
+        Files.Remove(file);
+    }
+
+    /// <summary>Posts.</summary>
+    [RelayCommand]
+    public async Task PostAsync()
+    {
+        if (Body.Trim().Length == 0 && Files.Count == 0)
+        {
+            Error = "Write something, or attach a file.";
+            return;
+        }
+
+        string audience = Audience?.Name ?? "main";
+        CreatePostRequest request = new() { Body = Body.Trim(), Audience = audience };
+        request.AttachmentFiles.AddRange(Files);
+        if (await RunAsync(() => Daemon.CreatePostAsync(request).ResponseAsync))
+        {
+            _lastAudience = audience;
+            navigator.CloseDetail();
+            navigator.Notify("Posted");
+        }
+    }
+}

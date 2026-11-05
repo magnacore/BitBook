@@ -27,7 +27,7 @@ public sealed class SettingsApiTests : IAsyncLifetime
 
         // Every key, with its value and rule.
         SettingsResponse all = await laptop.Client.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: ct);
-        Assert.Equal(15, all.Settings.Count);
+        Assert.Equal(16, all.Settings.Count);
         Setting months = all.Settings.Single(s => s.Key == "retention.months");
         Assert.Equal((6L, true, true, "an integer from 1 to 1200"), (months.Value.Integer, months.Shared, months.Live, months.Rule));
 
@@ -54,6 +54,11 @@ public sealed class SettingsApiTests : IAsyncLifetime
         await World.EventuallyAsync(async () => (await desktop.Client.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: ct)).Settings.Single(s => s.Key == "retention.months").Value.Integer == 12, ct, TimeSpan.FromSeconds(30));
         string desktopFile = Path.Combine(desktop.Options.Folder, "bitbook.toml");
         await World.EventuallyAsync(async () => (await File.ReadAllTextAsync(desktopFile, ct)).Contains("months = 12", StringComparison.Ordinal), ct);
+
+        // The theme (SPEC 1.1) is shared too, and applies at once.
+        SetSettingResponse dark = await laptop.Client.SetSettingAsync(new SetSettingRequest { Key = "ui.theme", Value = new SettingValue { Text = "dark" } }, cancellationToken: ct);
+        Assert.Equal(("dark", true, true), (dark.Setting.Value.Text, dark.Setting.Shared, dark.AppliesNow));
+        await World.EventuallyAsync(async () => (await desktop.Client.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: ct)).Settings.Single(s => s.Key == "ui.theme").Value.Text == "dark", ct, TimeSpan.FromSeconds(30));
 
         // The self feed wins over a hand edit of a shared key, from the moment the daemon unlocks (before any sync).
         await _world.StopAsync(desktop);

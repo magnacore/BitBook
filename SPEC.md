@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.0** (2026-10-31), for `format: 1` and protocol `bitbook/1`. Final: later changes follow §17.1.
+**Version:** **1.1** (2026-11-05), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5).
 - 1.0 is 1.0-rc1 plus errata E1–E18 (§17.4). E12–E18 come from the review of this text against the implementation (TODO 2.18, `docs/validation/spec-1.0-review.md`), which also lists the parts not implemented yet.
 - 1.0-rc1 was draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
@@ -1115,10 +1115,13 @@ mdns_trusted = []              # network fingerprints marked as trusted on this 
 
 [unlock]
 mode = "passphrase"   # passphrase | keyring | plaintext (headless nodes only)
+
+[ui]
+theme = "system"      # system | light | dark (1.1)
 ```
 
 **Shared vs device-local settings.**
-- **Shared** (synced through the self feed as `setting.set`): `retention.months`, `media.max_attachment_mb`, `media.downscale_video_1080p` and `network.relays`.
+- **Shared** (synced through the self feed as `setting.set`): `retention.months`, `media.max_attachment_mb`, `media.downscale_video_1080p`, `network.relays` and `ui.theme` (1.1).
 - **Device-local** (never synced): `retention.snapshot_interval_days`, `storage.*`, `media.auto_download_mb`, `media.close_friends_auto_download_mb`, `media.seeding_window_days`, `network.dht*`, `network.mdns*` and `unlock.*`.
 
 **Values (normative, E6).** Every key is optional, and a missing key takes the default shown above, except `network.relays`, which defaults to `[]` (the example's relay is a placeholder, and BitBook never defaults to a third-party relay, invariant 7).
@@ -1136,6 +1139,7 @@ mode = "passphrase"   # passphrase | keyring | plaintext (headless nodes only)
 | `network.mdns` | `"trusted"`, `"always"` or `"off"` |
 | `network.mdns_trusted` | at most 1024 distinct fingerprints, each 32 lowercase hex characters (§10.1, E15) |
 | `unlock.mode` | `"passphrase"`, `"keyring"` or `"plaintext"` |
+| `ui.theme` | `"system"` (follow the operating system), `"light"` or `"dark"` (1.1) |
 
 - A file with a TOML syntax error, a wrong type or an out-of-range value MUST NOT be used: the daemon doesn't start its network and reports the problem, naming the key, rather than guessing (a wrong retention value would delete data). It keeps its local API running so the GUI and CLI can show what's wrong (E7).
 - Unknown keys and tables are kept and ignored with a warning, so a newer version's settings survive an older daemon.
@@ -1244,3 +1248,9 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | E16 | 2026-10-31 | §7.5 | An invalid `setting.set` could win its key and erase the previous value; `friend.unblocked` was unclear as a deciding event; monotonic ULIDs didn't say whether pending events count, nor how friend status relates to membership keys; `state.json` kept too little to give the same fold; and a deleted audience without members needed no new epoch. Found in the 1.0 review (TODO 2.18). | no |
 | E17 | 2026-10-31 | §8.1 | A snapshot's `origin` for a version several chains added, and a state document that was removed and then replaced, weren't defined. Found in the 1.0 review (TODO 2.18). | no |
 | E18 | 2026-10-31 | §3.2, §3.4, §4.2, §14 | `.local/` holds a few local records that can't be rebuilt (a lost one loses only a local decision); `os_machine_id` is trimmed; the endpoint claim is signed by whoever holds the endpoint key; and the download order is local, by preference. Found in the 1.0 review (TODO 2.18). | no |
+
+### 17.5 Version 1.1 (2026-11-05, MINOR)
+
+| Section | Change | Compatible because |
+|---|---|---|
+| §15 | A new shared setting, `ui.theme` (`system`, `light` or `dark`, default `system`): the apps' colour theme, the same on all of a user's devices (TODO 4.3f). | A 1.0 daemon keeps the unknown `[ui]` table and ignores a `setting.set` for a key it doesn't share (§15), so its own theme stays as it was. No bytes, vectors or validity rules change. |

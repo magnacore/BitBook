@@ -1,0 +1,24 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- One attachment (DESIGN.md §7.1): a ready picture shows inline; anything else shows its state, with the one action
+     that state allows (download, retry, open). No autoplay: a video or audio file opens only when asked. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             x:Class="BitBook.App.Views.AttachmentBlock"
+             x:DataType="vm:AttachmentViewModel">
+  <Border Classes="CardHigh" Padding="{StaticResource Pad2}">
+    <StackPanel Spacing="{StaticResource Space2}">
+      <Image Source="{Binding LocalPath, Converter={x:Static views:LocalImageConverter.Instance}}" Stretch="Uniform" MaxHeight="480"
+             IsVisible="{Binding IsReady}" />
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding DownloadCommand}" AutomationProperties.Name="Download"
+                IsVisible="{Binding !IsReady}"><PathIcon Data="{StaticResource IconDownload}" /></Button>
+        <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding OpenCommand}" AutomationProperties.Name="Open"
+                IsVisible="{Binding IsReady}"><PathIcon Data="{StaticResource IconPlay}" /></Button>
+        <TextBlock Classes="BodySmall Variant" Text="{Binding Label}" VerticalAlignment="Center" />
+      </DockPanel>
+      <ProgressBar Value="{Binding Progress}" Maximum="1" IsVisible="{Binding State, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:AttachmentState.Downloading}}" />
+    </StackPanel>
+  </Border>
+</UserControl>

@@ -2,9 +2,11 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="using:BitBook.App.Views"
+        xmlns:vm="using:BitBook.App.ViewModels"
         x:Class="BitBook.App.Views.MainWindow"
+        x:DataType="vm:ShellViewModel"
         Title="BitBook"
         Width="1024" Height="720"
         MinWidth="360" MinHeight="480">
-  <views:MainView />
+  <views:ShellView />
 </Window>

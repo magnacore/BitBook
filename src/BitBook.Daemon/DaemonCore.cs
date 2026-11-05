@@ -1865,7 +1865,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <summary>Whether a change of <paramref name="key"/> applies at once while running; the rest at the next unlock.</summary>
     private static bool IsLive(string key)
     {
-        return key is "retention.months" or "storage.disk_cap_gb" || key.StartsWith("media.", StringComparison.Ordinal);
+        return key is "retention.months" or "storage.disk_cap_gb" or "ui.theme" || key.StartsWith("media.", StringComparison.Ordinal);
     }
 
     /// <summary>

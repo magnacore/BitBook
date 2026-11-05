@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using Avalonia.Platform;
+using BitBook.App.Theme;
+using BitBook.App.ViewModels;
+using BitBook.Contracts.Daemon.V1;
+
+namespace BitBook.App.Tests;
+
+/// <summary>The shell (TODO 4.3a/d): it follows the daemon to the right screen, and the width to the right layout.</summary>
+public sealed class ShellTests
+{
+    [Theory]
+    [InlineData(320, SizeClass.Compact)]
+    [InlineData(599, SizeClass.Compact)]
+    [InlineData(600, SizeClass.Medium)]
+    [InlineData(839, SizeClass.Medium)]
+    [InlineData(840, SizeClass.Expanded)]
+    [InlineData(1199, SizeClass.Expanded)]
+    [InlineData(1200, SizeClass.Large)]
+    public void WidthsMapToTheDesignBreakpoints(double width, SizeClass expected)
+    {
+        ShellViewModel shell = new(new TestRig().Services, new InlineUiThread());
+        shell.UpdateWidth(width);
+        Assert.Equal(expected, shell.SizeClass);
+        Assert.Equal(expected == SizeClass.Compact, shell.IsCompact);
+        Assert.Equal(expected >= SizeClass.Expanded, shell.HasTwoPanes);
+    }
+
+    [Fact]
+    public void TheScreenFollowsTheDaemon()
+    {
+        TestRig rig = LayoutTests.Populated();
+        ShellViewModel shell = new(rig.Services, new InlineUiThread());
+        Assert.True(shell.IsWaiting);
+
+        rig.Connection.Lose();
+        Assert.True(shell.IsNoDaemon);
+
+        rig.Connection.Set(DaemonState.Locked);
+        Assert.IsType<UnlockViewModel>(shell.Gate);
+
+        rig.Connection.Set(DaemonState.Running);
+        Assert.True(shell.IsMain);
+        Assert.Null(shell.Gate);
+        Assert.IsType<TimelineViewModel>(shell.Page);
+
+        rig.Connection.Set(DaemonState.DuplicateDevice);
+        Assert.True(Assert.IsType<MoveOrCopyViewModel>(shell.Gate).IsDuplicate);
+
+        rig.Connection.Set(DaemonState.Failed);
+        Assert.True(shell.IsProblem);
+    }
+
+    [Fact]
+    public void NavigationKeepsEachPage()
+    {
+        TestRig rig = LayoutTests.Populated();
+        ShellViewModel shell = new(rig.Services, new InlineUiThread());
+        rig.Connection.Set(DaemonState.Running);
+        PageViewModel timeline = shell.Page!;
+        shell.NavIndex = (int)Destination.Friends;
+        Assert.Equal(Destination.Friends, shell.Destination);
+        FriendsViewModel friends = Assert.IsType<FriendsViewModel>(shell.Page);
+        Assert.Equal(2, friends.Friends.Count);
+        Assert.Single(friends.Requests);
+
+        shell.Navigate(Destination.Timeline);
+        Assert.Same(timeline, shell.Page);
+    }
+
+    [Fact]
+    public void EventsReachTheOpenPages()
+    {
+        TestRig rig = LayoutTests.Populated();
+        ShellViewModel shell = new(rig.Services, new InlineUiThread());
+        rig.Connection.Set(DaemonState.Running);
+        TimelineViewModel timeline = Assert.IsType<TimelineViewModel>(shell.Page);
+        Assert.False(timeline.HasNewPosts);
+
+        rig.Connection.Raise(new DaemonEvent { FeedUpdated = new FeedUpdated { Owner = "bb1anna", Feed = "main", Posts = 1 } });
+        Assert.True(timeline.HasNewPosts);
+    }
+
+    [Fact]
+    public void TimesReadAsPeopleSayThem()
+    {
+        DateTimeOffset now = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
+        Assert.Equal("never", Display.Since(string.Empty, now));
+        Assert.Equal("never", Display.Since("yesterday", now));
+        Assert.Equal("just now", Display.Since("2026-11-05T11:59:30Z", now));
+        Assert.Equal("5m ago", Display.Since("2026-11-05T11:55:00Z", now));
+        Assert.Equal("2h ago", Display.Since("2026-11-05T10:00:00Z", now));
+        Assert.Equal("3d ago", Display.Since("2026-11-02T12:00:00Z", now));
+        Assert.Equal("01JC", Display.Abbreviate("01JC"));
+        Assert.Equal("AE", Display.Initials("Anna Example"));
+        Assert.Equal("?", Display.Initials(" "));
+        Assert.Equal("11.4 MB", Display.Size(12_000_000));
+        Assert.Equal(new DateTimeOffset(2026, 11, 5, 0, 0, 0, TimeSpan.Zero), Display.TimeOf("01M6MG2P00" + new string('0', 16)));
+        Assert.Null(Display.TimeOf("short"));
+    }
+
+    [Fact]
+    public void TheComposeButtonGivesWayToAnOpenDetail()
+    {
+        TestRig rig = LayoutTests.Populated();
+        ShellViewModel shell = new(rig.Services, new InlineUiThread());
+        rig.Connection.Set(DaemonState.Running);
+        shell.UpdateWidth(400);
+        Assert.True(shell.ShowFab);
+        shell.Compose();
+        Assert.False(shell.ShowFab);
+        Assert.True(shell.ShowDetailOverlay);
+        shell.CloseDetail();
+        Assert.True(shell.ShowFab);
+    }
+
+    [Theory]
+    [InlineData("system", PlatformThemeVariant.Dark, ColorContrastPreference.NoPreference, "Dark")]
+    [InlineData("system", PlatformThemeVariant.Light, ColorContrastPreference.NoPreference, "Light")]
+    [InlineData("light", PlatformThemeVariant.Dark, ColorContrastPreference.NoPreference, "Light")]
+    [InlineData("dark", PlatformThemeVariant.Light, ColorContrastPreference.NoPreference, "Dark")]
+    [InlineData("dark", PlatformThemeVariant.Light, ColorContrastPreference.High, "HighContrastDark")]
+    [InlineData("system", PlatformThemeVariant.Light, ColorContrastPreference.High, "HighContrastLight")]
+    [InlineData("nonsense", PlatformThemeVariant.Dark, ColorContrastPreference.NoPreference, "Dark")]
+    public void TheThemeFollowsTheSettingAndTheSystem(string setting, PlatformThemeVariant os, ColorContrastPreference contrast, string expected)
+    {
+        Assert.Equal(expected, ThemeChoice.Variant(setting, os, contrast).Key.ToString());
+    }
+
+    [Fact]
+    public void TheThemeSettingIsReadWhenRunningAndWhenItChanges()
+    {
+        TestRig rig = LayoutTests.Populated();
+        string theme = "dark";
+        rig.Daemon.On<GetSettingsRequest>("GetSettings", _ => new SettingsResponse { Settings = { new Setting { Key = "ui.theme", Shared = true, Value = new SettingValue { Text = theme }, Rule = "one of \"system\", \"light\", \"dark\"" } } });
+        ShellViewModel shell = new(rig.Services, new InlineUiThread());
+        Assert.Equal("system", shell.ThemeSetting);
+        rig.Connection.Set(DaemonState.Running);
+        Assert.Equal("dark", shell.ThemeSetting);
+
+        theme = "light";
+        rig.Connection.Raise(new DaemonEvent { Settings = new SettingsChanged { Keys = { "ui.theme" } } });
+        Assert.Equal("light", shell.ThemeSetting);
+
+        SettingItem item = new(new Setting { Key = "ui.theme", Value = new SettingValue { Text = "light" }, Rule = "one of \"system\", \"light\", \"dark\"" });
+        Assert.Equal(["system", "light", "dark"], item.Choices);
+        Assert.True(item.IsChoice);
+        Assert.False(item.IsText);
+        Assert.Equal("Appearance · Theme", item.Label);
+        Assert.Equal("Network · mDNS trusted", new SettingItem(new Setting { Key = "network.mdns_trusted", Value = new SettingValue { List = new StringList() }, Rule = "up to 1024" }).Label);
+        Assert.Equal("Media · Max attachment MB", new SettingItem(new Setting { Key = "media.max_attachment_mb", Value = new SettingValue { Integer = 1 }, Rule = "an integer" }).Label);
+    }
+}
