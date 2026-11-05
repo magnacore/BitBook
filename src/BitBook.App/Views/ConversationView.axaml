@@ -26,10 +26,22 @@
           <DataTemplate x:DataType="vm:MessageItem">
             <Panel>
               <Border Classes="BubbleOwn" IsVisible="{Binding IsOwn}" HorizontalAlignment="Right" MaxWidth="480">
-                <StackPanel><SelectableTextBlock Classes="BodyLarge" Text="{Binding Message.Body}" TextWrapping="Wrap" /><TextBlock Classes="BodySmall" Text="{Binding When}" /></StackPanel>
+                <StackPanel Spacing="{StaticResource Space1}">
+                  <SelectableTextBlock Classes="BodyLarge" Text="{Binding Message.Body}" TextWrapping="Wrap" IsVisible="{Binding HasBody}" />
+                  <ItemsControl ItemsSource="{Binding Attachments}" IsVisible="{Binding HasAttachments}">
+                    <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:AttachmentViewModel"><views:AttachmentBlock /></DataTemplate></ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Classes="BodySmall" Text="{Binding When}" />
+                </StackPanel>
               </Border>
               <Border Classes="BubbleTheirs" IsVisible="{Binding !IsOwn}" HorizontalAlignment="Left" MaxWidth="480">
-                <StackPanel><SelectableTextBlock Classes="BodyLarge" Text="{Binding Message.Body}" TextWrapping="Wrap" /><TextBlock Classes="BodySmall Variant" Text="{Binding When}" /></StackPanel>
+                <StackPanel Spacing="{StaticResource Space1}">
+                  <SelectableTextBlock Classes="BodyLarge" Text="{Binding Message.Body}" TextWrapping="Wrap" IsVisible="{Binding HasBody}" />
+                  <ItemsControl ItemsSource="{Binding Attachments}" IsVisible="{Binding HasAttachments}">
+                    <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:AttachmentViewModel"><views:AttachmentBlock /></DataTemplate></ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Classes="BodySmall Variant" Text="{Binding When}" />
+                </StackPanel>
               </Border>
             </Panel>
           </DataTemplate>

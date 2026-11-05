@@ -152,6 +152,9 @@ public sealed partial class OnboardingViewModel : PageViewModel
     public bool KeepsScreen => (Step == OnboardingStep.Create && IsBusy)
         || Step is OnboardingStep.ShowPhrase or OnboardingStep.ConfirmPhrase or OnboardingStep.Relay or OnboardingStep.TrustNetwork or OnboardingStep.FirstInvite;
 
+    /// <summary>The recovery phrase as numbered words ("1. abandon"), to copy onto paper in order.</summary>
+    public IReadOnlyList<string> PhraseWords => [.. RecoveryPhrase.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((w, i) => $"{i + 1}. {w}")];
+
     /// <summary>The onboarding is done; the shell shows the app.</summary>
     public event EventHandler? Finished;
 
@@ -173,6 +176,7 @@ public sealed partial class OnboardingViewModel : PageViewModel
 
     /// <summary>The recovery phrase: shown once (create), or typed (restore).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PhraseWords))]
     public partial string RecoveryPhrase { get; set; } = string.Empty;
 
     /// <summary>Which words to confirm (their 1-based positions).</summary>

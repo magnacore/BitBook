@@ -74,6 +74,38 @@ public sealed class LayoutTests
 
     [Theory]
     [MemberData(nameof(Widths))]
+    public Task EveryDetailScreenRendersAtEveryWidth(int width, SizeClass size)
+    {
+        return HeadlessUi.RunAsync(() =>
+        {
+            (ShellViewModel shell, Window window, TestRig rig) = OpenRig(width, DaemonState.Running);
+            InlineUiThread ui = new();
+            PageViewModel[] details =
+            [
+                new PostDetailViewModel(rig.Services, ui, shell, "bb1anna", "01JC0000000000000000000000"),
+                new ConversationViewModel(rig.Services, ui, "bb1anna", "Anna Example"),
+                new InviteViewModel(rig.Services, ui),
+                new AddFriendViewModel(rig.Services, ui, shell),
+                new AudiencesViewModel(rig.Services, ui),
+                new DevicesViewModel(rig.Services, ui, shell) { AfterRestore = true },
+                new SettingsViewModel(rig.Services, ui, shell),
+            ];
+            foreach (PageViewModel detail in details)
+            {
+                shell.ShowDetail(detail);
+                string name = detail.GetType().Name.Replace("ViewModel", string.Empty, StringComparison.Ordinal);
+                Capture(window, $"{name}-{width}");
+                Assert.Contains(window.GetVisualDescendants(), v => v.GetType().Name == $"{name}View" && v.IsEffectivelyVisible);
+                Assert.Equal(size >= SizeClass.Expanded, shell.ShowDetailPane);
+            }
+
+            window.Close();
+            return Task.CompletedTask;
+        });
+    }
+
+    [Theory]
+    [MemberData(nameof(Widths))]
     public Task GateScreensRenderAtEveryWidth(int width, SizeClass size)
     {
         return HeadlessUi.RunAsync(() =>
@@ -89,6 +121,21 @@ public sealed class LayoutTests
                 Assert.True(shell.IsGate);
                 Capture(window, $"{state}-{width}");
                 Assert.Contains(window.GetVisualDescendants(), v => v.GetType() == view && v.IsEffectivelyVisible);
+                if (shell.Gate is OnboardingViewModel onboarding)
+                {
+                    // Every step of the onboarding, each the only one shown.
+                    onboarding.RecoveryPhrase = "abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual";
+                    onboarding.PairingUri = "bitbook:pair?d=example";
+                    onboarding.FirstInviteUri = "bitbook:invite?v=1&i=bb1me&c=abc";
+                    foreach (OnboardingStep step in Enum.GetValues<OnboardingStep>())
+                    {
+                        onboarding.Step = step;
+                        Capture(window, $"Onboarding-{step}-{width}");
+                        StackPanel steps = Assert.IsType<StackPanel>(window.GetVisualDescendants().OfType<OnboardingView>().Single().Content);
+                        Assert.Single(steps.Children.OfType<StackPanel>(), p => p.IsVisible);
+                    }
+                }
+
                 window.Close();
             }
 
@@ -117,13 +164,20 @@ public sealed class LayoutTests
     /// <summary>A shell over a daemon with some friends, posts and settings, shown in a window of <paramref name="width"/>.</summary>
     internal static (ShellViewModel Shell, Window Window) Open(int width, DaemonState state)
     {
+        (ShellViewModel shell, Window window, _) = OpenRig(width, state);
+        return (shell, window);
+    }
+
+    /// <summary>As <see cref="Open"/>, with the rig for building more pages on the same daemon.</summary>
+    internal static (ShellViewModel Shell, Window Window, TestRig Rig) OpenRig(int width, DaemonState state)
+    {
         TestRig rig = Populated();
         ShellViewModel shell = new(rig.Services, new InlineUiThread());
         Window window = new() { Width = width, Height = 800, Content = new ShellView { DataContext = shell } };
         window.Show();
         rig.Connection.Set(state);
         HeadlessUi.Settle();
-        return (shell, window);
+        return (shell, window, rig);
     }
 
     /// <summary>A rig whose daemon has a little of everything to show.</summary>
@@ -150,6 +204,31 @@ public sealed class LayoutTests
             })
             .On<GetProfileRequest>("GetProfile", r => new Profile { Identity = r.Identity, Name = "Me Myself", Bio = "Hello." })
             .On<ListAudiencesRequest>("ListAudiences", _ => new AudienceList { Audiences = { new AudienceInfo { Name = "main" }, new AudienceInfo { Name = "aud-close", Members = { "bb1anna" } } } })
+            .On<GetRecordRequest>("GetRecord", r => new TimelinePost { FeedOwner = r.Author, Feed = "main", Author = r.Author, AuthorName = "Anna Example", Id = r.Id, Body = "Back from the lake. The water was freezing!", Comments = 1, Reactions = 2 })
+            .On<CommentsRequest>("Comments", _ => new CommentsResponse
+            {
+                Comments = { new PostComment { Author = "bb1ben", AuthorName = "Ben", Id = "01JC0000000000000000000009", Body = "Brr! Next time I'm coming." } },
+                Reactions = { new PostReaction { Reaction = "❤", Count = 2 } },
+            })
+            .On<ChatRequest>("Chat", _ => new ChatResponse
+            {
+                Messages =
+                {
+                    new ChatMessage { Author = "bb1me", Id = "01JC0000000000000000000008", Body = "See you at six?", AttachmentList = { new AttachmentInfo { Path = "media/2026/11/01JC0000000000000000000008/map.png", Mime = "image/png", Size = 80_000, State = MediaState.Missing } } },
+                    new ChatMessage { Author = "bb1anna", Id = "01JC0000000000000000000007", Body = "Coffee tomorrow?" },
+                },
+            })
+            .On<CreateInviteRequest>("CreateInvite", _ => new InviteInfo { Uri = "bitbook:invite?v=1&i=bb1anna&c=abc", Expires = "2026-11-05T12:15:00Z" })
+            .On<ListDevicesRequest>("ListDevices", _ => new DeviceListResponse
+            {
+                Devices =
+                {
+                    new DeviceInfo { Name = "Laptop", Endpoint = "bbe1laptop", Primary = true, ThisDevice = true, Role = DeviceRole.Full },
+                    new DeviceInfo { Name = "Old phone", Endpoint = "bbe1phone", Role = DeviceRole.Full, LastSeen = "2026-10-01T09:00:00Z" },
+                    new DeviceInfo { Name = "Home server", Endpoint = "bbe1node", Role = DeviceRole.Node, LastSeen = "2026-11-05T09:00:00Z" },
+                },
+            })
+            .On<GetStatusRequest>("GetStatus", _ => new Status { State = DaemonState.Running, Identity = "bb1me", DiskFreeBytes = 1_500_000_000, DiskLow = true })
             .On<GetSettingsRequest>("GetSettings", _ => new SettingsResponse
             {
                 Settings =

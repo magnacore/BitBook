@@ -23,7 +23,7 @@
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space3}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:PostViewModel">
-                <Button Classes="Text" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                <Button Classes="Item"
                         Command="{Binding $parent[UserControl].((vm:TimelineViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}"
                         AutomationProperties.Name="{Binding Author}">
                   <views:PostCard />

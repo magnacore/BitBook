@@ -6,9 +6,12 @@
   <ItemGroup>
     <ProjectReference Include="../../src/BitBook.Daemon/BitBook.Daemon.csproj" />
     <ProjectReference Include="../../src/BitBook.Cli/BitBook.Cli.csproj" />
+    <ProjectReference Include="../../src/BitBook.App/BitBook.App.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Scratch folders, the in-memory network factory and the socket client, shared with the daemon tests. -->
     <Compile Include="../BitBook.Daemon.Tests/TestHost.cs" Link="TestHost.cs" />
+    <!-- The GUI's fake platform, shared with the GUI tests (GuiFlowTests drive the real view models on real daemons). -->
+    <Compile Include="../BitBook.App.Tests/Fakes.cs" Link="Fakes.cs" />
   </ItemGroup>
 </Project>

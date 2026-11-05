@@ -22,6 +22,8 @@
 // - 2 (TODO 4.1): GetRecord, Search, MarkRead, Unread, GetProfile, ListSyncWarnings, GetSettings, SetSetting,
 //   ChangePassphrase, ExportBackup; `TimelinePost.kind`, `Friend.last_synced`, `SyncWarning.time`; the `settings`
 //   event; NOT_FOUND.
+// - 3 (TODO 4.8, 4.9): `Status.disk_free_bytes` and `Status.disk_low` (the "disk nearly full" warning),
+//   `DeviceInfo.last_seen`.
 //
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
@@ -318,6 +320,10 @@ message Status {
   string problem = 8;
   // In PAIRING: the pairing code, and the code to compare once a device scanned it.
   Pairing pairing = 9;
+  // Free space on the folder's disk, in bytes (0 if it can't be measured), and whether it's nearly full: under twice
+  // the 1 GiB that downloads always leave free, so downloads will soon stop (SPEC §14).
+  uint64 disk_free_bytes = 10;
+  bool disk_low = 11;
 }
 
 message Pairing {
@@ -418,6 +424,9 @@ message DeviceInfo {
   bool this_device = 6;
   // When it was added (RFC 3339).
   string added = 7;
+  // When it last published its presence (RFC 3339), from the newest of its presence documents held here; empty if
+  // none is. For this device, the time of the call.
+  string last_seen = 8;
 }
 
 message ListAudiencesRequest {}

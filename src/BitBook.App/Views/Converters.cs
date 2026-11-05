@@ -4,6 +4,7 @@ using Avalonia.Data.Converters;
 using Avalonia.Media.Imaging;
 using BitBook.App.Services;
 using BitBook.App.ViewModels;
+using BitBook.Contracts.Daemon.V1;
 using QRCoder;
 
 namespace BitBook.App.Views;
@@ -46,6 +47,66 @@ public sealed class SinceConverter : IValueConverter
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         return Display.Since(value as string, DateTimeOffset.UtcNow);
+    }
+
+    /// <inheritdoc />
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+/// <summary>
+/// Where a download comes from (DESIGN.md §7.1, TODO 4.8): "from bb1abc…wxyz, direct" or "…, relayed", so a slow
+/// download can be told apart from a relayed one.
+/// </summary>
+public sealed class TransferSourceConverter : IValueConverter
+{
+    /// <summary>The shared instance.</summary>
+    public static TransferSourceConverter Instance { get; } = new();
+
+    /// <inheritdoc />
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return value is TransferProgress t ? Describe(t) : null;
+    }
+
+    /// <summary>The source of <paramref name="t"/> in words.</summary>
+    public static string Describe(TransferProgress t)
+    {
+        ArgumentNullException.ThrowIfNull(t);
+        string who = t.ProviderIdentity.Length > 0 ? t.ProviderIdentity : t.Provider;
+        string how = t.Connection switch
+        {
+            ConnectionKind.Direct => "direct",
+            ConnectionKind.Relay => "relayed",
+            _ => string.Empty,
+        };
+        return who.Length == 0 ? "Looking for a source…" : string.Join(", ", new[] { $"from {Display.Abbreviate(who)}", how }.Where(p => p.Length > 0));
+    }
+
+    /// <inheritdoc />
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+/// <summary>A device's role in words (SPEC §3.2): a full device, an always-on node, or a storage device.</summary>
+public sealed class DeviceRoleConverter : IValueConverter
+{
+    /// <summary>The shared instance.</summary>
+    public static DeviceRoleConverter Instance { get; } = new();
+
+    /// <inheritdoc />
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return value switch
+        {
+            DeviceRole.Node => "Always-on node",
+            DeviceRole.Storage => "Storage (keeps encrypted copies)",
+            _ => "Full device",
+        };
     }
 
     /// <inheritdoc />

@@ -117,6 +117,13 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
         }
     }
 
+    /// <summary>
+    /// Shown right after a restore: the devices that were lost still hold this account's keys, so the page asks to
+    /// revoke each one no longer in hand (SPEC §3.6 step 2).
+    /// </summary>
+    [ObservableProperty]
+    public partial bool AfterRestore { get; set; }
+
     /// <summary>Scans the new device's pairing QR code.</summary>
     [RelayCommand]
     public async Task ScanAsync()

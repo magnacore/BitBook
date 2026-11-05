@@ -21,7 +21,11 @@ namespace BitBook.Daemon.Sync;
 /// </summary>
 public sealed partial class FeedIndexer : IAsyncDisposable
 {
+    /// <summary>How long a pass waits before looking again whether an own write has finished.</summary>
+    private static readonly TimeSpan WriteWait = TimeSpan.FromMilliseconds(10);
+
     private readonly DaemonOptions _options;
+    private readonly FeedWriter _writer;
     private readonly ILogger<FeedIndexer> _logger;
     private readonly Watching.PurgeList _purged;
     private Running? _running;
@@ -32,7 +36,8 @@ public sealed partial class FeedIndexer : IAsyncDisposable
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _purged = purged ?? throw new ArgumentNullException(nameof(purged));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        (writer ?? throw new ArgumentNullException(nameof(writer))).Subscribe((published, _) =>
+        _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        writer.Subscribe((published, _) =>
         {
             if (published.Feed.Kind is FeedKind.Main or FeedKind.Audience or FeedKind.ChatOutbox)
             {
@@ -231,7 +236,23 @@ public sealed partial class FeedIndexer : IAsyncDisposable
                 return;
             }
 
+            // An own feed read while this daemon writes would be half a batch: a replaced profile.md without its batch
+            // reads as no profile, and the index would drop it for a moment (seen in GuiFlowTests under load). So a
+            // pass waits out a write in progress (they take milliseconds), and one that overlapped a write runs again.
+            long version = _writer.Version;
+            while (owner == running.Identity && version % 2 != 0)
+            {
+                await Task.Delay(WriteWait, cancellationToken).ConfigureAwait(false);
+                version = _writer.Version;
+            }
+
             LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, owner, feed, devices, null, cancellationToken).ConfigureAwait(false);
+            if (owner == running.Identity && _writer.Version != version)
+            {
+                Queue(owner, feed);
+                return;
+            }
+
             FeedSnapshot snapshot = FeedSnapshot.From(loaded);
             if (owner != running.Identity && loaded.Missing.Count > 0)
             {

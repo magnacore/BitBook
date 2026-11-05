@@ -16,15 +16,27 @@
       </DockPanel>
       <ItemsControl ItemsSource="{Binding Audiences}">
         <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="pb:AudienceInfo">
+          <DataTemplate x:DataType="vm:AudienceItem">
             <Border Classes="CardHigh" Margin="0,0,0,8">
-              <DockPanel>
-                <Button DockPanel.Dock="Right" Classes="Text" Content="Delete" Command="{Binding $parent[UserControl].((vm:AudiencesViewModel)DataContext).DeleteCommand}" CommandParameter="{Binding}" />
-                <StackPanel>
-                  <TextBlock Classes="TitleMedium" Text="{Binding Name}" />
-                  <TextBlock Classes="BodySmall Variant" Text="{Binding Members.Count, StringFormat='{}{0} friends'}" />
-                </StackPanel>
-              </DockPanel>
+              <StackPanel Spacing="{StaticResource Space2}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Classes="Text" Content="Delete" IsVisible="{Binding CanEdit}"
+                          Command="{Binding $parent[UserControl].((vm:AudiencesViewModel)DataContext).DeleteCommand}" CommandParameter="{Binding}" />
+                  <StackPanel>
+                    <TextBlock Classes="TitleMedium" Text="{Binding Label}" />
+                    <TextBlock Classes="BodySmall Variant" Text="{Binding Count}" />
+                  </StackPanel>
+                </DockPanel>
+                <ToggleSwitch IsChecked="{Binding Mesh}" IsVisible="{Binding CanEdit}" OnContent="Members pass posts on to each other" OffContent="Only you serve its posts"
+                              AutomationProperties.Name="Members pass posts on to each other" />
+                <ItemsControl ItemsSource="{Binding Members}" IsVisible="{Binding CanEdit}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MemberChoice">
+                      <CheckBox IsChecked="{Binding IsMember}" Content="{Binding Name}" AutomationProperties.Name="{Binding Name}" MinHeight="{StaticResource TouchTarget}" VerticalContentAlignment="Center" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
             </Border>
           </DataTemplate>
         </ItemsControl.ItemTemplate>

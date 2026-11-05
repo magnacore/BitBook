@@ -14,6 +14,10 @@
         <Button DockPanel.Dock="Right" Classes="Tonal" Command="{Binding SyncNowCommand}" Content="Sync now" />
         <TextBlock Classes="TitleLarge" Text="{Binding Summary}" VerticalAlignment="Center" TextWrapping="Wrap" />
       </DockPanel>
+      <TextBlock Classes="BodySmall Variant" Text="{Binding FreeSpace}" />
+      <Border Classes="ErrorBanner" IsVisible="{Binding DiskLow}">
+        <TextBlock Classes="BodyMedium" TextWrapping="Wrap" Text="Your disk is nearly full. BitBook always leaves 1 GB free, so downloads will stop soon. Lower the disk cap or retention in Settings, or free some space." />
+      </Border>
       <Border Classes="ErrorBanner" IsVisible="{Binding NoRelay}">
         <TextBlock Classes="BodyMedium" TextWrapping="Wrap" Text="No relay is set: friends behind strict networks may not reach you. Add one in Settings (Network · Relays)." />
       </Border>
@@ -30,7 +34,7 @@
             <StackPanel Margin="0,0,0,8" Spacing="{StaticResource Space1}">
               <TextBlock Classes="BodyMedium" Text="{Binding Path}" TextTrimming="CharacterEllipsis" />
               <ProgressBar Value="{Binding BytesDone}" Maximum="{Binding BytesTotal}" />
-              <TextBlock Classes="BodySmall Variant" Text="{Binding Connection, StringFormat='Connection: {0}'}" />
+              <TextBlock Classes="BodySmall Variant" Text="{Binding Converter={x:Static views:TransferSourceConverter.Instance}}" />
             </StackPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>

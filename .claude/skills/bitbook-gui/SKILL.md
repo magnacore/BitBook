@@ -24,12 +24,19 @@ Contract: [src/BitBook.App/AGENTS.md](../../../src/BitBook.App/AGENTS.md). Desig
 - Clipboard: `clipboard.SetTextAsync(text)` / `TryGetTextAsync()`. Storage: `TopLevel.StorageProvider`, then `TryGetLocalPath()`.
 - Commands with a `bool` parameter: `CommandParameter="{x:True}"`. Enum parameters: `{x:Static vm:OnboardingStep.Create}`. Visibility by enum value: `ObjectConverters.Equal` with that `x:Static` as `ConverterParameter`.
 - `{Binding !Items.Count}` works as "is empty".
+- **`TextBlock.X` selectors don't match `SelectableTextBlock`** (selectors match the exact type): the type scale uses `:is(TextBlock).X`.
+- A `Button` wrapping a card or row takes the content's colours only with `Classes="Item"`; `Button.Text` would turn all its text Primary (text inherits).
+- **The daemon indexes after it answers**: a comment, edit, profile change or read marker appears a moment later. Pages show it by following `FeedUpdated` (own feeds included, `self` for read markers), not by reloading once after the call.
 
 ## Headless tests
 
 - Avalonia.Headless.XUnit 12.1.3 needs xunit.v3 3.x; the repo runs 4.0, so `HeadlessUi` starts one `HeadlessUnitTestSession` (entry type with a static `BuildAvaloniaApp()` using `UseSkia()` and `UseHeadless(new() { UseHeadlessDrawing = false })` so frames can be captured).
 - Control tests: `HeadlessUi.RunAsync(() => …)`; call `HeadlessUi.Settle()` after changes (runs jobs and render ticks); `window.CaptureRenderedFrame()`.
 - View-model tests need no Avalonia: `TestRig` (a `FakeDaemon` `CallInvoker` answering RPCs by name, `FakeConnection.Set(state)` / `Raise(event)`, `FakePlatform`) and `InlineUiThread`.
+
+## End-to-end GUI tests
+
+`GuiFlowTests` (Integration.Tests) drive the real view models on real daemons. Write the body as `private async Task XAsync(UiLoop ui)` and the fact as `public Task X() => UiLoop.RunAsync(XAsync);` so everything runs on one UI thread, like the app.
 
 ## C# gotcha met here
 
