@@ -216,6 +216,14 @@
           "xunit.v3.runner.common": "[4.0.1]"
         }
       },
+      "bitbook": {
+        "type": "Project",
+        "dependencies": {
+          "BitBook.Contracts": "[0.1.0-dev, )",
+          "QRCoder": "[1.6.0, )",
+          "System.CommandLine": "[2.0.12, )"
+        }
+      },
       "bitbook.contracts": {
         "type": "Project",
         "dependencies": {
@@ -333,6 +341,18 @@
         "dependencies": {
           "libsodium": "[1.0.22, 1.0.23)"
         }
+      },
+      "QRCoder": {
+        "type": "CentralTransitive",
+        "requested": "[1.6.0, )",
+        "resolved": "1.6.0",
+        "contentHash": "XmPA81eo+oRxBuyVdswsSkTGTE1d3thfF11Z1PdD7oB56A6HU4G4AAOdySmGRMb/cljwlFTMWUtosGEnwpS6GA=="
+      },
+      "System.CommandLine": {
+        "type": "CentralTransitive",
+        "requested": "[2.0.12, )",
+        "resolved": "2.0.12",
+        "contentHash": "FpW672e6qqrTd1EfKqsvUtFZaJWlTlszUR1o8tdakXhkzKbnEZVndtpfd4K3fUPCFcIs9UmcswMyYGJP1zp/rg=="
       },
       "Tomlyn": {
         "type": "CentralTransitive",

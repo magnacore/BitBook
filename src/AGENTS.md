@@ -23,7 +23,7 @@ Every project under `src/`, except where a child AGENTS.md below takes over. Rep
 | `BitBook.Plugins.Sdk` | SDK for plugin authors (GPL-3.0-or-later) | Plugins.Abstractions, Contracts |
 | `BitBook.Plugins.Host` | Plugin host inside the daemon | Plugins.Abstractions, Contracts, Core |
 | `BitBook.Daemon` (`bitbookd`) | The only writer of the folder and index | Core, Sync, Net, Index, Contracts, Plugins.Host |
-| `BitBook.Cli` (`bitbook`) | Thin gRPC client | Contracts |
+| `BitBook.Cli` (`bitbook`) | Thin gRPC client: every command is one or a few daemon calls (`CliApp`, commands by area). No state of its own, never touches the folder. Prompts and errors go to stderr, answers to stdout (`--json`: one JSON object per line); exit codes 0 done, 1 refused, 2 usage, 3 no daemon. Passphrases are read without echo, never taken as arguments. | Contracts |
 | `BitBook.App` | Shared Avalonia UI (see child doc) | Contracts, Plugins.Abstractions |
 | `BitBook.Desktop` (`BitBook`) | Desktop head | App |
 

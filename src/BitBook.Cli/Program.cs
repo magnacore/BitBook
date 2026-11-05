@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-using System.CommandLine;
+using BitBook.Cli;
 
-// Skeleton: only the built-in --help and --version work. Commands arrive in TODO 4.2.
-RootCommand rootCommand = new("BitBook command-line client (pre-release skeleton).");
-ParseResult parseResult = rootCommand.Parse(args);
-return await parseResult.InvokeAsync().ConfigureAwait(false);
+// bitbook <command> [options]: a thin client of the folder's daemon (TODO 4.2). Ctrl-C interrupts the command.
+using CancellationTokenSource interrupted = new();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    interrupted.Cancel();
+};
+
+return await CliApp.RunAsync(args, new SystemTerminal(), null, interrupted.Token).ConfigureAwait(false);

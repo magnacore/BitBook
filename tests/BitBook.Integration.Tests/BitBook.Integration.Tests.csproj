@@ -5,6 +5,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/BitBook.Daemon/BitBook.Daemon.csproj" />
+    <ProjectReference Include="../../src/BitBook.Cli/BitBook.Cli.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Scratch folders, the in-memory network factory and the socket client, shared with the daemon tests. -->
