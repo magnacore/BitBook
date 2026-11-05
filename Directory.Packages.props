@@ -10,6 +10,8 @@
     <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.1.3" />
     <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.1.3" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <!-- QR codes for invites and pairing (owner-approved 2026-11-05, MIT) -->
+    <PackageVersion Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
   <ItemGroup Label="Hosting and CLI (MIT)">
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
