@@ -1,0 +1,17 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Unlocking this device. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             xmlns:pb="using:BitBook.Contracts.Daemon.V1"
+             x:Class="BitBook.App.Views.UnlockView"
+             x:DataType="vm:UnlockViewModel">
+  <StackPanel Spacing="{StaticResource Space4}" VerticalAlignment="Center" MinWidth="280">
+    <TextBlock Classes="HeadlineMedium" Text="Welcome back" />
+    <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
+    <TextBox Text="{Binding Passphrase}" PasswordChar="•" Watermark="Passphrase" AutomationProperties.Name="Passphrase" />
+    <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding UnlockCommand}" Content="Unlock" IsDefault="True" />
+    <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
+  </StackPanel>
+</UserControl>

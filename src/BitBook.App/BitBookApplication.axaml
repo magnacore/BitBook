@@ -1,9 +1,25 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The application: Fluent as the base templates, its palette mapped to BitBook's Material 3 tokens, and BitBook's own
+     component styles over it (ADR-0013, TODO 4.3f). Views pick up their DataTemplates through the ViewLocator. -->
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:BitBook.App.Views"
              x:Class="BitBook.App.BitBookApplication"
              RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://BitBook.App/Theme/Colors.axaml" />
+        <ResourceInclude Source="avares://BitBook.App/Theme/Metrics.axaml" />
+        <ResourceInclude Source="avares://BitBook.App/Theme/Icons.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+  <Application.DataTemplates>
+    <views:ViewLocator />
+  </Application.DataTemplates>
   <Application.Styles>
-    <FluentTheme />
+    <StyleInclude Source="avares://BitBook.App/Theme/FluentBase.axaml" />
+    <StyleInclude Source="avares://BitBook.App/Theme/Styles.axaml" />
   </Application.Styles>
 </Application>

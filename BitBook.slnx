@@ -27,5 +27,6 @@
     <Project Path="tests/BitBook.Daemon.Tests/BitBook.Daemon.Tests.csproj" />
     <Project Path="tests/BitBook.Integration.Tests/BitBook.Integration.Tests.csproj" />
     <Project Path="tests/BitBook.Architecture.Tests/BitBook.Architecture.Tests.csproj" />
+    <Project Path="tests/BitBook.App.Tests/BitBook.App.Tests.csproj" />
   </Folder>
 </Solution>

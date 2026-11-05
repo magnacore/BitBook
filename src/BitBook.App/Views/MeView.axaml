@@ -1,0 +1,28 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Me (TODO 4.9): your profile, devices and settings. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             xmlns:pb="using:BitBook.Contracts.Daemon.V1"
+             x:Class="BitBook.App.Views.MeView"
+             x:DataType="vm:MeViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" MaxWidth="720">
+      <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
+      <DockPanel>
+        <Border DockPanel.Dock="Left" Classes="Avatar" Margin="0,0,16,0"><TextBlock Text="{Binding Initials}" /></Border>
+        <StackPanel>
+          <TextBlock Classes="TitleLarge" Text="{Binding Name}" />
+          <SelectableTextBlock Classes="BodySmall" Text="{Binding Identity}" Foreground="{DynamicResource OnSurfaceVariant}" TextWrapping="Wrap" />
+        </StackPanel>
+      </DockPanel>
+      <TextBox Text="{Binding Name}" Watermark="Your name" AutomationProperties.Name="Your name" />
+      <TextBox Text="{Binding Bio}" Watermark="A few words about you" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.Name="Bio" />
+      <Button Classes="Filled" HorizontalAlignment="Left" Command="{Binding SaveProfileCommand}" Content="Save profile" />
+      <Border Classes="Divider" />
+      <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ShowDevicesCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconDevices}" /><TextBlock Classes="LabelLarge" Text="Devices" VerticalAlignment="Center" /></StackPanel></Button>
+      <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ShowSettingsCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconSettings}" /><TextBlock Classes="LabelLarge" Text="Settings" VerticalAlignment="Center" /></StackPanel></Button>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

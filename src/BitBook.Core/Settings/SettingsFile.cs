@@ -63,6 +63,9 @@ public static partial class SettingsFile
         [unlock]
         mode = "passphrase"           # passphrase | keyring | plaintext (headless nodes only)
 
+        [ui]
+        theme = "system"              # shared: system | light | dark
+
         """;
 
     private static readonly IReadOnlyDictionary<string, Spec> Specs = new Spec[]
@@ -79,9 +82,10 @@ public static partial class SettingsFile
         new BoolSpec("network.dht", Shared: false),
         new BoolSpec("network.dht_publish", Shared: false),
         new BoolSpec("network.dht_public_bootstrap", Shared: false),
-        new ChoiceSpec("network.mdns", ["trusted", "always", "off"]),
+        new ChoiceSpec("network.mdns", Shared: false, ["trusted", "always", "off"]),
         new ListSpec("network.mdns_trusted", Shared: false, 1024, s => FingerprintPattern().IsMatch(s), "32 lowercase hex characters"),
-        new ChoiceSpec("unlock.mode", ["passphrase", "keyring", "plaintext"]),
+        new ChoiceSpec("unlock.mode", Shared: false, ["passphrase", "keyring", "plaintext"]),
+        new ChoiceSpec("ui.theme", Shared: true, ["system", "light", "dark"]),
     }.ToDictionary(s => s.Key, StringComparer.Ordinal);
 
     /// <summary>The keys synced through the self feed (SPEC §15).</summary>
@@ -345,7 +349,8 @@ public static partial class SettingsFile
                 Bool(v, "network.dht_public_bootstrap", b.Network.DhtPublicBootstrap),
                 v.TryGetValue("network.mdns", out object? mdns) ? Enum.Parse<MdnsMode>((string)mdns, ignoreCase: true) : b.Network.Mdns,
                 List(v, "network.mdns_trusted", b.Network.MdnsTrusted)),
-            new UnlockSettings(v.TryGetValue("unlock.mode", out object? mode) ? Enum.Parse<UnlockMode>((string)mode, ignoreCase: true) : b.Unlock.Mode));
+            new UnlockSettings(v.TryGetValue("unlock.mode", out object? mode) ? Enum.Parse<UnlockMode>((string)mode, ignoreCase: true) : b.Unlock.Mode),
+            new UiSettings(v.TryGetValue("ui.theme", out object? theme) ? Enum.Parse<ThemeMode>((string)theme, ignoreCase: true) : b.Ui.Theme));
 
         static int Int(Dictionary<string, object> v, string key, int fallback) => v.TryGetValue(key, out object? x) ? checked((int)(long)x) : fallback;
         static bool Bool(Dictionary<string, object> v, string key, bool fallback) => v.TryGetValue(key, out object? x) ? (bool)x : fallback;
@@ -371,6 +376,7 @@ public static partial class SettingsFile
             "network.mdns" => s.Network.Mdns.ToString().ToLowerInvariant(),
             "network.mdns_trusted" => s.Network.MdnsTrusted,
             "unlock.mode" => s.Unlock.Mode.ToString().ToLowerInvariant(),
+            "ui.theme" => s.Ui.Theme.ToString().ToLowerInvariant(),
             _ => throw new ArgumentException($"{key} is an unknown setting", nameof(key)),
         };
     }
@@ -492,7 +498,7 @@ public static partial class SettingsFile
         }
     }
 
-    private sealed record ChoiceSpec(string Key, string[] Choices) : Spec(Key, false)
+    private sealed record ChoiceSpec(string Key, bool Shared, string[] Choices) : Spec(Key, Shared)
     {
         public override string Rule => $"one of {string.Join(", ", Choices.Select(c => $"\"{c}\""))}";
 

@@ -1,0 +1,41 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Settings (TODO 4.9): every setting with its rule, a backup, and the passphrase. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             xmlns:pb="using:BitBook.Contracts.Daemon.V1"
+             x:Class="BitBook.App.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" MaxWidth="720">
+      <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
+      <ItemsControl ItemsSource="{Binding Settings}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:SettingItem">
+            <DockPanel Margin="0,0,0,12">
+              <Button DockPanel.Dock="Right" Classes="Text" Content="Save" VerticalAlignment="Bottom"
+                      Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).SaveCommand}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding Label, StringFormat='Save {0}'}" />
+              <StackPanel Spacing="{StaticResource Space1}">
+                <TextBlock Classes="TitleSmall" Text="{Binding Label}" />
+                <TextBlock Classes="BodySmall Variant" Text="{Binding Hint}" TextWrapping="Wrap" />
+                <ToggleSwitch IsChecked="{Binding Flag}" IsVisible="{Binding IsFlag}" AutomationProperties.Name="{Binding Label}" />
+                <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Text}" IsVisible="{Binding IsChoice}" AutomationProperties.Name="{Binding Label}" />
+                <TextBox Text="{Binding Text}" IsVisible="{Binding IsText}" AutomationProperties.Name="{Binding Label}" />
+              </StackPanel>
+            </DockPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Border Classes="Divider" />
+      <TextBlock Classes="TitleSmall" Text="Backup" />
+      <TextBlock Classes="BodyMedium Variant" TextWrapping="Wrap" Text="Your feeds, settings and contacts, without keys. Restore it with your recovery phrase." />
+      <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ExportCommand}" Content="Back up…" />
+      <Border Classes="Divider" />
+      <TextBlock Classes="TitleSmall" Text="Passphrase" />
+      <TextBox Text="{Binding CurrentPassphrase}" PasswordChar="•" Watermark="Current passphrase" AutomationProperties.Name="Current passphrase" />
+      <TextBox Text="{Binding NewPassphrase}" PasswordChar="•" Watermark="New passphrase" AutomationProperties.Name="New passphrase" />
+      <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ChangePassphraseCommand}" Content="Change passphrase" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

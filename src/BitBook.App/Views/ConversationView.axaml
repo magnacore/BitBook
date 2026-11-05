@@ -1,0 +1,40 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- One conversation (TODO 4.7): bubbles (yours in PrimaryContainer), sending with attachments. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             xmlns:pb="using:BitBook.Contracts.Daemon.V1"
+             x:Class="BitBook.App.Views.ConversationView"
+             x:DataType="vm:ConversationViewModel">
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Bottom" Margin="{StaticResource PadPage}">
+      <Button DockPanel.Dock="Left" Classes="Icon" Command="{Binding AttachCommand}" AutomationProperties.Name="Attach"><PathIcon Data="{StaticResource IconAttach}" /></Button>
+      <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding SendCommand}" AutomationProperties.Name="Send"><PathIcon Data="{StaticResource IconSend}" /></Button>
+      <TextBox Text="{Binding Draft}" Watermark="Message" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Message" />
+    </DockPanel>
+    <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding Files}" Margin="{StaticResource PadPage}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="x:String"><TextBlock Classes="BodySmall Variant" Text="{Binding}" TextTrimming="CharacterEllipsis" /></DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <StackPanel DockPanel.Dock="Bottom" Margin="{StaticResource PadPage}"><Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border></StackPanel>
+    <ScrollViewer>
+      <ItemsControl ItemsSource="{Binding Messages}" Margin="{StaticResource PadPage}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space2}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:MessageItem">
+            <Panel>
+              <Border Classes="BubbleOwn" IsVisible="{Binding IsOwn}" HorizontalAlignment="Right" MaxWidth="480">
+                <StackPanel><SelectableTextBlock Classes="BodyLarge" Text="{Binding Message.Body}" TextWrapping="Wrap" /><TextBlock Classes="BodySmall" Text="{Binding When}" /></StackPanel>
+              </Border>
+              <Border Classes="BubbleTheirs" IsVisible="{Binding !IsOwn}" HorizontalAlignment="Left" MaxWidth="480">
+                <StackPanel><SelectableTextBlock Classes="BodyLarge" Text="{Binding Message.Body}" TextWrapping="Wrap" /><TextBlock Classes="BodySmall Variant" Text="{Binding When}" /></StackPanel>
+              </Border>
+            </Panel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

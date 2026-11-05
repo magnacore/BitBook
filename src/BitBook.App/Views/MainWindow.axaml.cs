@@ -3,7 +3,7 @@ using Avalonia.Controls;
 
 namespace BitBook.App.Views;
 
-/// <summary>The desktop window that hosts <see cref="MainView"/>.</summary>
+/// <summary>The desktop window that hosts the shell (<see cref="ShellView"/>).</summary>
 public sealed partial class MainWindow : Window
 {
     /// <summary>Creates the main window.</summary>

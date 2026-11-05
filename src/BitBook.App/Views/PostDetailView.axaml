@@ -1,0 +1,49 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- A post with its comments and reactions; comment, react, and for your own post edit or delete. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             xmlns:pb="using:BitBook.Contracts.Daemon.V1"
+             x:Class="BitBook.App.Views.PostDetailView"
+             x:DataType="vm:PostDetailViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
+      <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
+      <ContentControl Content="{Binding Post}">
+        <ContentControl.ContentTemplate><DataTemplate x:DataType="vm:PostViewModel"><views:PostCard /></DataTemplate></ContentControl.ContentTemplate>
+      </ContentControl>
+      <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+        <Button Classes="Tonal" Content="👍" Command="{Binding ReactCommand}" CommandParameter="👍" AutomationProperties.Name="Like" />
+        <Button Classes="Tonal" Content="❤" Command="{Binding ReactCommand}" CommandParameter="❤" AutomationProperties.Name="Love" />
+        <Button Classes="Tonal" Content="😂" Command="{Binding ReactCommand}" CommandParameter="😂" AutomationProperties.Name="Laugh" />
+        <TextBlock Classes="BodyMedium Variant" Text="{Binding Reactions}" VerticalAlignment="Center" />
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}" IsVisible="{Binding Post.IsOwn, FallbackValue=False}">
+        <Button Classes="Outlined" Content="Edit" Command="{Binding StartEditCommand}" />
+        <Button Classes="Text" Content="Delete" Command="{Binding DeleteCommand}" />
+      </StackPanel>
+      <StackPanel IsVisible="{Binding IsEditing}" Spacing="{StaticResource Space2}">
+        <TextBox Text="{Binding EditText}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" AutomationProperties.Name="Edit the post" />
+        <Button Classes="Filled" Content="Save" Command="{Binding SaveEditCommand}" HorizontalAlignment="Right" />
+      </StackPanel>
+      <Border Classes="Divider" />
+      <TextBlock Classes="TitleSmall" Text="Comments" />
+      <ItemsControl ItemsSource="{Binding Comments}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space2}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="pb:PostComment">
+            <StackPanel>
+              <TextBlock Classes="TitleSmall" Text="{Binding AuthorName}" />
+              <TextBlock Classes="BodyMedium" Text="{Binding Body}" TextWrapping="Wrap" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding CommentCommand}" AutomationProperties.Name="Send comment"><PathIcon Data="{StaticResource IconSend}" /></Button>
+        <TextBox Text="{Binding NewComment}" Watermark="Write a comment" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Comment" />
+      </DockPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

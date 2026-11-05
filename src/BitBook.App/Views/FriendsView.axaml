@@ -1,0 +1,63 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Friends (TODO 4.5): add one face to face, requests to approve, the list with when each was last synced, blocks. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             xmlns:pb="using:BitBook.Contracts.Daemon.V1"
+             x:Class="BitBook.App.Views.FriendsView"
+             x:DataType="vm:FriendsViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
+      <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
+      <WrapPanel>
+        <Button Classes="Filled" Margin="0,0,8,8" Command="{Binding ShowInviteCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconQr}" /><TextBlock Classes="LabelLarge" Text="Show my code" VerticalAlignment="Center" /></StackPanel></Button>
+        <Button Classes="Tonal" Margin="0,0,8,8" Command="{Binding AddFriendCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconAdd}" /><TextBlock Classes="LabelLarge" Text="Add a friend" VerticalAlignment="Center" /></StackPanel></Button>
+        <Button Classes="Outlined" Margin="0,0,8,8" Command="{Binding ShowAudiencesCommand}" Content="Audiences" />
+      </WrapPanel>
+      <TextBlock Classes="BodyLarge Variant" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" Text="No friends yet. BitBook friends meet face to face: show your code, or scan theirs." />
+      <ItemsControl ItemsSource="{Binding Requests}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="pb:ReceivedFriendRequest">
+            <Border Classes="CardHigh" Margin="0,0,0,8">
+              <StackPanel Spacing="{StaticResource Space2}">
+                <TextBlock Classes="TitleMedium" Text="{Binding Name}" />
+                <TextBlock Classes="BodyMedium Variant" Text="{Binding Code, StringFormat='Wants to be friends. Check their screen shows {0}.'}" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                  <Button Classes="Filled" Content="Approve" Command="{Binding $parent[UserControl].((vm:FriendsViewModel)DataContext).ApproveCommand}" CommandParameter="{Binding}" />
+                  <Button Classes="Text" Content="Reject" Command="{Binding $parent[UserControl].((vm:FriendsViewModel)DataContext).RejectCommand}" CommandParameter="{Binding}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <ItemsControl ItemsSource="{Binding Friends}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="pb:Friend">
+            <DockPanel Margin="0,4">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Classes="Text" Content="Unfriend" Command="{Binding $parent[UserControl].((vm:FriendsViewModel)DataContext).UnfriendCommand}" CommandParameter="{Binding}" />
+                <Button Classes="Text" Content="Block" Command="{Binding $parent[UserControl].((vm:FriendsViewModel)DataContext).BlockCommand}" CommandParameter="{Binding}" />
+              </StackPanel>
+              <StackPanel>
+                <TextBlock Classes="TitleMedium" Text="{Binding Name}" />
+                <TextBlock Classes="BodySmall Variant" Text="{Binding LastSynced, Converter={x:Static views:SinceConverter.Instance}, StringFormat='Last synced {0}'}" />
+              </StackPanel>
+            </DockPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <ItemsControl ItemsSource="{Binding Blocked}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Classes="Text" Content="Unblock" Command="{Binding $parent[UserControl].((vm:FriendsViewModel)DataContext).UnblockCommand}" CommandParameter="{Binding}" />
+              <TextBlock Classes="BodyMedium Variant" Text="{Binding StringFormat='Blocked: {0}'}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

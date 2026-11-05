@@ -8,7 +8,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 - v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
 - The UI is structured so a later Android phone and tablet app can reuse it.
 
-**Status:** Stages P, 0, 1, 2 and 3 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix; the infrastructure tests are deferred to before Stage 6). Stage 4 is next. The spec is **1.0, final** (2026-10-31, errata E1–E18): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
+**Status:** Stages P, 0, 1, 2 and 3 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix; the infrastructure tests are deferred to before Stage 6). Stage 4 is in progress (4.1–4.3 done). The spec is **1.1** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
 
 ## Documents: read before changing anything
 
@@ -58,7 +58,7 @@ src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .
             .App (shared UI), .Desktop (desktop head), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host
 native/     bitbook-net (Rust sidecar)
 docs/       adr/, research/, design/, validation/ (reports and spikes), test-vectors/ (v1/ vectors, Rust generator)
-tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Integration.Tests, BitBook.Architecture.Tests  (later: .Sync.Tests, soak/)
+tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Integration.Tests, BitBook.Architecture.Tests, BitBook.App.Tests
 .claude/    skills/ (project skills, see User Preferences)
 planned:    plugins/ (sample plugins), deploy/ (relay and node recipes)
 ```
@@ -262,7 +262,7 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 | `feasability_analysis.md`, `SPEC.md`, `DESIGN.md`, `THREAT_MODEL.md`, `TODO.md`, `README.md` | root | Analysis, normative protocol spec, GUI design, threat model, plan, public front page |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
 | `BitBook.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `.editorconfig`, `build.sh` | root | Build configuration and the local build (see Commands) |
-| `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas) and `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13). |
+| `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas), `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13) and `bitbook-gui` (adding screens, Avalonia 12 traps, headless GUI tests). |
 | [src/AGENTS.md](src/AGENTS.md) | child | C# production code: project roles and allowed references |
 | [src/BitBook.Core/AGENTS.md](src/BitBook.Core/AGENTS.md) | grandchild (via `src/`) | Protocol core rules: crypto registry, strict parsers, vector-first tests |
 | [src/BitBook.Daemon/AGENTS.md](src/BitBook.Daemon/AGENTS.md) | grandchild (via `src/`) | Daemon host, API socket, states and keys |

@@ -1,0 +1,36 @@
+---
+name: bitbook-gui
+description: How BitBook's Avalonia 12 GUI is built and tested (BitBook.App, BitBook.Desktop, tests/BitBook.App.Tests) and the Avalonia 12 traps already hit (bitmap APIs, the image decoder, headless sessions, styles that break text colour). Use before adding or changing a view, view model, theme resource or GUI test.
+---
+
+# BitBook GUI (Avalonia 12)
+
+Contract: [src/BitBook.App/AGENTS.md](../../../src/BitBook.App/AGENTS.md). Design: [DESIGN.md](../../../DESIGN.md).
+
+## Adding a screen
+
+1. A view model deriving from `PageViewModel` (takes `PlatformServices`, `IUiThread`; `RunAsync` turns an `RpcException` into `Error`). Implement `IFollowsEvents` if it reacts to daemon events.
+2. A view `Views/<Name>View.axaml` with `x:DataType="vm:<Name>ViewModel"` (compiled bindings are on), and a code-behind that only calls `InitializeComponent()`.
+3. Register the pair in `Views/ViewLocator.cs` (a table, no reflection).
+4. Only token resources and classes: `{StaticResource PadPage}`, `Classes="TitleMedium"`, `{DynamicResource OnSurfaceVariant}`. `UiRulesTests` fails on `#hex`, literal `FontSize`, or literal brushes outside `Theme/`.
+5. Add it to `LayoutTests` (renders at 400/720/1280 px into `layouts/` under the test output), then **look at the PNGs** with the Read tool. That found real defects: raw timestamps, a FAB over the composer, dark text in filled buttons.
+
+## Avalonia 12 traps
+
+- **The image decoder throws `NullReferenceException`** (in `Avalonia.Skia.ImmutableBitmap`) on bytes that aren't a picture. Check the signature first: `PictureFormat.IsPicture` / `IsPictureFile`.
+- `Bitmap.CopyPixels` has only the buffer overload `(PixelRect, nint, int bufferSize, int stride)`, in the bitmap's own `Format` (`Rgba8888` or `Bgra8888`): use `Marshal.AllocHGlobal` + `Marshal.Copy` (no `unsafe`).
+- `Bitmap.Save(path)` with a quality int is obsolete (warnings are errors): `Save(path, PngBitmapEncoderOptions.Default)`.
+- **Don't set `Foreground` in the base `TextBlock` style**: it overrides inheritance, so text inside `Button.Filled` or a banner turns `OnSurface`. Colour comes from the window, and components set their on-colour.
+- Clipboard: `clipboard.SetTextAsync(text)` / `TryGetTextAsync()`. Storage: `TopLevel.StorageProvider`, then `TryGetLocalPath()`.
+- Commands with a `bool` parameter: `CommandParameter="{x:True}"`. Enum parameters: `{x:Static vm:OnboardingStep.Create}`. Visibility by enum value: `ObjectConverters.Equal` with that `x:Static` as `ConverterParameter`.
+- `{Binding !Items.Count}` works as "is empty".
+
+## Headless tests
+
+- Avalonia.Headless.XUnit 12.1.3 needs xunit.v3 3.x; the repo runs 4.0, so `HeadlessUi` starts one `HeadlessUnitTestSession` (entry type with a static `BuildAvaloniaApp()` using `UseSkia()` and `UseHeadless(new() { UseHeadlessDrawing = false })` so frames can be captured).
+- Control tests: `HeadlessUi.RunAsync(() => …)`; call `HeadlessUi.Settle()` after changes (runs jobs and render ticks); `window.CaptureRenderedFrame()`.
+- View-model tests need no Avalonia: `TestRig` (a `FakeDaemon` `CallInvoker` answering RPCs by name, `FakeConnection.Set(state)` / `Raise(event)`, `FakePlatform`) and `InlineUiThread`.
+
+## C# gotcha met here
+
+- `"\x89PNG"u8` is **not** byte 0x89: `\x` in a string is a UTF-16 escape of 1–4 hex digits (`\x18f` eats the `f`), then UTF-8 encoded. Use byte collection expressions: `[0x89, 0x50, …]`.

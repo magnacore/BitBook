@@ -27,6 +27,19 @@ public enum UnlockMode
     Plaintext,
 }
 
+/// <summary>The apps' colour theme (SPEC §15, 1.1).</summary>
+public enum ThemeMode
+{
+    /// <summary>Follow the operating system's light or dark mode, live (the default).</summary>
+    System,
+
+    /// <summary>Always light.</summary>
+    Light,
+
+    /// <summary>Always dark.</summary>
+    Dark,
+}
+
 /// <summary><c>[retention]</c>.</summary>
 /// <param name="Months">How long received records and media are kept (shared).</param>
 /// <param name="SnapshotIntervalDays">How often this device snapshots its chains (device-local).</param>
@@ -76,14 +89,19 @@ public sealed record NetworkSettings(
 /// <param name="Mode">How the device key is unlocked.</param>
 public sealed record UnlockSettings(UnlockMode Mode = UnlockMode.Passphrase);
 
+/// <summary><c>[ui]</c> (SPEC 1.1).</summary>
+/// <param name="Theme">The apps' colour theme (shared).</param>
+public sealed record UiSettings(ThemeMode Theme = ThemeMode.System);
+
 /// <summary>The settings of <c>bitbook.toml</c> (SPEC §15), with every default filled in.</summary>
 /// <param name="Retention"><c>[retention]</c>.</param>
 /// <param name="Storage"><c>[storage]</c>.</param>
 /// <param name="Media"><c>[media]</c>.</param>
 /// <param name="Network"><c>[network]</c>.</param>
 /// <param name="Unlock"><c>[unlock]</c>.</param>
-public sealed record BitBookSettings(RetentionSettings Retention, StorageSettings Storage, MediaSettings Media, NetworkSettings Network, UnlockSettings Unlock)
+/// <param name="Ui"><c>[ui]</c>.</param>
+public sealed record BitBookSettings(RetentionSettings Retention, StorageSettings Storage, MediaSettings Media, NetworkSettings Network, UnlockSettings Unlock, UiSettings Ui)
 {
     /// <summary>Every default (SPEC §15).</summary>
-    public static BitBookSettings Default { get; } = new(new(), new(), new(), NetworkSettings.Default, new());
+    public static BitBookSettings Default { get; } = new(new(), new(), new(), NetworkSettings.Default, new(), new());
 }

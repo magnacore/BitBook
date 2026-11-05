@@ -1,0 +1,51 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The sync sheet (TODO 4.8): connection, friends and when each was last synced, downloads with their source, warnings. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             xmlns:pb="using:BitBook.Contracts.Daemon.V1"
+             x:Class="BitBook.App.Views.SyncView"
+             x:DataType="vm:SyncViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
+      <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Classes="Tonal" Command="{Binding SyncNowCommand}" Content="Sync now" />
+        <TextBlock Classes="TitleLarge" Text="{Binding Summary}" VerticalAlignment="Center" TextWrapping="Wrap" />
+      </DockPanel>
+      <Border Classes="ErrorBanner" IsVisible="{Binding NoRelay}">
+        <TextBlock Classes="BodyMedium" TextWrapping="Wrap" Text="No relay is set: friends behind strict networks may not reach you. Add one in Settings (Network · Relays)." />
+      </Border>
+      <ItemsControl ItemsSource="{Binding Warnings}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="pb:SyncWarning">
+            <Border Classes="ErrorBanner" Margin="0,0,0,8"><TextBlock Classes="BodyMedium" Text="{Binding Detail}" TextWrapping="Wrap" /></Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <ItemsControl ItemsSource="{Binding Transfers}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="pb:TransferProgress">
+            <StackPanel Margin="0,0,0,8" Spacing="{StaticResource Space1}">
+              <TextBlock Classes="BodyMedium" Text="{Binding Path}" TextTrimming="CharacterEllipsis" />
+              <ProgressBar Value="{Binding BytesDone}" Maximum="{Binding BytesTotal}" />
+              <TextBlock Classes="BodySmall Variant" Text="{Binding Connection, StringFormat='Connection: {0}'}" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Classes="TitleSmall" Text="Friends" />
+      <ItemsControl ItemsSource="{Binding Friends}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="pb:Friend">
+            <DockPanel Margin="0,0,0,4">
+              <TextBlock DockPanel.Dock="Right" Classes="BodySmall Variant" Text="{Binding LastSynced, Converter={x:Static views:SinceConverter.Instance}}" />
+              <TextBlock Classes="BodyMedium" Text="{Binding Name}" />
+            </DockPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

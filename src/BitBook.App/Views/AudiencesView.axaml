@@ -1,0 +1,34 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Audiences (TODO 4.5): groups of friends you post to. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             xmlns:pb="using:BitBook.Contracts.Daemon.V1"
+             x:Class="BitBook.App.Views.AudiencesView"
+             x:DataType="vm:AudiencesViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
+      <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Classes="Tonal" Content="Create" Command="{Binding CreateCommand}" Margin="8,0,0,0" />
+        <TextBox Text="{Binding NewName}" Watermark="New audience, for example close" AutomationProperties.Name="New audience name" />
+      </DockPanel>
+      <ItemsControl ItemsSource="{Binding Audiences}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="pb:AudienceInfo">
+            <Border Classes="CardHigh" Margin="0,0,0,8">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Classes="Text" Content="Delete" Command="{Binding $parent[UserControl].((vm:AudiencesViewModel)DataContext).DeleteCommand}" CommandParameter="{Binding}" />
+                <StackPanel>
+                  <TextBlock Classes="TitleMedium" Text="{Binding Name}" />
+                  <TextBlock Classes="BodySmall Variant" Text="{Binding Members.Count, StringFormat='{}{0} friends'}" />
+                </StackPanel>
+              </DockPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

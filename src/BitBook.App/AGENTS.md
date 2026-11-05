@@ -11,9 +11,15 @@ Everything in `src/BitBook.App/`. Platform implementations live in the heads, no
 ## Local Contracts
 
 - **[DESIGN.md](../../DESIGN.md) is the UI specification**: Material 3, the components in §6, media behaviour in §7, and screens in §9. Changes to the look or behaviour go into DESIGN.md first.
-- **Tokens only:** views reference the design tokens in `Theme/` (colour roles, type scale, shape, spacing, motion). No hard-coded colours, font sizes, radii or durations in views (DESIGN.md §3–§4). An architecture test enforces this (TODO 4.3g).
+- **Tokens only:** views reference the design tokens in `Theme/` (colour roles, type scale, shape, spacing, motion). No hard-coded colours, font sizes, radii or durations in views (DESIGN.md §3–§4). `UiRulesTests` enforces it for every `.axaml` outside `Theme/` (TODO 4.3g).
+- **`Theme/`** holds everything with a value:
+  - `Colors.axaml`: generated from docs/design/color-tokens.md, never hand-edited; brushes are role names (`Primary`), colours add `Color` (`PrimaryColor`). Four schemes: Light, Dark, `HighContrastLight`, `HighContrastDark` (`BitBookThemes`). A test compares it with the token file.
+  - `Metrics.axaml`: type sizes and line heights, shapes, spacing (`Space*`, `Pad*`, `PadPage`), touch target, motion.
+  - `Icons.axaml`: 24×24 icon geometries, used as `<PathIcon Data="{StaticResource IconHome}" />`. Views name icons only by key, so the set can be swapped in this one file.
+  - `FluentBase.axaml`: Avalonia's Fluent theme as the base control templates, its palette mapped to the tokens. `Styles.axaml`: BitBook's Material 3 components as classes on standard controls (`Button.Filled`, `Border.Card`, `TextBlock.TitleMedium`, `ListBox.Chips`…).
 - **Media playback** goes only through `IMediaEngine` / `IMediaPlayer`. This project never references an engine (`BitBook.Media.*`, ADR-0012).
-- **No platform-specific code.** No `System.Diagnostics.Process`, desktop-only APIs, OS file paths, `Avalonia.Desktop`, or references to any head (the architecture tests enforce the references).
+- **No platform-specific code.** No `System.Diagnostics.Process`, desktop-only APIs, OS file paths, `Avalonia.Desktop`, or references to any head. `UiRulesTests` checks the source for desktop-only APIs and allows only portable packages (Avalonia, Fluent, CommunityToolkit.Mvvm, QRCoder, ZXing.Net); `ProjectReferenceTests` checks the references.
+- What every head shares lives here, built on Avalonia's own cross-platform services: `AvaloniaFilePicker`, `AvaloniaLauncher`, `AvaloniaClipboard` (through `AppTopLevel`), `QrDecoder` (ZXing.Net: a picture or a greyscale camera frame), `PictureFormat` (sniffs file signatures: Avalonia's decoder throws on non-pictures, so nothing reaches it unchecked) and `DaemonConnection` (reconnects with backoff, asks the head to start a daemon once per outage).
 - **Platform services go behind interfaces defined here**, implemented per head:
   - camera or QR scanning
   - file picking
@@ -30,14 +36,16 @@ Everything in `src/BitBook.App/`. Platform implementations live in the heads, no
 
 ## Work Guidance
 
-- MVVM with CommunityToolkit.Mvvm. View models hold no references to views or controls.
+- MVVM with CommunityToolkit.Mvvm (partial properties). View models hold no references to views or controls, and take an `IUiThread` so tests run them inline.
+- `ShellViewModel` follows the daemon's state to a screen (connecting, no daemon, onboarding, unlock, the §3.7 prompts, the app) and the window width to a size class (<600 compact, <840 medium, <1200 expanded, else large). Pages are `PageViewModel`s, found by `ViewLocator` (a type-to-view table, no reflection); pages that follow daemon events implement `IFollowsEvents`.
+- Text inherits its colour (no `Foreground` on the base `TextBlock` style), so text inside a filled button or a banner takes that component's on-colour.
 - Compiled bindings are on by default (`AvaloniaUseCompiledBindingsByDefault`), so every view declares `x:DataType`.
 - `.axaml` files start with `<!-- SPDX-License-Identifier: GPL-3.0-or-later -->`.
 
 ## Verification
 
 - `./build.sh dotnet`
-- UI tests at all three widths once they exist (TODO 4.12)
+- `tests/BitBook.App.Tests`: view models against a fake daemon, and every key screen rendered headless at 400, 720 and 1280 px (`LayoutTests`, pictures in the test output's `layouts/`)
 
 ## Child DOX Index
 

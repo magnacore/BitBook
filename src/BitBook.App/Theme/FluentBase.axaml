@@ -1,0 +1,13 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The base control templates: Avalonia's Fluent theme, its palette mapped to BitBook's colour tokens (color-tokens.md:
+     Accent = Primary, Region = Surface, the Base and Chrome shades = the neutral roles), so every control Fluent draws
+     and BitBook doesn't restyle still reads as Material 3. BitBook's own styles (Styles.axaml) come after it. -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <FluentTheme>
+    <FluentTheme.Palettes>
+      <ColorPaletteResources x:Key="Light" Accent="#00696B" AltHigh="#F7FAF9" AltMedium="#F7FAF9" AltLow="#F7FAF9" BaseHigh="#191C1C" BaseMedium="#444747" BaseLow="#C4C7C6" ChromeAltLow="#191C1C" ChromeHigh="#C4C7C6" ChromeLow="#ECEEEE" ChromeMedium="#E6E9E8" ChromeMediumLow="#F2F4F3" ChromeWhite="#FFFFFF" ErrorText="#BA1A1A" ListLow="#ECEEEE" ListMedium="#E0E3E2" RegionColor="#F7FAF9" />
+      <ColorPaletteResources x:Key="Dark" Accent="#80D4D6" AltHigh="#101414" AltMedium="#101414" AltLow="#101414" BaseHigh="#E0E3E2" BaseMedium="#C4C7C6" BaseLow="#444747" ChromeAltLow="#E0E3E2" ChromeHigh="#444747" ChromeLow="#1D2020" ChromeMedium="#272B2B" ChromeMediumLow="#191C1C" ChromeWhite="#0B0F0F" ErrorText="#FFB4AB" ListLow="#1D2020" ListMedium="#323535" RegionColor="#101414" />
+    </FluentTheme.Palettes>
+  </FluentTheme>
+</Styles>
