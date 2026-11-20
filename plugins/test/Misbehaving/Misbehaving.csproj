@@ -1,0 +1,8 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Test-only plugin (TODO 4.19): crashes, hangs, floods and tries to escape on command. Never shipped. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../Plugin.targets" />
+  <ItemGroup>
+    <ProjectReference Include="../../../src/BitBook.Plugins.Sdk/BitBook.Plugins.Sdk.csproj" />
+  </ItemGroup>
+</Project>

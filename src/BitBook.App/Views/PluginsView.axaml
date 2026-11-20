@@ -1,0 +1,67 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Plugins (TODO 4.17, DESIGN.md §9): how they're confined here, what's installed, their panels and commands. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:pb="using:BitBook.Contracts.Daemon.V1"
+             x:Class="BitBook.App.Views.PluginsView"
+             x:DataType="vm:PluginsViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" MaxWidth="720">
+      <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+      <Border Classes="InfoBanner" IsVisible="{Binding Sandboxed}"><TextBlock Classes="BodyMedium" Text="{Binding Confinement}" TextWrapping="Wrap" /></Border>
+      <Border Classes="ErrorBanner" IsVisible="{Binding !Sandboxed}"><TextBlock Classes="BodyMedium" Text="{Binding Confinement}" TextWrapping="Wrap" /></Border>
+      <Button Classes="Filled" HorizontalAlignment="Left" Command="{Binding InstallCommand}">
+        <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconAdd}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.InstallAPlugin}" VerticalAlignment="Center" /></StackPanel>
+      </Button>
+      <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.InstalledPlugins}" />
+      <TextBlock Classes="BodyMedium Variant" Text="{x:Static l:Strings.NoPluginsYet}" TextWrapping="Wrap" IsVisible="{Binding !Plugins.Count}" />
+      <ItemsControl ItemsSource="{Binding Plugins}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:PluginRow">
+            <Button Classes="Item" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="{Binding Name}"
+                    Command="{Binding $parent[UserControl].((vm:PluginsViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}">
+              <DockPanel>
+                <PathIcon DockPanel.Dock="Left" Data="{StaticResource IconExtension}" Margin="0,0,16,0" />
+                <StackPanel>
+                  <TextBlock Classes="TitleMedium" Text="{Binding Name}" TextWrapping="Wrap" />
+                  <TextBlock Classes="BodySmall Variant" Text="{Binding Line}" />
+                  <TextBlock Classes="BodySmall Variant" Text="{Binding Description}" TextWrapping="Wrap" />
+                </StackPanel>
+              </DockPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.PluginPanels}" IsVisible="{Binding !!Panels.Count}" />
+      <ItemsControl ItemsSource="{Binding Panels}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="pb:ContributionInfo">
+            <Button Classes="Item" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="{Binding Title}"
+                    Command="{Binding $parent[UserControl].((vm:PluginsViewModel)DataContext).OpenPanelCommand}" CommandParameter="{Binding}">
+              <StackPanel>
+                <TextBlock Classes="BodyLarge" Text="{Binding Title}" />
+                <TextBlock Classes="BodySmall Variant" Text="{Binding PluginName}" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.PluginCommands}" IsVisible="{Binding !!Commands.Count}" />
+      <ItemsControl ItemsSource="{Binding Commands}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="pb:PluginCommandInfo">
+            <Button Classes="Item" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="{Binding Title}"
+                    Command="{Binding $parent[UserControl].((vm:PluginsViewModel)DataContext).RunCommand}" CommandParameter="{Binding}">
+              <StackPanel>
+                <TextBlock Classes="BodyLarge" Text="{Binding Title}" />
+                <TextBlock Classes="BodySmall Variant" Text="{Binding PluginName}" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -64,6 +64,21 @@ public static class DaemonHost
             builder.Services.AddSingleton<Friends.DeviceRequests>();
             builder.Services.AddSingleton<INetworkFactory, SidecarNetworkFactory>();
             builder.Services.AddSingleton<DaemonCore>();
+
+            // Plugins (TODO 4.14): confined by bubblewrap where it's installed (Linux), else run with the user's rights
+            // after an extra confirmation; each one's socket sits next to the API's, in the daemon's private directory.
+            builder.Services.AddSingleton<Plugins.DaemonPluginBackend>();
+            builder.Services.AddSingleton<BitBook.Plugins.Host.IConfinement>(_ =>
+                BitBook.Plugins.Host.BubblewrapConfinement.Find() is { } bwrap ? new BitBook.Plugins.Host.BubblewrapConfinement(bwrap) : new BitBook.Plugins.Host.NoConfinement());
+            builder.Services.AddSingleton(sp => new BitBook.Plugins.Host.PluginManager(
+                options.Folder,
+                Path.GetDirectoryName(options.SocketPath)!,
+                sp.GetRequiredService<Plugins.DaemonPluginBackend>(),
+                sp.GetRequiredService<BitBook.Plugins.Host.IConfinement>(),
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ILogger<BitBook.Plugins.Host.PluginManager>>(),
+                sp.GetService<BitBook.Plugins.Host.PluginTimings>()));
+            builder.Services.AddHostedService<Plugins.PluginLifecycle>();
             builder.Services.AddGrpc();
             configure?.Invoke(builder.Services);
 

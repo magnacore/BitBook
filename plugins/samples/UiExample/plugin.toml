@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+id = "org.bitbook.samples.ui-example"
+name = "Writing stats"
+version = "1.0.0"
+api = "bitbook.plugin.v1"
+license = "GPL-3.0-or-later"
+authors = ["BitBook contributors"]
+description = "Shows every kind of plugin UI: a panel with stats about posts to Friends, a word count on any post, settings and a command."
+homepage = "https://bitbook.example/plugins/ui-example"
+entry = "lib/UiExample.dll"
+min_bitbook = "1.0.0"
+permissions = ["posts.read:main", "notifications", "ui.contribute", "commands"]
+
+[[commands]]
+id = "refresh"
+title = "Refresh writing stats"
+
+[[ui.contributions]]
+placement = "panel"
+id = "stats"
+title = "Writing stats"
+
+[[ui.contributions]]
+placement = "post-action"
+id = "count"
+title = "Count words"
+
+[[ui.contributions]]
+placement = "settings-page"
+id = "settings"
+title = "Writing stats"

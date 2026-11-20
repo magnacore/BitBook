@@ -483,7 +483,8 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
                 RecordKind kind = Enum.Parse<RecordKind>(reader.GetString(3), ignoreCase: true);
                 RecordTarget key = new(IdentityKey.Parse(reader.GetString(4)), Ulid.Parse(reader.GetString(5)));
                 rows.Add((reader.GetInt64(0), new IndexedRecord(IdentityKey.Parse(reader.GetString(1)), feed, kind, key, reader.GetString(6), !reader.IsDBNull(7),
-                    NullableString(reader, 8), [], reader.GetInt32(9), reader.GetInt32(10)) { Generator = NullableString(reader, 11) }));
+                    NullableString(reader, 8), [], reader.GetInt32(9), reader.GetInt32(10))
+                { Generator = NullableString(reader, 11) }));
             }
         }
 

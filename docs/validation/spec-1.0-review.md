@@ -79,15 +79,15 @@ The spec is right and the code lags. None of these is reachable without a misbeh
 | Area | SPEC | TODO |
 |---|---|---|
 | Per-audience encryption, `storage` devices, mirror feeds, `readers.json`, epoch keys on revocation | §12, §3.2, §11.2 | 5.1, 5.2 |
-| ~~Writing snapshots, starting from `last_snapshot`~~ (done in 3.6, 2026-11-03); `state.json`, progress documents, self-event pruning | §8.1, §8.4, §7.5 | 3.6, 4.10a |
+| ~~Writing snapshots, starting from `last_snapshot`~~ (done in 3.6, 2026-11-03); ~~`state.json`, progress documents, self-event pruning~~ (done in 4.10a, 2026-11-05) | §8.1, §8.4, §7.5 | 3.6, 4.10a |
 | ~~Retention and disk cap~~ (done in 3.6, 2026-11-03) | §13 | 3.6 |
 | ~~Thumbnails~~ (done in 3.1, 2026-11-02) | §6.8 | 3.1 |
 | ~~Media on request, the seeding window~~ (done in 3.4 and 3.5, 2026-11-02) | §14 | 3.4, 3.5 |
 | ~~Shared settings applied from the self feed and written back, `setting.set` from the API~~ (done in 4.1b, 2026-11-04) | §15 | 4.1b |
-| `keyring` and `plaintext` unlock | §3.4 | 4.10 |
+| ~~`keyring` and `plaintext` unlock~~ (done in 4.10, 2026-11-05) | §3.4 | 4.10 |
 | ~~Per-friend quotas~~ (done in 3.5, 2026-11-02), showing future-dated records at receipt time | §16 | 4.6 |
 | Windows named pipes, LAN fingerprint on macOS and Windows | §11.5, §10.1 | 2.2b, 2.4b |
-| Plugin API tokens | §11.5 | 4.14 |
+| ~~Plugin API tokens~~ (done in 4.14, 2026-11-20: a per-plugin socket and a token on stdin; Windows pipes with 2.4b) | §11.5 | 4.14 |
 
 ## Verdict
 

@@ -120,10 +120,13 @@ internal static class PostCommands
         return command;
     }
 
+    /// <summary>"via &lt;plugin&gt;" when a plugin wrote it (its <c>generator</c>, SPEC §6.1), else nothing.</summary>
+    public static string Via(string generator) => generator.Length > 0 ? $"  via {generator.Split('/')[0]}" : string.Empty;
+
     /// <summary>A post (or message, or comment) as text: who, when, its id, the body, and what's attached.</summary>
     public static void Write(TextWriter o, TimelinePost post)
     {
-        o.WriteLine($"{(post.AuthorName.Length > 0 ? post.AuthorName : CliSession.Abbreviate(post.Author))}  {CliSession.TimeOf(post.Id)}  [{post.Feed}]  {post.Author}/{post.Id}{(post.Edited ? "  (edited)" : string.Empty)}");
+        o.WriteLine($"{(post.AuthorName.Length > 0 ? post.AuthorName : CliSession.Abbreviate(post.Author))}  {CliSession.TimeOf(post.Id)}  [{post.Feed}]  {post.Author}/{post.Id}{(post.Edited ? "  (edited)" : string.Empty)}{Via(post.Generator)}");
         foreach (string line in post.Body.Split('\n'))
         {
             o.WriteLine($"  {line}");
@@ -316,7 +319,7 @@ internal static class PostCommands
                 foreach (ChatMessage m in chat.Messages.Reverse())
                 {
                     string from = m.Author == who ? CliSession.Abbreviate(who) : "you";
-                    o.WriteLine($"{CliSession.TimeOf(m.Id)}  {from}: {m.Body.ReplaceLineEndings(" ")}{(m.Attachments > 0 ? $"  (+{m.Attachments} files)" : string.Empty)}{(m.Edited ? "  (edited)" : string.Empty)}");
+                    o.WriteLine($"{CliSession.TimeOf(m.Id)}  {from}: {m.Body.ReplaceLineEndings(" ")}{(m.Attachments > 0 ? $"  (+{m.Attachments} files)" : string.Empty)}{(m.Edited ? "  (edited)" : string.Empty)}{Via(m.Generator)}");
                 }
 
                 if (chat.Messages.Count == 0)

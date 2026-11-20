@@ -64,7 +64,7 @@ public enum DaemonRefusal
 public sealed partial class DaemonCore : IAsyncDisposable
 {
     /// <summary>The API revision the daemon speaks (<c>daemon.proto</c>).</summary>
-    public const uint ApiVersion = 3;
+    public const uint ApiVersion = 4;
 
     private static readonly TimeSpan FailedUnlockDelay = TimeSpan.FromSeconds(1);
 
@@ -755,8 +755,20 @@ public sealed partial class DaemonCore : IAsyncDisposable
             Reactions = (uint)record.ReactionCount,
             AttachmentList = { record.Attachments.Select(ToInfo) },
             Kind = record.Kind switch { RecordKind.Chat => "chat", RecordKind.Comment => "comment", _ => "post" },
+            Generator = ShownGenerator(record.Generator),
         };
     }
+
+    /// <summary>
+    /// The <c>generator</c> clients show as "via &lt;plugin&gt;": only a well-formed <c>&lt;plugin id&gt;/&lt;version&gt;</c>
+    /// (SPEC §6.1). The field is free text in a friend's signed record, so anything else (control characters, terminal
+    /// escapes, a long made-up label) is shown as nothing; the record itself keeps it.
+    /// </summary>
+    internal static string ShownGenerator(string? generator) =>
+        generator is not null && GeneratorPattern().IsMatch(generator) ? generator : string.Empty;
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[a-z0-9][a-z0-9.-]{0,127}/[0-9][0-9A-Za-z.+-]{0,63}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex GeneratorPattern();
 
     /// <summary>Sends a chat message to an accepted friend (<c>daemon.proto</c> SendChat).</summary>
     public Task<PublishedPost> SendChatAsync(IdentityKey friend, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken, string? generator = null)
@@ -794,6 +806,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
                 Attachments = (uint)message.Attachments.Count,
                 AttachmentsHere = (uint)message.Attachments.Count(a => a.State == Index.MediaState.Present),
                 AttachmentList = { message.Attachments.Select(ToInfo) },
+                Generator = ShownGenerator(message.Generator),
             });
         }
 
@@ -1810,6 +1823,9 @@ public sealed partial class DaemonCore : IAsyncDisposable
             Time = alarm.Time is DateTimeOffset time ? Rfc3339.Format(time) : string.Empty,
         };
     }
+
+    /// <summary>Tells every watcher something from outside the core (the plugin host, TODO 4.14).</summary>
+    internal void Announce(DaemonEvent item) => Publish(item);
 
     private void Publish(DaemonEvent item)
     {

@@ -131,7 +131,8 @@
         "dependencies": {
           "BitBook.Contracts": "[0.1.0-dev, )",
           "BitBook.Core": "[0.1.0-dev, )",
-          "BitBook.Plugins.Abstractions": "[0.1.0-dev, )"
+          "BitBook.Plugins.Abstractions": "[0.1.0-dev, )",
+          "Grpc.AspNetCore": "[2.84.0, )"
         }
       },
       "bitbook.sync": {

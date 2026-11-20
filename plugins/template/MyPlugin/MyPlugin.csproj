@@ -1,0 +1,9 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The starting point for a new plugin (TODO 4.15): copy this folder, rename it, and edit plugin.toml. Outside this
+     repository, reference the BitBook.Plugins.Sdk package instead of the project, and copy Plugin.targets. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../Plugin.targets" />
+  <ItemGroup>
+    <ProjectReference Include="../../../src/BitBook.Plugins.Sdk/BitBook.Plugins.Sdk.csproj" />
+  </ItemGroup>
+</Project>

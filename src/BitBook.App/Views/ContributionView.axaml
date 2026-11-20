@@ -1,0 +1,21 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- A plugin's panel or settings page (TODO 4.16): its tree, drawn by PluginNodesView, and who it's from. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             x:Class="BitBook.App.Views.ContributionView"
+             x:DataType="vm:ContributionViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" MaxWidth="720">
+      <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+      <TextBlock Classes="BodySmall Variant" Text="{Binding PluginName, StringFormat={x:Static l:Strings.FromPlugin}}" />
+      <StackPanel Spacing="{StaticResource Space2}" IsVisible="{Binding IsWaiting}">
+        <ProgressBar IsIndeterminate="True" AutomationProperties.Name="{Binding WaitingText}" />
+        <TextBlock Classes="BodyMedium Variant" Text="{Binding WaitingText}" />
+      </StackPanel>
+      <views:PluginNodesView DataContext="{Binding Root}" IsVisible="{Binding $parent[UserControl].((vm:ContributionViewModel)DataContext).IsWaiting, Converter={x:Static BoolConverters.Not}}" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,56 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The consent dialog (TODO 4.17, DESIGN.md §9, plugin-api.md §7.1): who made it and whether that's signed, license,
+     package hash, how it's confined here, each permission to tick, and the extra confirmation where needed. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             x:Class="BitBook.App.Views.ConsentView"
+             x:DataType="vm:ConsentViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" MaxWidth="720">
+      <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+      <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" AutomationProperties.Name="{x:Static l:Strings.TitleInstallPlugin}" />
+      <StackPanel Spacing="{StaticResource Space3}" IsVisible="{Binding HasPreview}">
+        <StackPanel>
+          <TextBlock Classes="TitleLarge" Text="{Binding Heading}" TextWrapping="Wrap" />
+          <TextBlock Classes="BodySmall Variant" Text="{Binding UpdateText}" IsVisible="{Binding IsUpdate}" />
+          <TextBlock Classes="BodySmall Variant" Text="{Binding Authors}" TextWrapping="Wrap" />
+        </StackPanel>
+        <TextBlock Classes="BodyMedium" Text="{Binding Preview.Description, FallbackValue=''}" TextWrapping="Wrap" />
+        <SelectableTextBlock Classes="BodyMedium" Text="{Binding SignatureText}" TextWrapping="Wrap" />
+        <TextBlock Classes="BodySmall Variant" Text="{Binding Preview.License, StringFormat={x:Static l:Strings.License0}, FallbackValue=''}" />
+        <SelectableTextBlock Classes="BodySmall" Text="{Binding Preview.PackageHash, StringFormat={x:Static l:Strings.PackageHash0}, FallbackValue=''}" TextWrapping="Wrap" Foreground="{DynamicResource OnSurfaceVariant}" />
+        <Border Classes="InfoBanner" IsVisible="{Binding Preview.Sandboxed, FallbackValue=False}"><TextBlock Classes="BodyMedium" Text="{Binding Preview.Confinement, FallbackValue=''}" TextWrapping="Wrap" /></Border>
+        <Border Classes="Divider" />
+        <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.ItAsksTo}" IsVisible="{Binding !!Permissions.Count}" />
+        <TextBlock Classes="BodyMedium Variant" Text="{x:Static l:Strings.NoPermissions}" IsVisible="{Binding !Permissions.Count}" />
+        <ItemsControl ItemsSource="{Binding Permissions}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:PermissionItem">
+              <DockPanel Margin="0,2">
+                <Border DockPanel.Dock="Right" Classes="Badge" IsVisible="{Binding IsNew}" VerticalAlignment="Center"><TextBlock Text="{x:Static l:Strings.NewPermission}" /></Border>
+                <CheckBox IsChecked="{Binding Granted}" AutomationProperties.Name="{Binding Consent}" MinHeight="{StaticResource TouchTarget}" VerticalContentAlignment="Center">
+                  <StackPanel>
+                    <TextBlock Classes="BodyLarge" Text="{Binding Consent}" TextWrapping="Wrap" />
+                    <TextBlock Classes="BodySmall Variant" Text="{Binding Scope}" />
+                  </StackPanel>
+                </CheckBox>
+              </DockPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border Classes="ErrorBanner" IsVisible="{Binding NeedsConfirmation}">
+          <StackPanel Spacing="{StaticResource Space2}">
+            <DockPanel><PathIcon DockPanel.Dock="Left" Data="{StaticResource IconWarning}" Margin="0,0,8,0" VerticalAlignment="Top" /><TextBlock Classes="BodyMedium" Text="{Binding WarningText}" TextWrapping="Wrap" /></DockPanel>
+            <CheckBox IsChecked="{Binding Confirmed}" Content="{x:Static l:Strings.IUnderstandInstallAnyway}" AutomationProperties.Name="{x:Static l:Strings.IUnderstandInstallAnyway}" MinHeight="{StaticResource TouchTarget}" />
+          </StackPanel>
+        </Border>
+        <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+          <Button Classes="Filled" Content="{x:Static l:Strings.Install}" Command="{Binding InstallCommand}" IsEnabled="{Binding CanInstall}" />
+          <Button Classes="Text" Content="{x:Static l:Strings.Cancel}" Command="{Binding CancelCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

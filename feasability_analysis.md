@@ -709,9 +709,11 @@ BitBook can be extended with **plugins written in C#**. Each plugin runs **in it
 |---|---|
 | **Events** (subscribe) | new post, new chat message, friend accepted, sync finished |
 | **Actions** (call the daemon) | create a post or chat message (signed by the user's device like any other content), read the timeline, read chats, fetch media |
-| **Commands** | new `bitbook <plugin> <command>` CLI verbs, and command-palette entries in the GUI |
+| **Commands** | `bitbook plugin run <plugin> <command>` on the CLI (corrected 2026-11-20: commands run through one `plugin run` verb, so a plugin can never shadow a built-in verb), and command-palette entries in the GUI |
 | **Importers and exporters** | import a Facebook or other platform data export as posts, or export to a static site |
 | **UI contributions (declarative)** | panels, settings pages and context actions on a post, described as data (text, Markdown, lists, forms, buttons) and **rendered by `BitBook.App`**. Plugins ship no UI code. That keeps the UI safe and working unchanged on a future Android app. |
+
+**Verified 2026-11-20 (TODO 4.19):** a framework-dependent .NET 10 plugin runs under bubblewrap (`--unshare-all`, read-only `/usr`, its code at `/plugin`, its data at `/data`, its socket bound in) with the system's .NET, and can't read the user's files, write its own code or connect even to loopback; it reaches only its own socket (`SupervisionTests`, the misbehaving test plugin).
 
 **Permissions** are requested in the plugin manifest (`plugin.toml`), shown at install, and granted or revoked by the user at any time. The scopes are:
 - `timeline.read`

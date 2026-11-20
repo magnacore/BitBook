@@ -24,6 +24,7 @@
       <Border Classes="Divider" />
       <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ShowDevicesCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconDevices}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.Devices}" VerticalAlignment="Center" /></StackPanel></Button>
       <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ShowSettingsCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconSettings}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.Settings}" VerticalAlignment="Center" /></StackPanel></Button>
+      <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ShowPluginsCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconExtension}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.Plugins}" VerticalAlignment="Center" /></StackPanel></Button>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

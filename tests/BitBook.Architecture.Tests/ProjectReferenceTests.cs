@@ -9,7 +9,7 @@ public sealed class ProjectReferenceTests
     private static readonly string[] PlatformNeutralLibraries =
     [
         "BitBook.Core", "BitBook.Sync", "BitBook.Net", "BitBook.Index", "BitBook.Contracts",
-        "BitBook.Plugins.Abstractions", "BitBook.Plugins.Sdk", "BitBook.Plugins.Host",
+        "BitBook.Plugins.Abstractions", "BitBook.Plugins.Sdk", "BitBook.Plugins.Host", "BitBook.Plugins.Testing",
     ];
 
     [Fact]
@@ -78,12 +78,32 @@ public sealed class ProjectReferenceTests
             .Select(path => path.Replace('\\', '/'))
             .ToHashSet(StringComparer.Ordinal);
 
-        IEnumerable<FileInfo> allProjects = SourceProjects().Concat(TestProjects());
+        IEnumerable<FileInfo> allProjects = SourceProjects().Concat(TestProjects()).Concat(PluginProjects());
         foreach (FileInfo project in allProjects)
         {
             string relative = Path.GetRelativePath(RepositoryRoot.Directory.FullName, project.FullName).Replace('\\', '/');
             Assert.True(listed.Contains(relative), $"{relative} is missing from BitBook.slnx.");
         }
+    }
+
+    [Fact]
+    public void PluginsSeeOnlyTheSdk()
+    {
+        // A plugin is built like any plugin author's: against the SDK, never the daemon, the host or the app.
+        foreach (FileInfo project in PluginProjects())
+        {
+            List<string> references = [.. XDocument.Load(project.FullName).Descendants("ProjectReference")
+                .Select(element => Path.GetFileNameWithoutExtension(((string?)element.Attribute("Include") ?? string.Empty).Replace('\\', '/')))];
+            Assert.True(references.SequenceEqual(["BitBook.Plugins.Sdk"]), $"{project.Name} references {string.Join(", ", references)}; plugins reference BitBook.Plugins.Sdk only.");
+            Assert.Empty(XDocument.Load(project.FullName).Descendants("PackageReference"));
+        }
+
+        Assert.NotEmpty(PluginProjects());
+    }
+
+    private static IEnumerable<FileInfo> PluginProjects()
+    {
+        return new DirectoryInfo(RepositoryRoot.PathOf("plugins")).EnumerateFiles("*.csproj", SearchOption.AllDirectories);
     }
 
     private static IEnumerable<FileInfo> SourceProjects()

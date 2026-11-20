@@ -8,7 +8,8 @@ namespace BitBook.Daemon;
 /// <summary>The daemon API (<c>daemon.proto</c>): a thin mapping onto <see cref="DaemonCore"/>.</summary>
 /// <param name="core">The state machine.</param>
 /// <param name="lifetime">Stops the host on Shutdown.</param>
-public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime lifetime) : Contracts.Daemon.V1.Daemon.DaemonBase
+/// <param name="plugins">The plugin host (TODO 4.14).</param>
+public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime lifetime, BitBook.Plugins.Host.PluginManager plugins) : Contracts.Daemon.V1.Daemon.DaemonBase
 {
     /// <inheritdoc />
     public override Task<Status> GetStatus(GetStatusRequest request, ServerCallContext context)
@@ -592,16 +593,18 @@ public sealed class DaemonGrpcService(DaemonCore core, IHostApplicationLifetime 
         }
         catch (DaemonRefusedException e)
         {
-            StatusCode code = e.Kind switch
-            {
-                DaemonRefusal.WrongPassphrase => StatusCode.PermissionDenied,
-                DaemonRefusal.AlreadyExists => StatusCode.AlreadyExists,
-                DaemonRefusal.InvalidArgument => StatusCode.InvalidArgument,
-                DaemonRefusal.Unavailable => StatusCode.Unavailable,
-                DaemonRefusal.NotFound => StatusCode.NotFound,
-                _ => StatusCode.FailedPrecondition,
-            };
-            throw new RpcException(new Grpc.Core.Status(code, e.Message));
+            throw new RpcException(new Grpc.Core.Status(CodeOf(e.Kind), e.Message));
         }
     }
+
+    /// <summary>The gRPC status for a refusal.</summary>
+    internal static StatusCode CodeOf(DaemonRefusal kind) => kind switch
+    {
+        DaemonRefusal.WrongPassphrase => StatusCode.PermissionDenied,
+        DaemonRefusal.AlreadyExists => StatusCode.AlreadyExists,
+        DaemonRefusal.InvalidArgument => StatusCode.InvalidArgument,
+        DaemonRefusal.Unavailable => StatusCode.Unavailable,
+        DaemonRefusal.NotFound => StatusCode.NotFound,
+        _ => StatusCode.FailedPrecondition,
+    };
 }

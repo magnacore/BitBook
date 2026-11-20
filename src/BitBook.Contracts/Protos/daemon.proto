@@ -24,6 +24,9 @@
 //   event; NOT_FOUND.
 // - 3 (TODO 4.8, 4.9): `Status.disk_free_bytes` and `Status.disk_low` (the "disk nearly full" warning),
 //   `DeviceInfo.last_seen`.
+// - 4 (TODO 4.14, 4.16, 4.17): plugins (PreviewPlugin, InstallPlugin, ListPlugins, SetPluginEnabled, SetPluginGrant,
+//   RemovePlugin, ListContributions, InvokePlugin; the `plugin` and `plugin_notification` events);
+//   `TimelinePost.generator` and `ChatMessage.generator` (SPEC §6.1).
 //
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
@@ -276,6 +279,154 @@ service Daemon {
   // passphrase must open the keys; they're set aside, and the device pairs again with new keys (PAIRING, as after
   // StartJoin), keeping its folder. To cut off the other copy, revoke the old keys' entry afterwards (RevokeDevice).
   rpc ResolveDuplicate(ResolveDuplicateRequest) returns (Status);
+
+  // Plugins (TODO 4.14, 4.17; docs/design/plugin-api.md). What the consent dialog shows for a package file.
+  rpc PreviewPlugin(PreviewPluginRequest) returns (PluginPreview);
+  // Installs (or updates to) a package after consent: the same file (package_hash), the granted permissions (a subset
+  // of what it asks for), and `confirmed` where the OS can't confine it or it's unsigned.
+  rpc InstallPlugin(InstallPluginRequest) returns (PluginInfo);
+  rpc ListPlugins(ListPluginsRequest) returns (PluginList);
+  rpc SetPluginEnabled(SetPluginEnabledRequest) returns (PluginInfo);
+  // Grants or revokes one permission the plugin asks for; a running plugin restarts with it.
+  rpc SetPluginGrant(SetPluginGrantRequest) returns (PluginInfo);
+  // Stops it, deletes its code, moves its data to .local/trash/.
+  rpc RemovePlugin(PluginRequest) returns (PluginList);
+  // The running plugins' declarative UI and commands (TODO 4.16).
+  rpc ListContributions(ListContributionsRequest) returns (ContributionList);
+  // Runs a plugin's command or UI action, with the contribution's field values.
+  rpc InvokePlugin(InvokePluginRequest) returns (InvokePluginReply);
+}
+
+message PreviewPluginRequest {
+  // A .bbplugin file on this machine.
+  string path = 1;
+}
+
+message PluginPermission {
+  // As plugin.toml writes it (`posts.write:main`).
+  string scope = 1;
+  // In plain words ("Post as you to Friends").
+  string consent = 2;
+  // On an update: the installed version didn't ask for it.
+  bool new = 3;
+  bool granted = 4;
+}
+
+message PluginPreview {
+  string id = 1;
+  string name = 2;
+  string version = 3;
+  string description = 4;
+  string homepage = 5;
+  string license = 6;
+  repeated string authors = 7;
+  repeated PluginPermission permissions = 8;
+  // The package file's BLAKE3: InstallPlugin must name the same file.
+  string package_hash = 9;
+  // unsigned, signed or invalid (an invalid one can't be installed).
+  string signature = 10;
+  // The signing author (bech32m), when signed.
+  string author = 11;
+  string signature_problem = 12;
+  // Whether the OS confines plugins here, and what the dialog says about it.
+  bool sandboxed = 13;
+  string confinement = 14;
+  // The version installed now, if any.
+  string installed_version = 15;
+}
+
+message InstallPluginRequest {
+  string path = 1;
+  string package_hash = 2;
+  repeated string grants = 3;
+  // The user confirmed the extra warning (not sandboxed here, or unsigned).
+  bool confirmed = 4;
+}
+
+message PluginInfo {
+  string id = 1;
+  string name = 2;
+  string version = 3;
+  string description = 4;
+  bool enabled = 5;
+  // running, starting, restarting, stopped, disabled.
+  string state = 6;
+  repeated PluginPermission permissions = 7;
+  string last_error = 8;
+  string signature = 9;
+  string author = 10;
+}
+
+message ListPluginsRequest {}
+
+message PluginList {
+  repeated PluginInfo plugins = 1;
+  bool sandboxed = 2;
+  string confinement = 3;
+}
+
+message SetPluginEnabledRequest {
+  string id = 1;
+  bool enabled = 2;
+}
+
+message SetPluginGrantRequest {
+  string id = 1;
+  string scope = 2;
+  bool granted = 3;
+}
+
+message PluginRequest {
+  string id = 1;
+}
+
+message ListContributionsRequest {}
+
+message ContributionInfo {
+  string plugin_id = 1;
+  string plugin_name = 2;
+  string id = 3;
+  // panel, post-action, settings-page, command-palette.
+  string placement = 4;
+  string title = 5;
+  // The node tree as JSON (docs/design/plugin-api.md §6), empty until the plugin set one.
+  string tree = 6;
+}
+
+message PluginCommandInfo {
+  string plugin_id = 1;
+  string plugin_name = 2;
+  string id = 3;
+  string title = 4;
+}
+
+message ContributionList {
+  repeated ContributionInfo contributions = 1;
+  repeated PluginCommandInfo commands = 2;
+}
+
+message InvokePluginRequest {
+  string plugin_id = 1;
+  string command = 2;
+  map<string, string> args = 3;
+  map<string, string> fields = 4;
+  string post_author = 5;
+  string post_id = 6;
+}
+
+message InvokePluginReply {
+  bool ok = 1;
+  string message = 2;
+}
+
+message PluginChange {
+  string id = 1;
+}
+
+message PluginNotification {
+  string plugin_id = 1;
+  string title = 2;
+  string body = 3;
 }
 
 enum DaemonState {
@@ -746,6 +897,8 @@ message TimelinePost {
   repeated AttachmentInfo attachment_list = 12;
   // What it is: "post", "chat" or "comment" (GetRecord and Search return all three).
   string kind = 13;
+  // The plugin that wrote it (`<id>/<version>`, SPEC §6.1), shown as "via <plugin>"; empty if the user did.
+  string generator = 14;
 }
 
 message GetRecordRequest {
@@ -873,6 +1026,8 @@ message ChatMessage {
   uint32 attachments = 5;
   uint32 attachments_here = 6;
   repeated AttachmentInfo attachment_list = 7;
+  // The plugin that wrote it, if one did.
+  string generator = 8;
 }
 
 message ChatResponse {
@@ -1012,6 +1167,10 @@ message DaemonEvent {
     TransferProgress transfer = 10;
     // Settings changed (here, or on another own device through the self feed): read them again with GetSettings.
     SettingsChanged settings = 11;
+    // A plugin was installed, removed, changed state or changed its UI: read them again (ListPlugins, ListContributions).
+    PluginChange plugin = 12;
+    // A plugin asks to tell the user something (notifications).
+    PluginNotification plugin_notification = 13;
   }
 }
 

@@ -1,11 +1,11 @@
 # BitBook Plugin API (`bitbook.plugin.v1`)
 
-- **Status:** draft 0.2 (TODO D3, 2026-09-25). **Complete:** the owner decided macOS confinement (§8).
+- **Status:** 1.0 (implemented, TODO 4.13–4.19, 2026-11-20). Draft 0.2 (TODO D3, 2026-09-25) had the owner's macOS decision (§8).
 - **Background:**
   - analysis §9.1 and ADR-0008: out-of-process plugins, GPL
   - docs/validation/V12.md: OS sandboxing
   - DESIGN.md §11: declarative UI
-- **Decision record:** ADR-0010.
+- **Decision records:** ADR-0010 (the contract), ADR-0015 (the host).
 
 ## 1. Principles
 
@@ -78,7 +78,7 @@ Permissions are **denied by default**, shown in plain language at install, and r
 | Scope | Grants | Plain-language consent text |
 |---|---|---|
 | `timeline.read` | Read posts, comments and reactions the user can see, in all audiences | "Read your timeline" |
-| `posts.read:<audience>` | Read posts of one audience only (for example `posts.read:aud-close`) | "Read posts shared with Close friends" |
+| `posts.read:<audience>` | Read posts of one audience only (for example `posts.read:aud-close`): posts in feeds of that name, the user's and friends' (`main` is everything shared with friends) | "Read posts shared with Close friends" |
 | `posts.write:<audience>` | Create posts, edits and deletes **of posts it created**, in one audience | "Post as you to Friends" |
 | `chats.read` | Read chat conversations | "Read your chats" |
 | `chats.write` | Send chat messages | "Send chat messages as you" |
@@ -91,13 +91,14 @@ Permissions are **denied by default**, shown in plain language at install, and r
 
 There's **deliberately no permission** for keys, raw folder access, the network identity, device management, pairing, friend requests, or settings outside the plugin's own.
 
-**Rate limits** apply per plugin and are user-adjustable: at most 60 posts per hour, 300 chat messages per hour and 500 MiB of media uploads per day. This stops a plugin from flooding friends, independently of the per-friend quotas on receivers (SPEC §16).
+**Rate limits** apply per plugin: at most 60 posts per hour (edits count), 300 chat messages per hour, 500 MiB of media uploads per day and 10 updates per second to one UI contribution. They're fixed in v1.0 (making them adjustable is a later setting). This stops a plugin from flooding friends, independently of the per-friend quotas on receivers (SPEC §16).
 
 **Provenance:** records a plugin creates carry the front-matter field **`generator: <plugin id>/<version>`** (SPEC §6.1), and the GUI shows "via Importer". Every plugin action is logged locally to `.local/logs/plugins.log`.
 
 ## 5. Transport and API
 
-- **Transport:** gRPC over the daemon's local socket (SPEC §11.5). Each plugin gets **its own socket** or pipe, created by the host, and a **one-time 32-byte token** passed on an inherited file descriptor (Unix) or handle (Windows), never in an argument or environment variable. The first call must be `Hello`.
+- **Transport:** gRPC over a local socket (SPEC §11.5). Each plugin gets **its own socket** (`p-<hash of id>.sock`, 0600, in the daemon's private directory) and **its own server**, which serves only this API, and a **one-time 32-byte token** on its **stdin** (an inherited descriptor, as for the sidecar), never in an argument or environment variable. The plugin sends the token back in the `bitbook-plugin-token` metadata entry on **every** call; it's compared in constant time. The first call must be `Hello` (its id and `api`); nothing else is answered before it (ADR-0015).
+- **Started as:** `dotnet exec <code>/<entry> --bitbook-socket <socket> --bitbook-data <data dir>`; under bubblewrap the paths are `/plugin/<entry>`, `/run/bitbook.sock` and `/data`. The SDK reads them (§9).
 - **Versioning:** the package is `bitbook.plugin.v1`. The host supports the current and the previous major version. A plugin whose `api` isn't supported is refused with a clear message.
 
 ```proto
@@ -148,15 +149,17 @@ A contribution is a tree of nodes, as JSON on the wire inside `Contribution`, re
 - An `action` is `{ "command": "<id>", "args": { … } }`. Activating it sends a `HostMessage` of type `invoke` on the plugin's `Channel`, including the current values of the tree's fields.
 - **Limits:** 500 nodes, 64 KiB of text, and 10 updates per second per contribution.
 - **No custom colours, fonts, images from the network or arbitrary layout.** Icons come from Material Symbols names, and images only from `assets/` or post media the plugin may read.
-- **Placements:** `panel` (the supporting pane on large layouts, or its own destination on compact), `post-action` (a post's "more" menu, which receives the post ID), `settings-page` (Settings → Plugins → name) and `command-palette`.
+- **Placements:** `panel` (Me → Plugins → the panel: beside the list on wide layouts, its own page on compact), `post-action` (the post's actions; choosing it invokes the **command named by the contribution's id**, with the post's author and id), `settings-page` (Me → Plugins → the plugin) and `command-palette` (Me → Plugins → Commands, with the `[[commands]]`; invokes the command named by its id). A post action needs no tree.
+- **Field values** go with every action of their contribution, by field id: a text field's text, a dropdown's choice, a switch's `"true"` or `"false"`. When the plugin updates its tree, what the user typed into a field stays, unless the plugin changed that field's value itself.
+- An action's answer (`ok`, `message`) is shown to the user: a snackbar when it worked, the message as an error when it didn't.
 
 ## 7. Lifecycle (host)
 
 1. **Install:** verify the package (layout, manifest, license, optional signature), then show the **consent dialog** (DESIGN.md §9): name, author and signature, license, package hash, permissions in plain language, and **confinement level** (§8). Then copy to `.local/plugins/<id>/<version>/`.
-2. **Start:** when the daemon starts, or when the plugin is enabled, the host starts it confined (§8), with its socket and token.
-3. **Supervise:** health pings every 30 s. A crashing plugin is restarted with backoff (1 s, 5 s, 30 s), and **disabled after 3 crashes in 10 minutes**, with a notification. A plugin crash never affects the daemon.
+2. **Start:** when the daemon is unlocked and running, or when the plugin is enabled, the host starts it confined (§8), with its socket and token. It counts as **running once it has opened its channel**; until then it's "starting", and its commands and contributions aren't offered. Locking the daemon stops every plugin.
+3. **Supervise:** health pings every 30 s; a plugin that leaves pings unanswered for 90 s is killed, which counts as a crash. A crashing plugin is restarted with backoff (1 s, 5 s, 30 s), and **turned off after 3 crashes in 10 minutes**, with a notification; the user may turn it on again. A command waits at most 30 s for its answer. A plugin crash never affects the daemon. What a plugin prints goes to `plugins.log`, a line at a time.
 4. **Update:** a new version is verified again. If it asks for **new permissions, the user must consent again**, and the old version keeps running until they do.
-5. **Remove:** stop the plugin, delete its code and its private data directory, and revoke its grants.
+5. **Remove:** stop the plugin, delete its code and its grants, and move its private data directory to `.local/trash/plugin-<id>-<time>/` (it's never deleted outright: ADR-0015).
 
 Plugins persist data only in their private directory, `.local/plugins-data/<id>/`, which is the only writable path inside the sandbox. It's excluded from sync.
 
@@ -165,7 +168,7 @@ Plugins persist data only in their private directory, `.local/plugins-data/<id>/
 | OS | Mechanism | Plugin can see | Network |
 |---|---|---|---|
 | **Linux** | `bwrap` (bubblewrap) when available, otherwise Landlock through a small sidecar helper. Inside Flatpak: `flatpak-spawn --sandbox`. | Its own code (read-only), its data directory, the .NET runtime (read-only), and its socket | **none** |
-| **Windows** | AppContainer with no capabilities, and ACLs granting its code, data directory and named pipe | same | **none** |
+| **Windows** | AppContainer with no capabilities, and ACLs granting its code, data directory and named pipe. **Not built yet:** it waits for a Windows machine (TODO 5.3, V12); until then Windows plugins run unconfined, with the same warning and extra confirmation as macOS. | same | **none** |
 | **macOS** | **Unsandboxed, with a clear warning** (owner decision, 2026-09-25). The API permissions (§4) still apply, but the OS doesn't confine the process. | whatever the user account can reach | **not blocked** |
 
 The consent dialog states the level: **"Sandboxed: can't read your files or use the internet"** (Linux, Windows) or, on macOS, a prominent warning: **"Not sandboxed on macOS: this plugin could read your BitBook folder and use the internet. Install it only if you trust the author."** The macOS dialog requires an extra confirmation, and shows the author signature status (§2.1) next to the warning.
@@ -174,5 +177,11 @@ A future `network` permission (explicit consent, and a list of hostnames) is **o
 
 ## 9. SDK (`BitBook.Plugins.Sdk`)
 
-- It's a NuGet package (GPL-3.0-or-later) with a typed client for §5, a `PluginHost` entry helper (`await BitBookPlugin.RunAsync(args, plugin)`), builders for the §6 UI tree, event subscriptions, command registration and test helpers (a fake host).
-- There are templates and sample plugins (TODO 4.15, 4.18): an importer, a reminder bot and a UI-contribution example.
+- **`BitBook.Plugins.Sdk`** (NuGet, GPL-3.0-or-later): derive from `BitBookPlugin` and start it from `Main` with `return await BitBookPlugin.RunAsync(args, new MyPlugin());`. It reads the socket and data arguments, the token from stdin and `../plugin.toml`, says Hello, answers pings, and runs until the host shuts it down.
+  - `Command("id", handler)` registers what a command or UI action does; `On("chat.received", handler)` subscribes to an event (the host sends only kinds the permissions cover); `Stopping` is cancelled when the plugin stops, for background work.
+  - `Context` holds a typed client per service (`Timeline`, `Publishing`, `Chats`, `Friends`, `Events`, `Notifications`, `Ui`), what was granted, and `DataDirectory`. `Context.ShowAsync(id, tree)` sets a contribution.
+  - `UiKit` builds §6 trees: `Panel`, `Card`, `Text`, `Button`, `Chip`, `TextField`, `Switch`, `Dropdown`, `Progress`, `List`, `SettingsPage`.
+  - A refused call (`PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`…) in a command handler becomes that command's failed answer, with the host's reason. One in `StartAsync` is written to the log and the plugin runs on, so a permission taken back never makes it crash at every start until it's turned off; a plugin should then say in its UI what it needs.
+- **`BitBook.Plugins.Testing`** (NuGet, GPL-3.0-or-later): `PluginTestHost.StartAsync(plugin, manifest, grants)` runs the plugin in the test process against BitBook's **real** host (tokens, permissions, limits, UI checks) over a `FakeBitBook` (posts, friends, chats, notifications, attachments, events to raise). `InvokeAsync` plays the GUI; `Contribution(id)` returns the current tree.
+- **Packaging:** `plugins/Plugin.targets` (import it from the `.csproj`) builds the plugin framework-dependent and packs `<name>.bbplugin` (`plugin.toml` plus `lib/`) next to the build output.
+- **Template and samples** in `plugins/` (TODO 4.15, 4.18): `template/MyPlugin` (a panel and a command, to copy), `samples/MastodonImporter` (an importer working only inside its data directory, within the hourly limit), `samples/Reminders` (a chat bot with events, a panel, a command and saved state) and `samples/UiExample` (every placement).

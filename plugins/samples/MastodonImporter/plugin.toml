@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+id = "org.bitbook.samples.mastodon-import"
+name = "Mastodon archive importer"
+version = "1.0.0"
+api = "bitbook.plugin.v1"
+license = "GPL-3.0-or-later"
+authors = ["BitBook contributors"]
+description = "Imports the public posts and their photos and videos from a Mastodon archive, once each."
+homepage = "https://bitbook.example/plugins/mastodon-import"
+entry = "lib/MastodonImporter.dll"
+min_bitbook = "1.0.0"
+permissions = ["posts.write:main", "media.write", "ui.contribute", "commands"]
+
+[[commands]]
+id = "import"
+title = "Import a Mastodon archive"
+
+[[ui.contributions]]
+placement = "settings-page"
+id = "importer"
+title = "Mastodon import"

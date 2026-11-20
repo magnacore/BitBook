@@ -20,6 +20,14 @@
     <Project Path="src/BitBook.Plugins.Abstractions/BitBook.Plugins.Abstractions.csproj" />
     <Project Path="src/BitBook.Plugins.Sdk/BitBook.Plugins.Sdk.csproj" />
     <Project Path="src/BitBook.Plugins.Host/BitBook.Plugins.Host.csproj" />
+    <Project Path="src/BitBook.Plugins.Testing/BitBook.Plugins.Testing.csproj" />
+  </Folder>
+  <Folder Name="/plugins/">
+    <Project Path="plugins/samples/MastodonImporter/MastodonImporter.csproj" />
+    <Project Path="plugins/samples/Reminders/Reminders.csproj" />
+    <Project Path="plugins/samples/UiExample/UiExample.csproj" />
+    <Project Path="plugins/template/MyPlugin/MyPlugin.csproj" />
+    <Project Path="plugins/test/Misbehaving/Misbehaving.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BitBook.Core.Tests/BitBook.Core.Tests.csproj" />

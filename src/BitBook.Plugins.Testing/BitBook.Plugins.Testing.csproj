@@ -1,0 +1,14 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Test helpers for BitBook plugins (GPL-3.0-or-later): the real plugin host, permission checks and limits included, in process, over an in-memory BitBook.</Description>
+    <IsPackable>true</IsPackable>
+    <PackageId>BitBook.Plugins.Testing</PackageId>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <PackageTags>bitbook;plugin;testing</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BitBook.Plugins.Sdk/BitBook.Plugins.Sdk.csproj" />
+    <ProjectReference Include="../BitBook.Plugins.Host/BitBook.Plugins.Host.csproj" />
+  </ItemGroup>
+</Project>
