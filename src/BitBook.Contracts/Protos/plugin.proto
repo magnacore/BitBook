@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The plugin API (docs/design/plugin-api.md §5, ADR-0010, TODO 4.13). A plugin is a separate, confined process that
+// talks to its own socket on the daemon (the host). Every call carries the plugin's one-time token in the
+// `bitbook-plugin-token` metadata entry (the host gave it on the plugin's stdin); a call without it, or with another
+// plugin's, is UNAUTHENTICATED. Every call is checked against the permissions the user granted: PERMISSION_DENIED when
+// one is missing, RESOURCE_EXHAUSTED past a rate limit, INVALID_ARGUMENT for bad input. A plugin holds no keys and never
+// touches the folder: what it publishes goes through the daemon, signed by the device and marked with its `generator`.
+//
+// VERSIONS
+// - bitbook.plugin.v1: this file.
+
+syntax = "proto3";
+
+package bitbook.plugin.v1;
+
+option csharp_namespace = "BitBook.Contracts.Plugin.V1";
+
+// The session: who the plugin is, and the host's calls to it.
+service Session {
+  // The first call: the plugin says who it is; the host answers with what it may do.
+  rpc Hello(HelloRequest) returns (HelloReply);
+  // The host's calls to the plugin (commands, UI actions, pings, shutdown) and the plugin's answers.
+  rpc Channel(stream PluginMessage) returns (stream HostMessage);
+}
+
+message HelloRequest {
+  string plugin_id = 1;
+  string api = 2;
+}
+
+message HelloReply {
+  // The granted permissions, as plugin.toml writes them (`posts.write:main`).
+  repeated string granted = 1;
+  string bitbook_version = 2;
+}
+
+message PluginMessage {
+  oneof message {
+    // The answer to a HostMessage.invoke.
+    InvokeResult result = 1;
+    // The answer to a HostMessage.ping.
+    Pong pong = 2;
+  }
+}
+
+message HostMessage {
+  oneof message {
+    Invoke invoke = 1;
+    Ping ping = 2;
+    Shutdown shutdown = 3;
+  }
+}
+
+// A command or a UI action the user triggered.
+message Invoke {
+  // Echoed in the result.
+  string call_id = 1;
+  string command = 2;
+  // The action's arguments.
+  map<string, string> args = 3;
+  // The current values of the contribution's fields (text-field, switch, dropdown), by id.
+  map<string, string> fields = 4;
+  // For a post-action: the post (author bech32m, ULID).
+  string post_author = 5;
+  string post_id = 6;
+}
+
+message InvokeResult {
+  string call_id = 1;
+  bool ok = 2;
+  // Shown to the user (a snackbar), in plain words.
+  string message = 3;
+}
+
+message Ping {
+  string nonce = 1;
+}
+
+message Pong {
+  string nonce = 1;
+}
+
+message Shutdown {}
+
+// Reading posts (timeline.read, or posts.read:<audience> for one audience's).
+service Timeline {
+  rpc ListPosts(ListPostsRequest) returns (ListPostsReply);
+  rpc GetPost(GetPostRequest) returns (Post);
+}
+
+message ListPostsRequest {
+  // Only this audience's posts (`main`, `aud-…`); empty for every one the plugin may read.
+  string audience = 1;
+  uint32 limit = 2;
+  // Older than this post (a ULID), for paging.
+  string before = 3;
+}
+
+message ListPostsReply {
+  repeated Post posts = 1;
+}
+
+message GetPostRequest {
+  string author = 1;
+  string id = 2;
+}
+
+message Post {
+  string author = 1;
+  string author_name = 2;
+  string id = 3;
+  // The audience feed it's in (`main`, `aud-…`).
+  string audience = 4;
+  string body = 5;
+  bool edited = 6;
+  // Which plugin wrote it (`<id>/<version>`), if one did.
+  string generator = 7;
+  repeated Attachment attachments = 8;
+  uint32 comments = 9;
+  uint32 reactions = 10;
+}
+
+message Attachment {
+  string path = 1;
+  string mime = 2;
+  uint64 size = 3;
+}
+
+// Writing (posts.write:<audience>; media.write for uploads). Edits and deletes only of posts this plugin created.
+service Publishing {
+  rpc CreatePost(CreatePostRequest) returns (CreatePostReply);
+  rpc EditPost(EditPostRequest) returns (EditPostReply);
+  rpc DeletePost(DeletePostRequest) returns (DeletePostReply);
+  // A file for a post or message, in chunks; the first chunk names it. Refused past the daily media limit.
+  rpc UploadMedia(stream MediaChunk) returns (MediaHandle);
+}
+
+message CreatePostRequest {
+  string audience = 1;
+  string body = 2;
+  // From UploadMedia.
+  repeated string media = 3;
+}
+
+message CreatePostReply {
+  string id = 1;
+}
+
+message EditPostRequest {
+  string id = 1;
+  string body = 2;
+}
+
+message EditPostReply {
+  string id = 1;
+}
+
+message DeletePostRequest {
+  string id = 1;
+}
+
+message DeletePostReply {}
+
+message MediaChunk {
+  // The first chunk: the file's name (letters, digits, '.', '-', '_').
+  string name = 1;
+  bytes data = 2;
+}
+
+message MediaHandle {
+  string handle = 1;
+  uint64 size = 2;
+}
+
+// Chats (chats.read, chats.write).
+service Chats {
+  rpc ListConversations(ListConversationsRequest) returns (ListConversationsReply);
+  rpc ListMessages(ListMessagesRequest) returns (ListMessagesReply);
+  rpc SendMessage(SendMessageRequest) returns (SendMessageReply);
+}
+
+message ListConversationsRequest {}
+
+message ListConversationsReply {
+  repeated Conversation conversations = 1;
+}
+
+message Conversation {
+  string friend = 1;
+  string name = 2;
+  uint32 unread = 3;
+}
+
+message ListMessagesRequest {
+  string friend = 1;
+  uint32 limit = 2;
+}
+
+message ListMessagesReply {
+  repeated ChatMessage messages = 1;
+}
+
+message ChatMessage {
+  string author = 1;
+  string id = 2;
+  string body = 3;
+  string generator = 4;
+}
+
+message SendMessageRequest {
+  string friend = 1;
+  string body = 2;
+  repeated string media = 3;
+}
+
+message SendMessageReply {
+  string id = 1;
+}
+
+// Friends (friends.read): names, identities and audiences; never addresses or devices.
+service Friends {
+  rpc ListFriends(ListFriendsRequest) returns (ListFriendsReply);
+}
+
+message ListFriendsRequest {}
+
+message ListFriendsReply {
+  repeated Friend friends = 1;
+}
+
+message Friend {
+  string identity = 1;
+  string name = 2;
+  repeated string audiences = 3;
+}
+
+// What happens, for the kinds the plugin may read (post.received: timeline.read or posts.read; chat.received:
+// chats.read; friend.accepted: friends.read; sync.completed: any).
+service Events {
+  rpc Subscribe(SubscribeRequest) returns (stream Event);
+}
+
+message SubscribeRequest {
+  // post.received, chat.received, friend.accepted, sync.completed; empty for all it may read.
+  repeated string kinds = 1;
+}
+
+message Event {
+  string kind = 1;
+  // The feed's owner and audience (post.received), the friend (chat.received, friend.accepted).
+  string identity = 2;
+  string audience = 3;
+}
+
+// Notifications (notifications).
+service Notifications {
+  rpc Notify(NotifyRequest) returns (NotifyReply);
+}
+
+message NotifyRequest {
+  string title = 1;
+  string body = 2;
+}
+
+message NotifyReply {}
+
+// Declarative UI (ui.contribute; docs/design/plugin-api.md §6).
+service Ui {
+  rpc SetContribution(Contribution) returns (SetContributionReply);
+}
+
+message Contribution {
+  // One of the contributions plugin.toml declares.
+  string id = 1;
+  // The node tree as JSON (docs/design/plugin-api.md §6).
+  string tree = 2;
+}
+
+message SetContributionReply {}

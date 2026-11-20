@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The plugin system (TODO 4.13-4.19): manifests, scopes, UI trees, packages, and the host. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/BitBook.Plugins.Abstractions/BitBook.Plugins.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

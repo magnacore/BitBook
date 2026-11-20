@@ -281,7 +281,10 @@
         }
       },
       "bitbook.plugins.abstractions": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Tomlyn": "[2.10.1, )"
+        }
       },
       "bitbook.plugins.host": {
         "type": "Project",

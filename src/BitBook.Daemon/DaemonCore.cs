@@ -591,7 +591,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     }
 
     /// <summary>Publishes a post (<c>daemon.proto</c> CreatePost).</summary>
-    public Task<PublishedPost> CreatePostAsync(string audience, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken)
+    public Task<PublishedPost> CreatePostAsync(string audience, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken, string? generator = null)
     {
         if (_state != DaemonState.Running)
         {
@@ -608,7 +608,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
 
         return audiences.Any(a => a.Name == feed)
-            ? _publisher.CreatePostAsync(feed, body, attachmentFiles, cancellationToken)
+            ? _publisher.CreatePostAsync(feed, body, attachmentFiles, cancellationToken, generator)
             : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{audience}' isn't one of your audiences.");
     }
 
@@ -759,7 +759,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     }
 
     /// <summary>Sends a chat message to an accepted friend (<c>daemon.proto</c> SendChat).</summary>
-    public Task<PublishedPost> SendChatAsync(IdentityKey friend, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken)
+    public Task<PublishedPost> SendChatAsync(IdentityKey friend, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken, string? generator = null)
     {
         if (_state != DaemonState.Running)
         {
@@ -767,7 +767,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
 
         return _friends.AcceptedFriends().Contains(friend)
-            ? _publisher.SendChatAsync(friend, body, attachmentFiles, cancellationToken)
+            ? _publisher.SendChatAsync(friend, body, attachmentFiles, cancellationToken, generator)
             : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Messages go to friends only.");
     }
 
@@ -840,15 +840,15 @@ public sealed partial class DaemonCore : IAsyncDisposable
     }
 
     /// <summary>Edits an own record (<c>daemon.proto</c> EditRecord).</summary>
-    public Task<PublishedPost> EditAsync(Ulid id, string body, IReadOnlyList<string> keep, IReadOnlyList<string> add, CancellationToken cancellationToken)
+    public Task<PublishedPost> EditAsync(Ulid id, string body, IReadOnlyList<string> keep, IReadOnlyList<string> add, CancellationToken cancellationToken, string? generator = null)
     {
-        return _state == DaemonState.Running ? _publisher.EditAsync(id, body, keep, add, cancellationToken) : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        return _state == DaemonState.Running ? _publisher.EditAsync(id, body, keep, add, cancellationToken, generator) : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
     }
 
     /// <summary>Deletes an own record (<c>daemon.proto</c> DeleteRecord).</summary>
-    public Task<PublishedPost> DeleteAsync(Ulid id, CancellationToken cancellationToken)
+    public Task<PublishedPost> DeleteAsync(Ulid id, CancellationToken cancellationToken, string? generator = null)
     {
-        return _state == DaemonState.Running ? _publisher.DeleteAsync(id, cancellationToken) : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        return _state == DaemonState.Running ? _publisher.DeleteAsync(id, cancellationToken, generator) : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
     }
 
     private void RequireOwnOrFriend(RecordTarget post)

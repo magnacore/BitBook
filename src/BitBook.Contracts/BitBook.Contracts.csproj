@@ -13,5 +13,7 @@
     <Protobuf Include="Protos/sidecar.proto" GrpcServices="Client" />
     <!-- The daemon serves it; the CLI, GUI and tests call it. -->
     <Protobuf Include="Protos/daemon.proto" GrpcServices="Both" />
+    <!-- The plugin API: the SDK uses the clients, the host (in the daemon) the servers (TODO 4.13). -->
+    <Protobuf Include="Protos/plugin.proto" GrpcServices="Both" />
   </ItemGroup>
 </Project>

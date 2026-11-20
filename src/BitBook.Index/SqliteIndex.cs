@@ -32,8 +32,8 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
     /// the order, both constant SQL; values are always parameters.
     /// </summary>
     private const string SelectRecords = """
-        SELECT rec, owner, name, kind, author, id, body, edit_id, author_name, comments, reactions FROM (
-            SELECT r.rec, f.owner, f.name, r.kind, r.author, r.id, r.body, r.edit_id, p.name AS author_name,
+        SELECT rec, owner, name, kind, author, id, body, edit_id, author_name, comments, reactions, generator FROM (
+            SELECT r.rec, f.owner, f.name, r.kind, r.author, r.id, r.body, r.edit_id, p.name AS author_name, r.generator,
                 (SELECT COUNT(DISTINCT c.author || ' ' || c.id) FROM records c WHERE c.kind = 'comment' AND c.target_author = r.author AND c.target_id = r.id
                     AND NOT EXISTS (SELECT 1 FROM deletions d WHERE d.author = c.author AND d.id = c.id)
                     AND NOT EXISTS (SELECT 1 FROM removals x WHERE x.feed_key = r.feed_key AND x.kind = 'comment' AND x.id = c.id)) AS comments,
@@ -147,7 +147,7 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
             foreach ((RecordView view, string kind) in records.Posts.Select(v => (v, "post")).Concat(records.Chats.Select(v => (v, "chat"))).Concat(records.Comments.Select(v => (v, "comment"))))
             {
                 RecordTarget? target = (view.Record as CommentRecord)?.Target;
-                long rec = await InsertRecordAsync(tx, key, kind, view.Key, target, null, view.Body, view.LatestEdit?.Id, cancellationToken).ConfigureAwait(false);
+                long rec = await InsertRecordAsync(tx, key, kind, view.Key, target, null, view.Body, view.LatestEdit?.Id, cancellationToken, view.Record.Generator).ConfigureAwait(false);
                 for (int i = 0; i < view.Attachments.Count; i++)
                 {
                     Attachment a = view.Attachments[i];
@@ -483,7 +483,7 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
                 RecordKind kind = Enum.Parse<RecordKind>(reader.GetString(3), ignoreCase: true);
                 RecordTarget key = new(IdentityKey.Parse(reader.GetString(4)), Ulid.Parse(reader.GetString(5)));
                 rows.Add((reader.GetInt64(0), new IndexedRecord(IdentityKey.Parse(reader.GetString(1)), feed, kind, key, reader.GetString(6), !reader.IsDBNull(7),
-                    NullableString(reader, 8), [], reader.GetInt32(9), reader.GetInt32(10))));
+                    NullableString(reader, 8), [], reader.GetInt32(9), reader.GetInt32(10)) { Generator = NullableString(reader, 11) }));
             }
         }
 
@@ -538,13 +538,14 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
             ("$materialized", materialized?.ToUnixTimeMilliseconds())).ConfigureAwait(false);
     }
 
-    private static async Task<long> InsertRecordAsync(SqliteTransaction tx, string key, string kind, RecordTarget record, RecordTarget? target, string? reaction, string body, Ulid? editId, CancellationToken cancellationToken)
+    private static async Task<long> InsertRecordAsync(
+        SqliteTransaction tx, string key, string kind, RecordTarget record, RecordTarget? target, string? reaction, string body, Ulid? editId, CancellationToken cancellationToken, string? generator = null)
     {
         await using SqliteCommand command = Command(tx, """
-            INSERT INTO records (feed_key, kind, author, id, target_author, target_id, reaction, body, edit_id)
-            VALUES ($key, $kind, $author, $id, $targetAuthor, $targetId, $reaction, $body, $editId) RETURNING rec
+            INSERT INTO records (feed_key, kind, author, id, target_author, target_id, reaction, body, edit_id, generator)
+            VALUES ($key, $kind, $author, $id, $targetAuthor, $targetId, $reaction, $body, $editId, $generator) RETURNING rec
             """, ("$key", key), ("$kind", kind), ("$author", record.Author.ToString()), ("$id", record.Id.ToString()), ("$targetAuthor", target?.Author.ToString()),
-            ("$targetId", target?.Id.ToString()), ("$reaction", reaction), ("$body", body), ("$editId", editId?.ToString()));
+            ("$targetId", target?.Id.ToString()), ("$reaction", reaction), ("$body", body), ("$editId", editId?.ToString()), ("$generator", generator));
         return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture);
     }
 

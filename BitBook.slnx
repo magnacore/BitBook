@@ -30,5 +30,6 @@
     <Project Path="tests/BitBook.Architecture.Tests/BitBook.Architecture.Tests.csproj" />
     <Project Path="tests/BitBook.App.Tests/BitBook.App.Tests.csproj" />
     <Project Path="tests/BitBook.Media.Tests/BitBook.Media.Tests.csproj" />
+    <Project Path="tests/BitBook.Plugins.Tests/BitBook.Plugins.Tests.csproj" />
   </Folder>
 </Solution>
