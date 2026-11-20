@@ -93,19 +93,17 @@ public sealed class StorageNodeTests : IAsyncLifetime
 
         // Alice posts while he's away; her storage device takes the mirror with it; then Alice goes offline too.
         CreatePostResponse posted = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Written while you were away." }, cancellationToken: ct);
-        string aliceIndex = Path.Combine(new FolderLayout(alice.Options.Folder, a).FeedDirectory(a, Mirrors.MirrorOf(FeedName.Main, epoch)), "index");
-        string storedIndex = Path.Combine(new FolderLayout(storage.Options.Folder, a).FeedDirectory(a, Mirrors.MirrorOf(FeedName.Main, epoch)), "index");
         StorageNode node = storage.App.Services.GetRequiredService<StorageNode>();
+        // Wait on the storage device's own copy: its newest index, opened with Alice's key, lists the post.
         await World.EventuallyAsync(
             async () =>
             {
                 await node.FetchNowAsync(ct);
-                string[] mine = Directory.Exists(aliceIndex) ? [.. Directory.EnumerateFiles(aliceIndex).Select(Path.GetFileName).Order()!] : [];
-                return mine.Length > 0 && Directory.Exists(storedIndex) && Directory.EnumerateFiles(storedIndex).Select(Path.GetFileName).Order().SequenceEqual(mine)
-                    && await MirrorHoldsAsync(alice, a, epoch, posted.Id, ct);
+                return MirrorHolds(alice, storage.Options.Folder, a, epoch, posted.Id);
             },
             ct,
             TimeSpan.FromSeconds(60));
+
         await _world.StopAsync(alice);
 
         // Bob comes back: Alice can't be reached, but her storage device serves him the mirror; the post arrives,
@@ -121,17 +119,17 @@ public sealed class StorageNodeTests : IAsyncLifetime
             TimeSpan.FromSeconds(90));
     }
 
-    /// <summary>Whether Alice's newest mirror index lists the record of <paramref name="postId"/>.</summary>
-    private static async Task<bool> MirrorHoldsAsync(RunningDaemon alice, IdentityKey a, long epoch, string postId, CancellationToken ct)
+    /// <summary>Whether the newest mirror index held in <paramref name="holder"/> (opened with Alice's key) lists the record of <paramref name="postId"/>.</summary>
+    private static bool MirrorHolds(RunningDaemon alice, string holder, IdentityKey a, long epoch, string postId)
     {
-        FolderLayout layout = new(alice.Options.Folder, a);
-        if (!alice.App.Services.GetRequiredService<EpochKeys>().TryGet(layout, a, FeedName.Main, epoch, out Key32 key)
-            || Mirrors.LatestIndex(layout, a, FeedName.Main, epoch, key) is not { } index)
+        FolderLayout aliceLayout = new(alice.Options.Folder, a);
+        if (!alice.App.Services.GetRequiredService<EpochKeys>().TryGet(aliceLayout, a, FeedName.Main, epoch, out Key32 key)
+            || Mirrors.LatestIndex(new FolderLayout(holder, a), a, FeedName.Main, epoch, key) is not { } index)
         {
             return false;
         }
 
-        string? record = Directory.EnumerateFiles(layout.FeedDirectory(a, FeedName.Main), postId + ".md", SearchOption.AllDirectories).FirstOrDefault();
+        string? record = Directory.EnumerateFiles(aliceLayout.FeedDirectory(a, FeedName.Main), postId + ".md", SearchOption.AllDirectories).FirstOrDefault();
         return record is not null && index.Entries.Any(e => e.Plain == Core.Crypto.Hashing.Blake3(File.ReadAllBytes(record)));
     }
 }
