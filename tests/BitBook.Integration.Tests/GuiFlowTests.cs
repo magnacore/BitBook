@@ -13,7 +13,7 @@ namespace BitBook.Integration.Tests;
 /// daemons, doing what a person does on each screen. Only the platform (camera, pickers, clipboard) is faked.
 /// </summary>
 [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-public sealed class GuiFlowTests : IAsyncLifetime
+public sealed partial class GuiFlowTests : IAsyncLifetime
 {
     private const string Relay = "https://relay.example.org";
     private readonly World _world = new();

@@ -24,6 +24,18 @@
         <Button Classes="Outlined" Content="{x:Static l:Strings.Edit}" Command="{Binding StartEditCommand}" />
         <Button Classes="Text" Content="{x:Static l:Strings.Delete}" Command="{Binding DeleteCommand}" />
       </StackPanel>
+      <StackPanel Spacing="{StaticResource Space1}" IsVisible="{Binding HasPluginActions}">
+        <TextBlock Classes="LabelLarge Variant" Text="{x:Static l:Strings.PluginActions}" />
+        <ItemsControl ItemsSource="{Binding PluginActions}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="pb:ContributionInfo">
+              <Button Classes="Outlined" Margin="0,0,8,8" Content="{Binding Title}" AutomationProperties.Name="{Binding Title}" ToolTip.Tip="{Binding PluginName}"
+                      Command="{Binding $parent[UserControl].((vm:PostDetailViewModel)DataContext).RunPluginActionCommand}" CommandParameter="{Binding}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
       <StackPanel IsVisible="{Binding IsEditing}" Spacing="{StaticResource Space2}">
         <TextBox Text="{Binding EditText}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" AutomationProperties.Name="{x:Static l:Strings.EditThePost}" />
         <Button Classes="Filled" Content="{x:Static l:Strings.Save}" Command="{Binding SaveEditCommand}" HorizontalAlignment="Right" />

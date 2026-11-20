@@ -141,7 +141,12 @@ public sealed partial class Publisher : IAsyncDisposable
     /// Publishes a post (SPEC §6.2) in <paramref name="audience"/> (<c>main</c> or an own <c>aud-*</c>): its
     /// attachments are copied (never moved) into <c>media/YYYY/MM/&lt;ULID&gt;/</c>, hashed as they're copied.
     /// </summary>
-    public Task<PublishedPost> CreatePostAsync(string audience, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken)
+    /// <param name="audience">The feed.</param>
+    /// <param name="body">The text.</param>
+    /// <param name="attachmentFiles">Local files to attach.</param>
+    /// <param name="cancellationToken">Cancels.</param>
+    /// <param name="generator">The plugin that writes it (<c>&lt;plugin id&gt;/&lt;version&gt;</c>, SPEC §6.1), if one does.</param>
+    public Task<PublishedPost> CreatePostAsync(string audience, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken, string? generator = null)
     {
         Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         string name = string.IsNullOrEmpty(audience) ? FeedName.Main.Name : audience;
@@ -159,7 +164,7 @@ public sealed partial class Publisher : IAsyncDisposable
         }
 
         return PublishRecordAsync(
-            running, feed, RecordKind.Post, "post", body, attachmentFiles, [], (header, attachments) => RecordWriter.Post(header, feed.Name, attachments, body, running.Signer), cancellationToken);
+            running, feed, RecordKind.Post, "post", body, attachmentFiles, [], (header, attachments) => RecordWriter.Post(header, feed.Name, attachments, body, running.Signer), cancellationToken, generator);
     }
 
     /// <summary>
@@ -167,13 +172,18 @@ public sealed partial class Publisher : IAsyncDisposable
     /// <c>chat-&lt;friend&gt;</c>. The first message creates the outbox with its <c>audience.json</c>: only the friend,
     /// no mesh, epoch 0 (SPEC §7.3).
     /// </summary>
-    public Task<PublishedPost> SendChatAsync(IdentityKey friend, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken)
+    /// <param name="friend">The friend.</param>
+    /// <param name="body">The text.</param>
+    /// <param name="attachmentFiles">Local files to attach.</param>
+    /// <param name="cancellationToken">Cancels.</param>
+    /// <param name="generator">The plugin that writes it, if one does (SPEC §6.1).</param>
+    public Task<PublishedPost> SendChatAsync(IdentityKey friend, string body, IReadOnlyList<string> attachmentFiles, CancellationToken cancellationToken, string? generator = null)
     {
         Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         FeedName outbox = FeedName.ChatTo(friend);
         return PublishRecordAsync(
             running, outbox, RecordKind.Chat, "chat", body, attachmentFiles, OutboxSetup(running, friend),
-            (header, attachments) => RecordWriter.Chat(header, friend, attachments, body, running.Signer), cancellationToken);
+            (header, attachments) => RecordWriter.Chat(header, friend, attachments, body, running.Signer), cancellationToken, generator);
     }
 
     /// <summary>
@@ -209,7 +219,7 @@ public sealed partial class Publisher : IAsyncDisposable
     /// path) and new files. Attachments no longer listed leave the feed (to <c>.local/trash/</c>). An edit of a comment on
     /// a friend's post travels through the outbox like the comment did.
     /// </summary>
-    public async Task<PublishedPost> EditAsync(Ulid id, string body, IReadOnlyList<string> keepAttachments, IReadOnlyList<string> addFiles, CancellationToken cancellationToken)
+    public async Task<PublishedPost> EditAsync(Ulid id, string body, IReadOnlyList<string> keepAttachments, IReadOnlyList<string> addFiles, CancellationToken cancellationToken, string? generator = null)
     {
         ArgumentNullException.ThrowIfNull(keepAttachments);
         ArgumentNullException.ThrowIfNull(addFiles);
@@ -248,7 +258,7 @@ public sealed partial class Publisher : IAsyncDisposable
         {
             IReadOnlyCollection<string> taken = [.. loaded.Merge.Files.Keys, .. loaded.Merge.Tombstones];
             List<Attachment> added = await StageAsync(running, view.Record.Id, addFiles, taken, staged, temporaries, cancellationToken).ConfigureAwait(false);
-            byte[] edit = RecordWriter.Edit(new RecordHeader(editId, running.Identity, now), view.Key, [.. kept, .. added], body, running.Signer);
+            byte[] edit = RecordWriter.Edit(new RecordHeader(editId, running.Identity, now, generator), view.Key, [.. kept, .. added], body, running.Signer);
             string path = RecordValidator.ExpectedPath(RecordKind.Edit, editId)!;
             PublishedBatch published = await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite(path, "edit", edit)], cancellationToken, staged, removals)
                 .ConfigureAwait(false);
@@ -273,7 +283,7 @@ public sealed partial class Publisher : IAsyncDisposable
     /// <c>delete</c> record in the feed that holds it, and the record and its media leave that feed (to
     /// <c>.local/trash/</c>). Friends who hold a copy remove it too.
     /// </summary>
-    public async Task<PublishedPost> DeleteAsync(Ulid id, CancellationToken cancellationToken)
+    public async Task<PublishedPost> DeleteAsync(Ulid id, CancellationToken cancellationToken, string? generator = null)
     {
         Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         (FeedName feed, LoadedFeed loaded, _, string path) = await FindOwnAsync(running, id, cancellationToken).ConfigureAwait(false);
@@ -281,7 +291,7 @@ public sealed partial class Publisher : IAsyncDisposable
         List<string> removals = [path, .. loaded.Merge.Files.Keys.Where(p => p.StartsWith(media, StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
         DateTimeOffset now = _clock.GetUtcNow();
         Ulid deleteId = Ulid.New(now);
-        byte[] delete = RecordWriter.Delete(new RecordHeader(deleteId, running.Identity, now), new RecordTarget(running.Identity, id), running.Signer);
+        byte[] delete = RecordWriter.Delete(new RecordHeader(deleteId, running.Identity, now, generator), new RecordTarget(running.Identity, id), running.Signer);
         string deletePath = RecordValidator.ExpectedPath(RecordKind.Delete, deleteId)!;
         PublishedBatch published = await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite(deletePath, "delete", delete)], cancellationToken, removals: removals)
             .ConfigureAwait(false);
@@ -365,7 +375,7 @@ public sealed partial class Publisher : IAsyncDisposable
     /// </summary>
     private async Task<PublishedPost> PublishRecordAsync(
         Running running, FeedName feed, RecordKind kind, string kindName, string body, IReadOnlyList<string> attachmentFiles, IReadOnlyList<FileWrite> extra,
-        Func<RecordHeader, IReadOnlyList<Attachment>, byte[]> write, CancellationToken cancellationToken)
+        Func<RecordHeader, IReadOnlyList<Attachment>, byte[]> write, CancellationToken cancellationToken, string? generator = null)
     {
         ArgumentNullException.ThrowIfNull(attachmentFiles);
         body ??= string.Empty;
@@ -391,7 +401,7 @@ public sealed partial class Publisher : IAsyncDisposable
         try
         {
             List<Attachment> attachments = await StageAsync(running, id, attachmentFiles, [], staged, temporaries, cancellationToken).ConfigureAwait(false);
-            byte[] record = write(new RecordHeader(id, running.Identity, now), attachments);
+            byte[] record = write(new RecordHeader(id, running.Identity, now, generator), attachments);
             string recordPath = RecordValidator.ExpectedPath(kind, id)!;
             PublishedBatch published = await _writer.PublishAsync(running.Identity, feed, running.Signer, [.. extra, new FileWrite(recordPath, kindName, record)], cancellationToken, staged)
                 .ConfigureAwait(false);

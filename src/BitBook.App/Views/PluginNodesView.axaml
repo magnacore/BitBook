@@ -1,0 +1,94 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- A plugin's declarative UI (DESIGN.md §11, TODO 4.16): every node kind drawn with the app's own components and
+     tokens, nothing else. The templates apply to the whole tree below this control. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             x:Class="BitBook.App.Views.PluginNodesView"
+             x:DataType="vm:PluginNode">
+  <UserControl.DataTemplates>
+    <DataTemplate x:DataType="vm:PluginPanelNode">
+      <StackPanel Spacing="{StaticResource Space3}">
+        <TextBlock Classes="TitleMedium" Text="{Binding Title}" TextWrapping="Wrap" />
+        <ItemsControl ItemsSource="{Binding Children}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space3}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:DataType="vm:PluginCardNode">
+      <Border Classes="Card">
+        <ItemsControl ItemsSource="{Binding Children}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space2}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        </ItemsControl>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:DataType="vm:PluginSettingsPageNode">
+      <ItemsControl ItemsSource="{Binding Sections}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space4}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      </ItemsControl>
+    </DataTemplate>
+    <DataTemplate x:DataType="vm:PluginSectionNode">
+      <StackPanel Spacing="{StaticResource Space2}">
+        <TextBlock Classes="TitleSmall" Text="{Binding Title}" TextWrapping="Wrap" />
+        <ItemsControl ItemsSource="{Binding Children}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space2}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:DataType="vm:PluginTextNode">
+      <SelectableTextBlock Classes="BodyMedium" Text="{Binding Text}" TextWrapping="Wrap" />
+    </DataTemplate>
+    <DataTemplate x:DataType="vm:PluginListNode">
+      <ItemsControl ItemsSource="{Binding Rows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:PluginListRow">
+            <Panel>
+              <Button Classes="Item" Command="{Binding Activate}" IsVisible="{Binding IsActionable}" AutomationProperties.Name="{Binding Title}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                <StackPanel>
+                  <TextBlock Classes="BodyLarge" Text="{Binding Title}" TextWrapping="Wrap" />
+                  <TextBlock Classes="BodySmall Variant" Text="{Binding Subtitle}" IsVisible="{Binding HasSubtitle}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Button>
+              <StackPanel IsVisible="{Binding !IsActionable}">
+                <TextBlock Classes="BodyLarge" Text="{Binding Title}" TextWrapping="Wrap" />
+                <TextBlock Classes="BodySmall Variant" Text="{Binding Subtitle}" IsVisible="{Binding HasSubtitle}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Panel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </DataTemplate>
+    <DataTemplate x:DataType="vm:PluginButtonNode">
+      <Button Classes.Filled="{Binding IsFilled}" Classes.Tonal="{Binding IsTonal}" Classes.Outlined="{Binding IsOutlined}" Classes.Text="{Binding IsText}"
+              HorizontalAlignment="Left" Content="{Binding Label}" Command="{Binding Activate}" AutomationProperties.Name="{Binding Label}" />
+    </DataTemplate>
+    <DataTemplate x:DataType="vm:PluginChipNode">
+      <Button Classes.Tonal="{Binding Selected}" Classes.Outlined="{Binding !Selected}" HorizontalAlignment="Left" Content="{Binding Label}" Command="{Binding Activate}" AutomationProperties.Name="{Binding Label}" />
+    </DataTemplate>
+    <DataTemplate x:DataType="vm:PluginTextFieldNode">
+      <StackPanel Spacing="{StaticResource Space1}">
+        <TextBlock Classes="LabelLarge" Text="{Binding Label}" TextWrapping="Wrap" />
+        <TextBox Text="{Binding Value}" AcceptsReturn="{Binding Multiline}" TextWrapping="Wrap" AutomationProperties.Name="{Binding Label}" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:DataType="vm:PluginSwitchNode">
+      <DockPanel>
+        <ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding Value}" OnContent="" OffContent="" AutomationProperties.Name="{Binding Label}" />
+        <TextBlock Classes="BodyLarge" Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </DockPanel>
+    </DataTemplate>
+    <DataTemplate x:DataType="vm:PluginDropdownNode">
+      <StackPanel Spacing="{StaticResource Space1}">
+        <TextBlock Classes="LabelLarge" Text="{Binding Label}" TextWrapping="Wrap" />
+        <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Value}" AutomationProperties.Name="{Binding Label}" HorizontalAlignment="Stretch" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:DataType="vm:PluginProgressNode">
+      <StackPanel Spacing="{StaticResource Space1}">
+        <TextBlock Classes="BodySmall Variant" Text="{Binding Label}" TextWrapping="Wrap" />
+        <ProgressBar IsIndeterminate="{Binding IsIndeterminate}" Value="{Binding Percent}" Maximum="100" AutomationProperties.Name="{Binding Label}" />
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+  <ContentControl Content="{Binding}" />
+</UserControl>

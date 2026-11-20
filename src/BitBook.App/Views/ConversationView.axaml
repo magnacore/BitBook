@@ -32,7 +32,7 @@
                   <ItemsControl ItemsSource="{Binding Attachments}" IsVisible="{Binding HasAttachments}">
                     <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:AttachmentViewModel"><views:AttachmentBlock /></DataTemplate></ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <TextBlock Classes="BodySmall" Text="{Binding When}" />
+                  <TextBlock Classes="BodySmall" Text="{Binding Footer}" />
                 </StackPanel>
               </Border>
               <Border Classes="BubbleTheirs" IsVisible="{Binding !IsOwn}" HorizontalAlignment="Left" MaxWidth="480">
@@ -41,7 +41,7 @@
                   <ItemsControl ItemsSource="{Binding Attachments}" IsVisible="{Binding HasAttachments}">
                     <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:AttachmentViewModel"><views:AttachmentBlock /></DataTemplate></ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <TextBlock Classes="BodySmall Variant" Text="{Binding When}" />
+                  <TextBlock Classes="BodySmall Variant" Text="{Binding Footer}" />
                 </StackPanel>
               </Border>
             </Panel>

@@ -21,9 +21,10 @@ Every project under `src/`, except where a child AGENTS.md below takes over. Rep
 | `BitBook.Contracts` | `.proto` contracts (daemon, sidecar, plugin APIs) | nothing |
 | `BitBook.Plugins.Abstractions` | Plugin manifest, permissions, API version | nothing |
 | `BitBook.Plugins.Sdk` | SDK for plugin authors (GPL-3.0-or-later) | Plugins.Abstractions, Contracts |
-| `BitBook.Plugins.Host` | Plugin host inside the daemon | Plugins.Abstractions, Contracts, Core |
+| `BitBook.Plugins.Host` | Plugin host inside the daemon (see child doc) | Plugins.Abstractions, Contracts, Core |
+| `BitBook.Plugins.Testing` | Test helpers for plugin authors (GPL-3.0-or-later): the real host in process over `FakeBitBook` (`PluginTestHost`) | Plugins.Sdk, Plugins.Host |
 | `BitBook.Daemon` (`bitbookd`) | The only writer of the folder and index | Core, Sync, Net, Index, Contracts, Plugins.Host |
-| `BitBook.Cli` (`bitbook`) | Thin gRPC client: every command is one or a few daemon calls (`CliApp`, commands by area). No state of its own, never touches the folder. Prompts and errors go to stderr, answers to stdout (`--json`: one JSON object per line); exit codes 0 done, 1 refused, 2 usage, 3 no daemon. Passphrases are read without echo, never taken as arguments. | Contracts |
+| `BitBook.Cli` (`bitbook`) | Thin gRPC client: every command is one or a few daemon calls (`CliApp`, commands by area; `plugin …` downloads an `https://` package link to a temporary file, the one network access it makes). No state of its own, never touches the folder. Prompts and errors go to stderr, answers to stdout (`--json`: one JSON object per line); exit codes 0 done, 1 refused, 2 usage, 3 no daemon. Passphrases are read without echo, never taken as arguments. | Contracts |
 | `BitBook.App` | Shared Avalonia UI (see child doc) | Contracts, Plugins.Abstractions |
 | `BitBook.Desktop` (`BitBook`) | Desktop head: `BitBook [--folder <path>]`. The folder, starting `bitbookd` when none answers (next to the app or on `PATH`), webcam QR through FFmpeg (`WebcamQrScanner`: greyscale frames over a pipe, never on disk), notifications (`notify-send`, `osascript`; none on Windows yet), the tray icon, the libmpv media engine | App, Contracts, Media.Mpv |
 | `BitBook.Media.Mpv` | The libmpv engine behind `IMediaEngine` (ADR-0012, TODO 4.6b): P/Invoke without `unsafe`, commands only with `mpv_command_async`, status from observed properties on an event thread (never a blocking mpv call on the UI or render thread, V13), the picture through the render API into an `OpenGlControlBase`. libmpv comes from `BITBOOK_LIBMPV`, next to the app, or the system; the event loop stops before the handle is destroyed, and the handle only after every render context is freed. Follow the `bitbook-media` skill | App |
@@ -54,6 +55,4 @@ Every project under `src/`, except where a child AGENTS.md below takes over. Rep
 | [BitBook.Net/AGENTS.md](BitBook.Net/AGENTS.md) | Network boundary: no generated types leak, wanted-state replay, supervision, contract-tested fake |
 | [BitBook.Index/AGENTS.md](BitBook.Index/AGENTS.md) | SQLite index: a rebuildable cache, one writer, one copy per record, safe search |
 | [BitBook.App/AGENTS.md](BitBook.App/AGENTS.md) | Shared UI: platform-neutral rules, platform services, adaptive layouts |
-
-Planned children, created when their rules become concrete:
-- `BitBook.Plugins.Host/` (plugin security)
+| [BitBook.Plugins.Host/AGENTS.md](BitBook.Plugins.Host/AGENTS.md) | Plugin host: every call checked, one server per plugin, supervision, files, confinement |

@@ -1,0 +1,11 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Sample plugin (TODO 4.18): a reminder bot driven by events, chat commands, a panel and a command. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../Plugin.targets" />
+  <ItemGroup>
+    <ProjectReference Include="../../../src/BitBook.Plugins.Sdk/BitBook.Plugins.Sdk.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BitBook.Plugins.Tests" />
+  </ItemGroup>
+</Project>

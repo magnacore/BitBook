@@ -8,7 +8,7 @@ namespace BitBook.Index;
 internal static class IndexSchema
 {
     /// <summary>Stored in <c>PRAGMA user_version</c>. Bump it with every change below.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     /// <summary>
     /// One <c>records</c> table for posts, chats, comments and reactions (by <c>kind</c>), so full-text search and
@@ -44,6 +44,7 @@ internal static class IndexSchema
             reaction TEXT,
             body TEXT NOT NULL,
             edit_id TEXT,
+            generator TEXT,
             UNIQUE (feed_key, author, id)
         );
         CREATE INDEX records_by_kind ON records (kind, id DESC);

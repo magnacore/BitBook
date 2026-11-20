@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+id = "org.bitbook.test.misbehaving"
+name = "Misbehaving test plugin"
+version = "1.0.0"
+api = "bitbook.plugin.v1"
+license = "GPL-3.0-or-later"
+authors = ["BitBook contributors"]
+description = "For BitBook's own tests: crashes, hangs, floods the API and tries to leave its sandbox when told to."
+entry = "lib/Misbehaving.dll"
+min_bitbook = "1.0.0"
+permissions = ["timeline.read", "posts.write:main", "chats.read", "notifications", "ui.contribute", "commands"]
+
+[[commands]]
+id = "probe"
+title = "Probe the sandbox"
+
+[[ui.contributions]]
+placement = "panel"
+id = "panel"
+title = "Misbehaving"

@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Your plugin's id (reverse DNS, a-z 0-9 . -), name and version. Ask only for the permissions it needs:
+# docs/design/plugin-api.md §4 lists them, and the user sees each one in plain words before installing.
+id = "org.example.myplugin"
+name = "My plugin"
+version = "0.1.0"
+api = "bitbook.plugin.v1"
+license = "GPL-3.0-or-later"
+authors = ["Your Name"]
+description = "Says hello in a panel, and posts a greeting when asked."
+entry = "lib/MyPlugin.dll"
+min_bitbook = "1.0.0"
+permissions = ["posts.write:main", "ui.contribute", "commands"]
+
+[[commands]]
+id = "greet"
+title = "Post a greeting"
+
+[[ui.contributions]]
+placement = "panel"
+id = "hello"
+title = "My plugin"

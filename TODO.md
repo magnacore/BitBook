@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 4** (applications): 4.1–4.12 are done, except 4.6b's per-platform libmpv builds (with the CI matrix, 5.3/5.7); next are the plugins (4.13–4.19). Stage 3 is done (2026-11-03): its exit criterion is met ([docs/validation/stage-3-soak.md](docs/validation/stage-3-soak.md)). **SPEC 1.0 is final** (2026-10-31, errata E1–E18), and 1.1 (2026-11-05) adds the shared `ui.theme` setting: every change follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 5** (hardening). Stage 4 is done on Linux (2026-11-20), except what waits for the CI matrix (5.3/5.7): 4.6b's per-platform libmpv builds and the Windows plugin sandbox (AppContainer). Stage 3 is done (2026-11-03): its exit criterion is met ([docs/validation/stage-3-soak.md](docs/validation/stage-3-soak.md)). **SPEC 1.0 is final** (2026-10-31, errata E1–E18), and 1.1 (2026-11-05) adds the shared `ui.theme` setting: every change follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -44,7 +44,7 @@ The owner doesn't have this infrastructure yet, and getting it will take time, s
 | V6 hole punching across real networks | S0.5 plus several real home and mobile networks | before Stage 6 |
 | V2 **24-hour run** of `tests/v2_trace.sh 86400` on the release build (V2 passed at 600 s) | only time | before Stage 6 |
 | V3 **running** on a Raspberry Pi, Windows and macOS | the hardware or machines (arm64 **cross-building** is done here, see V3) | before Stage 6, together with TODO 5.3 (end-to-end matrix) |
-| Windows AppContainer check (V12) | a Windows machine | with TODO 4.14 or 5.3 |
+| Windows AppContainer check (V12), then the Windows plugin sandbox (until then plugins run unconfined there, after the extra confirmation) | a Windows machine | with TODO 5.3 |
 | V13 media spike on Windows (ANGLE) and macOS (OpenGL) | Windows and macOS machines | with TODO 4.6b |
 
 ---
@@ -517,25 +517,25 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [x] 4.12 UI tests (Avalonia headless testing) for the main flows, **at phone, tablet and desktop widths**. — done 2026-11-05: `LayoutTests` renders every destination, detail screen, gate and onboarding step at 400, 720 and 1280 px (pictures kept in the test output) and checks navigation, panes and accessible names; `KeyboardTests`; the flows themselves run end to end in `GuiFlowTests`
 
 ### Plugins (analysis §9.1, design from D3)
-- [ ] 4.13 `BitBook.Plugins.Abstractions`: `plugin.proto`, manifest model and parser, permission scopes. Tests first.
-- [ ] 4.14 `BitBook.Plugins.Host` in the daemon:
-  - install from a file or URL, showing the hash, author and permissions
-  - launch, supervise and stop, with a per-plugin auth token over a local socket
-  - enforce permissions on **every** call
-  - the event fan-out
-  - plugin actions go through the normal publish pipeline, so content is signed by the device key and the plugin never sees keys
-  - apply OS sandboxing per V12 where feasible
-- [ ] 4.15 `BitBook.Plugins.Sdk` NuGet package: a typed client, event subscriptions, command registration, declarative UI builders, docs and templates. License per D2.
-- [ ] 4.16 Declarative UI contributions rendered in `BitBook.App` (panels, settings pages, post context actions). They must work at all three layout widths.
-- [ ] 4.17 Plugin management in the GUI and CLI: `bitbook plugin install|list|enable|disable|remove|grant|revoke`, plus the consent dialog and the permissions view.
-- [ ] 4.18 Sample plugins in `plugins/samples/`:
-  - a social-media export importer
-  - a reminder or bot plugin using events and actions
-  - a UI-contribution example
-- [ ] 4.19 Plugin tests:
-  - permission enforcement (denied calls fail)
-  - a crashing plugin doesn't affect the daemon
-  - a malicious-plugin test suite against the API
+- [x] 4.13 `BitBook.Plugins.Abstractions`: `plugin.proto`, manifest model and parser, permission scopes. Tests first. — done 2026-11-20: strict `plugin.toml` (GPL only, known permissions, declared commands and contributions), scopes with their consent words, the UI tree reader (500 nodes, 64 KiB, 16 levels), the hostile-ZIP package reader (50 MiB counted while reading, no `..`, links or case twins), `plugin.proto` (`bitbook.plugin.v1`); records carry `generator`
+- [x] 4.14 `BitBook.Plugins.Host` in the daemon: — done 2026-11-20 (Linux; Windows AppContainer waits for the 5.3 matrix, macOS runs unsandboxed by design, ADR-0010)
+  - install from a file or URL, showing the hash, author and permissions (the CLI downloads an `https://` link; the daemon only ever reads a local file, the same one the user saw: `package_hash`)
+  - launch, supervise and stop, with a per-plugin auth token over a local socket (each plugin its own Kestrel server on `p-<hash>.sock` (0600) beside the API socket; the token goes on the plugin's stdin and back on every call; Hello first; health pings, restarts after 1/5/30 s, turned off after 3 crashes in 10 minutes, with a notification)
+  - enforce permissions on **every** call (scope checks, "edit and delete only your own posts" by `generator`, rate limits, upload names and handles, declared and valid UI only; each check shown necessary by a mutation run)
+  - the event fan-out (`post.received`, `chat.received`, `friend.accepted`, `sync.completed`, each only to plugins whose permissions cover it)
+  - plugin actions go through the normal publish pipeline, so content is signed by the device key and the plugin never sees keys (`DaemonPluginBackend`; API 4; a plugin's post reaches friends "via" it, end to end in `CliTests`)
+  - apply OS sandboxing per V12 where feasible (bubblewrap: no network, no user files, read-only code; proven by the misbehaving test plugin)
+- [x] 4.15 `BitBook.Plugins.Sdk` NuGet package: a typed client, event subscriptions, command registration, declarative UI builders, docs and templates. License per D2. — done 2026-11-20: `BitBookPlugin` (`Command`, `On`, `Stopping`, `RunAsync`), `UiKit` builders, `BitBook.Plugins.Testing` (the real host in process over `FakeBitBook`), `plugins/Plugin.targets` (packs `.bbplugin`), `plugins/template/`, docs/design/plugin-api.md §9
+- [x] 4.16 Declarative UI contributions rendered in `BitBook.App` (panels, settings pages, post context actions). They must work at all three layout widths. — done 2026-11-20: every node kind with the app's own components (`PluginNodesView`); panels and the command palette under Me → Plugins, settings pages in the plugin's page, post actions on the post; rendered at 400/720/1280 px
+- [x] 4.17 Plugin management in the GUI and CLI: `bitbook plugin install|list|enable|disable|remove|grant|revoke`, plus the consent dialog and the permissions view. — done 2026-11-20 (also `plugin commands|run`)
+- [x] 4.18 Sample plugins in `plugins/samples/`: — done 2026-11-20
+  - a social-media export importer (`MastodonImporter`: a Mastodon archive's public and followers-only posts with their media, once each, within the hourly limit)
+  - a reminder or bot plugin using events and actions (`Reminders`: `!remind 10m …` in chats, a panel, a command, reminders kept across restarts)
+  - a UI-contribution example (`UiExample`, "Writing stats": a panel, a post action, a settings page, a command)
+- [x] 4.19 Plugin tests: — done 2026-11-20
+  - permission enforcement (denied calls fail): `HostSecurityTests` in process, `SupervisionTests` with real plugin processes, `CliTests` end to end
+  - a crashing plugin doesn't affect the daemon (`SupervisionTests`: crash, hang, crash at start; restarts and turning off)
+  - a malicious-plugin test suite against the API (`HostSecurityTests`: tokens, Hello, every scope, foreign posts, uploads, floods, UI; the misbehaving plugin tries to leave bubblewrap)
 
 **Exit criterion:** every v1.0 feature (analysis §8) is usable from both the GUI and the CLI on all three desktop OSes, and the sample plugins run with permission enforcement verified.
 
@@ -663,6 +663,10 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-11-05 | **SPEC 1.1 (MINOR):** the theme mode is the shared setting `ui.theme` (DESIGN.md §3 asks for it to sync). Compatible: a 1.0 daemon keeps the unknown `[ui]` table and ignores a `setting.set` for a key it doesn't share. | SPEC §15, §17.5 |
 | 2026-11-05 | **GUI flow tests (TODO 4.4–4.9):** the GUI is tested end to end by driving its real view models and `DaemonConnection` against real daemons (`GuiFlowTests`), on a single-threaded loop installed as the synchronization context, as the app's UI thread is. Only the platform is faked. A thread-pool harness showed duplicate rows that the app can't have, so the loop is part of the test design, not a convenience. | `tests/AGENTS.md` |
 | 2026-11-20 | **Media (TODO 4.6a/b):** the media engine sits behind `IMediaEngine`; App holds the player state (`MediaViewModel`, one `MediaHub` per app on `PlatformServices`: one player at a time, the mini player, fullscreen and the picture viewer), and an engine supplies only players and the picture's control. The engine's player is made at the first Play, so a video in a feed costs nothing until asked for. Video controls are white on a dark scrim in every theme, a style in `Theme/`, because no colour role covers content drawn over a picture. libmpv bindings use `DllImport` with strings passed as UTF-8 pointers (no `unsafe`, no `LibraryImport` source generator). Bundling libmpv per platform waits for the CI matrix. | `src/AGENTS.md`, `bitbook-media` skill |
+| 2026-11-20 | **Plugin host (TODO 4.14, ADR-0015):** each plugin gets its own Kestrel gRPC server on its own socket beside the API socket, and a 32-byte token on its **stdin** (an inherited descriptor, as for the sidecar), sent back in `bitbook-plugin-token` on every call and compared in constant time. A plugin counts as running only once it opened its channel. bubblewrap confines it on Linux; elsewhere it runs unconfined after an extra confirmation. Removing a plugin moves its data to `.local/trash` (never risk data) instead of deleting it. | ADR-0015, docs/design/plugin-api.md |
+| 2026-11-20 | **"via <plugin>" is shown only when well formed:** `generator` is free text in a friend's signed record, so the daemon passes on only `<plugin id>/<version>` (no terminal escapes, no made-up labels); the record keeps whatever it says. | daemon API 4 |
+| 2026-11-20 | **Plugin UI semantics:** a post action invokes the command named by its contribution id, with the post; a command-palette contribution invokes its id; switches send "true"/"false"; text the user typed survives a tree update unless the plugin changed that field. The SDK's builders are `UiKit` (the proto's `Ui` service would clash). | docs/design/plugin-api.md §6 |
+| 2026-11-20 | **Plugin test helpers ship as `BitBook.Plugins.Testing`:** the real host (checks and limits included) in process over a `FakeBitBook`, so a plugin's tests meet the same refusals as in BitBook. | docs/design/plugin-api.md §9 |
 | 2026-11-05 | **Headless nodes (TODO 4.10):** the OS keyring is reached through `secret-tool` (libsecret, Linux), with the key on stdin, never in arguments, so no keyring library is added; macOS and Windows keyrings come later, and `plaintext` (SPEC §3.4 `none`, a 0600 file) is the unattended choice there. A node may unlock unattended only if it doesn't hold the identity key (SPEC §3.4 MUST NOT), checked when the setting is saved. | `src/BitBook.Daemon/AGENTS.md` |
 | 2026-11-05 | **Self-feed pruning (TODO 4.10a):** the primary writes the new `state.json` and the `remove` ops of what it prunes **in one batch**. Found under load: with two batches, a device could apply the removals while still holding an older `state.json`, and fold an unblocked friend back in. Seeding own feeds now skips a file removed meanwhile instead of stopping (a prune at unlock had stopped it). | `src/BitBook.Daemon/AGENTS.md` |
 | 2026-11-05 | **Fix found by the GUI flow tests under double load:** `FeedIndexer` could index an own feed in the middle of a write, so a just-edited profile vanished from the index for a moment (`GetProfile` answered not found). It now waits out a write in progress and reads again after one that overlapped, as the folder watcher already did (`FeedWriter.Version`). | `src/BitBook.Daemon/AGENTS.md` |
@@ -739,6 +743,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-11-05 | 4.11–4.12 ✅ the GUI is ready for translation (every text in one resource file) and for screen readers and keyboards (named controls on every screen at every width, shortcuts), and every screen is rendered at phone, tablet and desktop widths in the tests. |
 | 2026-11-05 | 4.10, 4.10a ✅ headless nodes: an always-on device unlocks by itself from a 0600 key file or the OS keyring, never holding the identity key; and the self feed compacts: progress documents, the primary's `state.json`, and pruning of events everyone holds once 30 days old, sent with their `state.json` in one batch. |
 | 2026-11-20 | 4.6a ✅, 4.6b mostly: audio and video play inside the app (inline player with controls over the picture, fullscreen, the audio bar, a mini player, one at a time, nothing until asked, keyboard), pictures open in a zoomable viewer, and the libmpv engine plays real clips in tests. Left for the CI matrix: building and bundling libmpv per platform, and checking zero-copy decoding. |
+| 2026-11-20 | 4.13–4.19 ✅ **plugins** (Stage 4 done on Linux). A plugin is a separate C# program that gets only what the user ticked in the consent dialog (GUI) or answered at `bitbook plugin install` (CLI), runs sandboxed by bubblewrap (no network, none of the user's files), and posts through the daemon like the user, marked "via" itself. Three samples (a Mastodon importer, a reminder bot, a UI example) and a test plugin that crashes, hangs, floods and tries to escape. The tests found and fixed: a plugin reported as running before it connected (commands offered too early), a static UI event that would cross between daemons, each plugin's server holding an inotify instance (128 per user on Linux: running plugins would have used them up), and the Reminders sample saving from two threads at once. |
 | 2026-11-04 | 4.1 ✅ the daemon's API is complete for the CLI and the GUI, and versioned: a client can tell what a daemon speaks, and a change can't slip in without a new version. Next: 4.2, the CLI. |
 | 2026-11-04 | 4.1b ✅ settings can be read and changed through the API (and shared ones follow you to your other devices), the passphrase can be changed, and the folder can be backed up for a restore. Next: 4.1c (versioning). |
 | 2026-11-04 | 4.1a ✅ the API can now show one post, search, track what's read across your devices, show profiles, say when each friend was last synced, and list every sync warning. Next: 4.1b (settings, passphrase, export). |

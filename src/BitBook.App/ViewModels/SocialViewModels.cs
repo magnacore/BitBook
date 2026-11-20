@@ -86,6 +86,9 @@ public sealed record MessageItem(ChatMessage Message, bool IsOwn, string When, I
 
     /// <summary>Whether it has text.</summary>
     public bool HasBody => Message.Body.Trim().Length > 0;
+
+    /// <summary>"When · via org.example.bot" if a plugin wrote it.</summary>
+    public string Footer => Message.Generator.Length > 0 ? $"{When} · {Display.Via(Message.Generator)}" : When;
 }
 
 /// <summary>One conversation (TODO 4.7): messages oldest to newest, sending with attachments, marked read when shown.</summary>

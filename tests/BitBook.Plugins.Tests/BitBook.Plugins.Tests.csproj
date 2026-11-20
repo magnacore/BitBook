@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The plugin system (TODO 4.13-4.19): manifests, scopes, UI trees, packages, the host, the SDK and the samples. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/BitBook.Plugins.Abstractions/BitBook.Plugins.Abstractions.csproj" />
+    <ProjectReference Include="../../src/BitBook.Plugins.Testing/BitBook.Plugins.Testing.csproj" />
+    <!-- The samples run in process (PluginTestHost) and as packages (PluginManager). -->
+    <ProjectReference Include="../../plugins/samples/MastodonImporter/MastodonImporter.csproj" />
+    <ProjectReference Include="../../plugins/samples/Reminders/Reminders.csproj" />
+    <ProjectReference Include="../../plugins/samples/UiExample/UiExample.csproj" />
+    <!-- Only its package is used: built first, never loaded here. -->
+    <ProjectReference Include="../../plugins/test/Misbehaving/Misbehaving.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../plugins/template/MyPlugin/MyPlugin.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

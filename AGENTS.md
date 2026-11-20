@@ -8,7 +8,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 - v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
 - The UI is structured so a later Android phone and tablet app can reuse it.
 
-**Status:** Stages P, 0, 1, 2 and 3 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix; the infrastructure tests are deferred to before Stage 6). Stage 4 is in progress (4.1–4.12 done; 4.6b's per-platform libmpv builds wait for the CI matrix; plugins 4.13–4.19 next). The spec is **1.1** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
+**Status:** Stages P, 0, 1, 2, 3 and 4 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix, as do 4.6b's per-platform libmpv builds and the Windows plugin sandbox; the infrastructure tests are deferred to before Stage 6). Stage 5 (hardening) is next. The spec is **1.1** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
 
 ## Documents: read before changing anything
 
@@ -55,12 +55,13 @@ Plugins (C#,      ─┘   sync engine, index, identity,
 AGENTS.md, CLAUDE.md, README.md, SPEC.md, DESIGN.md, THREAT_MODEL.md, TODO.md, feasability_analysis.md, LICENSE
 BitBook.slnx, global.json, Directory.Build.props, Directory.Packages.props, nuget.config, .editorconfig, build.sh
 src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .Cli (bitbook),
-            .App (shared UI), .Desktop (desktop head), .Media.Mpv (media engine), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host
+            .App (shared UI), .Desktop (desktop head), .Media.Mpv (media engine), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host, .Plugins.Testing
+plugins/    samples/ (MastodonImporter, Reminders, UiExample), template/MyPlugin, test/Misbehaving, Plugin.targets (packs .bbplugin)
 native/     bitbook-net (Rust sidecar)
 docs/       adr/, research/, design/, validation/ (reports and spikes), test-vectors/ (v1/ vectors, Rust generator)
-tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Integration.Tests, BitBook.Architecture.Tests, BitBook.App.Tests, BitBook.Media.Tests
+tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Integration.Tests, BitBook.Architecture.Tests, BitBook.App.Tests, BitBook.Media.Tests, BitBook.Plugins.Tests
 .claude/    skills/ (project skills, see User Preferences)
-planned:    plugins/ (sample plugins), deploy/ (relay and node recipes)
+planned:    deploy/ (relay and node recipes)
 ```
 
 ## Environment
@@ -262,13 +263,15 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 | `feasability_analysis.md`, `SPEC.md`, `DESIGN.md`, `THREAT_MODEL.md`, `TODO.md`, `README.md` | root | Analysis, normative protocol spec, GUI design, threat model, plan, public front page |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
 | `BitBook.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `.editorconfig`, `build.sh` | root | Build configuration and the local build (see Commands) |
-| `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas), `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13) and `bitbook-gui` (adding screens, Avalonia 12 traps, headless GUI tests). |
+| `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas), `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13), `bitbook-gui` (adding screens, Avalonia 12 traps, headless GUI tests) and `bitbook-plugins` (writing, packing and testing plugins; the host's traps). |
 | [src/AGENTS.md](src/AGENTS.md) | child | C# production code: project roles and allowed references |
 | [src/BitBook.Core/AGENTS.md](src/BitBook.Core/AGENTS.md) | grandchild (via `src/`) | Protocol core rules: crypto registry, strict parsers, vector-first tests |
 | [src/BitBook.Daemon/AGENTS.md](src/BitBook.Daemon/AGENTS.md) | grandchild (via `src/`) | Daemon host, API socket, states and keys |
 | [src/BitBook.Net/AGENTS.md](src/BitBook.Net/AGENTS.md) | grandchild (via `src/`) | Network boundary and sidecar supervision rules |
 | [src/BitBook.Index/AGENTS.md](src/BitBook.Index/AGENTS.md) | grandchild (via `src/`) | SQLite index rules |
 | [src/BitBook.App/AGENTS.md](src/BitBook.App/AGENTS.md) | grandchild (via `src/`) | Shared UI rules |
+| [src/BitBook.Plugins.Host/AGENTS.md](src/BitBook.Plugins.Host/AGENTS.md) | grandchild (via `src/`) | Plugin host: every call checked, one server per plugin, supervision, confinement |
+| [plugins/AGENTS.md](plugins/AGENTS.md) | child | Sample, template and test plugins: SDK only, packed by `Plugin.targets` |
 | [tests/AGENTS.md](tests/AGENTS.md) | child | Test framework, conventions, architecture tests |
 | [native/bitbook-net/AGENTS.md](native/bitbook-net/AGENTS.md) | child | Rust sidecar: thin, pinned, lints, toolchain |
 | [docs/AGENTS.md](docs/AGENTS.md) | child | ADRs, research, design specs, validation reports and spikes |
@@ -278,5 +281,3 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 
 **Planned children**, created with their folders or when their rules become concrete:
 - `deploy/`: relay and node recipes
-- `plugins/`: sample plugins and packaging
-- `src/BitBook.Plugins.Host/`: indexed from `src/AGENTS.md`

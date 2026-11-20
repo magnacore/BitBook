@@ -64,6 +64,10 @@ public sealed partial class MeViewModel(PlatformServices services, IUiThread ui,
     /// <summary>Opens the settings.</summary>
     [RelayCommand]
     public void ShowSettings() => navigator.ShowDetail(new SettingsViewModel(Services, Ui, navigator));
+
+    /// <summary>Opens the plugins.</summary>
+    [RelayCommand]
+    public void ShowPlugins() => navigator.ShowDetail(new PluginsViewModel(Services, Ui, navigator));
 }
 
 /// <summary>Devices (TODO 4.9): the list, pairing a new one, revoking, the primary, merging, and friends' new devices.</summary>

@@ -7,6 +7,9 @@
     <ProjectReference Include="../../src/BitBook.Daemon/BitBook.Daemon.csproj" />
     <ProjectReference Include="../../src/BitBook.Cli/BitBook.Cli.csproj" />
     <ProjectReference Include="../../src/BitBook.App/BitBook.App.csproj" />
+    <!-- CliTests and GuiFlowTests install these packages into real daemons: built first, never loaded here. -->
+    <ProjectReference Include="../../plugins/samples/MastodonImporter/MastodonImporter.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../plugins/samples/UiExample/UiExample.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
     <!-- Scratch folders, the in-memory network factory and the socket client, shared with the daemon tests. -->

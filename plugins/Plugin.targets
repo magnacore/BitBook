@@ -1,0 +1,28 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!--
+  Builds a BitBook plugin and packs it as <AssemblyName>.bbplugin next to its output (docs/design/plugin-api.md §2):
+  plugin.toml at the top, the framework-dependent build in lib/. Import it from a plugin's .csproj after the SDK props.
+-->
+<Project>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plugins run with `dotnet exec lib/<Entry>.dll`: no native launcher in the package. -->
+    <UseAppHost>false</UseAppHost>
+    <BitBookPluginManifest Condition="'$(BitBookPluginManifest)' == ''">$(MSBuildProjectDirectory)/plugin.toml</BitBookPluginManifest>
+  </PropertyGroup>
+
+  <Target Name="PackBitBookPlugin" AfterTargets="Build" Condition="'$(BuildingForLiveUnitTesting)' != 'true'">
+    <PropertyGroup>
+      <_BitBookPluginStage>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)bbplugin/</_BitBookPluginStage>
+      <BitBookPluginPackage>$(MSBuildProjectDirectory)/$(OutDir)$(AssemblyName).bbplugin</BitBookPluginPackage>
+    </PropertyGroup>
+    <ItemGroup>
+      <_BitBookPluginLib Include="$(OutDir)**/*" Exclude="$(OutDir)**/*.bbplugin;$(OutDir)**/*.xml" />
+    </ItemGroup>
+    <RemoveDir Directories="$(_BitBookPluginStage)" />
+    <Copy SourceFiles="@(_BitBookPluginLib)" DestinationFiles="@(_BitBookPluginLib->'$(_BitBookPluginStage)lib/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="$(BitBookPluginManifest)" DestinationFolder="$(_BitBookPluginStage)" />
+    <ZipDirectory SourceDirectory="$(_BitBookPluginStage)" DestinationFile="$(BitBookPluginPackage)" Overwrite="true" />
+    <Message Importance="high" Text="$(AssemblyName) -> $(BitBookPluginPackage)" />
+  </Target>
+</Project>

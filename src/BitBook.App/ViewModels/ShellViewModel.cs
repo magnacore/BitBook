@@ -419,6 +419,13 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
         {
             Notify(Strings.Posted);
         }
+
+        if (item.PluginNotification is { } shown)
+        {
+            // A plugin's notification (with the notifications permission): the system's, and the snackbar.
+            _services.Notifications.Show(shown.Title, shown.Body);
+            Notify(shown.Body.Length > 0 ? $"{shown.Title}: {shown.Body}" : shown.Title);
+        }
     }
 }
 

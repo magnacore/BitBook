@@ -24,7 +24,7 @@ public static class CliApp
             """);
         root.Options.Add(session.Folder);
         root.Options.Add(session.AsJson);
-        foreach (Command command in AccountCommands.Build(session).Concat(FriendCommands.Build(session)).Concat(PostCommands.Build(session)).Concat(DeviceCommands.Build(session)))
+        foreach (Command command in AccountCommands.Build(session).Concat(FriendCommands.Build(session)).Concat(PostCommands.Build(session)).Concat(DeviceCommands.Build(session)).Concat(PluginCommands.Build(session)))
         {
             root.Subcommands.Add(command);
         }

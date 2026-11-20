@@ -86,6 +86,13 @@ public static class Display
         };
     }
 
+    /// <summary>"via org.example.importer": the plugin of a record's <c>generator</c> (<c>&lt;id&gt;/&lt;version&gt;</c>).</summary>
+    public static string Via(string generator)
+    {
+        ArgumentNullException.ThrowIfNull(generator);
+        return Loc.Format(Strings.ViaPlugin, generator.Split('/')[0]);
+    }
+
     /// <summary>A long key shortened for display: <c>bb1abcde…wxyz</c>.</summary>
     public static string Abbreviate(string key)
     {

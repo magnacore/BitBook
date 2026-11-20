@@ -18,3 +18,4 @@ Each ADR records one significant decision: its context, the alternatives and the
 | [0012](0012-in-app-media-playback.md) | In-app audio and video playback (engine: libmpv) | Accepted (libmpv) |
 | [0013](0013-custom-material-3-theme.md) | A custom Material 3 theme instead of Material.Avalonia (V14) | Accepted |
 | [0014](0014-sidecar-launch-and-access-boundary.md) | The sidecar is a token-authenticated child that holds no access state | Accepted |
+| [0015](0015-plugin-host.md) | The plugin host: one server per plugin, its token on stdin, bubblewrap on Linux | Accepted |

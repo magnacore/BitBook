@@ -33,7 +33,7 @@ Everything in `src/BitBook.App/`. Platform implementations live in the heads, no
 - **Accessible** (DESIGN.md §10): every button, toggle, text field, list item and image a screen reader meets has a name (its text, a placeholder, or `AutomationProperties.Name`), checked on every screen at every width by `LayoutTests`. Keyboard: Escape closes the detail, Ctrl+N writes a post, Ctrl+1–4 go to a destination, F5 syncs; the shell takes focus when shown so the keys work at once.
 - **Adaptive layouts:** every screen works at phone, tablet and desktop widths.
 - **Touch-friendly:** no hover-only or right-click-only features.
-- **Plugins contribute UI declaratively**, and this project renders it. Plugins never ship UI code (analysis §9.1).
+- **Plugins contribute UI declaratively**, and this project renders it. Plugins never ship UI code (analysis §9.1). A tree from the daemon is read again with `UiTree.TryParse` and becomes `PluginNode` view models (`PluginNodes.cs`), drawn only by `PluginNodesView`'s templates with the app's components and tokens (DESIGN.md §9.1, §11). Actions go through `IPluginActions` with the contribution's field values; the plugin's answer is a snackbar or the page's error. Plugin management (`PluginViewModels.cs`: the plugins page, a plugin's page with its permissions and settings page, the consent dialog, a panel) is reached from Me → Plugins; post actions sit on the post page.
 - `BitBookApplication` supports both the desktop and the single-view lifetime.
 
 ## Work Guidance

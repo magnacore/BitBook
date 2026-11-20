@@ -268,6 +268,12 @@ public sealed partial class PostViewModel : ObservableObject
     /// <summary>Whether it was edited.</summary>
     public bool Edited => Post.Edited;
 
+    /// <summary>"via org.example.importer" when a plugin wrote it (SPEC §6.1 <c>generator</c>), else empty.</summary>
+    public string Via => Post.Generator.Length > 0 ? Display.Via(Post.Generator) : string.Empty;
+
+    /// <summary>Whether a plugin wrote it.</summary>
+    public bool HasVia => Via.Length > 0;
+
     /// <summary>Whether it's yours (edit and delete).</summary>
     public bool IsOwn { get; }
 
@@ -443,6 +449,50 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
     [ObservableProperty]
     public partial bool IsEditing { get; set; }
 
+    /// <summary>What running plugins offer to do with a post (DESIGN.md §11: post actions).</summary>
+    public ObservableCollection<ContributionInfo> PluginActions { get; } = [];
+
+    /// <summary>Whether any plugin offers something.</summary>
+    public bool HasPluginActions => PluginActions.Count > 0;
+
+    /// <summary>Runs a plugin's action on this post; the plugin answers in plain words.</summary>
+    [RelayCommand]
+    public async Task RunPluginActionAsync(ContributionInfo action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        InvokePluginReply? reply = null;
+        if (await RunAsync(async () => reply = await Daemon.InvokePluginAsync(new InvokePluginRequest { PluginId = action.PluginId, Command = action.Id, PostAuthor = author, PostId = id })))
+        {
+            if (reply!.Ok)
+            {
+                navigator.Notify(reply.Message.Length > 0 ? reply.Message : Strings.Done);
+            }
+            else
+            {
+                Error = reply.Message;
+            }
+        }
+    }
+
+    private async Task LoadPluginActionsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            ContributionList list = await Daemon.ListContributionsAsync(new ListContributionsRequest(), cancellationToken: cancellationToken);
+            PluginActions.Clear();
+            foreach (ContributionInfo action in list.Contributions.Where(c => c.Placement == "post-action"))
+            {
+                PluginActions.Add(action);
+            }
+
+            OnPropertyChanged(nameof(HasPluginActions));
+        }
+        catch (Grpc.Core.RpcException)
+        {
+            // No plugin actions: the post shows without them.
+        }
+    }
+
     /// <inheritdoc />
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
@@ -463,6 +513,7 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
             }
 
             Reactions = string.Join("   ", comments.Reactions.Select(r => $"{r.Reaction} {r.Count}"));
+            await LoadPluginActionsAsync(cancellationToken);
         }
     }
 

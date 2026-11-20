@@ -1,0 +1,72 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- One plugin (TODO 4.17): what it is and how it runs, on or off, each permission (grant or revoke), its settings
+     page, and removing it after a confirmation. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:l="using:BitBook.App.Localization"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             x:Class="BitBook.App.Views.PluginDetailView"
+             x:DataType="vm:PluginDetailViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" MaxWidth="720">
+      <Button Classes="Text" HorizontalAlignment="Left" Command="{Binding BackCommand}" AutomationProperties.Name="{x:Static l:Strings.Plugins}">
+        <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconBack}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.Plugins}" VerticalAlignment="Center" /></StackPanel>
+      </Button>
+      <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+      <Border Classes="ErrorBanner" IsVisible="{Binding HasProblem}"><TextBlock Classes="BodyMedium" Text="{Binding Info.LastError, FallbackValue=''}" TextWrapping="Wrap" /></Border>
+      <DockPanel>
+        <ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding Enabled}" OnContent="" OffContent="" AutomationProperties.Name="{x:Static l:Strings.PluginOn}" />
+        <StackPanel>
+          <TextBlock Classes="TitleLarge" Text="{Binding Info.Name, FallbackValue=''}" TextWrapping="Wrap" />
+          <TextBlock Classes="BodySmall Variant" Text="{Binding Info.Version, FallbackValue=''}" />
+          <TextBlock Classes="BodySmall Variant" Text="{Binding StateText}" />
+        </StackPanel>
+      </DockPanel>
+      <TextBlock Classes="BodyMedium" Text="{Binding Info.Description, FallbackValue=''}" TextWrapping="Wrap" />
+      <SelectableTextBlock Classes="BodySmall" Text="{Binding SignatureText}" TextWrapping="Wrap" Foreground="{DynamicResource OnSurfaceVariant}" />
+      <Border Classes="Divider" />
+      <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.ItMay}" />
+      <TextBlock Classes="BodyMedium Variant" Text="{x:Static l:Strings.NoPermissions}" IsVisible="{Binding !Permissions.Count}" />
+      <ItemsControl ItemsSource="{Binding Permissions}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:PermissionItem">
+            <DockPanel Margin="0,4">
+              <ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding Granted}" OnContent="" OffContent="" AutomationProperties.Name="{Binding Consent}" />
+              <StackPanel>
+                <TextBlock Classes="BodyLarge" Text="{Binding Consent}" TextWrapping="Wrap" />
+                <TextBlock Classes="BodySmall Variant" Text="{Binding Scope}" />
+              </StackPanel>
+            </DockPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <StackPanel Spacing="{StaticResource Space3}" IsVisible="{Binding SettingsPage, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <Border Classes="Divider" />
+        <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.PluginSettings}" />
+        <ContentControl Content="{Binding SettingsPage}">
+          <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:ContributionViewModel">
+              <StackPanel Spacing="{StaticResource Space2}">
+                <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
+                <TextBlock Classes="BodyMedium Variant" Text="{Binding WaitingText}" IsVisible="{Binding IsWaiting}" />
+                <views:PluginNodesView DataContext="{Binding Root}" />
+              </StackPanel>
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
+      </StackPanel>
+      <Border Classes="Divider" />
+      <Button Classes="Outlined" HorizontalAlignment="Left" Content="{x:Static l:Strings.RemovePlugin}" Command="{Binding AskRemoveCommand}" IsVisible="{Binding !ConfirmingRemove}" />
+      <Border Classes="CardHigh" IsVisible="{Binding ConfirmingRemove}">
+        <StackPanel Spacing="{StaticResource Space2}">
+          <TextBlock Classes="BodyMedium" Text="{x:Static l:Strings.RemoveThisPlugin}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+            <Button Classes="Filled" Content="{x:Static l:Strings.Remove}" Command="{Binding RemoveCommand}" />
+            <Button Classes="Text" Content="{x:Static l:Strings.KeepIt}" Command="{Binding KeepItCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

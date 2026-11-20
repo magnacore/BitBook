@@ -71,6 +71,9 @@ public sealed record IndexedRecord(
 {
     /// <summary>The time from the ULID.</summary>
     public DateTimeOffset Created => Key.Id.Time;
+
+    /// <summary>The plugin that created it (<c>&lt;plugin id&gt;/&lt;version&gt;</c>, SPEC §6.1), if one did.</summary>
+    public string? Generator { get; init; }
 }
 
 /// <summary>Someone's current profile, from their <c>main</c> feed's <c>profile.md</c> (SPEC §6.5).</summary>

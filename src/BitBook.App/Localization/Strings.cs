@@ -796,6 +796,132 @@ public static class Strings
     /// <summary>"Picture"</summary>
     public static string Picture => Get(nameof(Picture));
 
+    /// <summary>"Plugins"</summary>
+    public static string TitlePlugins => Get(nameof(TitlePlugins));
+
+    /// <summary>"Plugins"</summary>
+    public static string Plugins => Get(nameof(Plugins));
+
+    /// <summary>"Install a plugin"</summary>
+    public static string TitleInstallPlugin => Get(nameof(TitleInstallPlugin));
+
+    /// <summary>"Install a plugin…"</summary>
+    public static string InstallAPlugin => Get(nameof(InstallAPlugin));
+
+    /// <summary>"Choose a plugin (.bbplugin)"</summary>
+    public static string ChooseAPlugin => Get(nameof(ChooseAPlugin));
+
+    /// <summary>"No plugins yet. Plugins add to BitBook, with only the permissions you give them."</summary>
+    public static string NoPluginsYet => Get(nameof(NoPluginsYet));
+
+    /// <summary>"Installed"</summary>
+    public static string InstalledPlugins => Get(nameof(InstalledPlugins));
+
+    /// <summary>"Panels"</summary>
+    public static string PluginPanels => Get(nameof(PluginPanels));
+
+    /// <summary>"Commands"</summary>
+    public static string PluginCommands => Get(nameof(PluginCommands));
+
+    /// <summary>"Waiting for {0}…"</summary>
+    public static string WaitingForPlugin => Get(nameof(WaitingForPlugin));
+
+    /// <summary>"{0} isn't running."</summary>
+    public static string PluginNotRunning => Get(nameof(PluginNotRunning));
+
+    /// <summary>"{0} sent a screen BitBook can't show: {1}"</summary>
+    public static string PluginUiInvalid => Get(nameof(PluginUiInvalid));
+
+    /// <summary>"Running"</summary>
+    public static string PluginRunning => Get(nameof(PluginRunning));
+
+    /// <summary>"Starting"</summary>
+    public static string PluginStarting => Get(nameof(PluginStarting));
+
+    /// <summary>"Turned off"</summary>
+    public static string PluginTurnedOff => Get(nameof(PluginTurnedOff));
+
+    /// <summary>"Stopped"</summary>
+    public static string PluginStopped => Get(nameof(PluginStopped));
+
+    /// <summary>"On"</summary>
+    public static string PluginOn => Get(nameof(PluginOn));
+
+    /// <summary>"{0} removed. Its data is kept in your folder's trash."</summary>
+    public static string PluginRemoved => Get(nameof(PluginRemoved));
+
+    /// <summary>"Remove plugin"</summary>
+    public static string RemovePlugin => Get(nameof(RemovePlugin));
+
+    /// <summary>"Remove this plugin? Its data moves to the trash in your BitBook folder."</summary>
+    public static string RemoveThisPlugin => Get(nameof(RemoveThisPlugin));
+
+    /// <summary>"Keep it"</summary>
+    public static string KeepIt => Get(nameof(KeepIt));
+
+    /// <summary>"Allowed: {0}"</summary>
+    public static string PermissionGranted => Get(nameof(PermissionGranted));
+
+    /// <summary>"No longer allowed: {0}"</summary>
+    public static string PermissionRevoked => Get(nameof(PermissionRevoked));
+
+    /// <summary>"It may:"</summary>
+    public static string ItMay => Get(nameof(ItMay));
+
+    /// <summary>"It asks to:"</summary>
+    public static string ItAsksTo => Get(nameof(ItAsksTo));
+
+    /// <summary>"It asks for no permissions."</summary>
+    public static string NoPermissions => Get(nameof(NoPermissions));
+
+    /// <summary>"By {0}"</summary>
+    public static string ByAuthors => Get(nameof(ByAuthors));
+
+    /// <summary>"Updates version {0}"</summary>
+    public static string UpdatesVersion => Get(nameof(UpdatesVersion));
+
+    /// <summary>"This plugin is unsigned: nobody vouches for who made it. Install it only if you trust where it came from."</summary>
+    public static string PluginUnsignedWarning => Get(nameof(PluginUnsignedWarning));
+
+    /// <summary>"I understand. Install it anyway."</summary>
+    public static string IUnderstandInstallAnyway => Get(nameof(IUnderstandInstallAnyway));
+
+    /// <summary>"Install"</summary>
+    public static string Install => Get(nameof(Install));
+
+    /// <summary>"{0} installed"</summary>
+    public static string PluginInstalled => Get(nameof(PluginInstalled));
+
+    /// <summary>"Signed by {0}"</summary>
+    public static string SignedBy => Get(nameof(SignedBy));
+
+    /// <summary>"Its signature doesn't verify, so it can't be installed: {0}"</summary>
+    public static string SignatureInvalid => Get(nameof(SignatureInvalid));
+
+    /// <summary>"Unsigned"</summary>
+    public static string NotSigned => Get(nameof(NotSigned));
+
+    /// <summary>"License: {0}"</summary>
+    public static string License0 => Get(nameof(License0));
+
+    /// <summary>"Package: {0}"</summary>
+    public static string PackageHash0 => Get(nameof(PackageHash0));
+
+    /// <summary>"new"</summary>
+    public static string NewPermission => Get(nameof(NewPermission));
+
+    /// <summary>"Settings"</summary>
+    public static string PluginSettings => Get(nameof(PluginSettings));
+
+    /// <summary>"via {0}"</summary>
+    public static string ViaPlugin => Get(nameof(ViaPlugin));
+
+    /// <summary>"Plugins"</summary>
+    public static string PluginActions => Get(nameof(PluginActions));
+
+    /// <summary>"From {0}"</summary>
+    public static string FromPlugin => Get(nameof(FromPlugin));
+
     /// <summary>The text named <paramref name="name"/>.</summary>
     public static string Get(string name)
     {

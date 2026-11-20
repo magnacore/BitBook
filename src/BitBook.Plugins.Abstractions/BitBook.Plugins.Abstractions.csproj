@@ -3,4 +3,11 @@
   <PropertyGroup>
     <Description>Plugin API contracts: manifest, permission scopes, API version.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- plugin.toml (BSD-2-Clause, already Core's settings parser) -->
+    <PackageReference Include="Tomlyn" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BitBook.Plugins.Tests" />
+  </ItemGroup>
 </Project>

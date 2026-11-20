@@ -795,4 +795,130 @@
   <data name="Picture" xml:space="preserve">
     <value>Picture</value>
   </data>
+  <data name="TitlePlugins" xml:space="preserve">
+    <value>Plugins</value>
+  </data>
+  <data name="Plugins" xml:space="preserve">
+    <value>Plugins</value>
+  </data>
+  <data name="TitleInstallPlugin" xml:space="preserve">
+    <value>Install a plugin</value>
+  </data>
+  <data name="InstallAPlugin" xml:space="preserve">
+    <value>Install a plugin…</value>
+  </data>
+  <data name="ChooseAPlugin" xml:space="preserve">
+    <value>Choose a plugin (.bbplugin)</value>
+  </data>
+  <data name="NoPluginsYet" xml:space="preserve">
+    <value>No plugins yet. Plugins add to BitBook, with only the permissions you give them.</value>
+  </data>
+  <data name="InstalledPlugins" xml:space="preserve">
+    <value>Installed</value>
+  </data>
+  <data name="PluginPanels" xml:space="preserve">
+    <value>Panels</value>
+  </data>
+  <data name="PluginCommands" xml:space="preserve">
+    <value>Commands</value>
+  </data>
+  <data name="WaitingForPlugin" xml:space="preserve">
+    <value>Waiting for {0}…</value>
+  </data>
+  <data name="PluginNotRunning" xml:space="preserve">
+    <value>{0} isn't running.</value>
+  </data>
+  <data name="PluginUiInvalid" xml:space="preserve">
+    <value>{0} sent a screen BitBook can't show: {1}</value>
+  </data>
+  <data name="PluginRunning" xml:space="preserve">
+    <value>Running</value>
+  </data>
+  <data name="PluginStarting" xml:space="preserve">
+    <value>Starting</value>
+  </data>
+  <data name="PluginTurnedOff" xml:space="preserve">
+    <value>Turned off</value>
+  </data>
+  <data name="PluginStopped" xml:space="preserve">
+    <value>Stopped</value>
+  </data>
+  <data name="PluginOn" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="PluginRemoved" xml:space="preserve">
+    <value>{0} removed. Its data is kept in your folder's trash.</value>
+  </data>
+  <data name="RemovePlugin" xml:space="preserve">
+    <value>Remove plugin</value>
+  </data>
+  <data name="RemoveThisPlugin" xml:space="preserve">
+    <value>Remove this plugin? Its data moves to the trash in your BitBook folder.</value>
+  </data>
+  <data name="KeepIt" xml:space="preserve">
+    <value>Keep it</value>
+  </data>
+  <data name="PermissionGranted" xml:space="preserve">
+    <value>Allowed: {0}</value>
+  </data>
+  <data name="PermissionRevoked" xml:space="preserve">
+    <value>No longer allowed: {0}</value>
+  </data>
+  <data name="ItMay" xml:space="preserve">
+    <value>It may:</value>
+  </data>
+  <data name="ItAsksTo" xml:space="preserve">
+    <value>It asks to:</value>
+  </data>
+  <data name="NoPermissions" xml:space="preserve">
+    <value>It asks for no permissions.</value>
+  </data>
+  <data name="ByAuthors" xml:space="preserve">
+    <value>By {0}</value>
+  </data>
+  <data name="UpdatesVersion" xml:space="preserve">
+    <value>Updates version {0}</value>
+  </data>
+  <data name="PluginUnsignedWarning" xml:space="preserve">
+    <value>This plugin is unsigned: nobody vouches for who made it. Install it only if you trust where it came from.</value>
+  </data>
+  <data name="IUnderstandInstallAnyway" xml:space="preserve">
+    <value>I understand. Install it anyway.</value>
+  </data>
+  <data name="Install" xml:space="preserve">
+    <value>Install</value>
+  </data>
+  <data name="PluginInstalled" xml:space="preserve">
+    <value>{0} installed</value>
+  </data>
+  <data name="SignedBy" xml:space="preserve">
+    <value>Signed by {0}</value>
+  </data>
+  <data name="SignatureInvalid" xml:space="preserve">
+    <value>Its signature doesn't verify, so it can't be installed: {0}</value>
+  </data>
+  <data name="NotSigned" xml:space="preserve">
+    <value>Unsigned</value>
+  </data>
+  <data name="License0" xml:space="preserve">
+    <value>License: {0}</value>
+  </data>
+  <data name="PackageHash0" xml:space="preserve">
+    <value>Package: {0}</value>
+  </data>
+  <data name="NewPermission" xml:space="preserve">
+    <value>new</value>
+  </data>
+  <data name="PluginSettings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="ViaPlugin" xml:space="preserve">
+    <value>via {0}</value>
+  </data>
+  <data name="PluginActions" xml:space="preserve">
+    <value>Plugins</value>
+  </data>
+  <data name="FromPlugin" xml:space="preserve">
+    <value>From {0}</value>
+  </data>
 </root>

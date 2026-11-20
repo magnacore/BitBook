@@ -249,6 +249,17 @@ Avalonia has no built-in media playback. V13 ([docs/validation/V13.md](docs/vali
 
 Each screen gets a short spec (states, empty state, errors, compact and expanded wireframes) as it's implemented (TODO 4.4–4.9, 4.17). Those specs are added here, as sub-sections of §9.
 
+### 9.1 Plugins (TODO 4.16, 4.17)
+
+- **Where:** Me → **Plugins** opens the plugins page as the detail (beside the list on expanded and large layouts, over it on compact and medium).
+- **Plugins page:** how plugins are confined here (an info banner when sandboxed, an error-coloured banner when not), **Install a plugin…** (a file picker), the installed list (name, version · state, description; a row opens the plugin), the running plugins' **panels**, and their **commands** (the command palette: `[[commands]]` and `command-palette` contributions; a row runs it and its answer shows as a snackbar). Empty state: "No plugins yet. Plugins add to BitBook, with only the permissions you give them."
+- **Consent dialog** (before anything is installed): name and version ("Updates version …" for an update), authors, description, the signature ("Signed by …", "Unsigned", or why it doesn't verify, which blocks the install), license, package hash, the confinement banner, and **"It asks to:"** with one check box per permission in plain words (ticked, each may be unticked; "new" marks what an update adds). Unsigned or not sandboxed: an error-coloured box with the warning and "I understand. Install it anyway.", which must be ticked before **Install** enables.
+- **Plugin page:** back to the list, name, version, state (Running, Starting, Turned off, Stopped) and an on/off switch, description, signature, the last error (after a crash or when turned off), **"It may:"** with a switch per permission (a refused change flips back and shows why), its **settings page** if it has one, and **Remove plugin** with an inline confirmation ("Its data moves to the trash in your BitBook folder").
+- **Panel page:** "From <plugin>", a progress line until the plugin shows something, then its tree. A refused action shows its reason as the page's error.
+- **Post actions:** a "Plugins" row of outlined buttons under the reactions on the post page.
+- **"via <plugin>"** after the time on a post card, and in a chat bubble's footer, when a plugin wrote it.
+- **Plugin notifications** (with the `notifications` permission) show as system notifications and as a snackbar.
+
 ---
 
 ## 10. Accessibility and localization
@@ -274,7 +285,7 @@ Plugins describe UI as data, and BitBook renders it with **§6 components only**
 - a card container
 - a settings page
 
-**Placements:** a plugin panel in the supporting pane or its own destination, an action in a post's "more" menu, a settings page, and a command-palette entry. Plugins can't use custom colours, fonts or arbitrary layout, so the app stays consistent and works on every size class.
+**Placements:** a plugin panel in the supporting pane or its own destination, an action on a post, a settings page, and a command-palette entry (§9.1 says where each appears). Plugins can't use custom colours, fonts or arbitrary layout, so the app stays consistent and works on every size class. Each node kind maps to one component: panel → title and content, card → `Border.Card`, text → body text (Markdown's emphasis and code marks dropped), list → item rows (tappable when they have an action), button → the button of its style, chip → tonal when selected and outlined otherwise, text field / switch / dropdown → the standard controls with their label, progress → a labelled linear progress bar, settings page → titled sections.
 
 ---
 

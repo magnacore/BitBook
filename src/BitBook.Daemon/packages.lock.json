@@ -121,14 +121,18 @@
         }
       },
       "bitbook.plugins.abstractions": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Tomlyn": "[2.10.1, )"
+        }
       },
       "bitbook.plugins.host": {
         "type": "Project",
         "dependencies": {
           "BitBook.Contracts": "[0.1.0-dev, )",
           "BitBook.Core": "[0.1.0-dev, )",
-          "BitBook.Plugins.Abstractions": "[0.1.0-dev, )"
+          "BitBook.Plugins.Abstractions": "[0.1.0-dev, )",
+          "Grpc.AspNetCore": "[2.84.0, )"
         }
       },
       "bitbook.sync": {

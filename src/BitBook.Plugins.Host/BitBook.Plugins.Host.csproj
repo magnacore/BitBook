@@ -4,6 +4,14 @@
     <Description>Plugin host inside the daemon: install, launch, supervise, enforce permissions.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Each plugin gets its own gRPC server on its own socket (Kestrel). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Grpc.AspNetCore" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BitBook.Plugins.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../BitBook.Plugins.Abstractions/BitBook.Plugins.Abstractions.csproj" />
     <ProjectReference Include="../BitBook.Contracts/BitBook.Contracts.csproj" />
     <ProjectReference Include="../BitBook.Core/BitBook.Core.csproj" />

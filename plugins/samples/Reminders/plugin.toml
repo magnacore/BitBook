@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+id = "org.bitbook.samples.reminders"
+name = "Reminders"
+version = "1.0.0"
+api = "bitbook.plugin.v1"
+license = "GPL-3.0-or-later"
+authors = ["BitBook contributors"]
+description = "Reminds you, or a friend who asks in a chat with \"!remind 10m call Anna\", when the time comes."
+homepage = "https://bitbook.example/plugins/reminders"
+entry = "lib/Reminders.dll"
+min_bitbook = "1.0.0"
+permissions = ["chats.read", "chats.write", "notifications", "ui.contribute", "commands"]
+
+[[commands]]
+id = "list"
+title = "Show my reminders"
+
+[[ui.contributions]]
+placement = "panel"
+id = "reminders"
+title = "Reminders"
