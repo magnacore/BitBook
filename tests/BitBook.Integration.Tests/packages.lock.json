@@ -262,6 +262,7 @@
         "type": "Project",
         "dependencies": {
           "Blake3": "[3.0.2, )",
+          "Geralt": "[4.4.0, )",
           "NSec.Cryptography": "[26.4.0, )",
           "Tomlyn": "[2.10.1, )"
         }
@@ -346,6 +347,15 @@
         "requested": "[8.4.2, )",
         "resolved": "8.4.2",
         "contentHash": "WadCzGEc2U+3e20avRLng4qNtt4zoOGWrdUISqJWrHe3/FSnrYjuM5Sb4yQb09LhkBXrrI4Zt3dLKgRMbItsrg=="
+      },
+      "Geralt": {
+        "type": "CentralTransitive",
+        "requested": "[4.4.0, )",
+        "resolved": "4.4.0",
+        "contentHash": "fQ0rNmRFrGkdQNW0IJwfA8VqDwPTDEVmxHme5Acet+70AeKcd9LDTXj8MXFPCHRPiNo3le+lFUW32+tEmITIOQ==",
+        "dependencies": {
+          "libsodium": "[1.0.22, 1.0.23)"
+        }
       },
       "Google.Protobuf": {
         "type": "CentralTransitive",

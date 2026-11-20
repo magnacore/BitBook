@@ -1,0 +1,36 @@
+{
+  "warning": "TEST ONLY. Every key here is public.",
+  "source": "tests/BitBook.Core.Tests/Encryption/reference.py: Python 3.13.9, cryptography, PyNaCl 1.6.0 (libsodium secretstream)",
+  "epoch_key_wrap": {
+    "recipient_kem_public_hex": "09e86be32e6bbcec9f2864bea600a4aab66c276efcd51856cbd8793e7c69d708",
+    "recipient_kem_secret_hex": "473017259f8eee3c5c353d25828c89182da73a182114b9460b5f71c00d4bfe8f",
+    "ephemeral_secret_hex": "62e1ef2b02641cc05edcf34262b5655a0cb6f65bbb803287a320a7c96610f8ea",
+    "info_hex": "626974626f6f6b2f76312f65706f63682d6b657967e54ee23a93dbb08ede68fcda213cb79f3e6399ce8b82e8dc3f5360daff1ed10000000000000001",
+    "epoch_key_hex": "76d7ef797be52af70d262130b10dda4121a9ac6c2e7446f647ecfa70150fc2a6",
+    "enc_hex": "23d43e8ab02543cd4e4a4bed2b22456b23d03cfb18b8d4dec5651181dc6c266f",
+    "ct_hex": "2d40ee2991aedb7a4382807bc08086a813baf400f4a600640ffe122b9b6baf4064616baf0dbd56b827824fc120cf1c29"
+  },
+  "blobs": {
+    "bbe1-note.bin": {
+      "key_hex": "224c0a839117206fdf94e81f2ce98c10d59e369b88a2dae5e82a921d4a1642b0",
+      "epoch": 1,
+      "plaintext": "docs/test-vectors/v1/files/a-note.txt"
+    },
+    "bbe1-empty.bin": {
+      "key_hex": "8730842a98a6c830fa89713723ceb46b4aa50b4b64d7b551ce01711e42921ea0",
+      "epoch": 7,
+      "plaintext_length": 0
+    },
+    "bbe1-64k.bin": {
+      "key_hex": "8730842a98a6c830fa89713723ceb46b4aa50b4b64d7b551ce01711e42921ea0",
+      "epoch": 7,
+      "plaintext_length": 65536
+    },
+    "bbe1-64k1.bin": {
+      "key_hex": "8730842a98a6c830fa89713723ceb46b4aa50b4b64d7b551ce01711e42921ea0",
+      "epoch": 7,
+      "plaintext_length": 65537
+    }
+  },
+  "pattern": "plaintext byte i = i mod 251"
+}

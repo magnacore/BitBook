@@ -4,6 +4,7 @@ using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
+using BitBook.Core.Layout;
 using BitBook.Core.Messages;
 
 namespace BitBook.Core.State;
@@ -370,7 +371,7 @@ public sealed record SelfStateDocument(SignedState State, IReadOnlyDictionary<Si
     }
 }
 
-/// <summary>An epoch-key document <c>keys/&lt;epoch&gt;.json</c> (SPEC §12.2). The HPKE entries are opened by TODO 5.1.</summary>
+/// <summary>An epoch-key document <c>keys/&lt;epoch&gt;.json</c> (SPEC §12.2): the epoch key wrapped with HPKE for every reader device.</summary>
 /// <param name="State">The signed document.</param>
 /// <param name="Feed">The feed name.</param>
 /// <param name="Owner">The feed owner.</param>
@@ -411,6 +412,91 @@ public sealed record EpochKeysDocument(SignedState State, string Feed, IdentityK
 
         keys = new EpochKeysDocument(state, feed, owner, epoch, list);
         return true;
+    }
+
+    /// <summary>The HPKE <c>info</c> for a feed's epoch: <c>"bitbook/v1/epoch-key" || feed_id || uint64_be(epoch)</c> (SPEC §12.2).</summary>
+    public static byte[] HpkeInfo(Key32 feedId, long epoch)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(epoch, 1);
+        byte[] label = System.Text.Encoding.ASCII.GetBytes(DomainTags.EpochKeyInfo);
+        byte[] info = new byte[label.Length + Key32.Length + 8];
+        label.CopyTo(info, 0);
+        feedId.Span.CopyTo(info.AsSpan(label.Length));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(info.AsSpan(label.Length + Key32.Length), (ulong)epoch);
+        return info;
+    }
+
+    /// <summary>
+    /// Signs a new version (the primary only, SPEC §3.2.1): <paramref name="epochKey"/> wrapped for each of
+    /// <paramref name="recipients"/> (every member device and the owner's <c>full</c> and <c>node</c> devices), sorted by
+    /// KEM key.
+    /// </summary>
+    /// <exception cref="ArgumentException">The feed isn't an audience feed, or the content isn't valid.</exception>
+    public static EpochKeysDocument Create(string feed, IdentityKey owner, long epoch, long seq, Key32 epochKey, IEnumerable<KemKey> recipients, Ed25519KeyPair signer)
+    {
+        ArgumentNullException.ThrowIfNull(recipients);
+        ArgumentNullException.ThrowIfNull(signer);
+        if (!FeedName.TryParse(feed, out FeedName? name) || name.Kind is not (FeedKind.Main or FeedKind.Audience))
+        {
+            throw new ArgumentException("Only audience feeds (main, aud-*) have epoch keys.", nameof(feed));
+        }
+
+        byte[] info = HpkeInfo(name.FeedId(owner), epoch);
+        List<JsonValue> entries = [];
+        foreach (KemKey kem in recipients.Distinct().OrderBy(k => k.ToString(), StringComparer.Ordinal))
+        {
+            (byte[] enc, byte[] ct) = Hpke.Seal(kem.Key.Span, info, [], epochKey.Span);
+            entries.Add(new JsonObject([
+                new("kem", new JsonString(kem.ToString())),
+                new("enc", new JsonString(Base64Url.Encode(enc))),
+                new("ct", new JsonString(Base64Url.Encode(ct))),
+            ]));
+        }
+
+        JsonObject doc = new([
+            new("format", new JsonInt(ProtocolConstants.FormatVersion)),
+            new("type", new JsonString("epoch-keys")),
+            new("feed", new JsonString(feed)),
+            new("owner", new JsonString(owner.ToString())),
+            new("epoch", new JsonInt(epoch)),
+            new("seq", new JsonInt(seq)),
+            new("recipients", new JsonArray(entries)),
+            new("signer", new JsonString(new SigningKey(signer.PublicKey).ToString())),
+        ]);
+        byte[] stored = SignedJson.Sign(doc, DomainTags.EpochKeys, signer);
+        return TryParse(stored, out EpochKeysDocument? keys, out string? error) ? keys : throw new ArgumentException($"Invalid epoch keys: {error}.");
+    }
+
+    /// <summary>The epoch key, opened with this device's KEM secret; false if the device isn't a recipient or the entry doesn't open.</summary>
+    public bool TryOpen(ReadOnlySpan<byte> kemSecret, out Key32 epochKey)
+    {
+        epochKey = default;
+        if (kemSecret.Length != Key32.Length || !FeedName.TryParse(Feed, out FeedName? name))
+        {
+            return false;
+        }
+
+        KemKey mine = KemKey.FromKey(X25519.PublicKeyFromSecret(kemSecret));
+        if (Recipients.FirstOrDefault(r => r.Kem == mine) is not { } entry
+            || !Hpke.TryOpen(kemSecret, entry.Enc, HpkeInfo(name.FeedId(Owner), Epoch), [], entry.Ciphertext, out byte[]? opened))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (opened.Length != Key32.Length)
+            {
+                return false;
+            }
+
+            epochKey = new Key32(opened);
+            return true;
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(opened);
+        }
     }
 }
 
@@ -456,6 +542,24 @@ public sealed record ReadersDocument(SignedState State, string Feed, IReadOnlyLi
 
         readers = new ReadersDocument(state, feed, endpoints);
         return true;
+    }
+
+    /// <summary>Signs a new version (the primary only, SPEC §12.4): the endpoints allowed to fetch <paramref name="feed"/>, sorted.</summary>
+    /// <exception cref="ArgumentException">The content isn't a valid <c>readers.json</c>.</exception>
+    public static ReadersDocument Create(string feed, long seq, IEnumerable<EndpointKey> endpoints, Ed25519KeyPair signer)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        ArgumentNullException.ThrowIfNull(signer);
+        JsonObject doc = new([
+            new("format", new JsonInt(ProtocolConstants.FormatVersion)),
+            new("type", new JsonString("readers")),
+            new("feed", new JsonString(feed)),
+            new("seq", new JsonInt(seq)),
+            new("endpoints", new JsonArray(endpoints.Select(e => e.ToString()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(e => new JsonString(e)))),
+            new("signer", new JsonString(new SigningKey(signer.PublicKey).ToString())),
+        ]);
+        byte[] stored = SignedJson.Sign(doc, DomainTags.Readers, signer);
+        return TryParse(stored, out ReadersDocument? readers, out string? error) ? readers : throw new ArgumentException($"Invalid readers.json: {error}.");
     }
 }
 

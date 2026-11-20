@@ -6,6 +6,7 @@
   <ItemGroup>
     <PackageReference Include="NSec.Cryptography" />
     <PackageReference Include="Blake3" />
+    <PackageReference Include="Geralt" />
     <PackageReference Include="Tomlyn" />
   </ItemGroup>
   <ItemGroup>

@@ -39,3 +39,4 @@ docs/test-vectors/** -text -eol
 *.webm    binary
 *.pdf     binary
 *.db      binary
+*.bin     binary
