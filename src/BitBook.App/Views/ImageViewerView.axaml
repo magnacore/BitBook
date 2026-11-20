@@ -1,0 +1,37 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- A picture on its own (DESIGN.md §7.2): fitted to the screen, zoomed with the buttons or + − 0, scrolled when larger. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:BitBook.App.Localization"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             x:Class="BitBook.App.Views.ImageViewerView"
+             x:DataType="vm:ImageViewerViewModel"
+             Focusable="True">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="OemPlus" Command="{Binding ZoomInCommand}" />
+    <KeyBinding Gesture="Add" Command="{Binding ZoomInCommand}" />
+    <KeyBinding Gesture="OemMinus" Command="{Binding ZoomOutCommand}" />
+    <KeyBinding Gesture="Subtract" Command="{Binding ZoomOutCommand}" />
+    <KeyBinding Gesture="D0" Command="{Binding FitCommand}" />
+  </UserControl.KeyBindings>
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Classes="MediaControls">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="{StaticResource Space2}">
+        <Button Classes="Icon" Command="{Binding ZoomOutCommand}" AutomationProperties.Name="{x:Static l:Strings.ZoomOut}" ToolTip.Tip="{x:Static l:Strings.ZoomOut}"><PathIcon Data="{StaticResource IconZoomOut}" /></Button>
+        <Button Classes="Icon" Command="{Binding FitCommand}" AutomationProperties.Name="{x:Static l:Strings.FitToScreen}" ToolTip.Tip="{x:Static l:Strings.FitToScreen}"><TextBlock Classes="LabelLarge" Text="{Binding ZoomText}" /></Button>
+        <Button Classes="Icon" Command="{Binding ZoomInCommand}" AutomationProperties.Name="{x:Static l:Strings.ZoomIn}" ToolTip.Tip="{x:Static l:Strings.ZoomIn}"><PathIcon Data="{StaticResource IconZoomIn}" /></Button>
+      </StackPanel>
+    </Border>
+    <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+      <LayoutTransformControl>
+        <LayoutTransformControl.LayoutTransform>
+          <ScaleTransform ScaleX="{Binding Zoom}" ScaleY="{Binding Zoom}" />
+        </LayoutTransformControl.LayoutTransform>
+        <Image Source="{Binding LocalPath, Converter={x:Static views:LocalImageConverter.Instance}}" Stretch="Uniform"
+               MaxWidth="{Binding #Viewport.Bounds.Width}" MaxHeight="{Binding #Viewport.Bounds.Height}"
+               AutomationProperties.Name="{Binding Title}" />
+      </LayoutTransformControl>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

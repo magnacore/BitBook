@@ -8,7 +8,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 - v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
 - The UI is structured so a later Android phone and tablet app can reuse it.
 
-**Status:** Stages P, 0, 1, 2 and 3 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix; the infrastructure tests are deferred to before Stage 6). Stage 4 is in progress (4.1–4.3 done). The spec is **1.1** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
+**Status:** Stages P, 0, 1, 2 and 3 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix; the infrastructure tests are deferred to before Stage 6). Stage 4 is in progress (4.1–4.12 done; 4.6b's per-platform libmpv builds wait for the CI matrix; plugins 4.13–4.19 next). The spec is **1.1** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
 
 ## Documents: read before changing anything
 
@@ -55,17 +55,17 @@ Plugins (C#,      ─┘   sync engine, index, identity,
 AGENTS.md, CLAUDE.md, README.md, SPEC.md, DESIGN.md, THREAT_MODEL.md, TODO.md, feasability_analysis.md, LICENSE
 BitBook.slnx, global.json, Directory.Build.props, Directory.Packages.props, nuget.config, .editorconfig, build.sh
 src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .Cli (bitbook),
-            .App (shared UI), .Desktop (desktop head), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host
+            .App (shared UI), .Desktop (desktop head), .Media.Mpv (media engine), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host
 native/     bitbook-net (Rust sidecar)
 docs/       adr/, research/, design/, validation/ (reports and spikes), test-vectors/ (v1/ vectors, Rust generator)
-tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Integration.Tests, BitBook.Architecture.Tests, BitBook.App.Tests
+tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Integration.Tests, BitBook.Architecture.Tests, BitBook.App.Tests, BitBook.Media.Tests
 .claude/    skills/ (project skills, see User Preferences)
 planned:    plugins/ (sample plugins), deploy/ (relay and node recipes)
 ```
 
 ## Environment
 
-- **.NET 10 SDK 10.0.403** (runtime 10.0.14, ASP.NET Core 10.0.14), installed natively with **apt**: `dotnet` is on `PATH` (`/usr/bin/dotnet` → `/usr/share/dotnet`). `global.json` asks for 10.0.302 with `rollForward: latestFeature`, so this SDK is used. There are no workloads installed, and none are needed for v1.0.
+- **.NET 10 SDK 10.0.404**, installed natively with **apt**: `dotnet` is on `PATH` (`/usr/bin/dotnet` → `/usr/share/dotnet`). `global.json` asks for 10.0.302 with `rollForward: latestFeature`, so this SDK is used. There are no workloads installed, and none are needed for v1.0.
 - **Always set** `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` when running `dotnet` (invariant 7).
 - **Rust 1.97.1** (`rustc`, `cargo`, `rustfmt`, `clippy`, `rust-analyzer`) is in the conda environment `/opt/anaconda3/envs/rustvenv/bin`. It's **not on `PATH`**. There's **no `rustup`**, so `rust-toolchain.toml` has no effect: the minimum toolchain is pinned with `rust-version` in `Cargo.toml` instead. Installed targets: `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` (cross linker `aarch64-conda-linux-gnu-gcc`, see the `bitbook-build` skill). macOS and Windows are built in CI.
 - Available: `git`, `protoc` (`/opt/anaconda3/bin/protoc`) and `ffmpeg`. In the conda environment `/opt/anaconda3/envs/bitbook-tools`: `strace` 7.2, `mpv` (with `lib/libmpv.so.2`), `zig` and `cargo-zigbuild`. System libVLC (`libvlc.so.5`). Not available: Docker and `cross`.

@@ -25,7 +25,8 @@ public static class Accessibility
         List<string> unnamed = [];
         foreach (Control control in window.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible))
         {
-            bool needsName = control is Button or ToggleButton or ToggleSwitch or TextBox or ComboBox or Image or ListBoxItem;
+            // A template's own parts (a slider's track buttons) are reached through the control that owns them, which is checked.
+            bool needsName = control.TemplatedParent is null && control is Button or ToggleButton or ToggleSwitch or TextBox or ComboBox or Image or ListBoxItem or Slider;
             if (needsName && !HasName(control))
             {
                 unnamed.Add($"{control.GetType().Name} in {Ancestor(control)}");

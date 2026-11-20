@@ -72,4 +72,11 @@ public interface IClipboard
 /// <param name="Launcher">Opening files.</param>
 /// <param name="Clipboard">The clipboard.</param>
 public sealed record PlatformServices(
-    IDaemonConnection Daemon, IQrScanner Qr, IFilePicker Files, INotifications Notifications, IBackgroundSync BackgroundSync, IFolderLocation Folder, ILauncher Launcher, IClipboard Clipboard);
+    IDaemonConnection Daemon, IQrScanner Qr, IFilePicker Files, INotifications Notifications, IBackgroundSync BackgroundSync, IFolderLocation Folder, ILauncher Launcher, IClipboard Clipboard)
+{
+    /// <summary>The in-app media engine (TODO 4.6b), if the head has one; without it, media opens in the system's player.</summary>
+    public IMediaEngine? Media { get; init; }
+
+    /// <summary>What plays now, and requests to show a picture or go fullscreen (one per app, DESIGN.md §7).</summary>
+    public ViewModels.MediaHub MediaHub { get; } = new();
+}

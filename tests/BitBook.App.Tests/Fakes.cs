@@ -188,8 +188,15 @@ public sealed class FakePlatform : IQrScanner, IFilePicker, INotifications, IBac
     {
     }
 
+    /// <summary>Files opened with the system.</summary>
+    public List<string> Opened { get; } = [];
+
     /// <inheritdoc />
-    public Task<bool> OpenFileAsync(string path, CancellationToken cancellationToken) => Task.FromResult(true);
+    public Task<bool> OpenFileAsync(string path, CancellationToken cancellationToken)
+    {
+        Opened.Add(path);
+        return Task.FromResult(true);
+    }
 
     /// <inheritdoc />
     public Task SetTextAsync(string text, CancellationToken cancellationToken)
@@ -205,11 +212,11 @@ public sealed class FakePlatform : IQrScanner, IFilePicker, INotifications, IBac
 /// <summary>A fake daemon, its connection, the platform, and the services the app gets.</summary>
 public sealed class TestRig
 {
-    /// <summary>Creates a rig whose daemon is still connecting.</summary>
-    public TestRig()
+    /// <summary>Creates a rig whose daemon is still connecting, with <paramref name="media"/> as its media engine.</summary>
+    public TestRig(IMediaEngine? media = null)
     {
         Connection = new FakeConnection(Daemon);
-        Services = new PlatformServices(Connection, Platform, Platform, Platform, Platform, Platform, Platform, Platform);
+        Services = new PlatformServices(Connection, Platform, Platform, Platform, Platform, Platform, Platform, Platform) { Media = media };
     }
 
     /// <summary>The daemon.</summary>
@@ -223,4 +230,101 @@ public sealed class TestRig
 
     /// <summary>What the app gets.</summary>
     public PlatformServices Services { get; }
+}
+
+/// <summary>A media engine whose players do what they're told at once and report it.</summary>
+public sealed class FakeMediaEngine : IMediaEngine
+{
+    /// <summary>Every player made, in order.</summary>
+    public List<FakePlayer> Players { get; } = [];
+
+    /// <inheritdoc />
+    public string Name => "fake";
+
+    /// <inheritdoc />
+    public bool IsAvailable { get; set; } = true;
+
+    /// <inheritdoc />
+    public IMediaPlayer CreatePlayer()
+    {
+        FakePlayer player = new();
+        Players.Add(player);
+        return player;
+    }
+
+    /// <inheritdoc />
+    public Avalonia.Controls.Control CreateVideoSurface(IMediaPlayer player) => new Avalonia.Controls.Border { Name = "FakeVideo" };
+}
+
+/// <summary>A player that records its calls and reports a status after each.</summary>
+public sealed class FakePlayer : IMediaPlayer
+{
+    /// <summary>The calls, in order ("Open x", "Play", "Seek 12", …).</summary>
+    public List<string> Calls { get; } = [];
+
+    /// <summary>The media's length.</summary>
+    public TimeSpan Duration { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Where it is.</summary>
+    public TimeSpan Position { get; private set; }
+
+    /// <summary>Whether it plays.</summary>
+    public bool Playing { get; private set; }
+
+    /// <summary>Whether it was disposed.</summary>
+    public bool Disposed { get; private set; }
+
+    /// <inheritdoc />
+    public event EventHandler<MediaStatus>? StatusChanged;
+
+    /// <inheritdoc />
+    public void Open(string path) => Do($"Open {path}");
+
+    /// <inheritdoc />
+    public void Play()
+    {
+        Playing = true;
+        Do("Play");
+    }
+
+    /// <inheritdoc />
+    public void Pause()
+    {
+        Playing = false;
+        Do("Pause");
+    }
+
+    /// <inheritdoc />
+    public void Seek(TimeSpan position)
+    {
+        Position = position;
+        Do($"Seek {position.TotalSeconds:0}");
+    }
+
+    /// <inheritdoc />
+    public void SetVolume(double volume) => Do($"Volume {volume:0}");
+
+    /// <inheritdoc />
+    public void SetMuted(bool muted) => Do($"Muted {muted}");
+
+    /// <summary>Plays on to the end.</summary>
+    public void End()
+    {
+        Playing = false;
+        Position = Duration;
+        StatusChanged?.Invoke(this, new MediaStatus(Position, Duration, false, true));
+    }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync()
+    {
+        Disposed = true;
+        return ValueTask.CompletedTask;
+    }
+
+    private void Do(string call)
+    {
+        Calls.Add(call);
+        StatusChanged?.Invoke(this, new MediaStatus(Position, Duration, Playing, false));
+    }
 }

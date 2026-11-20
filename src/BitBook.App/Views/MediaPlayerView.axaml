@@ -1,0 +1,41 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The in-app player (DESIGN.md §7, TODO 4.6a): a video with Material controls over the picture, or the audio bar.
+     Nothing plays until asked. Keys while focused: space plays or pauses, arrows skip 5 s, M mutes, F goes fullscreen. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:BitBook.App.Localization"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             x:Class="BitBook.App.Views.MediaPlayerView"
+             x:DataType="vm:MediaViewModel"
+             Focusable="True">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Space" Command="{Binding PlayPauseCommand}" />
+    <KeyBinding Gesture="Left" Command="{Binding SkipBackCommand}" />
+    <KeyBinding Gesture="Right" Command="{Binding SkipForwardCommand}" />
+    <KeyBinding Gesture="M" Command="{Binding ToggleMuteCommand}" />
+    <KeyBinding Gesture="F" Command="{Binding ToggleFullscreenCommand}" />
+  </UserControl.KeyBindings>
+  <Panel>
+    <!-- Video: the picture, a big play button until started, then the controls over its bottom edge -->
+    <Border Classes="VideoFrame" IsVisible="{Binding IsVideo}">
+      <Panel>
+        <ContentControl Content="{Binding InlineSurface}" />
+        <Button Classes="Fab" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsStarted}"
+                Command="{Binding PlayPauseCommand}" AutomationProperties.Name="{x:Static l:Strings.Play}" ToolTip.Tip="{x:Static l:Strings.Play}">
+          <PathIcon Data="{StaticResource IconPlay}" />
+        </Button>
+        <Border Classes="MediaControls" VerticalAlignment="Bottom" IsVisible="{Binding IsStarted}">
+          <views:MediaControls />
+        </Border>
+      </Panel>
+    </Border>
+    <!-- Audio: the bar -->
+    <Border Classes="CardHigh" Padding="{StaticResource Pad2}" IsVisible="{Binding IsAudio}">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Classes="BodySmall Variant" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+        <views:MediaControls />
+      </DockPanel>
+    </Border>
+  </Panel>
+</UserControl>

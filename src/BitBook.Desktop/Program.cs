@@ -50,6 +50,10 @@ internal static class Program
             new DesktopBackgroundSync(),
             new DesktopFolder(folder),
             new AvaloniaLauncher(top),
-            new AvaloniaClipboard(top));
+            new AvaloniaClipboard(top))
+        {
+            // In-app audio and video when libmpv is there (next to the app, or BITBOOK_LIBMPV); otherwise the system's player.
+            Media = new Media.Mpv.MpvEngine(),
+        };
     }
 }

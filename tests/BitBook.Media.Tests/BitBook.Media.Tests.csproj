@@ -1,0 +1,8 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The libmpv engine against real libmpv (TODO 4.6b): no window and no sound (vo/ao null). Skipped where libmpv or
+     FFmpeg (which makes the test clip) is missing; BITBOOK_LIBMPV names the library. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/BitBook.Media.Mpv/BitBook.Media.Mpv.csproj" />
+  </ItemGroup>
+</Project>

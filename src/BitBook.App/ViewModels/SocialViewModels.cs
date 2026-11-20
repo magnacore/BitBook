@@ -118,6 +118,7 @@ public sealed partial class ConversationViewModel(PlatformServices services, IUi
         if (await RunAsync(async () => chat = await Daemon.ChatAsync(new ChatRequest { Friend = Friend, Limit = 200 }, cancellationToken: cancellationToken)))
         {
             string self = Services.Daemon.Status?.Identity ?? string.Empty;
+            await AttachmentViewModel.ReleaseAsync(Messages.SelectMany(m => m.Attachments));
             Messages.Clear();
             foreach (ChatMessage m in chat!.Messages.Reverse())
             {

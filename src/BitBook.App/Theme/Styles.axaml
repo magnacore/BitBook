@@ -207,6 +207,41 @@
     <Setter Property="HorizontalAlignment" Value="Left" />
   </Style>
 
+  <!-- Media (DESIGN.md §7): the video frame is black in every theme, and its controls are white on a dark scrim over the
+       picture, which no colour role covers (they sit on the video, not on a surface) -->
+  <Style Selector="Border.VideoFrame">
+    <Setter Property="Background" Value="#000000" />
+    <Setter Property="CornerRadius" Value="{StaticResource ShapeMedium}" />
+    <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="MinHeight" Value="180" />
+  </Style>
+  <Style Selector="Border.MediaControls">
+    <Setter Property="Background" Value="#A6000000" />
+    <Setter Property="Padding" Value="8,4" />
+  </Style>
+  <Style Selector="Border.MediaControls :is(TextBlock)">
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Border.MediaControls PathIcon">
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Border.MediaControls Slider">
+    <Setter Property="Background" Value="#66FFFFFF" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Border.MediaControls Slider /template/ RepeatButton#PART_DecreaseButton">
+    <Setter Property="Background" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Border.MediaControls Slider /template/ RepeatButton#PART_IncreaseButton">
+    <Setter Property="Background" Value="#66FFFFFF" />
+  </Style>
+  <Style Selector="Border.MediaControls Button.Icon">
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Border.Fullscreen">
+    <Setter Property="Background" Value="#000000" />
+  </Style>
+
   <!-- Text fields: outlined -->
   <Style Selector="TextBox">
     <Setter Property="MinHeight" Value="{StaticResource TouchTarget}" />

@@ -31,6 +31,16 @@ public sealed class ProjectReferenceTests
         Assert.DoesNotContain(references, reference => reference.StartsWith("BitBook.Desktop", StringComparison.Ordinal));
         Assert.DoesNotContain(references, reference => reference.StartsWith("BitBook.Android", StringComparison.Ordinal));
         Assert.DoesNotContain("Avalonia.Desktop", PackageReferencesOf("BitBook.App"));
+
+        // Media playback goes only through IMediaEngine: the shared UI never names an engine (ADR-0012).
+        Assert.DoesNotContain(references, reference => reference.StartsWith("BitBook.Media", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AMediaEngineSeesOnlyTheSharedUi()
+    {
+        Assert.Equal(["BitBook.App"], ProjectReferencesOf("BitBook.Media.Mpv"));
+        Assert.Equal(["Avalonia"], PackageReferencesOf("BitBook.Media.Mpv"));
     }
 
     [Fact]

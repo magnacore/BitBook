@@ -17,6 +17,14 @@ Evidence and numbers: [docs/validation/V13.md](../../../docs/validation/V13.md).
 6. **Zero-copy hwdec** needs a libmpv **built with EGL** (Linux) or ANGLE (Windows, Avalonia's default GL there). conda-forge's libmpv has no EGL, so it only offers `vaapi-copy`. Check with `strings libmpv.so.2 | grep eglGetCurrentContext`.
 7. Tear down in `OnOpenGlDeinit`: clear the update callback, `mpv_render_context_free`, then `mpv_terminate_destroy`.
 
+## The product engine (`src/BitBook.Media.Mpv`, TODO 4.6b)
+
+- **Never call `mpv_terminate_destroy` while another thread waits in `mpv_wait_event` on the handle**: it hangs. Stop the event loop first (a flag, `mpv_wakeup`, join), then destroy. And destroy only after every render context of the handle is freed (`MpvPlayer.AttachRenderer`/`DetachRenderer`).
+- Commands go through `mpv_command_async` only; state comes from `mpv_observe_property` (time-pos, duration, pause, eof-reached, height, container-fps) on the event thread.
+- The analyzers refuse `[MarshalAs(LPUTF8Str)] string` in `DllImport` (CA2101): pass `IntPtr` and marshal UTF-8 by hand (`MpvNative.SetOption`, `Observe`, `CommandAsync`). No `unsafe`, no `LibraryImport` generator.
+- Load paused (`pause=yes`), `keep-open=yes`, `idle=yes`, `config=no`, `input-default-bindings=no`. Tests use `vo=null`, `ao=null` (`new MpvEngine(headless: true)`) with a clip made by FFmpeg (`testsrc` + `sine`), and conda's libmpv through `BITBOOK_LIBMPV`: fine in a test process without Skia, not in the GUI (the fontconfig clash below).
+- `profile=fast` is applied with the `apply-profile` command once the video turns out 4K, or 1440p above 30 fps.
+
 ## LibVLC 3 (fallback)
 
 - The only way to overlay our controls is `libvlc_video_set_callbacks` plus `set_format("RV32", w, h, pitch)`, copying into a `WriteableBitmap`. **That forces software decoding**: VAAPI surfaces can't be converted to RV32 ("Failed to create video converter").
