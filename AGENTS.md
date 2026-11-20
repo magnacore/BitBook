@@ -263,7 +263,7 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 | `feasability_analysis.md`, `SPEC.md`, `DESIGN.md`, `THREAT_MODEL.md`, `TODO.md`, `README.md` | root | Analysis, normative protocol spec, GUI design, threat model, plan, public front page |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
 | `BitBook.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `.editorconfig`, `build.sh` | root | Build configuration and the local build (see Commands) |
-| `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas), `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13), `bitbook-gui` (adding screens, Avalonia 12 traps, headless GUI tests) and `bitbook-plugins` (writing, packing and testing plugins; the host's traps). |
+| `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas), `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13), `bitbook-gui` (adding screens, Avalonia 12 traps, headless GUI tests), `bitbook-plugins` (writing, packing and testing plugins; the host's traps) and `bitbook-encryption` (SPEC §12: epoch keys, mirrors, storage devices). |
 | [src/AGENTS.md](src/AGENTS.md) | child | C# production code: project roles and allowed references |
 | [src/BitBook.Core/AGENTS.md](src/BitBook.Core/AGENTS.md) | grandchild (via `src/`) | Protocol core rules: crypto registry, strict parsers, vector-first tests |
 | [src/BitBook.Daemon/AGENTS.md](src/BitBook.Daemon/AGENTS.md) | grandchild (via `src/`) | Daemon host, API socket, states and keys |

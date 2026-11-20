@@ -78,7 +78,7 @@ The spec is right and the code lags. None of these is reachable without a misbeh
 
 | Area | SPEC | TODO |
 |---|---|---|
-| Per-audience encryption, `storage` devices, mirror feeds, `readers.json`, epoch keys on revocation | §12, §3.2, §11.2 | 5.1, 5.2 |
+| ~~Per-audience encryption, `storage` devices, mirror feeds, `readers.json`~~ (done in 5.1, 2026-11-20, with SPEC 1.2); epoch keys on revocation | §12, §3.2, §11.2 | 5.1, 5.2 |
 | ~~Writing snapshots, starting from `last_snapshot`~~ (done in 3.6, 2026-11-03); ~~`state.json`, progress documents, self-event pruning~~ (done in 4.10a, 2026-11-05) | §8.1, §8.4, §7.5 | 3.6, 4.10a |
 | ~~Retention and disk cap~~ (done in 3.6, 2026-11-03) | §13 | 3.6 |
 | ~~Thumbnails~~ (done in 3.1, 2026-11-02) | §6.8 | 3.1 |

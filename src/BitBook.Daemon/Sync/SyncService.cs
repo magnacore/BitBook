@@ -56,6 +56,7 @@ public sealed partial class SyncService : IAsyncDisposable
 
     private readonly DaemonOptions _options;
     private readonly FeedSync _sync;
+    private readonly Encryption.EpochKeys? _epochKeys;
     private readonly FeedIndexer _indexer;
     private readonly ContactStore _contacts;
     private readonly FriendService _friends;
@@ -73,8 +74,9 @@ public sealed partial class SyncService : IAsyncDisposable
     public SyncService(
         DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, AccessControl access, Publishing.CommentCopier copier,
         Devices.OwnDevices own, Devices.RecoverySources sources, DaemonTimings timings, ILogger<SyncService> logger, SeedingWindow? seeding = null, Media.IDiskSpace? disk = null,
-        FriendQuotas? quotas = null, TimeProvider? clock = null)
+        FriendQuotas? quotas = null, TimeProvider? clock = null, Encryption.EpochKeys? epochKeys = null)
     {
+        _epochKeys = epochKeys;
         _clock = clock ?? TimeProvider.System;
         _disk = disk;
         _quotas = quotas ?? new FriendQuotas(options ?? throw new ArgumentNullException(nameof(options)), TimeProvider.System);
@@ -432,6 +434,12 @@ public sealed partial class SyncService : IAsyncDisposable
 
         bool ownDevice = FeedLoader.TryLoadDevices(running.Layout, running.Identity, out DeviceList? own, out _)
             && own.FindByEndpoint(from) is { IsRevoked: false, Role: DeviceRole.Full or DeviceRole.Node };
+        if (own?.FindByEndpoint(from) is { IsRevoked: false, Role: DeviceRole.Storage })
+        {
+            // An own storage device gets this identity's mirror feeds and nothing else: never plaintext (SPEC §11.4, §12.4).
+            return query.Owner == running.Identity ? FittingReply(MirrorHeads(running.Layout, running.Identity, query.Feeds), _headsReplyBytes) : FittingReply([], _headsReplyBytes);
+        }
+
         IdentityKey? friend = ownDevice ? running.Identity : _friends.FriendOf(from);
         if (friend is not IdentityKey asker)
         {
@@ -483,6 +491,22 @@ public sealed partial class SyncService : IAsyncDisposable
         }
 
         return FittingReply(feeds, _headsReplyBytes);
+    }
+
+    /// <summary>The heads of <paramref name="owner"/>'s mirror feeds held in <paramref name="layout"/>, those asked for (all if null).</summary>
+    internal static List<FeedHeads> MirrorHeads(FolderLayout layout, IdentityKey owner, IReadOnlyCollection<Key32>? asked)
+    {
+        List<FeedHeads> feeds = [];
+        foreach (FeedName mirror in FolderFeeds.Mirrors(layout))
+        {
+            Key32 feedId = mirror.FeedId(owner);
+            if (asked is null || asked.Contains(feedId))
+            {
+                feeds.Add(new FeedHeads(mirror, feedId, ReadHeads(layout.FeedDirectory(owner, mirror))));
+            }
+        }
+
+        return feeds;
     }
 
     /// <summary>
@@ -546,8 +570,54 @@ public sealed partial class SyncService : IAsyncDisposable
             return true;
         }
 
-        // Last, own devices: they hold the friend's feeds too, and a newly paired device learns the friend's devices there.
-        return await AskAsync(running, friend, running.Identity, cancellationToken).ConfigureAwait(false);
+        // Then own devices: they hold the friend's feeds too, and a newly paired device learns the friend's devices there.
+        if (await AskAsync(running, friend, running.Identity, cancellationToken).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        // Last, the friend's storage devices: their mirrors, decrypted with the epoch keys this device holds (SPEC §12.4).
+        return await ReadThroughStorageAsync(running, friend, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reads <paramref name="friend"/>'s held audience feeds through their <c>storage</c> devices (SPEC §12.4, TODO 5.1d):
+    /// each feed's mirror at the epoch held here, opened with the epoch key this device holds, then synced by the ordinary
+    /// engine through a decrypting view of the network, so every batch, record and file is verified as from the friend.
+    /// </summary>
+    private async Task<bool> ReadThroughStorageAsync(Running running, IdentityKey friend, CancellationToken cancellationToken)
+    {
+        if (_epochKeys is null || _contacts.Get(friend) is not { } contact)
+        {
+            return false;
+        }
+
+        List<EndpointKey> storage = [.. contact.Devices.Devices.Where(d => !d.IsRevoked && d.Role == DeviceRole.Storage).Select(d => d.Endpoint)];
+        if (storage.Count == 0)
+        {
+            return false;
+        }
+
+        bool read = false;
+        foreach (FeedName feed in HeldFeeds(running, friend).OrderBy(f => f.Kind == FeedKind.Main ? 0 : 1))
+        {
+            AudienceDocument? audience = MeshRules.HeldAudience(running.Layout, friend, feed);
+            if (audience is not { Epoch: >= 1 } || !_epochKeys.TryGet(running.Layout, friend, feed, audience.Epoch, out Key32 epochKey))
+            {
+                continue;
+            }
+
+            Encryption.MirrorSource? source = await Encryption.MirrorSource.OpenAsync(running.Network, friend, feed, audience.Epoch, epochKey, contact.Devices, storage, cancellationToken).ConfigureAwait(false);
+            if (source is null)
+            {
+                continue;
+            }
+
+            await SyncFeedAsync(running, friend, feed, source.Heads, cancellationToken, through: source.Transport(running.Network)).ConfigureAwait(false);
+            read = true;
+        }
+
+        return read;
     }
 
     /// <summary>
@@ -742,7 +812,8 @@ public sealed partial class SyncService : IAsyncDisposable
         }
         else if (_contacts.Get(via) is { } contact)
         {
-            endpoints = contact.Endpoints;
+            // Their reading devices: a storage device holds only mirrors, read separately (ReadThroughStorageAsync).
+            endpoints = [.. contact.Endpoints.Where(e => contact.Devices.FindByEndpoint(e)?.Role != DeviceRole.Storage)];
             hints = new AddressHints(contact.Addresses, contact.Relay);
         }
         else if (via == owner && _sources.Get(owner) is { } source)
@@ -902,8 +973,10 @@ public sealed partial class SyncService : IAsyncDisposable
     /// <param name="cancellationToken">Cancels the sync.</param>
     /// <param name="from">Devices that answered with these heads, so they hold the feed.</param>
     /// <param name="ownerServed">Whether <paramref name="from"/> are the owner's own devices (they may tell their device list).</param>
+    /// <param name="through">The network to fetch through instead of the real one (a storage device's mirror, decrypted).</param>
     private async Task SyncFeedAsync(
-        Running running, IdentityKey owner, FeedName feed, IReadOnlyList<Head> heads, CancellationToken cancellationToken, IReadOnlyList<EndpointKey>? from = null, bool ownerServed = false)
+        Running running, IdentityKey owner, FeedName feed, IReadOnlyList<Head> heads, CancellationToken cancellationToken, IReadOnlyList<EndpointKey>? from = null, bool ownerServed = false,
+        INetworkTransport? through = null)
     {
         try
         {
@@ -927,7 +1000,7 @@ public sealed partial class SyncService : IAsyncDisposable
             List<EndpointKey> meshProviders = own ? [.. from ?? []] : [.. MeshPeers(running, owner, feed).SelectMany(p => _contacts.Get(p)?.Endpoints ?? []), .. ownDevices, .. from ?? []];
             List<EndpointKey>? bootstrapFrom = own ? null : [.. ownDevices, .. ownerServed ? from ?? [] : []];
             SyncResult result = await _sync.SyncAsync(
-                running.Network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, heads, running.Policy, cancellationToken, meshProviders, bootstrapFrom).ConfigureAwait(false);
+                through ?? running.Network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, heads, running.Policy, cancellationToken, meshProviders, bootstrapFrom).ConfigureAwait(false);
             if (result.Duplicate is string duplicate)
             {
                 LogDuplicate(_logger, feed.Name, duplicate);

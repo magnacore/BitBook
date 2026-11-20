@@ -136,6 +136,29 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     [ObservableProperty]
     public partial bool AsNode { get; set; }
 
+    /// <summary>
+    /// Whether the new device is a storage device (a rented server or a friend's box, TODO 5.1d): it holds only encrypted
+    /// copies of your posts, which it can't read, and keeps them reachable while your devices are off.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool AsStorage { get; set; }
+
+    partial void OnAsNodeChanged(bool value)
+    {
+        if (value)
+        {
+            AsStorage = false;
+        }
+    }
+
+    partial void OnAsStorageChanged(bool value)
+    {
+        if (value)
+        {
+            AsNode = false;
+        }
+    }
+
     /// <summary>Scans the new device's pairing QR code.</summary>
     [RelayCommand]
     public async Task ScanAsync()
@@ -162,7 +185,7 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     [RelayCommand]
     public async Task AddAsync()
     {
-        if (await RunAsync(() => Daemon.AddDeviceAsync(new AddDeviceRequest { PairingUri = PairingCode.Trim(), Passphrase = Passphrase, Role = AsNode ? DeviceRole.Node : DeviceRole.Full }).ResponseAsync))
+        if (await RunAsync(() => Daemon.AddDeviceAsync(new AddDeviceRequest { PairingUri = PairingCode.Trim(), Passphrase = Passphrase, Role = AsStorage ? DeviceRole.Storage : AsNode ? DeviceRole.Node : DeviceRole.Full }).ResponseAsync))
         {
             Preview = null;
             PairingCode = Passphrase = string.Empty;

@@ -35,6 +35,20 @@ public static class FolderFeeds
         }
     }
 
+    /// <summary>This identity's mirror feeds held here (SPEC §12.4): written by the primary, held by storage devices.</summary>
+    public static IEnumerable<FeedName> Mirrors(FolderLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        string feeds = Path.Combine(layout.Root, "feeds");
+        foreach (string directory in Directory.Exists(feeds) ? Directory.EnumerateDirectories(feeds, "mirror-*").Order(StringComparer.Ordinal) : Enumerable.Empty<string>())
+        {
+            if (FeedName.TryParse(Path.GetFileName(directory), out FeedName? feed) && feed.Kind == FeedKind.Mirror)
+            {
+                yield return feed;
+            }
+        }
+    }
+
     /// <summary>
     /// Refuses a new own feed (an audience or a chat outbox) once the owner has as many as one owner may (SPEC §16, E15).
     /// </summary>

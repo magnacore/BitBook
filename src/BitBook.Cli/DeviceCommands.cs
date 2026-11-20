@@ -24,9 +24,16 @@ internal static class DeviceCommands
         Argument<string> code = new("code") { Description = "The pairing code (bitbook:pair?…) the new device shows." };
         Option<bool> canAdd = new("--can-add-devices") { Description = "Give the new device the identity key, so it can add devices too." };
         Option<bool> node = new("--node") { Description = "Add it as an always-on node (it serves and stores, but doesn't post)." };
-        Command pair = new("pair", "Add a new device to this account: compare the codes both devices show.") { code, canAdd, node };
+        Option<bool> storage = new("--storage") { Description = "Add it as a storage device (it keeps encrypted copies of your posts, which it can't read)." };
+        Command pair = new("pair", "Add a new device to this account: compare the codes both devices show.") { code, canAdd, node, storage };
         pair.SetAction((parse, ct) => s.CallAsync(parse, async client =>
         {
+            if (parse.GetValue(storage) && (parse.GetValue(node) || parse.GetValue(canAdd)))
+            {
+                s.Terminal.Err.WriteLine("bitbook: a storage device is only that: it never adds devices or serves as a node.");
+                return ExitCodes.Usage;
+            }
+
             string uri = parse.GetValue(code)!;
             DevicePreview preview = await client.PreviewDeviceAsync(new PreviewDeviceRequest { PairingUri = uri }, cancellationToken: ct);
             s.Terminal.Out.WriteLine($"Device: {preview.Name}");
@@ -43,7 +50,7 @@ internal static class DeviceCommands
                 PairingUri = uri,
                 Passphrase = passphrase,
                 CanAddDevices = parse.GetValue(canAdd),
-                Role = parse.GetValue(node) ? DeviceRole.Node : DeviceRole.Full,
+                Role = parse.GetValue(storage) ? DeviceRole.Storage : parse.GetValue(node) ? DeviceRole.Node : DeviceRole.Full,
             }, cancellationToken: ct);
             s.Print(parse, added, o => o.WriteLine($"Added {added.Device.Name}."));
             return ExitCodes.Ok;

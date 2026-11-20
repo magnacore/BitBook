@@ -1039,6 +1039,7 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
 - **Chunks:** libsodium `secretstream` XChaCha20-Poly1305 (Geralt `IncrementalXChaCha20Poly1305`, V10). The plaintext is split into **64 KiB** chunks. Only the last chunk is tagged `FINAL` (all others `MESSAGE`): an empty plaintext is one empty `FINAL` chunk, and a plaintext that's an exact multiple of 64 KiB ends with a full `FINAL` chunk (no empty extra chunk). Each chunk grows by 17 bytes, and the per-chunk AD is empty.
 - The ciphertext is a normal raw blob, with its own BLAKE3 hash.
 - After decrypting, a receiver MUST check that `BLAKE3(plaintext)` equals the plaintext hash it expected.
+- **A file stored as a hash sequence** (over 256 MiB, §6.8) is named everywhere in §12 by the hash its batch records, its hash-sequence hash: that's `plaintext_blake3_hash` in its blob key, its `plain` in the mirror index, and what the receiver checks after decrypting (1.2).
 
 ### 12.4 Mirror feeds (what storage nodes hold)
 
@@ -1262,5 +1263,6 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 |---|---|---|
 | §7.3 | Epoch 0 means "never mirrored, no epoch keys". Audience feeds start at epoch 1, and a primary moves one still at epoch 0 to epoch 1 before keying it (found in TODO 5.1: `keys/<epoch>.json` needs an epoch ≥ 1, so an audience feed at 0 could never be mirrored). | Readers accept the same `audience.json` versions as before (any epoch ≥ 0); a new epoch is the ordinary new-version path (§7.3), which 1.0 and 1.1 nodes already follow. |
 | §12.2 | Recipients are members' and the owner's `full` and `node` devices only, never `storage` devices; recipients are sorted; a reader device added or revoked gives the next `seq` with the same key. | Nothing reads the recipient list's composition but the recipients themselves; the document's bytes and validity rules don't change. |
+| §12.3 | A file stored as a hash sequence is named by its hash-sequence hash in its blob key, the index and the receiver's check. | Mirrors weren't written before; nothing else changes. |
 | §12.4 | `readers.json` lists reading (`full`, `node`) devices only; what's mirrored, once per file; the primary may skip mirrors while the owner has no storage device. | Mirror feeds weren't written by any earlier implementation; their formats and validity rules don't change. |
 | §17.3 | Where §12's HPKE and ciphertexts are checked (RFC 9180 A.2, an independent reference). | Wording only. |

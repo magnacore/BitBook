@@ -180,9 +180,9 @@ public sealed class JoinSession(PairOffer offer, DeviceSecrets secrets, TimeProv
                 return Message.Error(ErrorCodes.BadRequest, "role doesn't match this device's role in the list");
             }
 
-            if (pair.Role == DeviceRole.Storage)
+            if (pair.Role == DeviceRole.Storage && pair.IdentitySeed is { Length: > 0 })
             {
-                return Message.Error(ErrorCodes.BadRequest, "storage devices need encrypted mirror feeds, which aren't supported yet");
+                return Message.Error(ErrorCodes.BadRequest, "a storage device never takes the identity key");
             }
 
             lock (_lock)

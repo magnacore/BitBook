@@ -44,6 +44,7 @@
         <Button Classes="Outlined" Margin="0,0,8,8" Command="{Binding PreviewCommand}" Content="{x:Static l:Strings.UseThePastedCode}" />
       </WrapPanel>
       <CheckBox IsChecked="{Binding AsNode}" Content="{x:Static l:Strings.AddAsNode}" AutomationProperties.Name="{x:Static l:Strings.AddAsNode}" />
+      <CheckBox IsChecked="{Binding AsStorage}" Content="{x:Static l:Strings.AddAsStorage}" AutomationProperties.Name="{x:Static l:Strings.AddAsStorage}" />
       <TextBox Text="{Binding PairingCode}" PlaceholderText="bitbook:pair?…" AutomationProperties.Name="{x:Static l:Strings.PairingCode}" />
       <Border Classes="InfoBanner" IsVisible="{Binding Preview, Converter={x:Static ObjectConverters.IsNotNull}}">
         <StackPanel Spacing="{StaticResource Space2}">

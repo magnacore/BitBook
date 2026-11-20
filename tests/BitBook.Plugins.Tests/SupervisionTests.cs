@@ -166,6 +166,7 @@ public sealed class SupervisionTests : IAsyncLifetime
         await _plugins.InstallAsync(package, _plugins.Preview(package).PackageHash, ["commands"], confirmed: true, ct);
         await _plugins.StartAllAsync(ct);
         await PluginFixtures.EventuallyAsync(() => _plugins.Status(Id)!.State == "disabled", what: "the plugin turned off");
+        await PluginFixtures.EventuallyAsync(() => _bitbook.Notifications.Count > 0, what: "the notification");
         Assert.Single(_bitbook.Notifications);
     }
 

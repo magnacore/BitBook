@@ -953,6 +953,7 @@ public sealed partial class FeedSync(
             _ when path.StartsWith("presence/", StringComparison.Ordinal) => PresenceDocument.TryParse(bytes, out PresenceDocument? p, out _) ? p.State : null,
             _ when path.StartsWith("progress/", StringComparison.Ordinal) => ProgressDocument.TryParse(bytes, out ProgressDocument? g, out _) ? g.State : null,
             _ when path.StartsWith("keys/", StringComparison.Ordinal) => EpochKeysDocument.TryParse(bytes, out EpochKeysDocument? k, out _) ? k.State : null,
+            "readers.json" => ReadersDocument.TryParse(bytes, out ReadersDocument? r, out _) ? r.State : null,
             _ => null,
         };
     }
@@ -998,10 +999,17 @@ public sealed partial class FeedSync(
                 return feed.Kind != FeedKind.Self ? "a progress document outside the self feed"
                     : !ProgressDocument.TryParse(bytes, out ProgressDocument? progress, out string? progressError) ? progressError
                     : StateRules.CheckDeviceBinding(devices, owner, progress.Endpoint, progress.State.Signer, op.Path, $"progress/{progress.Endpoint}.json");
+            case "state" when op.Path == "readers.json":
+                return !ReadersDocument.TryParse(bytes, out ReadersDocument? readers, out string? readersError) ? readersError
+                    : readers.Feed != feed.Name ? "a readers.json of another mirror feed"
+                    : CheckStateSigner(readers.State, devices, origins);
             case "state" when ReadSignedState(op.Path, bytes) is { } state:
                 return CheckStateSigner(state, devices, origins);
             case "state":
                 return "a state document this version can't verify";
+            case "cipher":
+                // Ciphertext (SPEC §12.4): only in a mirror feed; its bytes match the batch's hash, and only readers can open it.
+                return feed.Kind == FeedKind.Mirror ? null : "ciphertext outside a mirror feed";
             case "thumb":
                 // Its size (at most 256 KiB) was checked against the batch before it was fetched; the bytes match the batch.
                 return Media.FfmpegThumbnails.IsWebP(bytes) ? null : "a thumbnail is WebP (SPEC §6.8)";

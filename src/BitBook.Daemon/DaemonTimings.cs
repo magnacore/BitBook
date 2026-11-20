@@ -19,6 +19,9 @@ public sealed record DaemonTimings(TimeSpan FriendRetry, TimeSpan WatchQuiet, Ti
     /// <summary>How often retention and the disk cap run (SPEC §13; they also run at every unlock).</summary>
     public TimeSpan RetentionInterval { get; init; } = TimeSpan.FromHours(6);
 
+    /// <summary>How often a storage device asks the owner's devices for new mirror batches (TODO 5.1d).</summary>
+    public TimeSpan StorageFetchInterval { get; init; } = TimeSpan.FromMinutes(5);
+
     /// <summary>How often own feeds are checked for a snapshot that's due (SPEC §8.1; also at every unlock).</summary>
     public TimeSpan SnapshotCheckInterval { get; init; } = TimeSpan.FromHours(6);
 

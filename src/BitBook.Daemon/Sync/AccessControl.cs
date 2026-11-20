@@ -65,10 +65,20 @@ public sealed partial class AccessControl
 
         EndpointKey self = network.LocalEndpoint;
         List<EndpointKey> ownReaders = [.. own.Devices.Where(d => !d.IsRevoked && d.Endpoint != self && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint)];
-        foreach (FeedName feed in only is null ? FolderFeeds.Own(layout) : [only])
+        foreach (FeedName feed in only is null ? FolderFeeds.Own(layout).Concat(FolderFeeds.Mirrors(layout)) : [only])
         {
             List<EndpointKey> readers = [.. ownReaders];
-            if (feed.Kind != FeedKind.Self)
+            if (feed.Kind == FeedKind.Mirror)
+            {
+                // A mirror goes to the owner's storage devices, and to the readers its readers.json names (SPEC §12.4).
+                readers.AddRange(own.Devices.Where(d => !d.IsRevoked && d.Role == DeviceRole.Storage).Select(d => d.Endpoint));
+                string readersPath = layout.FileInFeed(identity, feed, "readers.json");
+                if (File.Exists(readersPath) && ReadersDocument.TryParse(await File.ReadAllBytesAsync(readersPath, cancellationToken).ConfigureAwait(false), out ReadersDocument? mirrorReaders, out _))
+                {
+                    readers.AddRange(mirrorReaders.Endpoints);
+                }
+            }
+            else if (feed.Kind != FeedKind.Self)
             {
                 string path = layout.FileInFeed(identity, feed, "audience.json");
                 if (!File.Exists(path) || !AudienceDocument.TryParse(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false), out AudienceDocument? audience, out _))

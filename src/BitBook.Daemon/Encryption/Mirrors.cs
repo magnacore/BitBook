@@ -194,7 +194,8 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
         {
             foreach (string path in PlaintextFiles(layout.FeedDirectory(owner, feed)))
             {
-                HashValue plain = await Hashing.Blake3FileAsync(path, cancellationToken).ConfigureAwait(false);
+                // Keyed by the hash the feed's batch records, which a reader asks for: BLAKE3, or the hash sequence's past 256 MiB.
+                HashValue plain = (await BlobHasher.HashFileAsync(path, cancellationToken).ConfigureAwait(false)).Hash;
                 if (!mirrored.Add(plain))
                 {
                     continue;
@@ -210,7 +211,8 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
                 }
 
                 BlobHashes hashes = await BlobHasher.HashFileAsync(temporary, cancellationToken).ConfigureAwait(false);
-                added.Add((new MirrorEntry(plain, hashes.FileHash, size), new StagedFile(MirrorIndex.CipherPath(hashes.FileHash), "cipher", temporary, hashes)));
+                // The hash the batch records names the ciphertext: its BLAKE3, or its hash sequence's past 256 MiB (SPEC §6.8).
+                added.Add((new MirrorEntry(plain, hashes.Hash, size), new StagedFile(MirrorIndex.CipherPath(hashes.Hash), "cipher", temporary, hashes)));
             }
 
             if (added.Count == 0 && state.Count == 0)
