@@ -1,0 +1,17 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The libmpv media engine (ADR-0012, D4, TODO 4.6b): IMediaEngine over libmpv's client and render APIs. A head
+     registers it; BitBook.App never references it. libmpv itself is native and ships with the app (TODO 5.7). -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>BitBook media engine on libmpv (GPU rendering into Avalonia's surface).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BitBook.App/BitBook.App.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BitBook.Media.Tests" />
+  </ItemGroup>
+</Project>

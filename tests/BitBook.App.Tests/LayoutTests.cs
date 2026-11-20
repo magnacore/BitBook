@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using BitBook.App.Services;
 using BitBook.App.ViewModels;
 using BitBook.App.Views;
 using BitBook.Contracts.Daemon.V1;
@@ -169,9 +170,9 @@ public sealed class LayoutTests
     }
 
     /// <summary>As <see cref="Open"/>, with the rig for building more pages on the same daemon.</summary>
-    internal static (ShellViewModel Shell, Window Window, TestRig Rig) OpenRig(int width, DaemonState state)
+    internal static (ShellViewModel Shell, Window Window, TestRig Rig) OpenRig(int width, DaemonState state, IMediaEngine? media = null)
     {
-        TestRig rig = Populated();
+        TestRig rig = Populated(media);
         ShellViewModel shell = new(rig.Services, new InlineUiThread());
         Window window = new() { Width = width, Height = 800, Content = new ShellView { DataContext = shell } };
         window.Show();
@@ -181,9 +182,9 @@ public sealed class LayoutTests
     }
 
     /// <summary>A rig whose daemon has a little of everything to show.</summary>
-    internal static TestRig Populated()
+    internal static TestRig Populated(IMediaEngine? media = null)
     {
-        TestRig rig = new();
+        TestRig rig = new(media);
         rig.Daemon
             .On<TimelineRequest>("Timeline", _ => new TimelineResponse
             {
@@ -239,6 +240,9 @@ public sealed class LayoutTests
             });
         return rig;
     }
+
+    /// <summary>Captures what <paramref name="window"/> shows now into <c>layouts/</c>, after the accessibility check.</summary>
+    internal static void CaptureFrame(Window window, string name) => Capture(window, name);
 
     private static void Capture(Window window, string name)
     {

@@ -757,6 +757,45 @@ public static class Strings
     /// <summary>"It's an always-on node (a home server: it keeps and serves your posts, and can unlock by itself)"</summary>
     public static string AddAsNode => Get(nameof(AddAsNode));
 
+    /// <summary>"{0}%"</summary>
+    public static string ZoomPercent => Get(nameof(ZoomPercent));
+
+    /// <summary>"Play"</summary>
+    public static string Play => Get(nameof(Play));
+
+    /// <summary>"Pause"</summary>
+    public static string Pause => Get(nameof(Pause));
+
+    /// <summary>"Mute"</summary>
+    public static string MuteSound => Get(nameof(MuteSound));
+
+    /// <summary>"Fullscreen"</summary>
+    public static string FullscreenTitle => Get(nameof(FullscreenTitle));
+
+    /// <summary>"Zoom in"</summary>
+    public static string ZoomIn => Get(nameof(ZoomIn));
+
+    /// <summary>"Zoom out"</summary>
+    public static string ZoomOut => Get(nameof(ZoomOut));
+
+    /// <summary>"Fit to screen"</summary>
+    public static string FitToScreen => Get(nameof(FitToScreen));
+
+    /// <summary>"Stop and close"</summary>
+    public static string ClosePlayer => Get(nameof(ClosePlayer));
+
+    /// <summary>"Position"</summary>
+    public static string PlaybackPosition => Get(nameof(PlaybackPosition));
+
+    /// <summary>"Volume"</summary>
+    public static string Volume => Get(nameof(Volume));
+
+    /// <summary>"Now playing"</summary>
+    public static string NowPlaying => Get(nameof(NowPlaying));
+
+    /// <summary>"Picture"</summary>
+    public static string Picture => Get(nameof(Picture));
+
     /// <summary>The text named <paramref name="name"/>.</summary>
     public static string Get(string name)
     {

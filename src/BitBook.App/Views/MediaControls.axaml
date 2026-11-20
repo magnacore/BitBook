@@ -1,0 +1,29 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The player's controls (DESIGN.md §7): play or pause, the position slider and time, mute, and fullscreen for video. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:BitBook.App.Localization"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             x:Class="BitBook.App.Views.MediaControls"
+             x:DataType="vm:MediaViewModel">
+  <DockPanel>
+    <Button DockPanel.Dock="Left" Classes="Icon" Command="{Binding PlayPauseCommand}" AutomationProperties.Name="{x:Static l:Strings.Play}" ToolTip.Tip="{x:Static l:Strings.Play}">
+      <Panel>
+        <PathIcon Data="{StaticResource IconPlay}" IsVisible="{Binding !IsPlaying}" />
+        <PathIcon Data="{StaticResource IconPause}" IsVisible="{Binding IsPlaying}" />
+      </Panel>
+    </Button>
+    <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding ToggleFullscreenCommand}" IsVisible="{Binding IsVideo}"
+            AutomationProperties.Name="{x:Static l:Strings.FullscreenTitle}" ToolTip.Tip="{x:Static l:Strings.FullscreenTitle}">
+      <PathIcon Data="{StaticResource IconFullscreen}" />
+    </Button>
+    <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding ToggleMuteCommand}" AutomationProperties.Name="{x:Static l:Strings.MuteSound}" ToolTip.Tip="{x:Static l:Strings.MuteSound}">
+      <Panel>
+        <PathIcon Data="{StaticResource IconVolume}" IsVisible="{Binding !Muted}" />
+        <PathIcon Data="{StaticResource IconMute}" IsVisible="{Binding Muted}" />
+      </Panel>
+    </Button>
+    <TextBlock DockPanel.Dock="Right" Classes="LabelMedium" Text="{Binding TimeText}" VerticalAlignment="Center" Margin="8,0" />
+    <Slider Value="{Binding Scrub}" Maximum="{Binding SliderMaximum}" IsEnabled="{Binding IsStarted}" VerticalAlignment="Center" AutomationProperties.Name="{x:Static l:Strings.PlaybackPosition}" />
+  </DockPanel>
+</UserControl>

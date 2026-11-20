@@ -14,5 +14,6 @@
   <ItemGroup>
     <ProjectReference Include="../BitBook.App/BitBook.App.csproj" />
     <ProjectReference Include="../BitBook.Contracts/BitBook.Contracts.csproj" />
+    <ProjectReference Include="../BitBook.Media.Mpv/BitBook.Media.Mpv.csproj" />
   </ItemGroup>
 </Project>

@@ -98,9 +98,24 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _ui = ui ?? throw new ArgumentNullException(nameof(ui));
         Sync = new SyncViewModel(services, ui);
+        services.MediaHub.ImageRequested += (_, image) => Image = image;
         services.Daemon.Changed += (_, _) => _ui.Post(Follow);
         services.Daemon.EventReceived += (_, e) => _ui.Post(() => OnEvent(e));
         Follow();
+    }
+
+    /// <summary>What plays, the mini player and fullscreen (DESIGN.md §7).</summary>
+    public MediaHub Media => _services.MediaHub;
+
+    /// <summary>The picture shown over everything, if any (DESIGN.md §7.2).</summary>
+    [ObservableProperty]
+    public partial ImageViewerViewModel? Image { get; set; }
+
+    /// <summary>Closes the picture.</summary>
+    [RelayCommand]
+    public void CloseImage()
+    {
+        Image = null;
     }
 
     /// <summary>The <c>ui.theme</c> setting ("system", "light" or "dark"); the app applies it (TODO 4.3f).</summary>
@@ -265,6 +280,19 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
     [RelayCommand]
     public void CloseDetail()
     {
+        // Escape closes what's on top first: the picture, then fullscreen, then the detail.
+        if (Image is not null)
+        {
+            Image = null;
+            return;
+        }
+
+        if (Media.Fullscreen is { } fullscreen)
+        {
+            fullscreen.ToggleFullscreen();
+            return;
+        }
+
         Detail = null;
     }
 

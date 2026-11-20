@@ -756,4 +756,43 @@
   <data name="AddAsNode" xml:space="preserve">
     <value>It's an always-on node (a home server: it keeps and serves your posts, and can unlock by itself)</value>
   </data>
+  <data name="ZoomPercent" xml:space="preserve">
+    <value>{0}%</value>
+  </data>
+  <data name="Play" xml:space="preserve">
+    <value>Play</value>
+  </data>
+  <data name="Pause" xml:space="preserve">
+    <value>Pause</value>
+  </data>
+  <data name="MuteSound" xml:space="preserve">
+    <value>Mute</value>
+  </data>
+  <data name="FullscreenTitle" xml:space="preserve">
+    <value>Fullscreen</value>
+  </data>
+  <data name="ZoomIn" xml:space="preserve">
+    <value>Zoom in</value>
+  </data>
+  <data name="ZoomOut" xml:space="preserve">
+    <value>Zoom out</value>
+  </data>
+  <data name="FitToScreen" xml:space="preserve">
+    <value>Fit to screen</value>
+  </data>
+  <data name="ClosePlayer" xml:space="preserve">
+    <value>Stop and close</value>
+  </data>
+  <data name="PlaybackPosition" xml:space="preserve">
+    <value>Position</value>
+  </data>
+  <data name="Volume" xml:space="preserve">
+    <value>Volume</value>
+  </data>
+  <data name="NowPlaying" xml:space="preserve">
+    <value>Now playing</value>
+  </data>
+  <data name="Picture" xml:space="preserve">
+    <value>Picture</value>
+  </data>
 </root>

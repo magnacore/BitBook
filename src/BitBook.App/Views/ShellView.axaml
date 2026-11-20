@@ -6,6 +6,7 @@
              xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
              x:Class="BitBook.App.Views.ShellView"
              x:DataType="vm:ShellViewModel"
              Classes="Screen"
@@ -107,6 +108,63 @@
         <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Me}"><StackPanel Spacing="{StaticResource Space1}"><PathIcon Data="{StaticResource IconPerson}" /><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Me}" HorizontalAlignment="Center" /></StackPanel></ListBoxItem>
       </ListBox>
     </Grid>
+
+    <!-- The mini player: something plays whose own place left the screen (DESIGN.md §7) -->
+    <Border Classes="Snackbar" IsVisible="{Binding Media.ShowMiniPlayer}" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,152" MaxWidth="560" Padding="8,4">
+      <DockPanel>
+        <Button DockPanel.Dock="Left" Classes="Icon" Command="{Binding Media.NowPlaying.PlayPauseCommand, FallbackValue={x:Null}}" AutomationProperties.Name="{x:Static l:Strings.Play}">
+          <Panel>
+            <PathIcon Data="{StaticResource IconPlay}" IsVisible="{Binding !Media.NowPlaying.IsPlaying, FallbackValue=True}" />
+            <PathIcon Data="{StaticResource IconPause}" IsVisible="{Binding Media.NowPlaying.IsPlaying, FallbackValue=False}" />
+          </Panel>
+        </Button>
+        <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding Media.NowPlaying.CloseCommand, FallbackValue={x:Null}}" AutomationProperties.Name="{x:Static l:Strings.ClosePlayer}">
+          <PathIcon Data="{StaticResource IconClose}" />
+        </Button>
+        <StackPanel VerticalAlignment="Center" Margin="4,0">
+          <TextBlock Classes="LabelSmall" Text="{x:Static l:Strings.NowPlaying}" />
+          <TextBlock Classes="BodyMedium" Text="{Binding Media.NowPlaying.Title, FallbackValue=''}" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- A video fullscreen: the same picture, moved here, with its controls -->
+    <Border Classes="Fullscreen" IsVisible="{Binding Media.Fullscreen, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <ContentControl Content="{Binding Media.Fullscreen}">
+        <ContentControl.ContentTemplate>
+          <DataTemplate x:DataType="vm:MediaViewModel">
+            <Panel Focusable="True">
+              <Panel.KeyBindings>
+                <KeyBinding Gesture="Space" Command="{Binding PlayPauseCommand}" />
+                <KeyBinding Gesture="Left" Command="{Binding SkipBackCommand}" />
+                <KeyBinding Gesture="Right" Command="{Binding SkipForwardCommand}" />
+                <KeyBinding Gesture="M" Command="{Binding ToggleMuteCommand}" />
+                <KeyBinding Gesture="F" Command="{Binding ToggleFullscreenCommand}" />
+              </Panel.KeyBindings>
+              <ContentControl Content="{Binding FullscreenSurface}" />
+              <Border Classes="MediaControls" VerticalAlignment="Bottom"><views:MediaControls /></Border>
+            </Panel>
+          </DataTemplate>
+        </ContentControl.ContentTemplate>
+      </ContentControl>
+    </Border>
+
+    <!-- A picture over everything (DESIGN.md §7.2) -->
+    <Border Classes="Fullscreen" IsVisible="{Binding Image, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <DockPanel>
+        <Border DockPanel.Dock="Top" Classes="MediaControls">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding CloseImageCommand}" AutomationProperties.Name="{x:Static l:Strings.Close}"><PathIcon Data="{StaticResource IconClose}" /></Button>
+            <TextBlock Classes="TitleMedium" Text="{Binding Image.Title, FallbackValue=''}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          </DockPanel>
+        </Border>
+        <ContentControl Content="{Binding Image}">
+          <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:ImageViewerViewModel"><views:ImageViewerView /></DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
+      </DockPanel>
+    </Border>
 
     <!-- Snackbar -->
     <Border Classes="Snackbar" IsVisible="{Binding Snackbar, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" VerticalAlignment="Bottom" HorizontalAlignment="Center"

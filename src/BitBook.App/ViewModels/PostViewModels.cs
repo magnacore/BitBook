@@ -28,10 +28,11 @@ public enum AttachmentState
 }
 
 /// <summary>One attachment of a post or message: its state machine (DESIGN.md §7.1) and what can be done with it.</summary>
-public sealed partial class AttachmentViewModel : ObservableObject
+public sealed partial class AttachmentViewModel : ObservableObject, IAsyncDisposable
 {
     private readonly PlatformServices _services;
     private readonly IUiThread _ui;
+    private MediaViewModel? _media;
 
     /// <summary>Creates it from the daemon's description.</summary>
     public AttachmentViewModel(PlatformServices services, IUiThread ui, string feedOwner, string feed, AttachmentInfo info)
@@ -82,7 +83,7 @@ public sealed partial class AttachmentViewModel : ObservableObject
 
     /// <summary>The state.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Label), nameof(IsReady))]
+    [NotifyPropertyChangedFor(nameof(Label), nameof(IsReady), nameof(ShowPicture), nameof(ShowPlayer), nameof(ShowFileRow), nameof(Media))]
     public partial AttachmentState State { get; set; }
 
     /// <summary>How far a download is (0 to 1).</summary>
@@ -97,10 +98,34 @@ public sealed partial class AttachmentViewModel : ObservableObject
 
     /// <summary>Its full path in the folder, once here.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowPicture), nameof(ShowPlayer), nameof(ShowFileRow), nameof(Media))]
     public partial string LocalPath { get; set; } = string.Empty;
 
     /// <summary>Whether it's here.</summary>
     public bool IsReady => State == AttachmentState.Ready;
+
+    /// <summary>A picture that's here: shown inline, opened in the viewer when tapped.</summary>
+    public bool ShowPicture => IsReady && IsImage && LocalPath.Length > 0;
+
+    /// <summary>Video or audio that's here, with an engine to play it: the in-app player (DESIGN.md §7).</summary>
+    public bool ShowPlayer => Media is not null;
+
+    /// <summary>Everything else: the row with the name, the state and its one action.</summary>
+    public bool ShowFileRow => !ShowPicture && !ShowPlayer;
+
+    /// <summary>The in-app player, once a video or audio file is here and an engine can play it; nothing plays until asked.</summary>
+    public MediaViewModel? Media
+    {
+        get
+        {
+            if (_media is null && IsReady && LocalPath.Length > 0 && (IsVideo || IsAudio) && _services.Media is { IsAvailable: true } engine)
+            {
+                _media = new MediaViewModel(engine, _services.MediaHub, _ui, LocalPath, FileName, IsVideo);
+            }
+
+            return _media;
+        }
+    }
 
     /// <summary>A line for the media block: the name and size, or the progress, or what to do.</summary>
     public string Label => State switch
@@ -129,11 +154,53 @@ public sealed partial class AttachmentViewModel : ObservableObject
         }
     }
 
-    /// <summary>Opens it with the system (or the in-app viewer, through the view).</summary>
+    /// <summary>
+    /// Opens it: a picture in the viewer, video or audio in the app's player (when there's an engine), anything else
+    /// with the system.
+    /// </summary>
     [RelayCommand]
     public Task OpenAsync()
     {
-        return LocalPath.Length > 0 ? _services.Launcher.OpenFileAsync(LocalPath, CancellationToken.None) : Task.CompletedTask;
+        if (LocalPath.Length == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (ShowPicture)
+        {
+            _services.MediaHub.ShowImage(new ImageViewerViewModel(LocalPath, FileName));
+            return Task.CompletedTask;
+        }
+
+        if (Media is { } media)
+        {
+            media.Play();
+            return Task.CompletedTask;
+        }
+
+        return _services.Launcher.OpenFileAsync(LocalPath, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Releases its player when the list it's in is replaced, unless it's the one playing (the mini player keeps it until
+    /// closed).
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (_media is { } media && _services.MediaHub.NowPlaying != media)
+        {
+            await media.DisposeAsync().ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Releases the players of <paramref name="attachments"/> (a list being reloaded).</summary>
+    public static async Task ReleaseAsync(IEnumerable<AttachmentViewModel> attachments)
+    {
+        ArgumentNullException.ThrowIfNull(attachments);
+        foreach (AttachmentViewModel a in attachments.ToList())
+        {
+            await a.DisposeAsync().ConfigureAwait(true);
+        }
     }
 
     /// <summary>Follows a download's progress (TODO 3.7 transfer events).</summary>
@@ -264,6 +331,7 @@ public sealed partial class TimelineViewModel(PlatformServices services, IUiThre
         TimelineResponse? timeline = null;
         if (await RunAsync(async () => timeline = await Daemon.TimelineAsync(new TimelineRequest { Limit = 50 }, cancellationToken: cancellationToken)))
         {
+            await AttachmentViewModel.ReleaseAsync(Posts.SelectMany(p => p.Attachments));
             Posts.Clear();
             foreach (TimelinePost post in timeline!.Posts)
             {

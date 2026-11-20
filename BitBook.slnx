@@ -16,6 +16,7 @@
     <Project Path="src/BitBook.Cli/BitBook.Cli.csproj" />
     <Project Path="src/BitBook.App/BitBook.App.csproj" />
     <Project Path="src/BitBook.Desktop/BitBook.Desktop.csproj" />
+    <Project Path="src/BitBook.Media.Mpv/BitBook.Media.Mpv.csproj" />
     <Project Path="src/BitBook.Plugins.Abstractions/BitBook.Plugins.Abstractions.csproj" />
     <Project Path="src/BitBook.Plugins.Sdk/BitBook.Plugins.Sdk.csproj" />
     <Project Path="src/BitBook.Plugins.Host/BitBook.Plugins.Host.csproj" />
@@ -28,5 +29,6 @@
     <Project Path="tests/BitBook.Integration.Tests/BitBook.Integration.Tests.csproj" />
     <Project Path="tests/BitBook.Architecture.Tests/BitBook.Architecture.Tests.csproj" />
     <Project Path="tests/BitBook.App.Tests/BitBook.App.Tests.csproj" />
+    <Project Path="tests/BitBook.Media.Tests/BitBook.Media.Tests.csproj" />
   </Folder>
 </Solution>

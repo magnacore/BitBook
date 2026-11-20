@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- One attachment (DESIGN.md §7.1): a ready picture shows inline; anything else shows its state, with the one action
-     that state allows (download, retry, open). No autoplay: a video or audio file opens only when asked. -->
+<!-- One attachment (DESIGN.md §7.1): a ready picture shows inline and opens in the viewer when tapped; ready video or
+     audio gets the in-app player (nothing plays until asked); anything else shows its state, with the one action that
+     state allows (download, retry, open with the system). -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -8,18 +9,26 @@
              xmlns:views="using:BitBook.App.Views"
              x:Class="BitBook.App.Views.AttachmentBlock"
              x:DataType="vm:AttachmentViewModel">
-  <Border Classes="CardHigh" Padding="{StaticResource Pad2}">
-    <StackPanel Spacing="{StaticResource Space2}">
-      <Image Source="{Binding LocalPath, Converter={x:Static views:LocalImageConverter.Instance}}" Stretch="Uniform" MaxHeight="480"
-             IsVisible="{Binding IsReady}" />
-      <DockPanel>
-        <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding DownloadCommand}" AutomationProperties.Name="{x:Static l:Strings.Download}"
-                IsVisible="{Binding !IsReady}"><PathIcon Data="{StaticResource IconDownload}" /></Button>
-        <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding OpenCommand}" AutomationProperties.Name="{x:Static l:Strings.Open}"
-                IsVisible="{Binding IsReady}"><PathIcon Data="{StaticResource IconPlay}" /></Button>
-        <TextBlock Classes="BodySmall Variant" Text="{Binding Label}" VerticalAlignment="Center" />
-      </DockPanel>
-      <ProgressBar Value="{Binding Progress}" Maximum="1" IsVisible="{Binding State, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:AttachmentState.Downloading}}" />
-    </StackPanel>
-  </Border>
+  <Panel>
+    <Button Classes="Item" IsVisible="{Binding ShowPicture}" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding FileName}" ToolTip.Tip="{x:Static l:Strings.Picture}">
+      <Image Source="{Binding LocalPath, Converter={x:Static views:LocalImageConverter.Instance}}" Stretch="Uniform" MaxHeight="480" />
+    </Button>
+    <ContentControl Content="{Binding Media}" IsVisible="{Binding ShowPlayer}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:MediaViewModel"><views:MediaPlayerView /></DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+    <Border Classes="CardHigh" Padding="{StaticResource Pad2}" IsVisible="{Binding ShowFileRow}">
+      <StackPanel Spacing="{StaticResource Space2}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding DownloadCommand}" AutomationProperties.Name="{x:Static l:Strings.Download}"
+                  IsVisible="{Binding !IsReady}"><PathIcon Data="{StaticResource IconDownload}" /></Button>
+          <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding OpenCommand}" AutomationProperties.Name="{x:Static l:Strings.Open}"
+                  IsVisible="{Binding IsReady}"><PathIcon Data="{StaticResource IconPlay}" /></Button>
+          <TextBlock Classes="BodySmall Variant" Text="{Binding Label}" VerticalAlignment="Center" />
+        </DockPanel>
+        <ProgressBar Value="{Binding Progress}" Maximum="1" IsVisible="{Binding State, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:AttachmentState.Downloading}}" />
+      </StackPanel>
+    </Border>
+  </Panel>
 </UserControl>

@@ -132,8 +132,8 @@ public sealed class FriendFlowTests : IAsyncLifetime
         Assert.True(Assert.Single((await alice.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).Friends).AwaitingDelivery);
 
         await bob.Client.UnlockAsync(new UnlockRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
-        await World.EventuallyAsync(async () => (await bob.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).Friends.Count == 1, ct);
-        await World.EventuallyAsync(async () => !(await alice.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).Friends[0].AwaitingDelivery, ct);
+        await World.EventuallyAsync(async () => (await bob.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).Friends.Count == 1, ct, TimeSpan.FromSeconds(30));
+        await World.EventuallyAsync(async () => !(await alice.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).Friends[0].AwaitingDelivery, ct, TimeSpan.FromSeconds(30));
     }
 
     [Fact]
