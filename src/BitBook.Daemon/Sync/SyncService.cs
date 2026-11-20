@@ -333,6 +333,9 @@ public sealed partial class SyncService : IAsyncDisposable
         int reached = 0;
         foreach (IdentityKey friend in _friends.AcceptedFriends())
         {
+            // A device list held in their main but not yet taken (stopped in between): their devices are known before asking,
+            // their storage devices too, however unreachable they themselves are.
+            await TakeDevicesAsync(running, friend, cancellationToken).ConfigureAwait(false);
             reached += await QueryFriendAsync(running, friend, cancellationToken).ConfigureAwait(false) ? 1 : 0;
         }
 
@@ -604,15 +607,19 @@ public sealed partial class SyncService : IAsyncDisposable
             AudienceDocument? audience = MeshRules.HeldAudience(running.Layout, friend, feed);
             if (audience is not { Epoch: >= 1 } || !_epochKeys.TryGet(running.Layout, friend, feed, audience.Epoch, out Key32 epochKey))
             {
+                LogThroughStorage(_logger, friend, feed.Name, "no epoch key held for it");
                 continue;
             }
 
-            Encryption.MirrorSource? source = await Encryption.MirrorSource.OpenAsync(running.Network, friend, feed, audience.Epoch, epochKey, contact.Devices, storage, cancellationToken).ConfigureAwait(false);
+            List<string> refusals = [];
+            Encryption.MirrorSource? source = await Encryption.MirrorSource.OpenAsync(running.Network, friend, feed, audience.Epoch, epochKey, contact.Devices, storage, cancellationToken, refusals).ConfigureAwait(false);
             if (source is null)
             {
+                LogNoMirror(_logger, friend, feed.Name, refusals);
                 continue;
             }
 
+            LogReadingThroughStorage(_logger, friend, feed.Name, source.Index.Entries.Count, source.Heads.Count);
             await SyncFeedAsync(running, friend, feed, source.Heads, cancellationToken, through: source.Transport(running.Network)).ConfigureAwait(false);
             read = true;
         }
@@ -948,6 +955,24 @@ public sealed partial class SyncService : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Takes the device list in <paramref name="owner"/>'s held <c>main</c> when it's newer than their contact's: the
+    /// contact and the network's peers follow it (see <see cref="FriendService.UpdateDevicesAsync"/>), and so do the index
+    /// and the grants.
+    /// </summary>
+    private async Task TakeDevicesAsync(Running running, IdentityKey owner, CancellationToken cancellationToken)
+    {
+        if (FeedLoader.TryLoadDevices(running.Layout, owner, out DeviceList? devices, out _)
+            && await _friends.UpdateDevicesAsync(devices, cancellationToken).ConfigureAwait(false))
+        {
+            // What their revoked devices wrote too late leaves the index (SPEC §3.2).
+            _indexer.QueueOwner(owner);
+            // The friend's new device may read own feeds and held ones (SPEC §11.2).
+            await _access.GrantAsync(running.Network, running.Identity, null, cancellationToken).ConfigureAwait(false);
+            _ = Task.Run(() => GrantHeldAsync(running, running.Stop.Token), CancellationToken.None);
+        }
+    }
+
     private async Task SeedAsync(Running running, IdentityKey owner, FeedName feed, IReadOnlyList<(string Path, bool Sequence)> files, CancellationToken cancellationToken)
     {
         Key32 feedId = feed.FeedId(owner);
@@ -1016,14 +1041,9 @@ public sealed partial class SyncService : IAsyncDisposable
 
             // Synced now: the held heads with the time, for the friend's "last synced".
             _indexer.RecordSynced(owner, feed, _clock.GetUtcNow());
-            if (feed.Kind == FeedKind.Main && FeedLoader.TryLoadDevices(running.Layout, owner, out DeviceList? devices, out _)
-                && await _friends.UpdateDevicesAsync(devices, cancellationToken).ConfigureAwait(false))
+            if (feed.Kind == FeedKind.Main)
             {
-                // What their revoked devices wrote too late leaves the index (SPEC §3.2).
-                _indexer.QueueOwner(owner);
-                // The friend's new device may read own feeds and held ones (SPEC §11.2).
-                await _access.GrantAsync(running.Network, running.Identity, null, cancellationToken).ConfigureAwait(false);
-                _ = Task.Run(() => GrantHeldAsync(running, running.Stop.Token), CancellationToken.None);
+                await TakeDevicesAsync(running, owner, cancellationToken).ConfigureAwait(false);
             }
 
             if (!own)
@@ -1241,6 +1261,15 @@ public sealed partial class SyncService : IAsyncDisposable
 
         public Task? Seeding { get; set; }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Through {Friend}'s storage device, {Feed}: {What}.")]
+    private static partial void LogThroughStorage(ILogger logger, IdentityKey friend, string feed, string what);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Through {Friend}'s storage device, {Feed}: reading {Files} files up to {Heads} heads.")]
+    private static partial void LogReadingThroughStorage(ILogger logger, IdentityKey friend, string feed, int files, int heads);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Through {Friend}'s storage device, {Feed}: no storage device answered with a mirror that verifies and opens ({Refusals}).")]
+    private static partial void LogNoMirror(ILogger logger, IdentityKey friend, string feed, IReadOnlyList<string> refusals);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The seeding window passed for {Count} large files: their parts were dropped; the files stay.")]
     private static partial void LogPartsDropped(ILogger logger, int count);

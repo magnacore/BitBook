@@ -34,8 +34,18 @@ public sealed record MirrorSource(MirrorIndex Index, IReadOnlyList<Head> Heads, 
     /// Opens <paramref name="owner"/>'s mirror of <paramref name="feed"/> at <paramref name="epoch"/> from
     /// <paramref name="storage"/>; null if no storage device answers with a mirror that verifies and opens.
     /// </summary>
+    /// <param name="network">The network.</param>
+    /// <param name="owner">The feed's owner.</param>
+    /// <param name="feed">The plaintext feed.</param>
+    /// <param name="epoch">The epoch whose mirror is read.</param>
+    /// <param name="epochKey">That epoch's key.</param>
+    /// <param name="ownerDevices">The owner's device list, which the mirror's batches are checked against.</param>
+    /// <param name="storage">The owner's storage endpoints, asked in order.</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    /// <param name="refusals">If given, why each storage device's answer wasn't used, for the log.</param>
     public static async Task<MirrorSource?> OpenAsync(
-        INetworkTransport network, IdentityKey owner, FeedName feed, long epoch, Key32 epochKey, DeviceList ownerDevices, IReadOnlyList<EndpointKey> storage, CancellationToken cancellationToken)
+        INetworkTransport network, IdentityKey owner, FeedName feed, long epoch, Key32 epochKey, DeviceList ownerDevices, IReadOnlyList<EndpointKey> storage, CancellationToken cancellationToken,
+        ICollection<string>? refusals = null)
     {
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(ownerDevices);
@@ -51,6 +61,7 @@ public sealed record MirrorSource(MirrorIndex Index, IReadOnlyList<Head> Heads, 
                 if (!Message.TryParse(answer, out JsonObject? message, out string? type, out _) || type != HeadsReply.Type
                     || !HeadsReply.TryRead(message, owner, out HeadsReply? reply, out _) || reply.Feeds.FirstOrDefault(f => f.FeedId == mirrorId) is not { } heads)
                 {
+                    refusals?.Add($"{endpoint}: no heads of {mirror.Name}");
                     continue;
                 }
 
@@ -67,6 +78,7 @@ public sealed record MirrorSource(MirrorIndex Index, IReadOnlyList<Head> Heads, 
                         if (!Batch.TryParse(bytes, out Batch? batch, out _) || batch.Hash != hash || batch.Feed != mirrorId || batch.Signer != head.Signer
                             || BatchRules.Check(batch, mirror, ownerDevices) is not null)
                         {
+                            refusals?.Add($"{endpoint}: batch {hash} doesn't verify");
                             return null;
                         }
 
@@ -84,6 +96,7 @@ public sealed record MirrorSource(MirrorIndex Index, IReadOnlyList<Head> Heads, 
 
                 if (newestIndex is null)
                 {
+                    refusals?.Add($"{endpoint}: no index in {mirror.Name}");
                     continue;
                 }
 
@@ -91,15 +104,17 @@ public sealed record MirrorSource(MirrorIndex Index, IReadOnlyList<Head> Heads, 
                 if (Hashing.Blake3(stored) != newestIndex.Hash || !MirrorIndex.TryDecrypt(stored, epochKey, out MirrorIndex? index, out _)
                     || index.FeedId != feed.FeedId(owner) || index.Epoch != epoch)
                 {
+                    refusals?.Add($"{endpoint}: index/{newestSeq} doesn't open");
                     continue;
                 }
 
                 List<Head> plainHeads = await HeadsAsync(network, index, epochKey, from, feed.FeedId(owner), owner, cancellationToken).ConfigureAwait(false);
                 return new MirrorSource(index, plainHeads, epochKey, from);
             }
-            catch (NetworkException)
+            catch (NetworkException e)
             {
                 // That storage device can't be reached: the next one.
+                refusals?.Add($"{endpoint}: {e.Message}");
             }
         }
 
