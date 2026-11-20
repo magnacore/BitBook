@@ -68,6 +68,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
     private static readonly TimeSpan FailedUnlockDelay = TimeSpan.FromSeconds(1);
 
+    private readonly Encryption.Mirrors? _mirrors;
     private readonly DaemonOptions _options;
     private readonly FolderLock _folderLock;
     private readonly InviteStore _invites;
@@ -146,14 +147,16 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="snapshots">Author snapshots and pruning of this device's chains (SPEC §8.1, §13), run while unlocked.</param>
     /// <param name="transfers">Downloads in progress; each change becomes a <c>transfer</c> event (TODO 3.7).</param>
     /// <param name="disk">Measures the folder's free space, for <c>Status.disk_low</c> (TODO 4.8).</param>
+    /// <param name="mirrors">Keeps the mirror feeds for storage devices (SPEC §12.4, TODO 5.1c).</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
         Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync,
         Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, OwnDevices own, DeviceAdder adder, DeviceRevoker revoker, DeviceRequests deviceRequests,
         RecoverySources recoverySources, ContactStore contacts, TimeProvider clock, ILogger<DaemonCore> logger, Sync.SyncQuarantine? quarantine = null,
         Sync.Retention? retention = null, DaemonTimings? timings = null, AuthorSnapshots? snapshots = null, Sync.Transfers? transfers = null,
-        Media.IDiskSpace? disk = null)
+        Media.IDiskSpace? disk = null, Encryption.Mirrors? mirrors = null)
     {
+        _mirrors = mirrors;
         _disk = disk;
         _retention = retention;
         _snapshots = snapshots;
@@ -1467,6 +1470,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         await _presence.StartAsync(network, secrets, identity, ownRelays, cancellationToken).ConfigureAwait(false);
         await _watcher.StartAsync(secrets, identity, cancellationToken).ConfigureAwait(false);
         _copier.Start(secrets, identity);
+        _mirrors?.Start(secrets, identity);
         _deviceRequests.Start(network, identity);
         await _sync.StartAsync(network, identity, _settings.Media, _watcher.InitialCheck, cancellationToken).ConfigureAwait(false);
         _retention?.Start(identity, _settings.Retention.Months, (long)_settings.Storage.DiskCapGb * 1000 * 1000 * 1000, _timings.RetentionInterval, _watcher.InitialCheck);
@@ -1488,6 +1492,11 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
         await _sync.StopAsync().ConfigureAwait(false);
         _deviceRequests.Stop();
+        if (_mirrors is not null)
+        {
+            await _mirrors.StopAsync().ConfigureAwait(false);
+        }
+
         await _copier.StopAsync().ConfigureAwait(false);
         await _watcher.StopAsync().ConfigureAwait(false);
         await _presence.StopAsync().ConfigureAwait(false);
