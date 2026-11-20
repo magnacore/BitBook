@@ -87,8 +87,15 @@ public sealed class StorageNodeTests : IAsyncLifetime
         (RunningDaemon storage, _) = await _world.PairAsync(alice, "alice-store", "Home storage", role: DeviceRole.Storage);
         long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
 
-        // Bob holds Alice's main and its epoch key, then goes offline.
-        await World.EventuallyAsync(() => Task.FromResult(File.Exists(new FolderLayout(bob.Options.Folder, IdentityKey.Parse(bob.Core.GetStatus().Identity)).FileInFeed(a, FeedName.Main, EpochKeys.PathOf(epoch)))), ct, TimeSpan.FromSeconds(30));
+        // Bob holds Alice's main, its epoch key, and her device list naming the storage device (a friend can only use a
+        // storage device they've heard of); then he goes offline.
+        FolderLayout bobs = new(bob.Options.Folder, IdentityKey.Parse(bob.Core.GetStatus().Identity));
+        EndpointKey storageEndpoint = EndpointKey.Parse(storage.Core.GetStatus().Endpoint);
+        await World.EventuallyAsync(
+            () => Task.FromResult(File.Exists(bobs.FileInFeed(a, FeedName.Main, EpochKeys.PathOf(epoch)))
+                && Core.Feeds.FeedLoader.TryLoadDevices(bobs, a, out Core.Devices.DeviceList? alicesDevices, out _) && alicesDevices.FindByEndpoint(storageEndpoint) is not null),
+            ct,
+            TimeSpan.FromSeconds(60));
         await _world.StopAsync(bob);
 
         // Alice posts while he's away; her storage device takes the mirror with it; then Alice goes offline too.

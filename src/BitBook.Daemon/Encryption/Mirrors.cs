@@ -192,27 +192,60 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
         List<(MirrorEntry Entry, StagedFile Staged)> added = [];
         try
         {
-            foreach (string path in PlaintextFiles(layout.FeedDirectory(owner, feed)))
+            // One consistent snapshot of the feed: no publish may land while its files are read, or the mirror could hold a
+            // new head with an old version of a replaced file (gone from disk, so never mirrored). The writer's version is
+            // odd while it writes; if it moved, the pass starts again (FeedIndexer reads own feeds the same way).
+            for (int attempt = 1; ; attempt++)
             {
-                // Keyed by the hash the feed's batch records, which a reader asks for: BLAKE3, or the hash sequence's past 256 MiB.
-                HashValue plain = (await BlobHasher.HashFileAsync(path, cancellationToken).ConfigureAwait(false)).Hash;
-                if (!mirrored.Add(plain))
+                long version = writer.Version;
+                while (version % 2 != 0)
                 {
-                    continue;
+                    await Task.Delay(20, cancellationToken).ConfigureAwait(false);
+                    version = writer.Version;
                 }
 
-                string temporary = writer.NewTemporaryPath();
-                long size;
-                await using (FileStream input = File.OpenRead(path))
-                await using (FileStream output = new(temporary, FileMode.CreateNew, FileAccess.Write))
+                HashSet<HashValue> seen = [.. mirrored];
+                foreach (string path in PlaintextFiles(layout.FeedDirectory(owner, feed)))
                 {
-                    size = input.Length;
-                    EncryptedBlob.Encrypt(input, output, EncryptedBlob.BlobKey(epochKey, plain), audience.Epoch);
+                    // Keyed by the hash the feed's batch records, which a reader asks for: BLAKE3, or the hash sequence's past 256 MiB.
+                    HashValue plain = (await BlobHasher.HashFileAsync(path, cancellationToken).ConfigureAwait(false)).Hash;
+                    if (!seen.Add(plain))
+                    {
+                        continue;
+                    }
+
+                    string temporary = writer.NewTemporaryPath();
+                    long size;
+                    await using (FileStream input = File.OpenRead(path))
+                    await using (FileStream output = new(temporary, FileMode.CreateNew, FileAccess.Write))
+                    {
+                        size = input.Length;
+                        EncryptedBlob.Encrypt(input, output, EncryptedBlob.BlobKey(epochKey, plain), audience.Epoch);
+                    }
+
+                    BlobHashes hashes = await BlobHasher.HashFileAsync(temporary, cancellationToken).ConfigureAwait(false);
+
+                    // The hash the batch records names the ciphertext: its BLAKE3, or its hash sequence's past 256 MiB (SPEC §6.8).
+                    added.Add((new MirrorEntry(plain, hashes.Hash, size), new StagedFile(MirrorIndex.CipherPath(hashes.Hash), "cipher", temporary, hashes)));
                 }
 
-                BlobHashes hashes = await BlobHasher.HashFileAsync(temporary, cancellationToken).ConfigureAwait(false);
-                // The hash the batch records names the ciphertext: its BLAKE3, or its hash sequence's past 256 MiB (SPEC §6.8).
-                added.Add((new MirrorEntry(plain, hashes.Hash, size), new StagedFile(MirrorIndex.CipherPath(hashes.Hash), "cipher", temporary, hashes)));
+                if (writer.Version == version)
+                {
+                    break;
+                }
+
+                foreach ((_, StagedFile abandoned) in added)
+                {
+                    File.Delete(abandoned.Source);
+                }
+
+                added.Clear();
+                if (attempt >= 5)
+                {
+                    // The feed keeps changing: the next pass (asked for by those publishes) catches it still.
+                    Request();
+                    return null;
+                }
             }
 
             if (added.Count == 0 && state.Count == 0)
