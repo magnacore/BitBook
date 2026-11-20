@@ -64,6 +64,8 @@ public static class Genesis
 
     private static byte[] Audience(FeedName feed, IdentityKey owner, DateTimeOffset now, bool mesh, Ed25519KeyPair signer)
     {
-        return AudienceDocument.Create(feed.Name, owner, 1, now, [], mesh, 0, new Key32(RandomNumberGenerator.GetBytes(Key32.Length)), signer).State.StoredBytes;
+        // main starts at epoch 1, so it can have epoch keys; self stays at 0, never mirrored (SPEC §7.3, 1.2).
+        long epoch = feed.Kind == FeedKind.Main ? 1 : 0;
+        return AudienceDocument.Create(feed.Name, owner, 1, now, [], mesh, epoch, new Key32(RandomNumberGenerator.GetBytes(Key32.Length)), signer).State.StoredBytes;
     }
 }
