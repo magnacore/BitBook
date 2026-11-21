@@ -27,6 +27,8 @@
 // - 4 (TODO 4.14, 4.16, 4.17): plugins (PreviewPlugin, InstallPlugin, ListPlugins, SetPluginEnabled, SetPluginGrant,
 //   RemovePlugin, ListContributions, InvokePlugin; the `plugin` and `plugin_notification` events);
 //   `TimelinePost.generator` and `ChatMessage.generator` (SPEC §6.1).
+// - 5 (TODO 5.2): `recovery_phrase` on AddDevice, MakePrimary, RevokeDevice, MergeDevices and RecoverWithFriend (a
+//   device without the identity key signs with the 24 words instead), `Status.holds_identity_key`.
 //
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
@@ -475,6 +477,9 @@ message Status {
   // the 1 GiB that downloads always leave free, so downloads will soon stop (SPEC §14).
   uint64 disk_free_bytes = 10;
   bool disk_low = 11;
+  // Whether this device keeps the identity key (opened with the passphrase). Without it ("identity offline"), adding,
+  // revoking, merging and changing the primary need the recovery phrase instead.
+  bool holds_identity_key = 12;
 }
 
 message Pairing {
@@ -494,7 +499,7 @@ enum DeviceRole {
   DEVICE_ROLE_FULL = 1;
   // An always-on node: stores and serves the account's feeds, never authors content.
   DEVICE_ROLE_NODE = 2;
-  // Stores encrypted mirror feeds only (not supported yet).
+  // Stores and serves encrypted mirror feeds only, which it can't read (SPEC §11.4, §12).
   DEVICE_ROLE_STORAGE = 3;
 }
 
@@ -528,12 +533,14 @@ message DevicePreview {
 
 message AddDeviceRequest {
   string pairing_uri = 1;
-  // FULL (the default when unspecified) or NODE.
+  // FULL (the default when unspecified), NODE or STORAGE.
   DeviceRole role = 2;
   // Opens the identity key, to sign the new device list.
   string passphrase = 3;
   // "This device can add devices": the identity key goes to the new device too, protected by its passphrase.
   bool can_add_devices = 4;
+  // Instead of the passphrase: the 24 words, on a device that doesn't keep the identity key.
+  string recovery_phrase = 5;
 }
 
 message AddDeviceResponse {
@@ -545,6 +552,8 @@ message ListDevicesRequest {}
 message MergeDevicesRequest {
   // Opens the identity key.
   string passphrase = 1;
+  // Instead of the passphrase: the 24 words, on a device that doesn't keep the identity key.
+  string recovery_phrase = 2;
 }
 
 message MakePrimaryRequest {
@@ -552,6 +561,8 @@ message MakePrimaryRequest {
   string endpoint = 1;
   // Opens the identity key.
   string passphrase = 2;
+  // Instead of the passphrase: the 24 words, on a device that doesn't keep the identity key.
+  string recovery_phrase = 3;
 }
 
 message RevokeDeviceRequest {
@@ -561,6 +572,8 @@ message RevokeDeviceRequest {
   string lost_at = 2;
   // Opens the identity key.
   string passphrase = 3;
+  // Instead of the passphrase: the 24 words, on a device that doesn't keep the identity key.
+  string recovery_phrase = 4;
 }
 
 message DeviceInfo {
@@ -635,6 +648,8 @@ message RecoverWithFriendRequest {
   string invite_uri = 1;
   // In RUNNING: opens the identity key. Ignored in RESTORING.
   string passphrase = 2;
+  // In RUNNING, instead of the passphrase: the 24 words, on a device that doesn't keep the identity key.
+  string recovery_phrase = 3;
 }
 
 message ListDeviceRequestsRequest {}

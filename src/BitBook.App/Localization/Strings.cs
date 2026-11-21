@@ -337,6 +337,9 @@ public static class Strings
     /// <summary>"No friends yet. BitBook friends meet face to face: show your code, or scan theirs."</summary>
     public static string NoFriendsYetBitBookFriendsMeet => Get(nameof(NoFriendsYetBitBookFriendsMeet));
 
+    /// <summary>"This device doesn't keep your identity key. To add, revoke or change the primary, type your recovery phrase: it's used for that once and not kept."</summary>
+    public static string NoIdentityKeyHereUseThePhrase => Get(nameof(NoIdentityKeyHereUseThePhrase));
+
     /// <summary>"No posts yet. Invite a friend face to face."</summary>
     public static string NoPostsYetInviteAFriend => Get(nameof(NoPostsYetInviteAFriend));
 
@@ -750,6 +753,9 @@ public static class Strings
 
     /// <summary>"Your passphrase (to add, revoke or change the primary)"</summary>
     public static string YourPassphraseToAddRevokeOr => Get(nameof(YourPassphraseToAddRevokeOr));
+
+    /// <summary>"Your recovery phrase (24 words)"</summary>
+    public static string YourRecoveryPhraseToAddRevokeOr => Get(nameof(YourRecoveryPhraseToAddRevokeOr));
 
     /// <summary>"Your recovery phrase. Write it on paper and keep it safe: it's the only way back if you lose every device. It's shown once."</summary>
     public static string YourRecoveryPhraseWriteItOn => Get(nameof(YourRecoveryPhraseWriteItOn));

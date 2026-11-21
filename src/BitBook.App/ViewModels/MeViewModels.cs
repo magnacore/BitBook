@@ -97,17 +97,32 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     [ObservableProperty]
     public partial string Passphrase { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Whether this device keeps the identity key. Without it ("identity offline"), the 24 words sign those changes
+    /// instead, used once and forgotten (TODO 5.2).
+    /// </summary>
+    [ObservableProperty]
+    public partial bool HoldsIdentityKey { get; set; } = true;
+
+    /// <summary>The recovery phrase, on a device that doesn't keep the identity key.</summary>
+    [ObservableProperty]
+    public partial string RecoveryPhrase { get; set; } = string.Empty;
+
     /// <inheritdoc />
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         DeviceListResponse? devices = null;
         DeviceRequestList? requests = null;
+        Status? status = null;
         if (await RunAsync(async () =>
         {
             devices = await Daemon.ListDevicesAsync(new ListDevicesRequest(), cancellationToken: cancellationToken);
             requests = await Daemon.ListDeviceRequestsAsync(new ListDeviceRequestsRequest(), cancellationToken: cancellationToken);
+            status = await Daemon.GetStatusAsync(new GetStatusRequest(), cancellationToken: cancellationToken);
         }))
         {
+            // A daemon before API 5 doesn't say: it keeps the key or asks for the passphrase as before.
+            HoldsIdentityKey = status!.ApiVersion < 5 || status.HoldsIdentityKey;
             Devices.Clear();
             foreach (DeviceInfo d in devices!.Devices)
             {
@@ -185,10 +200,16 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     [RelayCommand]
     public async Task AddAsync()
     {
-        if (await RunAsync(() => Daemon.AddDeviceAsync(new AddDeviceRequest { PairingUri = PairingCode.Trim(), Passphrase = Passphrase, Role = AsStorage ? DeviceRole.Storage : AsNode ? DeviceRole.Node : DeviceRole.Full }).ResponseAsync))
+        if (await RunAsync(() => Daemon.AddDeviceAsync(new AddDeviceRequest
+        {
+            PairingUri = PairingCode.Trim(),
+            Passphrase = UnlockPassphrase,
+            RecoveryPhrase = UnlockPhrase,
+            Role = AsStorage ? DeviceRole.Storage : AsNode ? DeviceRole.Node : DeviceRole.Full,
+        }).ResponseAsync))
         {
             Preview = null;
-            PairingCode = Passphrase = string.Empty;
+            PairingCode = Passphrase = RecoveryPhrase = string.Empty;
             navigator.Notify(Strings.DeviceAdded);
             await LoadAsync(CancellationToken.None);
         }
@@ -196,15 +217,15 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
 
     /// <summary>Revokes a lost device.</summary>
     [RelayCommand]
-    public Task RevokeAsync(DeviceInfo device) => ChangeAsync(() => Daemon.RevokeDeviceAsync(new RevokeDeviceRequest { Endpoint = device.Endpoint, Passphrase = Passphrase }).ResponseAsync, Strings.Revoked);
+    public Task RevokeAsync(DeviceInfo device) => ChangeAsync(() => Daemon.RevokeDeviceAsync(new RevokeDeviceRequest { Endpoint = device.Endpoint, Passphrase = UnlockPassphrase, RecoveryPhrase = UnlockPhrase }).ResponseAsync, Strings.Revoked);
 
     /// <summary>Makes another device the primary.</summary>
     [RelayCommand]
-    public Task MakePrimaryAsync(DeviceInfo device) => ChangeAsync(() => Daemon.MakePrimaryAsync(new MakePrimaryRequest { Endpoint = device.Endpoint, Passphrase = Passphrase }).ResponseAsync, Strings.PrimaryChanged);
+    public Task MakePrimaryAsync(DeviceInfo device) => ChangeAsync(() => Daemon.MakePrimaryAsync(new MakePrimaryRequest { Endpoint = device.Endpoint, Passphrase = UnlockPassphrase, RecoveryPhrase = UnlockPhrase }).ResponseAsync, Strings.PrimaryChanged);
 
     /// <summary>Merges two disagreeing versions of the device list (after a DEVICES_DIVERGED warning).</summary>
     [RelayCommand]
-    public Task MergeAsync() => ChangeAsync(() => Daemon.MergeDevicesAsync(new MergeDevicesRequest { Passphrase = Passphrase }).ResponseAsync, Strings.Merged);
+    public Task MergeAsync() => ChangeAsync(() => Daemon.MergeDevicesAsync(new MergeDevicesRequest { Passphrase = UnlockPassphrase, RecoveryPhrase = UnlockPhrase }).ResponseAsync, Strings.Merged);
 
     /// <summary>Approves a friend's new devices.</summary>
     [RelayCommand]
@@ -214,11 +235,16 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     [RelayCommand]
     public Task DenyAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = false }).ResponseAsync, Strings.Refused);
 
+    /// <summary>What a request carries to open the identity key: the passphrase, or (without the key) the phrase.</summary>
+    private string UnlockPassphrase => HoldsIdentityKey ? Passphrase : string.Empty;
+
+    private string UnlockPhrase => HoldsIdentityKey ? string.Empty : RecoveryPhrase.Trim();
+
     private async Task ChangeAsync<T>(Func<Task<T>> call, string done)
     {
         if (await RunAsync(call))
         {
-            Passphrase = string.Empty;
+            Passphrase = RecoveryPhrase = string.Empty;
             navigator.Notify(done);
             await LoadAsync(CancellationToken.None);
         }

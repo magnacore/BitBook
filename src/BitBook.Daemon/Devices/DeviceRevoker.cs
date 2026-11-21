@@ -21,9 +21,9 @@ namespace BitBook.Daemon.Devices;
 public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, FeedWriter writer, OwnDevices own, TimeProvider clock, ILogger<DeviceRevoker> logger)
 {
     /// <summary>Revokes <paramref name="target"/>. Returns its revoked entry.</summary>
-    /// <exception cref="DaemonRefusedException">This device itself, an unknown or already revoked device, no identity key, or a wrong passphrase.</exception>
+    /// <exception cref="DaemonRefusedException">This device itself, an unknown or already revoked device, or an identity key that doesn't open (see <see cref="IdentityUnlock.OpenAsync"/>).</exception>
     public async Task<DeviceEntry> RevokeAsync(
-        DeviceSecrets secrets, IdentityKey identity, EndpointKey self, EndpointKey target, DateTimeOffset? lostAt, string passphrase, CancellationToken cancellationToken,
+        DeviceSecrets secrets, IdentityKey identity, EndpointKey self, EndpointKey target, DateTimeOffset? lostAt, IdentityUnlock unlock, CancellationToken cancellationToken,
         IReadOnlyList<DeviceList>? rivals = null)
     {
         ArgumentNullException.ThrowIfNull(secrets);
@@ -45,20 +45,10 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
             throw new DaemonRefusedException(DaemonRefusal.WrongState, "Revoking the primary needs a full or node device to become the primary.");
         }
 
-        if (!keys.HoldsIdentityKey)
-        {
-            throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device doesn't hold the identity key, so it can't revoke devices. Use a device that can.");
-        }
-
-        byte[] seed = await Task.Run(() => keys.OpenIdentitySeed(passphrase ?? string.Empty), cancellationToken).ConfigureAwait(false)
-            ?? throw new DaemonRefusedException(DaemonRefusal.WrongPassphrase, "The passphrase is wrong.");
+        byte[] seed = await unlock.OpenAsync(keys, identity, "revoke devices", cancellationToken).ConfigureAwait(false);
         try
         {
             using Ed25519KeyPair identityKey = Ed25519KeyPair.FromSeed(seed);
-            if (new IdentityKey(identityKey.PublicKey) != identity)
-            {
-                throw new DaemonRefusedException(DaemonRefusal.WrongState, "identity.key.enc holds another identity's key.");
-            }
 
             DateTimeOffset now = clock.GetUtcNow();
             DateTimeOffset at = DateTimeOffset.FromUnixTimeSeconds((lostAt is DateTimeOffset l && l < now ? l : now).ToUnixTimeSeconds());
@@ -88,7 +78,7 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
     /// Signs the merge of the own device list's versions at its <c>seq</c> (SPEC §3.2 convergence): everything any of
     /// them holds, at the next <c>seq</c>. Returns whether a new version was signed (not if they already agree).
     /// </summary>
-    public async Task<bool> MergeAsync(DeviceSecrets secrets, IdentityKey identity, IReadOnlyList<DeviceList> rivals, string passphrase, CancellationToken cancellationToken)
+    public async Task<bool> MergeAsync(DeviceSecrets secrets, IdentityKey identity, IReadOnlyList<DeviceList> rivals, IdentityUnlock unlock, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(secrets);
         ArgumentNullException.ThrowIfNull(rivals);
@@ -99,20 +89,10 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
             return false;
         }
 
-        if (!keys.HoldsIdentityKey)
-        {
-            throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device doesn't hold the identity key, so it can't merge the device lists. Use a device that can.");
-        }
-
-        byte[] seed = await Task.Run(() => keys.OpenIdentitySeed(passphrase ?? string.Empty), cancellationToken).ConfigureAwait(false)
-            ?? throw new DaemonRefusedException(DaemonRefusal.WrongPassphrase, "The passphrase is wrong.");
+        byte[] seed = await unlock.OpenAsync(keys, identity, "merge the device lists", cancellationToken).ConfigureAwait(false);
         try
         {
             using Ed25519KeyPair identityKey = Ed25519KeyPair.FromSeed(seed);
-            if (new IdentityKey(identityKey.PublicKey) != identity)
-            {
-                throw new DaemonRefusedException(DaemonRefusal.WrongState, "identity.key.enc holds another identity's key.");
-            }
 
             DeviceList next = DeviceList.Create(identityKey, merged.HighestSeq + 1, merged.Primary, merged.FormerPrimaries, merged.Devices);
             using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
@@ -133,7 +113,7 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
     /// continued); the old one stops writing it.
     /// </summary>
     public async Task<DeviceEntry> MakePrimaryAsync(
-        DeviceSecrets secrets, IdentityKey identity, EndpointKey target, string passphrase, CancellationToken cancellationToken, IReadOnlyList<DeviceList>? rivals = null)
+        DeviceSecrets secrets, IdentityKey identity, EndpointKey target, IdentityUnlock unlock, CancellationToken cancellationToken, IReadOnlyList<DeviceList>? rivals = null)
     {
         ArgumentNullException.ThrowIfNull(secrets);
         MergedDeviceList current = own.ToSign(rivals ?? []);
@@ -148,13 +128,7 @@ public sealed partial class DeviceRevoker(DaemonOptions options, KeyStore keys, 
             throw new DaemonRefusedException(DaemonRefusal.AlreadyExists, "That device is the primary already.");
         }
 
-        if (!keys.HoldsIdentityKey)
-        {
-            throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device doesn't hold the identity key, so it can't change the primary. Use a device that can.");
-        }
-
-        byte[] seed = await Task.Run(() => keys.OpenIdentitySeed(passphrase ?? string.Empty), cancellationToken).ConfigureAwait(false)
-            ?? throw new DaemonRefusedException(DaemonRefusal.WrongPassphrase, "The passphrase is wrong.");
+        byte[] seed = await unlock.OpenAsync(keys, identity, "change the primary", cancellationToken).ConfigureAwait(false);
         try
         {
             using Ed25519KeyPair identityKey = Ed25519KeyPair.FromSeed(seed);

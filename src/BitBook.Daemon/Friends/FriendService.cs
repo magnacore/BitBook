@@ -273,8 +273,9 @@ public sealed partial class FriendService : IAsyncDisposable
             _contacts.Save(contact is null ? new Contact(devices, [], relay, PendingDelivery.None) : contact with { Devices = devices });
             await ApplyNetworkAsync(running, cancellationToken).ConfigureAwait(false);
 
-            // A friend's new or revoked device: the epoch keys of the feeds they read follow (SPEC §12.2).
-            await ReconcileEpochKeysAsync(running, cancellationToken).ConfigureAwait(false);
+            // A friend's new or revoked device: the epoch keys of the feeds they read follow (SPEC §12.2), and a revoked one
+            // that held a key starts a new epoch there (§12.1).
+            await ReconcileAudiencesAsync(running, cancellationToken).ConfigureAwait(false);
             LogDevicesUpdated(_logger, devices.Identity, devices.Seq);
             return true;
         }
@@ -1090,13 +1091,16 @@ public sealed partial class FriendService : IAsyncDisposable
 
             // An audience feed still at epoch 0 (written before SPEC 1.2) moves to epoch 1, so it can have epoch keys.
             bool unkeyed = current.Epoch == 0;
-            if (!takeover && !unkeyed && now.SetEquals(current.Members) && current.Mesh == mesh)
+
+            // A device revoked since (an own device, or a member's) can open this epoch's key: a new epoch (SPEC §12.1, TODO 5.2).
+            bool revoked = _epochKeys?.KeyHeldByRevoked(running.Layout, running.Identity, feed, current.Epoch, _own.Current, current.Members) == true;
+            if (!takeover && !unkeyed && !revoked && now.SetEquals(current.Members) && current.Mesh == mesh)
             {
                 continue;
             }
 
             bool removed = current.Members.Any(m => !now.Contains(m));
-            bool newEpoch = removed || takeover || unkeyed;
+            bool newEpoch = removed || takeover || unkeyed || revoked;
             AudienceDocument next = AudienceDocument.Create(
                 name, running.Identity, current.State.Seq + 1, _clock.GetUtcNow(), now, mesh,
                 newEpoch ? current.Epoch + 1 : current.Epoch, newEpoch ? new Key32(RandomNumberGenerator.GetBytes(Key32.Length)) : current.TopicKey, running.Signer);

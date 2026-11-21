@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.2** (2026-11-20), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6).
+**Version:** **1.2.1** (2026-11-21), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7).
 - 1.0 is 1.0-rc1 plus errata E1–E18 (§17.4). E12–E18 come from the review of this text against the implementation (TODO 2.18, `docs/validation/spec-1.0-review.md`), which also lists the parts not implemented yet.
 - 1.0-rc1 was draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
@@ -1009,7 +1009,7 @@ Encryption at rest is used **only for replicas held by devices with role `storag
 ### 12.1 Epochs
 
 - Each audience feed (`main`, `aud-*`) has a 32-byte random **epoch key** `EK` per epoch. The epoch number is in `audience.json` (§7.3).
-- A **new epoch** MUST start when a member is removed, when a member device is revoked, or when an own device is revoked. Content published after that uses the new `EK` only. Earlier content isn't re-encrypted, because removed members already had it.
+- A **new epoch** MUST start when a member is removed, or when a device that can open the current epoch's key is revoked: a member's or an own `full` or `node` device among its recipients (§12.2). A revoked `storage` device never had the key (it's never a recipient), so it doesn't call for one. Content published after that uses the new `EK` only. Earlier content isn't re-encrypted, because removed members and revoked devices already had it.
 
 ### 12.2 Distributing epoch keys: HPKE
 
@@ -1266,3 +1266,9 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | §12.3 | A file stored as a hash sequence is named by its hash-sequence hash in its blob key, the index and the receiver's check. | Mirrors weren't written before; nothing else changes. |
 | §12.4 | `readers.json` lists reading (`full`, `node`) devices only; what's mirrored, once per file; the primary may skip mirrors while the owner has no storage device. | Mirror feeds weren't written by any earlier implementation; their formats and validity rules don't change. |
 | §17.3 | Where §12's HPKE and ciphertexts are checked (RFC 9180 A.2, an independent reference). | Wording only. |
+
+### 17.7 Version 1.2.1 (2026-11-21, PATCH)
+
+| Section | Change | Compatible because |
+|---|---|---|
+| §12.1 | "A member device or an own device revoked" means one that can open the current epoch's key, a recipient (§12.2): since 1.2 a `storage` device never is, so revoking one starts no new epoch (found in TODO 5.2). | Wording: when to start an epoch is the owner's primary's choice alone, and readers follow whatever epoch `audience.json` names (§7.3), so no node can tell the difference. |

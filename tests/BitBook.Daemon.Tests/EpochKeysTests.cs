@@ -3,6 +3,7 @@ using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Keys;
+using BitBook.Core.State;
 using BitBook.Daemon.Encryption;
 
 namespace BitBook.Daemon.Tests;
@@ -24,6 +25,25 @@ public sealed class EpochKeysTests
 
         // A storage device holds ciphertext only (THREAT_MODEL A8): it must never be able to open the key.
         Assert.Equal([.. new[] { full.Kem, node.Kem }.OrderBy(k => k.ToString(), StringComparer.Ordinal)], readers);
+    }
+
+    [Fact]
+    public void ARevokedDeviceThatHoldsTheKeyCallsForANewEpochAndOthersDont()
+    {
+        using Ed25519KeyPair identity = Ed25519KeyPair.Generate();
+        IdentityKey owner = new(identity.PublicKey);
+        DeviceEntry laptop = Entry(owner, DeviceRole.Full);
+        DeviceEntry phone = Entry(owner, DeviceRole.Full);
+        DeviceEntry storage = Entry(owner, DeviceRole.Storage);
+        DeviceRevocation lost = new(DateTimeOffset.UnixEpoch, new Dictionary<Key32, long>());
+        EpochKeysDocument keys = EpochKeysDocument.Create("main", owner, 1, 1, new Key32(new byte[32]), EpochKeys.ReaderKems([laptop, phone, storage]), identity);
+
+        // The phone could open this epoch's key; revoked, it mustn't read what comes next (SPEC §12.1).
+        Assert.True(EpochKeys.HoldsRevoked(keys, [laptop, phone with { Revoked = lost }, storage]));
+
+        // Nothing revoked, or a revoked storage device that never had the key: the epoch stays.
+        Assert.False(EpochKeys.HoldsRevoked(keys, [laptop, phone, storage]));
+        Assert.False(EpochKeys.HoldsRevoked(keys, [laptop, phone, storage with { Revoked = lost }]));
     }
 
     private static DeviceEntry Entry(IdentityKey owner, DeviceRole role)

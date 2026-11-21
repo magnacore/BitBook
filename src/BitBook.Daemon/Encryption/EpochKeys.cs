@@ -16,7 +16,8 @@ namespace BitBook.Daemon.Encryption;
 /// Epoch keys (SPEC §12.1–§12.2, TODO 5.1b). The primary keeps one <c>keys/&lt;epoch&gt;.json</c> per audience feed
 /// (<c>main</c>, <c>aud-*</c>) for its current epoch: a random epoch key wrapped with HPKE for every reader device (each
 /// member's non-revoked <c>full</c> and <c>node</c> devices, and the owner's own). A new device of a member or of the
-/// owner gets an entry in the next <c>seq</c>, with the same key; a new epoch gets a new key. Any device that's a
+/// owner gets an entry in the next <c>seq</c>, with the same key; a new epoch gets a new key, and a revoked device that
+/// holds the key calls for one (<see cref="KeyHeldByRevoked"/>, TODO 5.2). Any device that's a
 /// recipient opens the key with its KEM secret. <c>storage</c> devices are never recipients: they hold ciphertext only
 /// (SPEC §12, THREAT_MODEL A8).
 /// </summary>
@@ -58,7 +59,32 @@ public sealed partial class EpochKeys(FeedWriter writer, ContactStore contacts, 
     /// The devices that read an audience feed: every member's non-revoked <c>full</c> and <c>node</c> devices (as their
     /// held device lists say) and the owner's own. A member whose device list isn't held yet is added when it arrives.
     /// </summary>
-    public IReadOnlyList<KemKey> Recipients(DeviceList own, IEnumerable<IdentityKey> members)
+    public IReadOnlyList<KemKey> Recipients(DeviceList own, IEnumerable<IdentityKey> members) => ReaderKems(Devices(own, members));
+
+    /// <summary>The KEM keys that receive an epoch key: non-revoked <c>full</c> and <c>node</c> devices, sorted, once each.</summary>
+    internal static IReadOnlyList<KemKey> ReaderKems(IEnumerable<DeviceEntry> devices) =>
+        [.. devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Kem).Distinct().OrderBy(k => k.ToString(), StringComparer.Ordinal)];
+
+    /// <summary>
+    /// Whether a device revoked since can open <paramref name="owner"/>'s <paramref name="feed"/> key at
+    /// <paramref name="epoch"/>: a recipient of its keys that the owner's or a member's held device list now lists as
+    /// revoked. Then the primary starts a new epoch (SPEC §12.1); a revoked <c>storage</c> device never had the key.
+    /// </summary>
+    public bool KeyHeldByRevoked(FolderLayout layout, IdentityKey owner, FeedName feed, long epoch, DeviceList own, IEnumerable<IdentityKey> members)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        return Read(layout, owner, feed, epoch) is { } keys && HoldsRevoked(keys, Devices(own, members));
+    }
+
+    /// <summary>Whether a recipient of <paramref name="keys"/> is revoked in <paramref name="devices"/>.</summary>
+    internal static bool HoldsRevoked(EpochKeysDocument keys, IEnumerable<DeviceEntry> devices)
+    {
+        HashSet<KemKey> revoked = [.. devices.Where(d => d.IsRevoked).Select(d => d.Kem)];
+        return keys.Recipients.Any(r => revoked.Contains(r.Kem));
+    }
+
+    /// <summary>The owner's devices and every member's, as the held device lists say.</summary>
+    private IEnumerable<DeviceEntry> Devices(DeviceList own, IEnumerable<IdentityKey> members)
     {
         ArgumentNullException.ThrowIfNull(own);
         ArgumentNullException.ThrowIfNull(members);
@@ -71,12 +97,8 @@ public sealed partial class EpochKeys(FeedWriter writer, ContactStore contacts, 
             }
         }
 
-        return ReaderKems(devices);
+        return devices;
     }
-
-    /// <summary>The KEM keys that receive an epoch key: non-revoked <c>full</c> and <c>node</c> devices, sorted, once each.</summary>
-    internal static IReadOnlyList<KemKey> ReaderKems(IEnumerable<DeviceEntry> devices) =>
-        [.. devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Kem).Distinct().OrderBy(k => k.ToString(), StringComparer.Ordinal)];
 
     /// <summary>
     /// The primary's part (SPEC §3.2.1): brings every audience feed's current-epoch keys in line with its readers. Feeds
@@ -97,10 +119,18 @@ public sealed partial class EpochKeys(FeedWriter writer, ContactStore contacts, 
                 continue;
             }
 
-            IReadOnlyList<KemKey> recipients = Recipients(own, audience.Members);
+            List<DeviceEntry> devices = [.. Devices(own, audience.Members)];
+            IReadOnlyList<KemKey> recipients = ReaderKems(devices);
             EpochKeysDocument? held = Read(layout, owner, feed, audience.Epoch);
             if (held is not null && held.Recipients.Select(r => r.Kem).SequenceEqual(recipients))
             {
+                continue;
+            }
+
+            // A revoked device has this key: it isn't rewritten without it, the audience moves to a new epoch (SPEC §12.1).
+            if (held is not null && HoldsRevoked(held, devices))
+            {
+                LogWaitsForEpoch(logger, feed.Name, audience.Epoch);
                 continue;
             }
 
@@ -160,6 +190,9 @@ public sealed partial class EpochKeys(FeedWriter writer, ContactStore contacts, 
             _kemSecret = null;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A revoked device holds the epoch {Epoch} key of {Feed}: its keys wait for the new epoch.")]
+    private static partial void LogWaitsForEpoch(ILogger logger, string feed, long epoch);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The epoch {Epoch} keys of {Feed} don't open with this device's key: left as they are.")]
     private static partial void LogCantOpen(ILogger logger, string feed, long epoch);
