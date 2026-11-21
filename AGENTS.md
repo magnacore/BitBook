@@ -8,7 +8,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 - v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
 - The UI is structured so a later Android phone and tablet app can reuse it.
 
-**Status:** Stages P, 0, 1, 2, 3 and 4 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix, as do 4.6b's per-platform libmpv builds and the Windows plugin sandbox; the infrastructure tests are deferred to before Stage 6). Stage 5 (hardening) is in progress (5.1, 5.2, 5.4 and 5.5 done). The spec is **1.2.1** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting; 1.2 makes audience feeds start at epoch 1 and keeps `storage` devices out of epoch keys; 1.2.1 clarifies which revocations start an epoch): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
+**Status:** Stages P, 0, 1, 2, 3 and 4 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix, as do 4.6b's per-platform libmpv builds and the Windows plugin sandbox; the infrastructure tests are deferred to before Stage 6). Stage 5 (hardening) is in progress (5.1, 5.2, 5.4, 5.5, 5.11 and 5.12 done). The spec is **1.2.1** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting; 1.2 makes audience feeds start at epoch 1 and keeps `storage` devices out of epoch keys; 1.2.1 clarifies which revocations start an epoch): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
 
 ## Documents: read before changing anything
 
@@ -52,7 +52,7 @@ Plugins (C#,      ─┘   sync engine, index, identity,
 ## Repository layout
 
 ```
-AGENTS.md, CLAUDE.md, README.md, SPEC.md, DESIGN.md, THREAT_MODEL.md, SECURITY.md, TODO.md, feasability_analysis.md, LICENSE
+AGENTS.md, CLAUDE.md, README.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, SPEC.md, DESIGN.md, THREAT_MODEL.md, SECURITY.md, TODO.md, feasability_analysis.md, LICENSE
 BitBook.slnx, global.json, Directory.Build.props, Directory.Packages.props, nuget.config, .editorconfig, build.sh
 src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .Cli (bitbook),
             .App (shared UI), .Desktop (desktop head), .Media.Mpv (media engine), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host, .Plugins.Testing
@@ -261,6 +261,7 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 |---|---|---|
 | `AGENTS.md`, `CLAUDE.md` | root | This contract. `CLAUDE.md` imports it for Claude Code. |
 | `feasability_analysis.md`, `SPEC.md`, `DESIGN.md`, `THREAT_MODEL.md`, `SECURITY.md`, `TODO.md`, `README.md` | root | Analysis, normative protocol spec, GUI design, threat model, vulnerability reporting, plan, public front page |
+| `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` | root | How to contribute (a public summary of this contract: keep the two consistent), and the code of conduct (Contributor Covenant 2.1 by reference) |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
 | `BitBook.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `.editorconfig`, `build.sh` | root | Build configuration and the local build (see Commands) |
 | `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas), `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13), `bitbook-gui` (adding screens, Avalonia 12 traps, headless GUI tests), `bitbook-plugins` (writing, packing and testing plugins; the host's traps) and `bitbook-encryption` (SPEC §12: epoch keys, mirrors, storage devices). |
