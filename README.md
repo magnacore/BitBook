@@ -24,6 +24,7 @@ Windows, macOS and Linux desktop (x64 and arm64), plus headless always-on nodes 
 
 | Document | What it covers |
 |---|---|
+| [docs/user/](docs/user/README.md) | **The user guide**: getting started, friends, relays, backups and recovery, privacy, troubleshooting |
 | [feasability_analysis.md](feasability_analysis.md) | Why BitBook is built this way: decisions, alternatives, risks |
 | [SPEC.md](SPEC.md) | The protocol and file formats (normative, 1.2.1) |
 | [DESIGN.md](DESIGN.md) | The GUI design: Material 3, light and dark mode, media playback |

@@ -18,6 +18,7 @@ Everything under `docs/`. The root documents (`feasability_analysis.md`, `SPEC.m
 - **`validation/`** (Stage 0, V1–V14): one report per experiment (`Vn.md`), covering the goal, setup, results, verdict and follow-ups. Negative results need a control that shows the same setup succeeding. Later stage checks use the same shape under a descriptive name: `spec-1.0-review.md` (TODO 2.18), `stage-3-soak.md` (TODO 3.8), `stage-5-scale.md` (TODO 5.4).
   - `spec-1.0-review.md` (TODO 2.18): the review of SPEC 1.0 against the implementation, with what isn't implemented yet. Update it when one of its planned or unimplemented items is done.
   - Spike code that isn't a test of an existing project goes in `Vn-spike/` next to its report, with SPDX headers and its raw results. It's **not** part of `BitBook.slnx` or `./build.sh`: its own empty `Directory.Build.props` and `Directory.Packages.props` shield it from the repository build settings. Currently `V13-spike/` (media engines).
+- **`user/`** (TODO 5.11): the user guide, for people using BitBook, not developers: plain words, the app's own labels, the command line as a second way. Every step must match the app as it is; a change to a screen, a default or a flow updates the page that describes it. Limits are stated honestly (the threat model's §1, in user terms, is `privacy.md`).
 - **`test-vectors/`**: golden vectors and their generator, with byte-exact rules. See its own AGENTS.md.
 
 ## Work Guidance
