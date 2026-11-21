@@ -31,6 +31,8 @@ Windows, macOS and Linux desktop (x64 and arm64), plus headless always-on nodes 
 | [THREAT_MODEL.md](THREAT_MODEL.md) | What BitBook protects against, and what it doesn't |
 | [SECURITY.md](SECURITY.md) | How to report a security problem privately |
 | [TODO.md](TODO.md) | The step-by-step plan and progress |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute: setup, workflow, conventions |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | How we treat each other |
 | [AGENTS.md](AGENTS.md) | Rules for contributors and coding agents |
 
 ## Building
