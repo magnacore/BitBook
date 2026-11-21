@@ -26,6 +26,38 @@ public sealed class RevocationTests : IAsyncLifetime
     public ValueTask DisposeAsync() => _world.DisposeAsync();
 
     [Fact]
+    public async Task ADeviceWithoutTheIdentityKeyRevokesWithTheRecoveryPhrase()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon desktop, _, _, _) = await _world.BefriendAsync(ct);
+        (RunningDaemon phone, Status phoneStatus) = await _world.PairAsync(desktop, "alice-phone", "Phone");
+        (_, Status tabletStatus) = await _world.PairAsync(desktop, "alice-tablet", "Tablet");
+        Assert.False(phoneStatus.HoldsIdentityKey);
+        Assert.True((await desktop.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).HoldsIdentityKey);
+
+        // The phone keeps no identity key: the passphrase can't open one, and it says what can.
+        RpcException noKey = await Assert.ThrowsAsync<RpcException>(async () => await phone.Client.RevokeDeviceAsync(
+            new RevokeDeviceRequest { Endpoint = tabletStatus.Endpoint, Passphrase = World.Passphrase }, cancellationToken: ct));
+        Assert.Equal(StatusCode.FailedPrecondition, noKey.StatusCode);
+        Assert.Contains("recovery phrase", noKey.Status.Detail, StringComparison.Ordinal);
+
+        // Not a phrase, or another account's: refused, nothing signed.
+        RpcException malformed = await Assert.ThrowsAsync<RpcException>(async () => await phone.Client.RevokeDeviceAsync(
+            new RevokeDeviceRequest { Endpoint = tabletStatus.Endpoint, RecoveryPhrase = "apple banana cherry" }, cancellationToken: ct));
+        Assert.Equal(StatusCode.InvalidArgument, malformed.StatusCode);
+        RpcException others = await Assert.ThrowsAsync<RpcException>(async () => await phone.Client.RevokeDeviceAsync(
+            new RevokeDeviceRequest { Endpoint = tabletStatus.Endpoint, RecoveryPhrase = _world.PhraseOf("bob") }, cancellationToken: ct));
+        Assert.Equal(StatusCode.PermissionDenied, others.StatusCode);
+
+        // With Alice's 24 words it signs the revocation, and everyone takes it; the phone still keeps no key afterwards.
+        DeviceInfo revoked = await phone.Client.RevokeDeviceAsync(new RevokeDeviceRequest { Endpoint = tabletStatus.Endpoint, RecoveryPhrase = _world.PhraseOf("alice") }, cancellationToken: ct);
+        Assert.True(revoked.Revoked);
+        await World.EventuallyAsync(
+            async () => (await desktop.Client.ListDevicesAsync(new ListDevicesRequest(), cancellationToken: ct)).Devices.Single(d => d.Endpoint == tabletStatus.Endpoint).Revoked, ct, TimeSpan.FromSeconds(60));
+        Assert.False((await phone.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).HoldsIdentityKey);
+    }
+
+    [Fact]
     public async Task ALostLaptopsLaterPostsDisappearEverywhereAndItsEarlierOnesStay()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

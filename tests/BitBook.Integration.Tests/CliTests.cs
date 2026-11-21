@@ -121,6 +121,13 @@ public sealed partial class CliTests : IAsyncLifetime
         Assert.Contains("no daemon runs for", none.Err, StringComparison.Ordinal);
         Assert.Contains("Nothing downloading.", (await RunAsync(l, ["sync", "transfers"], ct)).Out, StringComparison.Ordinal);
         Assert.Contains("No warnings.", (await RunAsync(l, ["sync", "warnings"], ct)).Out, StringComparison.Ordinal);
+
+        // The desktop keeps no identity key: revoking asks for the 24 words instead of the passphrase (TODO 5.2).
+        string laptopEndpoint = (await laptop.Client.GetStatusAsync(new BitBook.Contracts.Daemon.V1.GetStatusRequest(), cancellationToken: ct)).Endpoint;
+        Run revoked = await RunAsync(d, ["devices", "revoke", laptopEndpoint], ct, _world.PhraseOf("laptop"));
+        Assert.Equal(ExitCodes.Ok, revoked.Code);
+        Assert.Contains("enter your recovery phrase", revoked.Out, StringComparison.Ordinal);
+        Assert.Contains("Revoked ", revoked.Out, StringComparison.Ordinal);
     }
 
     private string Folder(RunningDaemon daemon)

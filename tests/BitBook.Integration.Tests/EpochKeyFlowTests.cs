@@ -36,7 +36,7 @@ public sealed class EpochKeyFlowTests : IAsyncLifetime
         IdentityKey b = IdentityKey.Parse(bobStatus.Identity);
 
         // Alice's main is at epoch 1 or later, with keys for her laptop and Bob's, which both open to the same key.
-        long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
+        long epoch = MainEpoch(alice, a);
         Assert.True(epoch >= 1);
         await World.EventuallyAsync(() => Task.FromResult(Keys(alice, a, epoch) is { } k && k.Recipients.Select(r => r.Kem).ToHashSet().SetEquals(Kems(alice, a).Concat(Kems(bob, b)))), ct);
         Key32 key = Open(alice, a, a, epoch);
@@ -55,9 +55,7 @@ public sealed class EpochKeyFlowTests : IAsyncLifetime
 
         // Alice removes Bob: a new epoch, keyed for her own devices only; Bob's devices can't open it.
         await alice.Client.RemoveFriendAsync(new FriendActionRequest { Identity = bobStatus.Identity }, cancellationToken: ct);
-        await World.EventuallyAsync(async () => (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch > epoch, ct);
-        long next = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
-        await World.EventuallyAsync(() => Task.FromResult(Keys(alice, a, next) is not null), ct);
+        long next = await NextEpochAsync(alice, a, epoch, ct);
         Assert.Equal(Kems(alice, a).ToHashSet(), Keys(alice, a, next)!.Recipients.Select(r => r.Kem).ToHashSet());
         Assert.NotEqual(key, Open(alice, a, a, next));
         EpochKeysDocument newer = Keys(alice, a, next)!;
@@ -65,6 +63,55 @@ public sealed class EpochKeyFlowTests : IAsyncLifetime
 
         // The old epoch's keys stay as they were: Bob already had what was published then.
         Assert.Equal(key, Open(alice, a, a, epoch));
+    }
+
+    [Fact]
+    public async Task RevokingADeviceThatHoldsTheKeyStartsANewEpochItCantOpen()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
+        IdentityKey a = IdentityKey.Parse(aliceStatus.Identity);
+        IdentityKey b = IdentityKey.Parse(bobStatus.Identity);
+
+        // Bob's phone holds the key of Alice's main; then Bob revokes it (lost).
+        (RunningDaemon phone, Status phoneStatus) = await _world.PairAsync(bob, "bob-phone", "Bob's phone");
+        long epoch = MainEpoch(alice, a);
+        await World.EventuallyAsync(() => Task.FromResult(TryOpen(phone, b, a, epoch, out _)), ct, TimeSpan.FromSeconds(60));
+        await bob.Client.RevokeDeviceAsync(new RevokeDeviceRequest { Endpoint = phoneStatus.Endpoint, Passphrase = World.Passphrase }, cancellationToken: ct);
+
+        // Alice's primary, once it has Bob's new list, starts a new epoch keyed without the phone.
+        long afterBob = await NextEpochAsync(alice, a, epoch, ct);
+        Assert.Equal(Kems(alice, a).Concat(Kems(bob, b)).ToHashSet(), Keys(alice, a, afterBob)!.Recipients.Select(r => r.Kem).ToHashSet());
+        Assert.False(phone.App.Services.GetRequiredService<EpochKeys>().TryOpen(Keys(alice, a, afterBob)!, out _));
+        await World.EventuallyAsync(() => Task.FromResult(TryOpen(bob, b, a, afterBob, out _)), ct, TimeSpan.FromSeconds(60));
+
+        // The same when Alice revokes one of her own devices.
+        (RunningDaemon tablet, Status tabletStatus) = await _world.PairAsync(alice, "alice-tablet", "Alice's tablet");
+        await World.EventuallyAsync(() => Task.FromResult(Keys(alice, a, afterBob) is { } k && Kems(tablet, a).All(m => k.Recipients.Any(r => r.Kem == m))), ct, TimeSpan.FromSeconds(60));
+        await alice.Client.RevokeDeviceAsync(new RevokeDeviceRequest { Endpoint = tabletStatus.Endpoint, Passphrase = World.Passphrase }, cancellationToken: ct);
+        long afterAlice = await NextEpochAsync(alice, a, afterBob, ct);
+        Assert.False(tablet.App.Services.GetRequiredService<EpochKeys>().TryOpen(Keys(alice, a, afterAlice)!, out _));
+        Assert.True(alice.App.Services.GetRequiredService<EpochKeys>().TryOpen(Keys(alice, a, afterAlice)!, out _));
+    }
+
+    /// <summary>
+    /// Waits for Alice's main to pass <paramref name="epoch"/> and its keys to be written; returns the new epoch. It reads
+    /// <c>audience.json</c> alone: verifying the whole feed while the primary writes could see a file just before its batch.
+    /// </summary>
+    private static async Task<long> NextEpochAsync(RunningDaemon alice, IdentityKey a, long epoch, CancellationToken ct)
+    {
+        long next = 0;
+        await World.EventuallyAsync(() => Task.FromResult((next = MainEpoch(alice, a)) > epoch), ct, TimeSpan.FromSeconds(60));
+        await World.EventuallyAsync(() => Task.FromResult(Keys(alice, a, next) is not null), ct);
+        return next;
+    }
+
+    /// <summary>The epoch in Alice's own <c>main</c> <c>audience.json</c> (replaced atomically, so always whole).</summary>
+    private static long MainEpoch(RunningDaemon alice, IdentityKey a)
+    {
+        string path = new FolderLayout(alice.Options.Folder, a).FileInFeed(a, FeedName.Main, "audience.json");
+        Assert.True(AudienceDocument.TryParse(File.ReadAllBytes(path), out AudienceDocument? audience, out string? error), error);
+        return audience.Epoch;
     }
 
     private static EpochKeysDocument? Keys(RunningDaemon holder, IdentityKey owner, long epoch)

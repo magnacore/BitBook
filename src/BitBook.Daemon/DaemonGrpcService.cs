@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using BitBook.Contracts.Daemon.V1;
+using BitBook.Daemon.Devices;
 using Grpc.Core;
 using Status = BitBook.Contracts.Daemon.V1.Status;
 
@@ -303,7 +304,7 @@ public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationL
         ArgumentNullException.ThrowIfNull(context);
         return Refusals(async () => new AddDeviceResponse
         {
-            Device = await core.AddDeviceAsync(request.PairingUri, request.Role, request.Passphrase, request.CanAddDevices, context.CancellationToken).ConfigureAwait(false),
+            Device = await core.AddDeviceAsync(request.PairingUri, request.Role, new IdentityUnlock(request.Passphrase, request.RecoveryPhrase), request.CanAddDevices, context.CancellationToken).ConfigureAwait(false),
         });
     }
 
@@ -395,7 +396,7 @@ public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationL
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return Refusals(() => core.RecoverWithFriendAsync(request.InviteUri, request.Passphrase, context.CancellationToken));
+        return Refusals(() => core.RecoverWithFriendAsync(request.InviteUri, new IdentityUnlock(request.Passphrase, request.RecoveryPhrase), context.CancellationToken));
     }
 
     /// <inheritdoc />
@@ -420,7 +421,7 @@ public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationL
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return Refusals(() => core.MakePrimaryAsync(request.Endpoint, request.Passphrase, context.CancellationToken));
+        return Refusals(() => core.MakePrimaryAsync(request.Endpoint, new IdentityUnlock(request.Passphrase, request.RecoveryPhrase), context.CancellationToken));
     }
 
     /// <inheritdoc />
@@ -535,7 +536,7 @@ public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationL
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return Refusals(() => core.MergeDevicesAsync(request.Passphrase, context.CancellationToken));
+        return Refusals(() => core.MergeDevicesAsync(new IdentityUnlock(request.Passphrase, request.RecoveryPhrase), context.CancellationToken));
     }
 
     /// <inheritdoc />
@@ -551,7 +552,7 @@ public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationL
                 lostAt = Core.Encodings.Rfc3339.TryParse(request.LostAt, out DateTimeOffset at) ? at : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "lost_at must be an RFC 3339 time.");
             }
 
-            return core.RevokeDeviceAsync(request.Endpoint, lostAt, request.Passphrase, context.CancellationToken);
+            return core.RevokeDeviceAsync(request.Endpoint, lostAt, new IdentityUnlock(request.Passphrase, request.RecoveryPhrase), context.CancellationToken);
         });
     }
 

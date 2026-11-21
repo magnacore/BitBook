@@ -94,6 +94,29 @@ public sealed class SelfCompactionTests : IAsyncLifetime
         Assert.NotEqual(annStatus.Identity, string.Empty);
     }
 
+    [Fact]
+    public async Task OwnDevicesStopWritingProgressOnceTheyHoldTheSame()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon laptop, _) = await _world.PersonAsync("ann", "Ann");
+        (RunningDaemon desktop, _) = await _world.PairAsync(laptop, "ann-desktop", "Desktop");
+        string progress = Path.Combine(laptop.Options.Folder, "feeds", "self", "progress");
+        await World.EventuallyAsync(() => Task.FromResult(Directory.Exists(progress) && Directory.EnumerateFiles(progress).Count() == 2), ct, TimeSpan.FromSeconds(30));
+
+        // Each progress document is news to the other device, but carries no events: it mustn't call for another one, back
+        // and forth for ever. Once both hold the same, the self feed rests.
+        await Task.Delay(TimeSpan.FromSeconds(5), ct);
+        int settled = SelfBatches(laptop);
+        await Task.Delay(TimeSpan.FromSeconds(10), ct);
+        Assert.Equal(settled, SelfBatches(laptop));
+        Assert.Equal(settled, SelfBatches(desktop));
+    }
+
+    /// <summary>Every self-feed batch a device holds, of every own chain.</summary>
+    private static int SelfBatches(RunningDaemon daemon) =>
+        Directory.EnumerateFiles(Path.Combine(daemon.Options.Folder, "feeds", "self", ".manifest"), "*.json", SearchOption.AllDirectories)
+            .Count(f => Path.GetFileName(Path.GetDirectoryName(f)) == "batches");
+
     private static string Dump(string folder)
     {
         string self = Path.Combine(folder, "feeds", "self");

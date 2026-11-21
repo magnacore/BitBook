@@ -168,7 +168,7 @@ public sealed class SelfFeedLog(string folder, IdentityKey owner, FeedWriter wri
         ArgumentNullException.ThrowIfNull(signer);
         Dictionary<SigningKey, long> held = Held();
         ProgressDocument? last = _progress.GetValueOrDefault(self);
-        if (held.Count == 0 || (last is not null && last.Held.Count == held.Count && held.All(h => last.Held.TryGetValue(h.Key, out long s) && s == h.Value)))
+        if (held.Count == 0 || (last is not null && last.Held.Count == held.Count && held.All(h => last.Held.TryGetValue(h.Key, out long s) && OnlyProgressSince(h.Key, s, h.Value))))
         {
             return false;
         }
@@ -181,6 +181,38 @@ public sealed class SelfFeedLog(string folder, IdentityKey owner, FeedWriter wri
         ProgressDocument progress = ProgressDocument.Create(self, (last?.State.Seq ?? 0) + 1, clock.GetUtcNow(), held, signer);
         await writer.PublishAsync(owner, FeedName.Self, signer, [new FileWrite($"progress/{self}.json", "state", progress.State.StoredBytes)], cancellationToken).ConfigureAwait(false);
         _progress[self] = progress;
+        return true;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="signer"/>'s chain moved from <paramref name="from"/> to <paramref name="to"/> only by
+    /// batches carrying progress documents. Those hold no events, which is all pruning counts (SPEC §7.5): writing a new
+    /// document for one would answer the other device's, and it this one's, for ever (TODO 5.2). Anything else, a batch
+    /// that isn't held as a file (a snapshot start) or a chain that went back, counts as a change.
+    /// </summary>
+    private bool OnlyProgressSince(SigningKey signer, long from, long to)
+    {
+        if (to == from)
+        {
+            return true;
+        }
+
+        if (to < from)
+        {
+            return false;
+        }
+
+        string batches = Path.Combine(_layout.ManifestDirectory(owner, FeedName.Self, signer), "batches");
+        for (long seq = from + 1; seq <= to; seq++)
+        {
+            string path = Path.Combine(batches, seq.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".json");
+            if (!File.Exists(path) || !Batch.TryParse(File.ReadAllBytes(path), out Batch? batch, out _)
+                || batch.Snapshot is not null || batch.Ops.Count == 0 || batch.Ops.Any(op => !op.Path.StartsWith("progress/", StringComparison.Ordinal)))
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 

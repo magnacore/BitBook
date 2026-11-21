@@ -459,6 +459,12 @@
   <data name="YourPassphrase" xml:space="preserve">
     <value>Your passphrase</value>
   </data>
+  <data name="NoIdentityKeyHereUseThePhrase" xml:space="preserve">
+    <value>This device doesn't keep your identity key. To add, revoke or change the primary, type your recovery phrase: it's used for that once and not kept.</value>
+  </data>
+  <data name="YourRecoveryPhraseToAddRevokeOr" xml:space="preserve">
+    <value>Your recovery phrase (24 words)</value>
+  </data>
   <data name="YourPassphraseToAddRevokeOr" xml:space="preserve">
     <value>Your passphrase (to add, revoke or change the primary)</value>
   </data>

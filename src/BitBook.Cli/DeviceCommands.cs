@@ -44,11 +44,12 @@ internal static class DeviceCommands
                 return ExitCodes.Refused;
             }
 
-            string passphrase = s.Passphrase("Passphrase");
+            (string passphrase, string phrase) = await s.IdentityUnlockAsync(client, ct);
             AddDeviceResponse added = await client.AddDeviceAsync(new AddDeviceRequest
             {
                 PairingUri = uri,
                 Passphrase = passphrase,
+                RecoveryPhrase = phrase,
                 CanAddDevices = parse.GetValue(canAdd),
                 Role = parse.GetValue(storage) ? DeviceRole.Storage : parse.GetValue(node) ? DeviceRole.Node : DeviceRole.Full,
             }, cancellationToken: ct);
@@ -61,7 +62,9 @@ internal static class DeviceCommands
         Command revoke = new("revoke", "Revoke a lost device: it can't connect or post any more.") { lost, lostAt };
         revoke.SetAction((parse, ct) => s.CallAsync(parse, async client =>
         {
-            DeviceInfo device = await client.RevokeDeviceAsync(new RevokeDeviceRequest { Endpoint = parse.GetValue(lost)!, LostAt = parse.GetValue(lostAt) ?? string.Empty, Passphrase = s.Passphrase("Passphrase") }, cancellationToken: ct);
+            (string passphrase, string phrase) = await s.IdentityUnlockAsync(client, ct);
+            DeviceInfo device = await client.RevokeDeviceAsync(
+                new RevokeDeviceRequest { Endpoint = parse.GetValue(lost)!, LostAt = parse.GetValue(lostAt) ?? string.Empty, Passphrase = passphrase, RecoveryPhrase = phrase }, cancellationToken: ct);
             s.Print(parse, device, o => o.WriteLine($"Revoked {device.Name}."));
             return ExitCodes.Ok;
         }));
@@ -70,13 +73,17 @@ internal static class DeviceCommands
         Command makePrimary = new("primary", "Make another device the primary (it keeps your audiences up to date).") { primary };
         makePrimary.SetAction((parse, ct) => s.CallAsync(parse, async client =>
         {
-            DeviceInfo device = await client.MakePrimaryAsync(new MakePrimaryRequest { Endpoint = parse.GetValue(primary)!, Passphrase = s.Passphrase("Passphrase") }, cancellationToken: ct);
+            (string passphrase, string phrase) = await s.IdentityUnlockAsync(client, ct);
+            DeviceInfo device = await client.MakePrimaryAsync(new MakePrimaryRequest { Endpoint = parse.GetValue(primary)!, Passphrase = passphrase, RecoveryPhrase = phrase }, cancellationToken: ct);
             s.Print(parse, device, o => o.WriteLine($"{device.Name} is the primary now."));
             return ExitCodes.Ok;
         }));
 
         Command merge = AccountCommands.Simple(s, "merge", "Merge two versions of your device list that disagree (after a warning).", async (parse, client) =>
-            PrintDevices(s, parse, await client.MergeDevicesAsync(new MergeDevicesRequest { Passphrase = s.Passphrase("Passphrase") })));
+        {
+            (string passphrase, string phrase) = await s.IdentityUnlockAsync(client, CancellationToken.None);
+            return PrintDevices(s, parse, await client.MergeDevicesAsync(new MergeDevicesRequest { Passphrase = passphrase, RecoveryPhrase = phrase }));
+        });
 
         Option<string> device = new("--device-name") { Description = "This device's name." };
         Command rekey = new("rekey", "Give this device new keys after its keys were seen on another machine; then pair it again.") { device };
@@ -93,7 +100,8 @@ internal static class DeviceCommands
         Command recover = new("recover", "After a restore without a backup: get your account back through a friend.") { invite };
         recover.SetAction((parse, ct) => s.CallAsync(parse, async client =>
         {
-            Status status = await client.RecoverWithFriendAsync(new RecoverWithFriendRequest { InviteUri = parse.GetValue(invite)!, Passphrase = s.Passphrase("Passphrase") }, cancellationToken: ct);
+            (string passphrase, string phrase) = await s.IdentityUnlockAsync(client, ct);
+            Status status = await client.RecoverWithFriendAsync(new RecoverWithFriendRequest { InviteUri = parse.GetValue(invite)!, Passphrase = passphrase, RecoveryPhrase = phrase }, cancellationToken: ct);
             s.Print(parse, status, o => o.WriteLine($"{AccountCommands.Name(status.State)}. Ask your friend to approve your new device."));
             return ExitCodes.Ok;
         }));

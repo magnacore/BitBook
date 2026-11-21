@@ -28,9 +28,9 @@ public sealed partial class DeviceAdder(KeyStore keys, FeedWriter writer, OwnDev
     private static readonly TimeSpan RetryPause = TimeSpan.FromSeconds(1);
 
     /// <summary>Adds the device that shows <paramref name="offer"/>. Returns its entry in the new list.</summary>
-    /// <exception cref="DaemonRefusedException">A wrong passphrase, no identity key, an expired or refused offer, or an unreachable device.</exception>
+    /// <exception cref="DaemonRefusedException">The identity key doesn't open (see <see cref="IdentityUnlock.OpenAsync"/>), an expired or refused offer, or an unreachable device.</exception>
     public async Task<DeviceEntry> AddAsync(
-        INetworkTransport network, DeviceSecrets secrets, IdentityKey identity, PairOffer offer, DeviceRole role, string passphrase, bool transferIdentity, CancellationToken cancellationToken,
+        INetworkTransport network, DeviceSecrets secrets, IdentityKey identity, PairOffer offer, DeviceRole role, IdentityUnlock unlock, bool transferIdentity, CancellationToken cancellationToken,
         IReadOnlyList<DeviceList>? rivals = null)
     {
         ArgumentNullException.ThrowIfNull(network);
@@ -48,22 +48,11 @@ public sealed partial class DeviceAdder(KeyStore keys, FeedWriter writer, OwnDev
             throw new DaemonRefusedException(DaemonRefusal.AlreadyExists, "That device is already in this account's device list.");
         }
 
-        if (!keys.HoldsIdentityKey)
-        {
-            throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device doesn't hold the identity key, so it can't add devices. Use a device that can.");
-        }
-
-        // Argon2id is CPU-heavy: keep it off the request thread.
-        byte[] seed = await Task.Run(() => keys.OpenIdentitySeed(passphrase ?? string.Empty), cancellationToken).ConfigureAwait(false)
-            ?? throw new DaemonRefusedException(DaemonRefusal.WrongPassphrase, "The passphrase is wrong.");
+        byte[] seed = await unlock.OpenAsync(keys, identity, "add devices", cancellationToken).ConfigureAwait(false);
         Ed25519KeyPair? identityKey = null;
         try
         {
             identityKey = Ed25519KeyPair.FromSeed(seed);
-            if (new IdentityKey(identityKey.PublicKey) != identity)
-            {
-                throw new DaemonRefusedException(DaemonRefusal.WrongState, "identity.key.enc holds another identity's key.");
-            }
 
             AddressHints hints = new(offer.Addresses, null);
             DeviceClaim claim = await ClaimAsync(network, identity, offer, hints, cancellationToken).ConfigureAwait(false);

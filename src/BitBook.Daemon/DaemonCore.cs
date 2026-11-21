@@ -64,7 +64,7 @@ public enum DaemonRefusal
 public sealed partial class DaemonCore : IAsyncDisposable
 {
     /// <summary>The API revision the daemon speaks (<c>daemon.proto</c>).</summary>
-    public const uint ApiVersion = 4;
+    public const uint ApiVersion = 5;
 
     private static readonly TimeSpan FailedUnlockDelay = TimeSpan.FromSeconds(1);
 
@@ -272,6 +272,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
             Problem = _problem,
             DiskFreeBytes = (ulong)Math.Max(0, free),
             DiskLow = free is > 0 and < 2 * Sync.MediaPolicy.ReserveBytes,
+            HoldsIdentityKey = _keys.HoldsIdentityKey,
         };
     }
 
@@ -1018,7 +1019,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     }
 
     /// <summary>Adds the device of a scanned pairing code (<c>daemon.proto</c> AddDevice).</summary>
-    public async Task<DeviceInfo> AddDeviceAsync(string pairingUri, DeviceRole role, string passphrase, bool canAddDevices, CancellationToken cancellationToken)
+    public async Task<DeviceInfo> AddDeviceAsync(string pairingUri, DeviceRole role, IdentityUnlock unlock, bool canAddDevices, CancellationToken cancellationToken)
     {
         INetworkTransport network = _state == DaemonState.Running && _network is not null ? _network : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         DeviceSecrets secrets = _secrets ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
@@ -1032,7 +1033,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
             _ => throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Unknown role."),
         };
         IReadOnlyList<DeviceList> rivals = await _sync.RefreshOwnDevicesAsync(cancellationToken).ConfigureAwait(false);
-        DeviceEntry entry = await _adder.AddAsync(network, secrets, identity, offer, coreRole, passphrase, canAddDevices, cancellationToken, rivals).ConfigureAwait(false);
+        DeviceEntry entry = await _adder.AddAsync(network, secrets, identity, offer, coreRole, unlock, canAddDevices, cancellationToken, rivals).ConfigureAwait(false);
         return ToInfo(entry, _own.Current, network.LocalEndpoint);
     }
 
@@ -1118,9 +1119,9 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// Presents this device to the friend whose invite was scanned (SPEC §3.6 step 3, <c>daemon.proto</c>
     /// RecoverWithFriend). While <c>RESTORING</c>, it learns the current device list from the friend, signs the next
     /// version with this device as the primary, and starts. While <c>RUNNING</c>, it presents the current list again
-    /// (opening the identity key with <paramref name="passphrase"/>). The friend's user then approves the device.
+    /// (opening the identity key with <paramref name="unlock"/>). The friend's user then approves the device.
     /// </summary>
-    public async Task<Status> RecoverWithFriendAsync(string inviteUri, string passphrase, CancellationToken cancellationToken)
+    public async Task<Status> RecoverWithFriendAsync(string inviteUri, IdentityUnlock unlock, CancellationToken cancellationToken)
     {
         if (!Invite.TryParseUri(inviteUri?.Trim(), out Invite? invite, out string? inviteError))
         {
@@ -1158,13 +1159,8 @@ public sealed partial class DaemonCore : IAsyncDisposable
                 throw new DaemonRefusedException(DaemonRefusal.WrongState, "Restore first (or unlock).");
             }
 
-            if (!_keys.HoldsIdentityKey)
-            {
-                throw new DaemonRefusedException(DaemonRefusal.WrongState, "This device doesn't hold the identity key.");
-            }
-
-            byte[] seed = await Task.Run(() => _keys.OpenIdentitySeed(passphrase ?? string.Empty), cancellationToken).ConfigureAwait(false)
-                ?? throw new DaemonRefusedException(DaemonRefusal.WrongPassphrase, "The passphrase is wrong.");
+            IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
+            byte[] seed = await unlock.OpenAsync(_keys, identity, "present this device again", cancellationToken).ConfigureAwait(false);
             opened = new RestoreSession(seed, string.Empty, identityOffline: false, takesPrimary: false);
             (AnnounceOutcome again, string why, _) = await AnnounceUntilSettledAsync(opened, _own.Current, invite.Identity, invite.Endpoints, hints, cancellationToken).ConfigureAwait(false);
             RefuseUnlessAccepted(again, why);
@@ -1209,26 +1205,26 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// Revokes a lost device (SPEC §3.2, <c>daemon.proto</c> RevokeDevice): what it wrote after <paramref name="lostAt"/>
     /// (by this device's receive times) stops being valid everywhere, and it can no longer connect or fetch.
     /// </summary>
-    public async Task<DeviceInfo> RevokeDeviceAsync(string endpoint, DateTimeOffset? lostAt, string passphrase, CancellationToken cancellationToken)
+    public async Task<DeviceInfo> RevokeDeviceAsync(string endpoint, DateTimeOffset? lostAt, IdentityUnlock unlock, CancellationToken cancellationToken)
     {
         INetworkTransport network = _state == DaemonState.Running && _network is not null ? _network : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         DeviceSecrets secrets = _secrets ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
         EndpointKey target = EndpointKey.TryParse(endpoint, out EndpointKey parsed) ? parsed : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That isn't a device endpoint (bbe1…).");
         IReadOnlyList<DeviceList> rivals = await _sync.RefreshOwnDevicesAsync(cancellationToken).ConfigureAwait(false);
-        DeviceEntry revoked = await _revoker.RevokeAsync(secrets, identity, network.LocalEndpoint, target, lostAt, passphrase, cancellationToken, rivals).ConfigureAwait(false);
+        DeviceEntry revoked = await _revoker.RevokeAsync(secrets, identity, network.LocalEndpoint, target, lostAt, unlock, cancellationToken, rivals).ConfigureAwait(false);
         return ToInfo(revoked, _own.Current, network.LocalEndpoint);
     }
 
     /// <summary>Makes another device the primary (SPEC §3.2.1, <c>daemon.proto</c> MakePrimary).</summary>
-    public async Task<DeviceInfo> MakePrimaryAsync(string endpoint, string passphrase, CancellationToken cancellationToken)
+    public async Task<DeviceInfo> MakePrimaryAsync(string endpoint, IdentityUnlock unlock, CancellationToken cancellationToken)
     {
         INetworkTransport network = _state == DaemonState.Running && _network is not null ? _network : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         DeviceSecrets secrets = _secrets ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
         EndpointKey target = EndpointKey.TryParse(endpoint, out EndpointKey parsed) ? parsed : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That isn't a device endpoint (bbe1…).");
         IReadOnlyList<DeviceList> rivals = await _sync.RefreshOwnDevicesAsync(cancellationToken).ConfigureAwait(false);
-        DeviceEntry promoted = await _revoker.MakePrimaryAsync(secrets, identity, target, passphrase, cancellationToken, rivals).ConfigureAwait(false);
+        DeviceEntry promoted = await _revoker.MakePrimaryAsync(secrets, identity, target, unlock, cancellationToken, rivals).ConfigureAwait(false);
         return ToInfo(promoted, _own.Current, network.LocalEndpoint);
     }
 
@@ -1236,12 +1232,12 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// Merges every version of the own device list held at the current <c>seq</c> into one, signed at the next (SPEC §3.2
     /// convergence, <c>daemon.proto</c> MergeDevices). Nothing is signed if they already agree.
     /// </summary>
-    public async Task<DeviceListResponse> MergeDevicesAsync(string passphrase, CancellationToken cancellationToken)
+    public async Task<DeviceListResponse> MergeDevicesAsync(IdentityUnlock unlock, CancellationToken cancellationToken)
     {
         DeviceSecrets secrets = _secrets ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
         IReadOnlyList<DeviceList> rivals = await _sync.RefreshOwnDevicesAsync(cancellationToken).ConfigureAwait(false);
-        await _revoker.MergeAsync(secrets, identity, rivals, passphrase, cancellationToken).ConfigureAwait(false);
+        await _revoker.MergeAsync(secrets, identity, rivals, unlock, cancellationToken).ConfigureAwait(false);
         return ListDevices();
     }
 

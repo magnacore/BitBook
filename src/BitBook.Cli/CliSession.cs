@@ -127,6 +127,26 @@ public sealed class CliSession(ITerminal terminal, Func<string, GrpcChannel> con
         }
     }
 
+    /// <summary>
+    /// Asks for what opens the identity key, for one signature of the device list: the passphrase, or, on a running device
+    /// that doesn't keep the key (identity offline), the 24 words, which the daemon uses once and forgets (TODO 5.2).
+    /// Returns the passphrase and the phrase, one of them empty.
+    /// </summary>
+    /// <exception cref="InputEndedException">Input ended.</exception>
+    public async Task<(string Passphrase, string RecoveryPhrase)> IdentityUnlockAsync(Daemon.DaemonClient client, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        Contracts.Daemon.V1.Status status = await client.GetStatusAsync(new GetStatusRequest(), cancellationToken: cancellationToken);
+        if (status.State != DaemonState.Running || status.ApiVersion < 5 || status.HoldsIdentityKey)
+        {
+            return (Passphrase("Passphrase"), string.Empty);
+        }
+
+        Terminal.Out.WriteLine("This device doesn't keep the identity key: enter your recovery phrase. It's used for this once and not kept.");
+        string phrase = Terminal.ReadSecret("Recovery phrase (24 words): ") ?? throw new InputEndedException("no recovery phrase given");
+        return (string.Empty, phrase.Trim());
+    }
+
     /// <summary>Asks a yes-or-no question (default no).</summary>
     /// <exception cref="InputEndedException">Input ended.</exception>
     public bool Confirm(string question)

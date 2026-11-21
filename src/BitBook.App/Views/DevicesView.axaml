@@ -36,7 +36,11 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <TextBox Text="{Binding Passphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.YourPassphraseToAddRevokeOr}" AutomationProperties.Name="{x:Static l:Strings.Passphrase}" />
+      <TextBox Text="{Binding Passphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.YourPassphraseToAddRevokeOr}" AutomationProperties.Name="{x:Static l:Strings.Passphrase}" IsVisible="{Binding HoldsIdentityKey}" />
+      <StackPanel Spacing="4" IsVisible="{Binding !HoldsIdentityKey}">
+        <TextBlock Classes="BodySmall Variant" TextWrapping="Wrap" Text="{x:Static l:Strings.NoIdentityKeyHereUseThePhrase}" />
+        <TextBox Text="{Binding RecoveryPhrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.YourRecoveryPhraseToAddRevokeOr}" AutomationProperties.Name="{x:Static l:Strings.RecoveryPhrase}" />
+      </StackPanel>
       <Border Classes="Divider" />
       <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.AddADevice}" />
       <WrapPanel>
