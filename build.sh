@@ -3,12 +3,15 @@
 #
 # Local build: runs the same checks CI will run (TODO P7).
 #
-# Usage: ./build.sh [all|dotnet|rust|soak]   (default: all)
+# Usage: ./build.sh [all|dotnet|rust|soak|scale]   (default: all)
 #
 #   soak  runs the heavy soaks (not part of `all`): the V5 iroh-blobs suite, then the daemon soak (TODO 3.8:
 #         real daemons and sidecars, several providers, churn, kills; it writes about 9x the size to disk).
 #         The size comes from BITBOOK_SOAK_MB (default 4096). Run it on every iroh or iroh-blobs upgrade
 #         (ADR-0009). BITBOOK_SOAK_REPORT names a file for the daemon soak's timings.
+#   scale runs the scale test (TODO 5.4, not part of `all`): one account with BITBOOK_SCALE_FRIENDS friends (default
+#         150) and six months of their posts; it measures indexing, timeline latency, index size, memory and
+#         starting again. BITBOOK_SCALE_REPORT names a file for the report (docs/validation/stage-5-scale.md).
 #
 # Toolchains (AGENTS.md → Environment) can be overridden with environment variables:
 #   DOTNET    path to the dotnet executable (default: dotnet on PATH, the apt install)
@@ -99,6 +102,15 @@ build_soak() {
     "${DOTNET}" test --project tests/BitBook.Integration.Tests --no-build -- --filter-class "*SoakTests"
 }
 
+build_scale() {
+    require "${DOTNET}"
+    export BITBOOK_SCALE_FRIENDS="${BITBOOK_SCALE_FRIENDS:-150}"
+    step "Scale test (TODO 5.4, BITBOOK_SCALE_FRIENDS=${BITBOOK_SCALE_FRIENDS})"
+    cd "${REPO_ROOT}"
+    "${DOTNET}" build BitBook.slnx -nologo
+    "${DOTNET}" test --project tests/BitBook.Integration.Tests --no-build -- --filter-class "*ScaleTests"
+}
+
 case "${TARGET}" in
     all)
         build_dotnet
@@ -113,8 +125,11 @@ case "${TARGET}" in
     soak)
         build_soak
         ;;
+    scale)
+        build_scale
+        ;;
     *)
-        printf 'usage: %s [all|dotnet|rust|soak]\n' "$0" >&2
+        printf 'usage: %s [all|dotnet|rust|soak|scale]\n' "$0" >&2
         exit 2
         ;;
 esac

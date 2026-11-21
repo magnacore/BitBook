@@ -29,9 +29,19 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
 
     /// <summary>
     /// One row per (author, id): the copy with the latest edit, then the lowest feed key. {0} is the filter and {1}
-    /// the order, both constant SQL; values are always parameters.
+    /// the order (always of <c>id</c> and <c>author</c> only), both constant SQL; values are always parameters. The page's
+    /// keys are chosen first (<c>page</c>, ordered and limited on the index), and copies and counts are worked out for
+    /// those alone: choosing a copy and counting comments for every match before the limit made each timeline page cost
+    /// as much as all posts held (TODO 5.4: 270 ms a page at 25,000 posts).
     /// </summary>
     private const string SelectRecords = """
+        WITH page AS (
+            SELECT DISTINCT r.author, r.id FROM records r
+            WHERE {0} AND NOT EXISTS (SELECT 1 FROM deletions d WHERE d.author = r.author AND d.id = r.id)
+                AND NOT EXISTS (SELECT 1 FROM removals x JOIN records rp ON rp.feed_key = x.feed_key AND rp.kind = 'post'
+                    WHERE rp.author = r.target_author AND rp.id = r.target_id AND x.kind = r.kind AND x.id = r.id)
+            ORDER BY {1} LIMIT $limit
+        )
         SELECT rec, owner, name, kind, author, id, body, edit_id, author_name, comments, reactions, generator FROM (
             SELECT r.rec, f.owner, f.name, r.kind, r.author, r.id, r.body, r.edit_id, p.name AS author_name, r.generator,
                 (SELECT COUNT(DISTINCT c.author || ' ' || c.id) FROM records c WHERE c.kind = 'comment' AND c.target_author = r.author AND c.target_id = r.id
@@ -42,6 +52,7 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
                     AND NOT EXISTS (SELECT 1 FROM removals x WHERE x.feed_key = r.feed_key AND x.kind = 'reaction' AND x.id = c.id)) AS reactions,
                 ROW_NUMBER() OVER (PARTITION BY r.author, r.id ORDER BY COALESCE(r.edit_id, '') DESC, r.feed_key) AS copy
             FROM records r
+            JOIN page k ON k.author = r.author AND k.id = r.id
             JOIN feeds f ON f.feed_key = r.feed_key
             LEFT JOIN profiles p ON p.owner = r.author
             WHERE {0} AND NOT EXISTS (SELECT 1 FROM deletions d WHERE d.author = r.author AND d.id = r.id)
