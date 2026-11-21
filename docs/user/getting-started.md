@@ -1,0 +1,47 @@
+# Getting started
+
+## What you need
+
+- A computer running Linux (Windows and macOS follow before the first release).
+- A **relay address** from a friend who runs one, or your own (see [Relays](relays.md)). BitBook asks for it during setup, because there's no BitBook company relay to fall back on.
+- Ten minutes, a pen and paper.
+
+## Set up
+
+When BitBook starts on a computer for the first time, it offers three paths:
+
+- **I'm new to BitBook**: makes a new account. Use this the very first time.
+- **Add this device to my account**: you already use BitBook on another computer. See [Devices](backups-and-recovery.md#add-another-computer).
+- **Restore with my recovery phrase**: you lost your devices. See [Recovery](backups-and-recovery.md#you-lost-your-devices).
+
+For a new account:
+
+1. **Your name, as friends see it**, and a name for this computer (for example "Laptop").
+2. **A passphrase for this device**, twice. It protects your keys on this computer, and you type it when BitBook starts. Choose one you'll remember: it can't be recovered, though your recovery phrase can always set up the computer again.
+3. **Turn on disk encryption.** The passphrase protects your keys, but your posts and photos are stored as ordinary files. Turn on your computer's disk encryption (LUKS on Linux, BitLocker on Windows, FileVault on macOS), so a lost or stolen computer doesn't give them away.
+4. **Your recovery phrase**, shown once. Write the 24 words on paper, in order, and keep the paper somewhere safe. BitBook then asks for three of them to check. Don't photograph it or keep it in a file: anyone with these words can become you, and without them a lost account can't come back unless a friend helps.
+5. **Relay address**: paste the `https://…` address your friend gave you.
+6. **Are you at home?** If you're on your own home network, say yes: your devices and friends who visit find each other directly. Say "Not now" on a café or office network.
+7. **Show my code now**: if a friend is with you, show them your invite code. Otherwise, choose **Done**.
+
+## Your first post
+
+Open **Timeline** and write a post. It goes to **Friends (everyone)** unless you choose an audience. Friends receive it the next time their BitBook reaches yours, or a mutual friend's.
+
+Until you have friends, nobody receives anything. That's how BitBook works: you only ever share with people you've met. See [Friends](friends.md).
+
+## The command line
+
+Everything in the app is also available in a terminal, through the `bitbook` command, for example:
+
+```bash
+bitbook init                 # create your account (or --join, or --restore)
+bitbook invite               # show an invite for a friend who's with you
+bitbook post "Hello!"        # post to your friends
+bitbook timeline             # the newest posts
+bitbook --help               # every command
+```
+
+## Where your folder is
+
+Your folder is `BitBook` in your home folder, unless you start BitBook with `--folder` and another location. It holds everything: open it with a file manager and you'll find your posts as readable files. **Don't copy it to another computer to add a device**: each device needs its own keys, so use **Add this device** instead. To keep a copy safe, use **Back up** (see [Backups](backups-and-recovery.md#back-up-your-folder)).
