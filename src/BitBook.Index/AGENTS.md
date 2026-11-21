@@ -14,6 +14,7 @@ Everything under `src/BitBook.Index/`. Repo-wide and `src/` rules stay in the pa
 - **Never migrated.** A schema change bumps `IndexSchema.Version`; an index at another version, or one failing `PRAGMA quick_check`, is deleted and recreated, and `WasRebuilt` makes the daemon index every feed again. `OpenAsync` only deletes files named `*.db`, and recreates `.local/` if it was deleted (SPEC §4.2).
 - **One writer.** `IIndexWriter` belongs to the daemon's single writer queue (invariant 1). A feed is replaced in one transaction, so readers (their own read-only connections, WAL) see a whole feed or the previous one, never half.
 - **One copy per record.** A comment or reaction may sit in two feeds (the commenter's outbox and the post author's copy). Readers pick one row per (author, id), the copy with the latest edit, and hide a record that any feed deletes (the delete is the author's own, SPEC §6.6). A comment or reaction that the **post's own feed removed** (`removals`, from the feed's tombstones: the post author's moderation) is hidden too, wherever another copy sits.
+- **A page costs a page, not the whole index.** Queries that return a page (timeline, chats, search) choose the page's keys first, ordered and limited on an index, and only then pick copies and count comments and reactions for those (`SelectRecords`'s `page`). Working anything out per match before the `LIMIT` makes every page as slow as all records held (TODO 5.4: 270 ms a page at 25,000 posts, 7 ms after). Orders stay functions of `id` and `author`, so choosing keys first returns the same rows.
 - **Search input is words, not syntax.** `ToFtsQuery` quotes every term, so user input can't use FTS5 operators or cause syntax errors. SQL fragments in queries are constants; values are always parameters.
 
 ## Work Guidance
@@ -24,6 +25,7 @@ Everything under `src/BitBook.Index/`. Repo-wide and `src/` rules stay in the pa
 ## Verification
 
 - `./build.sh dotnet` (`tests/BitBook.Index.Tests`)
+- `./build.sh scale` after changes to queries or the schema: timeline latency, indexing time and index size at 150 friends and six months ([docs/validation/stage-5-scale.md](../../docs/validation/stage-5-scale.md)).
 
 ## Child DOX Index
 

@@ -21,6 +21,7 @@ Always set `DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1`. BitBook allows no te
 ./build.sh dotnet     # locked restore, build, format check, tests
 ./build.sh rust       # fmt --check, clippy -D warnings, tests, build (--locked)
 ./build.sh soak       # heavy iroh-blobs soak suite (V5); BITBOOK_SOAK_MB=256 for a quick run
+./build.sh scale      # scale test (TODO 5.4): 150 friends, six months; BITBOOK_SCALE_FRIENDS=5 for a quick run
 ```
 
 ## Gotchas already solved (don't rediscover them)
