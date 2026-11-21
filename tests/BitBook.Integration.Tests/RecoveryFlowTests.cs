@@ -121,12 +121,12 @@ public sealed class RecoveryFlowTests : IAsyncLifetime
         Assert.True(Assert.Single((await fresh.Client.ListDevicesAsync(new ListDevicesRequest(), cancellationToken: ct)).Devices, d => d.ThisDevice).Primary);
         Assert.Contains((await fresh.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).Friends, f => f.Identity == bobStatus.Identity);
 
-        // As the new primary it continued main's audience with a new epoch, signed by itself (SPEC §3.2.1).
+        // As the new primary it continued main's audience with a new epoch (main starts at 1, SPEC 1.2), signed by itself (SPEC §3.2.1).
         Core.Encodings.IdentityKey alice = Core.Encodings.IdentityKey.Parse(aliceStatus.Identity);
         Core.Layout.FolderLayout layout = new(fresh.Options.Folder, alice);
         Assert.True(Core.Devices.DeviceList.TryParse(await File.ReadAllBytesAsync(layout.FileInFeed(alice, Core.Layout.FeedName.Main, "devices.json"), ct), out Core.Devices.DeviceList? list, out _));
         Assert.True(Core.State.AudienceDocument.TryParse(await File.ReadAllBytesAsync(layout.FileInFeed(alice, Core.Layout.FeedName.Main, "audience.json"), ct), out Core.State.AudienceDocument? audience, out _));
-        Assert.Equal((list.FindByEndpoint(Core.Encodings.EndpointKey.Parse(status.Endpoint))!.Signing, 1L), (audience.State.Signer, audience.Epoch));
+        Assert.Equal((list.FindByEndpoint(Core.Encodings.EndpointKey.Parse(status.Endpoint))!.Signing, 2L), (audience.State.Signer, audience.Epoch));
         Assert.Equal([Core.Encodings.IdentityKey.Parse(bobStatus.Identity)], audience.Members);
 
         // Bob was told at once; he approves, and the restored device and Bob exchange posts again.

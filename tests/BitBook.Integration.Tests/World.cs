@@ -165,6 +165,12 @@ internal sealed class World : IAsyncDisposable
         Status status = new();
         await EventuallyAsync(async () => (status = await device.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).State == DaemonState.Running, ct);
 
+        if (role == Contracts.Daemon.V1.DeviceRole.Storage)
+        {
+            // A storage device holds mirrors only: no main feed ever comes (SPEC §11.4).
+            return (device, status);
+        }
+
         // Usable once its first own-device sync brought main's audience (before that it can't post, SPEC §3.5 step 7).
         IdentityKey identity = IdentityKey.Parse(status.Identity);
         string audience = new FolderLayout(device.Options.Folder, identity).FileInFeed(identity, FeedName.Main, "audience.json");

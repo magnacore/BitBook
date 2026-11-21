@@ -1,0 +1,28 @@
+---
+name: bitbook-encryption
+description: How BitBook's storage-node encryption (SPEC §12) is built and tested — HPKE epoch keys, BBE1 encrypted blobs, mirror feeds, storage devices and reading through them — and the traps already hit (epoch 0, hash-sequence naming, storage devices' signing rights, the independent Python reference). Use before changing epoch keys, mirrors, storage devices, or anything in Core's Crypto/Mirrors.
+---
+
+# BitBook encryption for storage nodes (SPEC §12)
+
+Contracts: SPEC §7.3, §11.2, §11.4, §12 (1.2), [src/BitBook.Core/AGENTS.md](../../../src/BitBook.Core/AGENTS.md), [src/BitBook.Daemon/AGENTS.md](../../../src/BitBook.Daemon/AGENTS.md), THREAT_MODEL A8.
+
+## Where things are
+
+- Core: `Crypto/Hpke` (RFC 9180 base mode, composed from NSec), `Crypto/EncryptedBlob` (BBE1 over Geralt's `secretstream`), `State/EpochKeysDocument.Create/TryOpen`, `ReadersDocument.Create`, `Mirrors/MirrorIndex`.
+- Daemon `Encryption/`: `EpochKeys` (primary writes `keys/<epoch>.json`; any recipient opens), `Mirrors` (primary writes `mirror-<feed>-<epoch>` while a storage device exists), `StorageNode` (all a storage device runs), `MirrorSource` (reading a friend's feed through their storage device).
+
+## Testing
+
+- HPKE: RFC 9180 A.2.1 values are in `EncryptionTests` (the RFC text: rfc-editor.org/rfc/rfc9180.txt, Appendix A.2).
+- Everything else against `tests/BitBook.Core.Tests/Encryption/reference.py` (Python `cryptography` + PyNaCl, independent of .NET). Run it with `python3 -I`; `secretstream` headers are random, so it writes new ciphertexts every run (tests decrypt whatever is there): rerun only to add cases. `*.bin` is `binary` in `.gitattributes`.
+- Daemon flows: `EpochKeyFlowTests`, `MirrorFeedTests` (drives `Mirrors.MaintainAsync` with keys from `KeyStore.TryUnlock(World.Passphrase)`), `StorageNodeTests` (`World.PairAsync(..., role: Storage)` returns at Running: no main feed ever comes; `StorageNode.FetchNowAsync` skips the 5-minute interval).
+
+## Traps already hit
+
+- **Epoch 0 means "never mirrored, no keys"** (`keys/<epoch>.json` needs ≥ 1). Audience feeds start at 1; tests that asserted epoch numbers after a takeover moved by one.
+- **Name a file by the hash its batch records**: for a hash sequence (> 256 MiB) that's the sequence hash, not BLAKE3 of the file. The mirror index, the blob key and the reader's check all use `BlobHasher.HashFileAsync(...).Hash`.
+- **A storage device may sign only its presence** (SPEC §3.2): it can't publish `devices.json`, so it keeps `.local/devices.json` (`OwnDevices.KeepLocalCopy`, `TryRead` falls back to it). Never give it the identity key or make it an epoch-key recipient.
+- **A friend's `Contact.Endpoints` include their storage devices**: normal head queries must skip them (`SyncService.AskAsync`), or a mirror-only answer counts as "answered".
+- **Reading through a storage device reuses the engine**: `MirrorSource.Transport(network)` is an `INetworkTransport` whose fetches look up the plaintext hash in the index, fetch the ciphertext from the storage device, decrypt and check the hash; `FeedSync` verifies everything else as from the owner. Don't build a second verification path.
+- The secretstream reader must look one chunk ahead even after a short chunk, and a `FINAL` with anything after it is refused (a test appends a chunk after a full final one).

@@ -36,9 +36,10 @@ public sealed partial class DeviceAdder(KeyStore keys, FeedWriter writer, OwnDev
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(secrets);
         ArgumentNullException.ThrowIfNull(offer);
-        if (role == DeviceRole.Storage)
+        if (role == DeviceRole.Storage && transferIdentity)
         {
-            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Storage devices need encrypted mirror feeds, which aren't supported yet.");
+            // A storage device is semi-trusted (SPEC §12, THREAT_MODEL A8): it never holds the identity key.
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A storage device can't add devices: it never holds the identity key.");
         }
 
         MergedDeviceList current = own.ToSign(rivals ?? []);

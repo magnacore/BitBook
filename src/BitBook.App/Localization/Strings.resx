@@ -921,4 +921,7 @@
   <data name="FromPlugin" xml:space="preserve">
     <value>From {0}</value>
   </data>
+  <data name="AddAsStorage" xml:space="preserve">
+    <value>It's a storage device: it keeps encrypted copies of your posts, which it can't read, reachable while your devices are off</value>
+  </data>
 </root>

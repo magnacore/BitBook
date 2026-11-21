@@ -136,7 +136,8 @@ public sealed class JoinSessionTests : IDisposable
                 message = (Pair(DeviceRole.Node) with { Role = DeviceRole.Full }).ToBytes();
                 break;
             case "storage":
-                message = Pair(DeviceRole.Storage).ToBytes();
+                // A storage device may join, but never with the identity key (SPEC §12, THREAT_MODEL A8).
+                message = (Pair(DeviceRole.Storage) with { IdentitySeed = new byte[32] }).ToBytes();
                 break;
             default:
                 IdentityKey other = new(_otherIdentity.PublicKey);

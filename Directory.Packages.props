@@ -30,6 +30,8 @@
     <PackageVersion Include="NSec.Cryptography" Version="26.4.0" />
     <!-- Blake3: BSD-2-Clause, fully managed since 3.0. hash and derive_key. -->
     <PackageVersion Include="Blake3" Version="3.0.2" />
+    <!-- Geralt: MIT, over libsodium (the same as NSec's). secretstream (IncrementalXChaCha20Poly1305) for encrypted blobs, SPEC §12.3 (D5). -->
+    <PackageVersion Include="Geralt" Version="4.4.0" />
   </ItemGroup>
   <ItemGroup Label="Settings (owner approval D10, 2026-09-25)">
     <!-- Tomlyn: BSD-2-Clause, TOML 1.1 with a round-trippable syntax tree (comments survive write-back). -->

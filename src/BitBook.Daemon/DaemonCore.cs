@@ -68,6 +68,9 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
     private static readonly TimeSpan FailedUnlockDelay = TimeSpan.FromSeconds(1);
 
+    private readonly Encryption.StorageNode? _storage;
+    private Encryption.StorageNode? _storageMode;
+    private readonly Encryption.Mirrors? _mirrors;
     private readonly DaemonOptions _options;
     private readonly FolderLock _folderLock;
     private readonly InviteStore _invites;
@@ -146,14 +149,18 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="snapshots">Author snapshots and pruning of this device's chains (SPEC §8.1, §13), run while unlocked.</param>
     /// <param name="transfers">Downloads in progress; each change becomes a <c>transfer</c> event (TODO 3.7).</param>
     /// <param name="disk">Measures the folder's free space, for <c>Status.disk_low</c> (TODO 4.8).</param>
+    /// <param name="mirrors">Keeps the mirror feeds for storage devices (SPEC §12.4, TODO 5.1c).</param>
+    /// <param name="storage">What this device runs when it's a <c>storage</c> device (TODO 5.1d).</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
         Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync,
         Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, OwnDevices own, DeviceAdder adder, DeviceRevoker revoker, DeviceRequests deviceRequests,
         RecoverySources recoverySources, ContactStore contacts, TimeProvider clock, ILogger<DaemonCore> logger, Sync.SyncQuarantine? quarantine = null,
         Sync.Retention? retention = null, DaemonTimings? timings = null, AuthorSnapshots? snapshots = null, Sync.Transfers? transfers = null,
-        Media.IDiskSpace? disk = null)
+        Media.IDiskSpace? disk = null, Encryption.Mirrors? mirrors = null, Encryption.StorageNode? storage = null)
     {
+        _storage = storage;
+        _mirrors = mirrors;
         _disk = disk;
         _retention = retention;
         _snapshots = snapshots;
@@ -1456,8 +1463,19 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
         // The publisher first: starting the friend flow may publish (audience reconciliation), and that's announced.
         IdentityKey identity = _keys.ReadIdentity() ?? throw new InvalidOperationException("The folder has no identity.");
-        _own.Load(identity);
+        DeviceList ownList = _own.Load(identity);
         network.SetRequestHandler(_router.HandleAsync);
+        if (ownList.FindByEndpoint(network.LocalEndpoint) is { Role: CoreRole.Storage })
+        {
+            // A storage device holds and serves its owner's mirror feeds, and runs nothing that reads content (SPEC §11.4).
+            _storageMode = _storage ?? throw new InvalidOperationException("This device is a storage device, but storage isn't available.");
+            List<Uri> relays = [.. _settings!.Network.Relays.Select(r => new Uri(r))];
+            await _relays.AttachAsync(network, relays, cancellationToken).ConfigureAwait(false);
+            await _storageMode.StartAsync(network, identity, cancellationToken).ConfigureAwait(false);
+            LogUnlocked(_logger, network.LocalEndpoint);
+            return;
+        }
+
         await _indexer.StartAsync(identity, cancellationToken).ConfigureAwait(false);
         List<Uri> ownRelays = [.. _settings!.Network.Relays.Select(r => new Uri(r))];
         await _relays.AttachAsync(network, ownRelays, cancellationToken).ConfigureAwait(false);
@@ -1467,6 +1485,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         await _presence.StartAsync(network, secrets, identity, ownRelays, cancellationToken).ConfigureAwait(false);
         await _watcher.StartAsync(secrets, identity, cancellationToken).ConfigureAwait(false);
         _copier.Start(secrets, identity);
+        _mirrors?.Start(secrets, identity);
         _deviceRequests.Start(network, identity);
         await _sync.StartAsync(network, identity, _settings.Media, _watcher.InitialCheck, cancellationToken).ConfigureAwait(false);
         _retention?.Start(identity, _settings.Retention.Months, (long)_settings.Storage.DiskCapGb * 1000 * 1000 * 1000, _timings.RetentionInterval, _watcher.InitialCheck);
@@ -1476,26 +1495,42 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
     private async Task StopNetworkAsync()
     {
-        if (_retention is not null)
+        if (_storageMode is { } storageMode)
         {
-            await _retention.StopAsync().ConfigureAwait(false);
+            // A storage device ran only the storage node (and the relays).
+            _storageMode = null;
+            await storageMode.StopAsync().ConfigureAwait(false);
+            _relays.Detach();
+        }
+        else
+        {
+            if (_retention is not null)
+            {
+                await _retention.StopAsync().ConfigureAwait(false);
+            }
+
+            if (_snapshots is not null)
+            {
+                await _snapshots.StopAsync().ConfigureAwait(false);
+            }
+
+            await _sync.StopAsync().ConfigureAwait(false);
+            _deviceRequests.Stop();
+            if (_mirrors is not null)
+            {
+                await _mirrors.StopAsync().ConfigureAwait(false);
+            }
+
+            await _copier.StopAsync().ConfigureAwait(false);
+            await _watcher.StopAsync().ConfigureAwait(false);
+            await _presence.StopAsync().ConfigureAwait(false);
+            await _friends.StopAsync().ConfigureAwait(false);
+            _access.Stop();
+            await _publisher.StopAsync().ConfigureAwait(false);
+            _relays.Detach();
+            await _indexer.StopAsync().ConfigureAwait(false);
         }
 
-        if (_snapshots is not null)
-        {
-            await _snapshots.StopAsync().ConfigureAwait(false);
-        }
-
-        await _sync.StopAsync().ConfigureAwait(false);
-        _deviceRequests.Stop();
-        await _copier.StopAsync().ConfigureAwait(false);
-        await _watcher.StopAsync().ConfigureAwait(false);
-        await _presence.StopAsync().ConfigureAwait(false);
-        await _friends.StopAsync().ConfigureAwait(false);
-        _access.Stop();
-        await _publisher.StopAsync().ConfigureAwait(false);
-        _relays.Detach();
-        await _indexer.StopAsync().ConfigureAwait(false);
         _own.Unload();
         _join?.Close();
         _join = null;
@@ -1536,8 +1571,14 @@ public sealed partial class DaemonCore : IAsyncDisposable
             }
 
             SetAsideInterruptedInit(keep: pair.Identity);
-            using (Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed))
+            if (pair.Role == CoreRole.Storage)
             {
+                // A storage device signs nothing but its presence (SPEC §3.2): it keeps the list it joined with locally.
+                _own.KeepLocalCopy(pair.Devices);
+            }
+            else
+            {
+                using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
                 await _writer.PublishAsync(pair.Identity, FeedName.Main, signer, [new FileWrite("devices.json", "state", pair.Devices.StoredBytes)], cancellationToken).ConfigureAwait(false);
             }
 

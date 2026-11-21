@@ -616,7 +616,8 @@ public sealed partial class Publisher : IAsyncDisposable
     {
         try
         {
-            foreach (FeedName feed in FolderFeeds.Own(running.Layout))
+            // Mirror feeds too: the owner's storage devices fetch them from here (SPEC §12.4).
+            foreach (FeedName feed in FolderFeeds.Own(running.Layout).Concat(FolderFeeds.Mirrors(running.Layout)))
             {
                 LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, running.Identity, feed, _own.Current, null, cancellationToken).ConfigureAwait(false);
                 Key32 feedId = feed.FeedId(running.Identity);

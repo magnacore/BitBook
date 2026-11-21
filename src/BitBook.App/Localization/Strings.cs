@@ -922,6 +922,9 @@ public static class Strings
     /// <summary>"From {0}"</summary>
     public static string FromPlugin => Get(nameof(FromPlugin));
 
+    /// <summary>"It's a storage device: it keeps encrypted copies of your posts, which it can't read, reachable while your devices are off"</summary>
+    public static string AddAsStorage => Get(nameof(AddAsStorage));
+
     /// <summary>The text named <paramref name="name"/>.</summary>
     public static string Get(string name)
     {

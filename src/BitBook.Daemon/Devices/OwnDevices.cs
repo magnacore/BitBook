@@ -57,7 +57,7 @@ public sealed class OwnDevices
     public DeviceList Load(IdentityKey identity)
     {
         FolderLayout layout = new(_options.Folder, identity);
-        if (!FeedLoader.TryLoadDevices(layout, identity, out DeviceList? devices, out string? error))
+        if (!TryRead(layout, identity, out DeviceList? devices, out string? error))
         {
             throw new InvalidOperationException($"feeds/main/devices.json can't be used: {error}");
         }
@@ -79,7 +79,7 @@ public sealed class OwnDevices
         DeviceList? changed = null;
         lock (_lock)
         {
-            if (_current is { } current && FeedLoader.TryLoadDevices(new FolderLayout(_options.Folder, current.Identity), current.Identity, out DeviceList? devices, out _)
+            if (_current is { } current && TryRead(new FolderLayout(_options.Folder, current.Identity), current.Identity, out DeviceList? devices, out _)
                 && devices.PayloadHash != current.Devices.PayloadHash)
             {
                 _current = (current.Identity, devices);
@@ -91,6 +91,49 @@ public sealed class OwnDevices
         {
             Changed?.Invoke(this, changed);
         }
+    }
+
+    /// <summary>
+    /// A storage device's own copy of the list (TODO 5.1d): it may sign nothing but its presence (SPEC §3.2), so the list
+    /// it joined with, and newer ones from the mirrors it holds, are kept at <c>.local/devices.json</c>. The list is signed by
+    /// the identity key, so the copy proves itself, and it's rebuilt from the owner's devices or any mirror.
+    /// </summary>
+    public static string LocalCopyPath(string folder) => Path.Combine(folder, ".local", "devices.json");
+
+    /// <summary>Keeps <paramref name="devices"/> as this storage device's list if it's newer than the one held, and reloads.</summary>
+    public void KeepLocalCopy(DeviceList devices)
+    {
+        ArgumentNullException.ThrowIfNull(devices);
+        string path = LocalCopyPath(_options.Folder);
+        if (File.Exists(path) && DeviceList.TryParse(File.ReadAllBytes(path), out DeviceList? held, out _) && held.Identity == devices.Identity && !DeviceListRules.Replaces(held, devices))
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string temporary = path + ".tmp";
+        File.WriteAllBytes(temporary, devices.StoredBytes.ToArray());
+        File.Move(temporary, path, overwrite: true);
+        Reload();
+    }
+
+    /// <summary>The list from <c>feeds/main/devices.json</c>, or (a storage device) the local copy.</summary>
+    private bool TryRead(FolderLayout layout, IdentityKey identity, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out DeviceList? devices, out string? error)
+    {
+        if (FeedLoader.TryLoadDevices(layout, identity, out devices, out error))
+        {
+            return true;
+        }
+
+        string local = LocalCopyPath(_options.Folder);
+        if (File.Exists(local) && DeviceList.TryParse(File.ReadAllBytes(local), out DeviceList? copy, out _) && copy.Identity == identity)
+        {
+            devices = copy;
+            error = null;
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>Forgets the list (locked).</summary>

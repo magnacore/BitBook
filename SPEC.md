@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.1** (2026-11-05), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5).
+**Version:** **1.2** (2026-11-20), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6).
 - 1.0 is 1.0-rc1 plus errata E1–E18 (§17.4). E12–E18 come from the review of this text against the implementation (TODO 2.18, `docs/validation/spec-1.0-review.md`), which also lists the parts not implemented yet.
 - 1.0-rc1 was draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
@@ -666,7 +666,7 @@ Every feed has one, at its root. It's visible only to the feed's audience.
 - It's a shared state document: **only the primary signs it** (§3.2.1), from its folded self state (§7.5). A chat outbox's is the exception (§7.4).
 - `members` MUST contain every identity allowed to read the feed, **sorted byte-wise by the bech32m string**, with no duplicates. For a chat outbox it's exactly the recipient. For `self` it's `[]`, because the audience is the owner's own `full` and `node` devices. Both have `mesh: false` and `epoch` `0`, and aren't mirrored.
 - `mesh: false` forbids mesh serving of this feed (§11.3).
-- `epoch` is used by encryption (§12).
+- `epoch` is used by encryption (§12). **Epoch 0 means the feed is never mirrored and has no epoch keys** (chat outboxes and `self`). An audience feed (`main`, `aud-*`) SHOULD start at epoch 1; a primary that finds one at epoch 0 MUST move it to a new epoch (1) before it writes its epoch keys (1.2).
 - **`topic_key`** keys the feed's gossip topic (§9.4), so only members can compute it. **Removing a member MUST set a new random `topic_key` and a new `epoch`.** A new `topic_key` SHOULD also come with every other new `epoch`.
 - `time` is informational: when this version was written.
 - Every feed has an `audience.json` except mirror feeds (§12.4).
@@ -1021,7 +1021,7 @@ Encryption at rest is used **only for replicas held by devices with role `storag
   "signer": "bbs1q…", "sig": "ed25519:…" }
 ```
 
-- **Recipients** are the KEM keys of every non-revoked device of every member, plus the owner's own `full` and `node` devices. When a member adds a device (a newer `devices.json`), the primary adds a recipient entry (`seq + 1`).
+- **Recipients** are the KEM keys of every non-revoked `full` and `node` device of every member, plus the owner's own `full` and `node` devices, sorted by KEM key. **`storage` devices are never recipients**, a member's or the owner's: they hold only ciphertext (§11.2, §12.4, 1.2). When a reader device is added or revoked (a newer `devices.json`), the primary writes the next `seq` with the same `EK` (a revoked device also starts a new epoch, §12.1).
 - Each entry is **HPKE (RFC 9180) base mode**, `mode_base`, with suite **DHKEM(X25519, HKDF-SHA256) / HKDF-SHA256 / ChaCha20-Poly1305** (KEM `0x0020`, KDF `0x0001`, AEAD `0x0003`):
   - `info = "bitbook/v1/epoch-key" || feed_id (32 bytes) || uint64_be(epoch)`
   - `aad` is empty
@@ -1039,16 +1039,18 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
 - **Chunks:** libsodium `secretstream` XChaCha20-Poly1305 (Geralt `IncrementalXChaCha20Poly1305`, V10). The plaintext is split into **64 KiB** chunks. Only the last chunk is tagged `FINAL` (all others `MESSAGE`): an empty plaintext is one empty `FINAL` chunk, and a plaintext that's an exact multiple of 64 KiB ends with a full `FINAL` chunk (no empty extra chunk). Each chunk grows by 17 bytes, and the per-chunk AD is empty.
 - The ciphertext is a normal raw blob, with its own BLAKE3 hash.
 - After decrypting, a receiver MUST check that `BLAKE3(plaintext)` equals the plaintext hash it expected.
+- **A file stored as a hash sequence** (over 256 MiB, §6.8) is named everywhere in §12 by the hash its batch records, its hash-sequence hash: that's `plaintext_blake3_hash` in its blob key, its `plain` in the mirror index, and what the receiver checks after decrypting (1.2).
 
 ### 12.4 Mirror feeds (what storage nodes hold)
 
 - For each audience feed and epoch, **the primary** (§3.2.1) maintains a **mirror feed**, named `mirror-<feed>-<epoch>`, with feed ID per §5.1. It's an ordinary feed (§8), written only by the primary, whose files are **only ciphertext** apart from two plaintext state documents:
   - `devices.json`: a copy of the owner's
-  - `readers.json`: a shared state document signed by the primary with tag `bitbook/v1/readers`, `{ "format": 1, "type": "readers", "feed": <mirror feed name>, "seq": n, "endpoints": ["bbe1q…", …], "signer": …, "sig": … }`. It lists, sorted, the endpoint keys allowed to fetch this mirror feed: the non-revoked devices of the audience's members and the owner's own devices.
+  - `readers.json`: a shared state document signed by the primary with tag `bitbook/v1/readers`, `{ "format": 1, "type": "readers", "feed": <mirror feed name>, "seq": n, "endpoints": ["bbe1q…", …], "signer": …, "sig": … }`. It lists, sorted, the endpoint keys allowed to fetch this mirror feed: the non-revoked `full` and `node` devices of the audience's members and of the owner (storage devices hold mirrors; they don't read them, 1.2).
 
   Its ciphertext files are:
   - `c/<hex>` (the ciphertext hash as 64 lowercase hex, E3): each encrypted blob. This covers encrypted **batches** and **records** as well as media, so paths, kinds and text never appear in plaintext.
   - `index/<seq>`: an encrypted **mirror index** (same ciphertext format, with key `BLAKE3.derive_key("bitbook/v1/mirror-index", EK)`). Its plaintext is the JCS canonical form of `{ "format": 1, "type": "mirror-index", "feed": <plaintext feed_id>, "epoch": n, "seq": n, "entries": [ { "plain": "blake3:…", "cipher": "blake3:…", "size": <plaintext bytes> }, … ] }`, sorted by `plain`. `seq` increases with every index. It's unsigned inside, because the mirror feed's batches (signed by the primary) carry it.
+- **What's mirrored (1.2):** every file of the audience feed (records, media, state documents, batches, heads and snapshot manifests) except its `keys/`, each **once**: a file already listed in an earlier epoch's mirror index isn't mirrored again (removed members had it, §12.1), and versions since replaced stay in the mirror. Each index lists every entry of its epoch. The primary MAY leave mirror feeds unwritten while the owner has no non-revoked `storage` device, since nothing would hold them.
 - Mirror feeds carry only `devices.json` and `readers.json` in plaintext (kind `state`). They have no `audience.json` and **don't use gossip**: storage nodes and readers learn their heads with `HEADS_QUERY` (§9.3).
 - **Storage nodes MUST receive only mirror feeds**: never plaintext feeds, chats or the self feed (§11.4). They serve a mirror feed only to the endpoints in its current `readers.json`, which is also their §11.1 allowlist for it.
 - A member reading through a storage node:
@@ -1201,7 +1203,7 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
   - produce the canonical JSON bytes of every JSON document
   - Records and batches may be serialized in any way the rules allow, such as another front-matter order or op order, so an implementation's *own* output needn't match these particular files byte for byte.
 - A change to a format changes the vectors in the same commit, and `./build.sh` fails if the committed files differ from a fresh run.
-- Key files (§3.4) are covered by golden values in `tests/BitBook.Core.Tests/Keys/KeyTests.cs`, with fixed salts and nonces, computed independently with argon2-cffi (the reference Argon2 C code) and PyNaCl, because the Rust generator has no Argon2 or XChaCha crate. `derive.json` covers §12's key derivations (`epoch_key_hex`, `blob_key`, `mirror_index_key`, `hpke_info`). Not yet covered: §12's ciphertexts and HPKE outputs (with TODO 5.1). §12.2 already requires the RFC 9180 test vectors.
+- Key files (§3.4) are covered by golden values in `tests/BitBook.Core.Tests/Keys/KeyTests.cs`, with fixed salts and nonces, computed independently with argon2-cffi (the reference Argon2 C code) and PyNaCl, because the Rust generator has no Argon2 or XChaCha crate. `derive.json` covers §12's key derivations (`epoch_key_hex`, `blob_key`, `mirror_index_key`, `hpke_info`). §12's HPKE and ciphertexts are checked against the RFC 9180 Appendix A.2 vectors and an independent reference outside .NET (`tests/BitBook.Core.Tests/Encryption/reference.py`: Python's `cryptography` for HPKE, libsodium's own `secretstream` through PyNaCl), whose outputs are committed beside it; `secretstream` headers are random, so its blobs are known-answer decryptions rather than generated vectors.
 
 ### 17.2 Open items (all resolved for 1.0-rc1)
 
@@ -1254,3 +1256,13 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | Section | Change | Compatible because |
 |---|---|---|
 | §15 | A new shared setting, `ui.theme` (`system`, `light` or `dark`, default `system`): the apps' colour theme, the same on all of a user's devices (TODO 4.3f). | A 1.0 daemon keeps the unknown `[ui]` table and ignores a `setting.set` for a key it doesn't share (§15), so its own theme stays as it was. No bytes, vectors or validity rules change. |
+
+### 17.6 Version 1.2 (2026-11-20, MINOR)
+
+| Section | Change | Compatible because |
+|---|---|---|
+| §7.3 | Epoch 0 means "never mirrored, no epoch keys". Audience feeds start at epoch 1, and a primary moves one still at epoch 0 to epoch 1 before keying it (found in TODO 5.1: `keys/<epoch>.json` needs an epoch ≥ 1, so an audience feed at 0 could never be mirrored). | Readers accept the same `audience.json` versions as before (any epoch ≥ 0); a new epoch is the ordinary new-version path (§7.3), which 1.0 and 1.1 nodes already follow. |
+| §12.2 | Recipients are members' and the owner's `full` and `node` devices only, never `storage` devices; recipients are sorted; a reader device added or revoked gives the next `seq` with the same key. | Nothing reads the recipient list's composition but the recipients themselves; the document's bytes and validity rules don't change. |
+| §12.3 | A file stored as a hash sequence is named by its hash-sequence hash in its blob key, the index and the receiver's check. | Mirrors weren't written before; nothing else changes. |
+| §12.4 | `readers.json` lists reading (`full`, `node`) devices only; what's mirrored, once per file; the primary may skip mirrors while the owner has no storage device. | Mirror feeds weren't written by any earlier implementation; their formats and validity rules don't change. |
+| §17.3 | Where §12's HPKE and ciphertexts are checked (RFC 9180 A.2, an independent reference). | Wording only. |

@@ -50,13 +50,15 @@ public sealed partial class FriendService : IAsyncDisposable
     private readonly TimeProvider _clock;
     private readonly ILogger<FriendService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Encryption.EpochKeys? _epochKeys;
     private Running? _running;
 
     /// <summary>Creates the service; it works while <see cref="StartAsync"/> has run and <see cref="StopAsync"/> hasn't.</summary>
     public FriendService(
         DaemonOptions options, KeyStore keys, FeedWriter writer, InviteStore invites, ContactStore contacts, RequestRouter router, Networking.RelayRegistry relays, DaemonTimings timings,
-        Devices.OwnDevices own, Devices.RecoverySources sources, TimeProvider clock, ILogger<FriendService> logger)
+        Devices.OwnDevices own, Devices.RecoverySources sources, TimeProvider clock, ILogger<FriendService> logger, Encryption.EpochKeys? epochKeys = null)
     {
+        _epochKeys = epochKeys;
         _sources = sources ?? throw new ArgumentNullException(nameof(sources));
         _own = own ?? throw new ArgumentNullException(nameof(own));
         // A paired or revoked own device: peers follow, and the self feed is folded again without what a revoked device
@@ -160,6 +162,7 @@ public sealed partial class FriendService : IAsyncDisposable
         }
 
         Running running = new(network, identity, layout, signer, log, [.. ownRelays], new CancellationTokenSource());
+        _epochKeys?.Start(secrets);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -214,6 +217,7 @@ public sealed partial class FriendService : IAsyncDisposable
 
         running.Stop.Dispose();
         running.Signer.Dispose();
+        _epochKeys?.Stop();
     }
 
     /// <summary>Stops and releases the lock.</summary>
@@ -268,6 +272,9 @@ public sealed partial class FriendService : IAsyncDisposable
             Uri? relay = friend.Relay is string r && AddressRules.CheckRelay(r) is null ? new Uri(r) : null;
             _contacts.Save(contact is null ? new Contact(devices, [], relay, PendingDelivery.None) : contact with { Devices = devices });
             await ApplyNetworkAsync(running, cancellationToken).ConfigureAwait(false);
+
+            // A friend's new or revoked device: the epoch keys of the feeds they read follow (SPEC §12.2).
+            await ReconcileEpochKeysAsync(running, cancellationToken).ConfigureAwait(false);
             LogDevicesUpdated(_logger, devices.Identity, devices.Seq);
             return true;
         }
@@ -1068,8 +1075,9 @@ public sealed partial class FriendService : IAsyncDisposable
                 // main starts at Init; an aud-* feed starts with its first audience.created (E11), unless already deleted.
                 if (feed.Kind == FeedKind.Audience && !state.DeletedAudiences.Contains(name))
                 {
+                    // An audience feed starts at epoch 1: epoch 0 is for feeds that are never mirrored (SPEC §7.3, 1.2).
                     AudienceDocument first = AudienceDocument.Create(
-                        name, running.Identity, 1, _clock.GetUtcNow(), members, mesh, 0, new Key32(RandomNumberGenerator.GetBytes(Key32.Length)), running.Signer);
+                        name, running.Identity, 1, _clock.GetUtcNow(), members, mesh, 1, new Key32(RandomNumberGenerator.GetBytes(Key32.Length)), running.Signer);
                     await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite("audience.json", "state", first.State.StoredBytes)], cancellationToken).ConfigureAwait(false);
                 }
 
@@ -1079,19 +1087,38 @@ public sealed partial class FriendService : IAsyncDisposable
             // A new primary continues the seq and starts a new epoch (SPEC §3.2.1), even with the same members.
             HashSet<IdentityKey> now = [.. members];
             bool takeover = current.State.Signer != self;
-            if (!takeover && now.SetEquals(current.Members) && current.Mesh == mesh)
+
+            // An audience feed still at epoch 0 (written before SPEC 1.2) moves to epoch 1, so it can have epoch keys.
+            bool unkeyed = current.Epoch == 0;
+            if (!takeover && !unkeyed && now.SetEquals(current.Members) && current.Mesh == mesh)
             {
                 continue;
             }
 
             bool removed = current.Members.Any(m => !now.Contains(m));
+            bool newEpoch = removed || takeover || unkeyed;
             AudienceDocument next = AudienceDocument.Create(
                 name, running.Identity, current.State.Seq + 1, _clock.GetUtcNow(), now, mesh,
-                removed || takeover ? current.Epoch + 1 : current.Epoch, removed || takeover ? new Key32(RandomNumberGenerator.GetBytes(Key32.Length)) : current.TopicKey, running.Signer);
+                newEpoch ? current.Epoch + 1 : current.Epoch, newEpoch ? new Key32(RandomNumberGenerator.GetBytes(Key32.Length)) : current.TopicKey, running.Signer);
             await _writer.PublishAsync(running.Identity, feed, running.Signer, [new FileWrite("audience.json", "state", next.State.StoredBytes)], cancellationToken).ConfigureAwait(false);
         }
 
         await TakeOverSelfAudienceAsync(running, self, cancellationToken).ConfigureAwait(false);
+        await ReconcileEpochKeysAsync(running, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The primary's epoch keys for <c>main</c> and every open <c>aud-*</c> (SPEC §12.2, TODO 5.1b).</summary>
+    private async Task ReconcileEpochKeysAsync(Running running, CancellationToken cancellationToken)
+    {
+        if (_epochKeys is null || !StateRules.IsCurrentPrimary(new SigningKey(running.Signer.PublicKey), _own.Current))
+        {
+            return;
+        }
+
+        SelfState state = running.Log.State;
+        IEnumerable<FeedName> feeds = state.Audiences.Keys.Where(a => !state.DeletedAudiences.Contains(a))
+            .Select(a => FeedName.TryParse(a, out FeedName? f) ? f : null).OfType<FeedName>().Prepend(FeedName.Main);
+        await _epochKeys.ReconcileAsync(running.Layout, running.Identity, _own.Current, feeds, running.Signer, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

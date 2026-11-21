@@ -157,8 +157,9 @@ public sealed class PairingFlowTests : IAsyncLifetime
         RpcException wrong = await Assert.ThrowsAsync<RpcException>(async () => await alice.Client.AddDeviceAsync(
             new AddDeviceRequest { PairingUri = pairing.Pairing.Uri, Passphrase = "not it" }, cancellationToken: ct));
         Assert.Equal(StatusCode.PermissionDenied, wrong.StatusCode);
+        // A storage device may be paired (TODO 5.1d), but never given the identity key.
         RpcException storage = await Assert.ThrowsAsync<RpcException>(async () => await alice.Client.AddDeviceAsync(
-            new AddDeviceRequest { PairingUri = pairing.Pairing.Uri, Passphrase = World.Passphrase, Role = DeviceRole.Storage }, cancellationToken: ct));
+            new AddDeviceRequest { PairingUri = pairing.Pairing.Uri, Passphrase = World.Passphrase, Role = DeviceRole.Storage, CanAddDevices = true }, cancellationToken: ct));
         Assert.Equal(StatusCode.InvalidArgument, storage.StatusCode);
         RpcException garbage = await Assert.ThrowsAsync<RpcException>(async () => await alice.Client.PreviewDeviceAsync(
             new PreviewDeviceRequest { PairingUri = "bitbook:invite?d=x" }, cancellationToken: ct));
