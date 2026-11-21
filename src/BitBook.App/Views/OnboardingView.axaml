@@ -22,6 +22,7 @@
       <TextBox Text="{Binding DeviceName}" PlaceholderText="{x:Static l:Strings.ThisDevicesNameForExampleLaptop}" AutomationProperties.Name="{x:Static l:Strings.DeviceName}" />
       <TextBox Text="{Binding Passphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.APassphraseForThisDevice}" AutomationProperties.Name="{x:Static l:Strings.Passphrase}" />
       <TextBox Text="{Binding PassphraseAgain}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.ThePassphraseAgain}" AutomationProperties.Name="{x:Static l:Strings.PassphraseAgain}" />
+      <TextBlock Classes="BodySmall Variant" TextWrapping="Wrap" Text="{x:Static l:Strings.TurnOnDiskEncryption}" />
       <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding CreateCommand}" Content="{x:Static l:Strings.CreateMyAccount}" />
       <Button Classes="Text" Command="{Binding BackCommand}" Content="{x:Static l:Strings.Back}" />
     </StackPanel>
@@ -65,6 +66,7 @@
       <TextBox Text="{Binding DeviceName}" PlaceholderText="{x:Static l:Strings.ThisDevicesNameForExampleLaptop}" AutomationProperties.Name="{x:Static l:Strings.DeviceName}" />
       <TextBox Text="{Binding Passphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.APassphraseForThisDevice}" AutomationProperties.Name="{x:Static l:Strings.Passphrase}" />
       <TextBox Text="{Binding PassphraseAgain}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.ThePassphraseAgain}" AutomationProperties.Name="{x:Static l:Strings.PassphraseAgain}" />
+      <TextBlock Classes="BodySmall Variant" TextWrapping="Wrap" Text="{x:Static l:Strings.TurnOnDiskEncryption}" />
       <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding StartJoinCommand}" Content="{x:Static l:Strings.Continue}" />
       <Button Classes="Text" Command="{Binding BackCommand}" Content="{x:Static l:Strings.Back}" />
     </StackPanel>
@@ -92,6 +94,7 @@
       <TextBox Text="{Binding DeviceName}" PlaceholderText="{x:Static l:Strings.ThisDevicesName}" AutomationProperties.Name="{x:Static l:Strings.DeviceName}" />
       <TextBox Text="{Binding Passphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.APassphraseForThisDevice}" AutomationProperties.Name="{x:Static l:Strings.Passphrase}" />
       <TextBox Text="{Binding PassphraseAgain}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.ThePassphraseAgain}" AutomationProperties.Name="{x:Static l:Strings.PassphraseAgain}" />
+      <TextBlock Classes="BodySmall Variant" TextWrapping="Wrap" Text="{x:Static l:Strings.TurnOnDiskEncryption}" />
       <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding RestoreCommand}" Content="{x:Static l:Strings.Restore}" />
       <Button Classes="Text" Command="{Binding BackCommand}" Content="{x:Static l:Strings.Back}" />
     </StackPanel>

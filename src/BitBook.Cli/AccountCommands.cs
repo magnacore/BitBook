@@ -126,6 +126,9 @@ internal static class AccountCommands
                 o.WriteLine();
                 o.WriteLine($"    {created.RecoveryPhrase}");
                 o.WriteLine();
+                o.WriteLine("The passphrase protects your keys; your posts and photos are ordinary files. Turn on your computer's");
+                o.WriteLine("disk encryption (BitLocker, FileVault or LUKS) to protect them if it's lost or stolen.");
+                o.WriteLine();
             });
             return Status(s, parse, await client.UnlockAsync(new UnlockRequest { Passphrase = secret }, cancellationToken: ct));
         }));
