@@ -667,6 +667,9 @@ public static class Strings
     /// <summary>"Unlock"</summary>
     public static string TitleUnlock => Get(nameof(TitleUnlock));
 
+    /// <summary>"The passphrase protects your keys. Your posts and photos are stored as ordinary files, so turn on your computer's disk encryption (BitLocker, FileVault or LUKS) to protect them if it's lost or stolen."</summary>
+    public static string TurnOnDiskEncryption => Get(nameof(TurnOnDiskEncryption));
+
     /// <summary>"Type your recovery phrase. If this folder holds a backup, it comes back as it was; otherwise a friend brings it back."</summary>
     public static string TypeYourRecoveryPhraseIfThis => Get(nameof(TypeYourRecoveryPhraseIfThis));
 

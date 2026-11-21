@@ -238,7 +238,7 @@ Avalonia has no built-in media playback. V13 ([docs/validation/V13.md](docs/vali
 
 | Screen | Key content | Notes |
 |---|---|---|
-| **Onboarding** | Three paths: **Create identity** · **Add this device** (show pairing QR + 6-digit code) · **Restore** (24-word phrase) → passphrase → **relay setup (required)** → "**Are you at home?** Trust this network so your devices and visiting friends can find each other" (optional, SPEC §10.1) → first invite | Show the recovery phrase once, then confirm three random words |
+| **Onboarding** | Three paths: **Create identity** · **Add this device** (show pairing QR + 6-digit code) · **Restore** (24-word phrase) → passphrase (with one line under it: the passphrase protects the keys, not the files, so turn on the system's disk encryption, THREAT_MODEL A9) → **relay setup (required)** → "**Are you at home?** Trust this network so your devices and visiting friends can find each other" (optional, SPEC §10.1) → first invite | Show the recovery phrase once, then confirm three random words |
 | **Timeline** | Chronological post cards, "new posts" pill, pull or refresh | No algorithmic ordering, and no "suggested" content |
 | **Post detail** | Post, all media, comments and reactions | Detail pane on expanded layouts |
 | **Compose** | §6 Composer | Draft autosave (local) |

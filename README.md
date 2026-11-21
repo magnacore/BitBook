@@ -4,7 +4,7 @@
 
 BitBook is free and open-source software (GPL-3.0-or-later). You meet friends **face to face**, scan each other's QR codes, and from then on your posts, photos, videos and chats sync **directly between your devices and theirs**, peer to peer. There's **no central server**, **no ads**, **no tracking** and **no telemetry**.
 
-> **Status: pre-release, in development.** There's nothing to install yet. The design is complete, and the protocol spec is final (1.0). See the [plan](TODO.md) for progress.
+> **Status: pre-release, in development.** There's nothing to install yet. The desktop app, the command line and the daemon work on Linux and are being hardened for a first release; the protocol spec is final (1.0, now 1.2.1 with compatible additions). See the [plan](TODO.md) for progress.
 
 ## How it works
 
@@ -25,9 +25,10 @@ Windows, macOS and Linux desktop (x64 and arm64), plus headless always-on nodes 
 | Document | What it covers |
 |---|---|
 | [feasability_analysis.md](feasability_analysis.md) | Why BitBook is built this way: decisions, alternatives, risks |
-| [SPEC.md](SPEC.md) | The protocol and file formats (normative, 1.0) |
+| [SPEC.md](SPEC.md) | The protocol and file formats (normative, 1.2.1) |
 | [DESIGN.md](DESIGN.md) | The GUI design: Material 3, light and dark mode, media playback |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | What BitBook protects against, and what it doesn't |
+| [SECURITY.md](SECURITY.md) | How to report a security problem privately |
 | [TODO.md](TODO.md) | The step-by-step plan and progress |
 | [AGENTS.md](AGENTS.md) | Rules for contributors and coding agents |
 
@@ -41,7 +42,11 @@ You need the **.NET 10 SDK** and **Rust 1.97+** (with `rustfmt` and `clippy`). T
 ./build.sh rust       # Rust sidecar only
 ```
 
-`build.sh` defaults to the maintainer's toolchain paths. To use your own, set `DOTNET=/path/to/dotnet` and `RUST_BIN=/path/to/rust/bin`. The build turns .NET telemetry off. There's nothing useful to run yet: the apps are pre-release skeletons.
+`build.sh` defaults to the maintainer's toolchain paths. To use your own, set `DOTNET=/path/to/dotnet` and `RUST_BIN=/path/to/rust/bin`. The build turns .NET telemetry off. The apps run, but there's no release or installer yet.
+
+## Security
+
+Found a security problem? Please report it privately, as [SECURITY.md](SECURITY.md) explains, not in a public issue. What BitBook does and doesn't protect against is in the [threat model](THREAT_MODEL.md).
 
 ## License
 

@@ -465,6 +465,9 @@
   <data name="YourRecoveryPhraseToAddRevokeOr" xml:space="preserve">
     <value>Your recovery phrase (24 words)</value>
   </data>
+  <data name="TurnOnDiskEncryption" xml:space="preserve">
+    <value>The passphrase protects your keys. Your posts and photos are stored as ordinary files, so turn on your computer's disk encryption (BitLocker, FileVault or LUKS) to protect them if it's lost or stolen.</value>
+  </data>
   <data name="YourPassphraseToAddRevokeOr" xml:space="preserve">
     <value>Your passphrase (to add, revoke or change the primary)</value>
   </data>
