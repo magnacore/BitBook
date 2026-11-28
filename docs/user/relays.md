@@ -16,7 +16,7 @@ You can list more than one relay. Up to 16 addresses are allowed, each starting 
 
 A relay needs a computer that's always on and reachable from the internet, with a domain name and a certificate: a small rented server, or a Raspberry Pi at home with port forwarding.
 
-**A one-command relay recipe is being prepared** (Docker Compose, and a Raspberry Pi setup with automatic certificates). Until it's ready, running a relay needs some server experience; ask in the project's discussions once the repository is public.
+BitBook comes with a **relay recipe**: [deploy/relay/](../../deploy/relay/README.md), with Docker Compose or a service for a Raspberry Pi or rented server, and an automatic certificate from Let's Encrypt. You need a domain name pointing at the machine and three ports open. The recipe hasn't been tried on a real server yet, so expect rough edges and tell the maintainers what went wrong.
 
 ## Without a relay
 

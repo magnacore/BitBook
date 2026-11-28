@@ -62,7 +62,7 @@ docs/       adr/, research/, design/, validation/ (reports and spikes), test-vec
 packaging/  linux/ (.deb and AppImage builds, smoke test, systemd user unit, desktop entry)
 tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Integration.Tests, BitBook.Architecture.Tests, BitBook.App.Tests, BitBook.Media.Tests, BitBook.Plugins.Tests
 .claude/    skills/ (project skills, see User Preferences)
-planned:    deploy/ (relay and node recipes)
+deploy/     relay/ (a friend circle's iroh-relay: config, Docker Compose, systemd unit, README); node/ planned (5.10)
 ```
 
 ## Environment
@@ -278,9 +278,9 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 | [native/bitbook-net/AGENTS.md](native/bitbook-net/AGENTS.md) | child | Rust sidecar: thin, pinned, lints, toolchain |
 | [docs/AGENTS.md](docs/AGENTS.md) | child | ADRs, research, design specs, validation reports and spikes, the user guide |
 | [packaging/AGENTS.md](packaging/AGENTS.md) | child | Installers and packages: the Linux `.deb` and AppImage on a private runtime, checked without installing |
+| [deploy/AGENTS.md](deploy/AGENTS.md) | child | What friends run for their circle: the relay recipe (iroh-relay at the pinned version), later the friend-group node |
 | [docs/test-vectors/AGENTS.md](docs/test-vectors/AGENTS.md) | grandchild (via `docs/`) | Golden test vectors (byte-exact, generated) and their independent generator |
 
 **When a subfolder gets its own AGENTS.md** (DOX "Child Doc Shape"): only when the folder is a **durable boundary** with its own purpose, rules, workflow or quality standards. Folders that just hold files under the parent's rules don't get one, because duplicating rules is against DOX style. Every child `AGENTS.md` uses the DOX section order (Purpose, Ownership, Local Contracts, Work Guidance, Verification, Child DOX Index) and is listed in its parent's index.
 
-**Planned children**, created with their folders or when their rules become concrete:
-- `deploy/`: relay and node recipes
+**Planned children**, created with their folders or when their rules become concrete: `deploy/node/` (with TODO 5.10, if its rules outgrow `deploy/AGENTS.md`).

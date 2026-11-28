@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# iroh-relay 1.2.0 configuration for a friend circle's BitBook relay (TODO 5.9). Fields as in iroh-relay's
+# src/main.rs (`Config`). Replace relay.example.org and the contact address, nothing else is required.
+
+# Relay traffic between devices that can't reach each other directly. It's end-to-end encrypted: the relay can't read it.
+enable_relay = true
+
+# Port 80 serves the Let's Encrypt challenge and a captive-portal check; everything else runs on HTTPS (443).
+http_bind_addr = "[::]:80"
+
+# Tell devices their public address over QUIC (UDP 7842), which helps them connect directly instead of through here.
+enable_quic_addr_discovery = true
+
+# No metrics server: it would publish usage statistics on port 9090.
+enable_metrics = false
+
+# Who may relay through this server. "everyone" is the simplest: BitBook only ever connects friends to friends, the
+# relay sees nothing but encrypted traffic, and the limits below cap what one device can cost you.
+access = "everyone"
+
+[tls]
+cert_mode = "LetsEncrypt"
+hostname = "relay.example.org"           # the relay's DNS name, pointing at this machine
+contact = "relay-admin@example.org"      # Let's Encrypt writes here about expiring certificates
+cert_dir = "/var/lib/iroh-relay"         # certificates are kept here between restarts
+prod_tls = true
+
+[limits]
+accept_conn_limit = 10.0                 # new connections a second
+accept_conn_burst = 50
+
+[limits.client.rx]
+bytes_per_second = 4_000_000             # what one device may send through the relay, about 32 Mbit/s
+max_burst_bytes = 16_000_000
