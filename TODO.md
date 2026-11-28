@@ -566,6 +566,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - FFmpeg and `ffprobe` for thumbnails and downscaling (3.1, 3.2), found by the daemon through `DaemonOptions.Ffmpeg`: a GPL build with libx264, which BitBook's own GPL allows
 - [ ] 5.8 Code-signing certificates (Windows, macOS).
 - [ ] 5.9 `deploy/relay/`: a one-command relay (Docker Compose, plus the Pi binary with a systemd unit, dynamic DNS and Let's Encrypt), **tested by a non-developer**.
+  - [x] 5.9a The recipe, from iroh-relay 1.2.0's source — done 2026-11-28 (`deploy/relay/`): a commented `relay.toml` (Let's Encrypt, QUIC address discovery, per-device rate limits, metrics off, `access = "everyone"`), a `Dockerfile` building the pinned relay from source with `docker-compose.yml`, a hardened systemd unit for a Pi or VPS, and a README for the person running it. Checked for syntax only (no Docker or server here). Left: dynamic DNS is the router's or DNS provider's; the run on a real server by a non-developer; a Pi binary built ahead (building `iroh-relay` here needs crates not in the cache).
 - [ ] 5.10 **One-click friend-group node** (`deploy/node/`, owner decision 2026-09-26): one always-on box (a spare PC, Raspberry Pi, NAS or VPS) that a friend group shares, so posts keep flowing while people's computers are off. **Tested by a non-developer.**
   - It's the installer's own `node` device, paired from the desktop app, which finds the box on the local network.
   - Friends in the group who opt in can each pair a `storage` device hosted on it: it holds only encrypted copies of their posts (SPEC §12), with separate device keys per friend, never shared (invariant 4).
@@ -705,6 +706,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 | Date | Entry |
 |---|---|
+| 2026-11-28 | 5.9a ✅ relay recipe (`deploy/relay/`): everything a friend needs to run the circle's relay, with Docker or as a service on a Raspberry Pi or rented server. Written from the relay's own source and syntax-checked; it still needs a first run on a real server. |
 | 2026-11-28 | 5.7a ✅ Linux package: `./build.sh package` makes a `.deb` (49 MB) with the app, the command line, the daemon and its background service, a private .NET runtime and every bundled license, then checks it by unpacking and running it, without installing anything. The AppImage and Flatpak wait for the owner's tools and choices. |
 | 2026-11-28 | 5.6a ✅ adversarial storage tests: a stolen storage device's keys, a compromised laptop offering plaintext, and a storage device forging a mirror are each stopped by their own layer, even with the other two gone. |
 | 2026-09-24 | Feasibility analysis finalized. SPEC.md draft 0.1, CLAUDE.md and TODO.md created. Next: P1 (license decision). |
