@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+  <!-- BitBook's icon: the people glyph (Theme/Icons.axaml IconPeople) on the light theme's Primary disc, as Tray.cs draws it. -->
+  <circle cx="32" cy="32" r="32" fill="#00696B"/>
+  <path transform="matrix(1.75 0 0 1.75 11 11)" fill="#FFFFFF" d="M9,11 A4,4 0 1 1 9,3 A4,4 0 1 1 9,11 Z M2,21 L2,19 A5,5 0 0 1 7,14 L11,14 A5,5 0 0 1 16,19 L16,21 Z M17,11 A3,3 0 1 1 17,5 A3,3 0 1 1 17,11 Z M18,14 A4,4 0 0 1 22,18 L22,21 L18,21 Z"/>
+</svg>

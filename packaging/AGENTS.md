@@ -1,0 +1,36 @@
+# packaging/AGENTS.md
+
+Child DOX contract for BitBook's installers and packages (TODO 5.7). Read the root [AGENTS.md](../AGENTS.md) first.
+
+## Purpose
+
+Turn the built programs into what users install: per platform, the desktop app, the CLI, the daemon with its background service, the networking sidecar and the media and FFmpeg dependencies. `linux/` is built and checked here; Windows (MSI) and macOS (DMG) come with the 5.3 matrix.
+
+## Ownership
+
+- `linux/build-packages.sh`: builds the `.deb` (and the AppImage when given a runtime file) into `artifacts/linux/<version>/`.
+- `linux/smoke-test.sh`: checks a built `.deb` by unpacking and running it, never installing it.
+- `linux/third-party-notices.sh`: gathers the licenses of every bundled .NET package and Rust crate.
+- `linux/bitbook.desktop`, `linux/bitbook.svg`, `linux/bitbookd.service`, `linux/AppRun`, `linux/deb/`: the files the packages carry.
+
+## Local Contracts
+
+- **Nothing is installed or deleted on the build machine.** Packages are checked by unpacking them into a new folder, with HOME inside it and the runtime directory in a short `artifacts/.run/<id>/` (the daemon's socket path must stay under 108 bytes). Every build goes into a new `artifacts/linux/<version>/` and stops if it exists (the owner removes old ones).
+- **One folder, one private runtime.** All four programs live in `/usr/lib/bitbook` with a .NET runtime in its `dotnet/` subfolder, which they find next to themselves (`AppHostRelativeDotNet`). Plugins run on the daemon's runtime (`PluginManager.Dotnet`), so a system .NET is never needed. Programs publish portable and framework-dependent (no RID: the lock files stay as they are); only `linux-x64` native files are packaged, and a file two programs share must be byte-identical.
+- **Nothing leaves the machine while packaging or checking**, outside the toolchains' own caches (invariant 7). The smoke test's folder has no DHT, mDNS or relays. `appimagetool` downloads its runtime unless `APPIMAGE_RUNTIME` names a local one, so without it the AppImage is skipped.
+- **Licenses travel with the binaries:** the runtime's `LICENSE.txt` and `ThirdPartyNotices.txt`, `third-party/` with every package's and crate's license files and an `INDEX.txt`, and the DEP-5 `copyright` file.
+- **The icon is the app's own:** `bitbook.svg` is the people glyph on the light theme's `Primary`, exactly as `Tray.cs` draws the window icon. Change both together.
+- The `.deb`'s Maintainer is a placeholder (`maintainers@bitbook.invalid`) until the project has an address: set `BITBOOK_MAINTAINER` for a real release.
+
+## Work Guidance
+
+- Check every change with `./build.sh package` (builds, then smoke-tests the `.deb`), `desktop-file-validate linux/bitbook.desktop`, and `systemd-analyze --user verify` on the unit (with its `ExecStart` pointed at an existing file).
+- New runtime dependencies of the programs: native ones appear in the `.deb`'s `Depends` through `dpkg-shlibdeps`; libraries .NET opens by name (ICU, OpenSSL) are listed by hand in `build-packages.sh`; optional helpers (libmpv, FFmpeg, bubblewrap, secret-tool) are `Recommends` in `deb/control.in`.
+
+## Verification
+
+- `./build.sh package` (`linux/build-packages.sh`, then `linux/smoke-test.sh` on the result)
+
+## Child DOX Index
+
+None.

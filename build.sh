@@ -3,7 +3,7 @@
 #
 # Local build: runs the same checks CI will run (TODO P7).
 #
-# Usage: ./build.sh [all|dotnet|rust|soak|scale]   (default: all)
+# Usage: ./build.sh [all|dotnet|rust|soak|scale|package]   (default: all)
 #
 #   soak  runs the heavy soaks (not part of `all`): the V5 iroh-blobs suite, then the daemon soak (TODO 3.8:
 #         real daemons and sidecars, several providers, churn, kills; it writes about 9x the size to disk).
@@ -12,6 +12,9 @@
 #   scale runs the scale test (TODO 5.4, not part of `all`): one account with BITBOOK_SCALE_FRIENDS friends (default
 #         150) and six months of their posts; it measures indexing, timeline latency, index size, memory and
 #         starting again. BITBOOK_SCALE_REPORT names a file for the report (docs/validation/stage-5-scale.md).
+#   package builds the Linux packages (TODO 5.7, not part of `all`) into artifacts/linux/<version>/ and smoke-tests the
+#         .deb by unpacking and running it (nothing is installed). See packaging/AGENTS.md for BITBOOK_VERSION and
+#         APPIMAGE_RUNTIME.
 #
 # Toolchains (AGENTS.md → Environment) can be overridden with environment variables:
 #   DOTNET    path to the dotnet executable (default: dotnet on PATH, the apt install)
@@ -111,6 +114,17 @@ build_scale() {
     "${DOTNET}" test --project tests/BitBook.Integration.Tests --no-build -- --filter-class "*ScaleTests"
 }
 
+build_package() {
+    require cargo
+    require "${DOTNET}"
+    require dpkg-deb
+    step "Linux packages (TODO 5.7)"
+    "${REPO_ROOT}/packaging/linux/build-packages.sh"
+    local version="${BITBOOK_VERSION:-0.0.0~git$(git -C "${REPO_ROOT}" rev-parse --short HEAD)}"
+    step "Smoke test of the .deb"
+    "${REPO_ROOT}/packaging/linux/smoke-test.sh" "${REPO_ROOT}/artifacts/linux/${version}/bitbook_${version}_amd64.deb"
+}
+
 case "${TARGET}" in
     all)
         build_dotnet
@@ -128,8 +142,11 @@ case "${TARGET}" in
     scale)
         build_scale
         ;;
+    package)
+        build_package
+        ;;
     *)
-        printf 'usage: %s [all|dotnet|rust|soak|scale]\n' "$0" >&2
+        printf 'usage: %s [all|dotnet|rust|soak|scale|package]\n' "$0" >&2
         exit 2
         ;;
 esac

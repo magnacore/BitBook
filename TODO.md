@@ -8,7 +8,7 @@ This is the step-by-step plan to BitBook v1.0 (one complete release, no MVP). It
 - Tasks are ordered. Don't start a stage until its predecessor's **exit criterion** is met, unless the task says it can run in parallel.
 - Decisions go in the **Decisions log**. Any spec change goes into SPEC.md first, then here.
 
-**Current focus:** **Stage 5** (hardening): 5.1 (2026-11-20), 5.2, 5.4, 5.5, 5.11 and 5.12 (2026-11-21) are done. What's left needs other machines, people, certificates or a server (5.3, 5.6–5.10), and the Linux packages of 5.7 can start here. Stage 4 is done on Linux (2026-11-20), except what waits for the CI matrix (5.3/5.7): 4.6b's per-platform libmpv builds and the Windows plugin sandbox (AppContainer). Stage 3 is done (2026-11-03): its exit criterion is met ([docs/validation/stage-3-soak.md](docs/validation/stage-3-soak.md)). **SPEC 1.0 is final** (2026-10-31, errata E1–E18), 1.1 (2026-11-05) adds the shared `ui.theme` setting, and 1.2 (2026-11-20) settles epoch 0 and epoch-key recipients: every change follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
+**Current focus:** **Stage 5** (hardening): 5.1 (2026-11-20), 5.2, 5.4, 5.5, 5.11 and 5.12 (2026-11-21), 5.6a and 5.7a (2026-11-28) are done. What's left needs other machines, people, certificates, a server or the owner's choices (5.3, 5.6 review, 5.7b–c and the Windows/macOS installers, 5.8–5.10). Stage 4 is done on Linux (2026-11-20), except what waits for the CI matrix (5.3/5.7): 4.6b's per-platform libmpv builds and the Windows plugin sandbox (AppContainer). Stage 3 is done (2026-11-03): its exit criterion is met ([docs/validation/stage-3-soak.md](docs/validation/stage-3-soak.md)). **SPEC 1.0 is final** (2026-10-31, errata E1–E18), 1.1 (2026-11-05) adds the shared `ui.theme` setting, and 1.2 (2026-11-20) settles epoch 0 and epoch-key recipients: every change follows SPEC §17.1 (a minor version for compatible additions, a major one otherwise). Stage 2 is complete except 2.2b and 2.4b (Windows and macOS, with the 5.3 matrix). The infrastructure tests are deferred to before Stage 6.
 
 ---
 
@@ -558,6 +558,9 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - MSI (WiX) with a Windows service or login item
   - a signed and notarized macOS DMG with a launchd agent
   - Flatpak, AppImage and .deb with a systemd user service
+    - [x] 5.7a Linux `.deb` with the systemd user service — done 2026-11-28 (`packaging/`, `./build.sh package`): the four programs in `/usr/lib/bitbook` on a private .NET 10 runtime (`AppHostRelativeDotNet`; plugins run on it too), the sidecar, the desktop entry and icon, `bitbookd.service`, the user guide, and every bundled package's and crate's license (`third-party/`). Dependencies from `dpkg-shlibdeps` plus ICU, OpenSSL and X11 by hand; libmpv2, FFmpeg, bubblewrap and secret-tool recommended. Checked by `smoke-test.sh` without installing: the CLI, the desktop app's start, the daemon on the private runtime with its sidecar, an account made through the CLI. 49 MB.
+    - [ ] 5.7b AppImage: `build-packages.sh` builds it when `APPIMAGE_RUNTIME` names an AppImage runtime file (`appimagetool` would download one otherwise); `AppRun` keeps the mount alive while the daemon runs. Waiting for the owner: the runtime file, and libmpv and FFmpeg bundled in it (5.3 CI, D4).
+    - [ ] 5.7c Flatpak: needs `flatpak-builder` (not installed), the Freedesktop runtime download, and an application ID (reverse DNS) chosen by the owner.
   - the sidecar bundled for each platform
   - the media engine's native libraries bundled for each platform (D4)
   - FFmpeg and `ffprobe` for thumbnails and downscaling (3.1, 3.2), found by the daemon through `DaemonOptions.Ffmpeg`: a GPL build with libx264, which BitBook's own GPL allows
@@ -702,6 +705,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 | Date | Entry |
 |---|---|
+| 2026-11-28 | 5.7a ✅ Linux package: `./build.sh package` makes a `.deb` (49 MB) with the app, the command line, the daemon and its background service, a private .NET runtime and every bundled license, then checks it by unpacking and running it, without installing anything. The AppImage and Flatpak wait for the owner's tools and choices. |
 | 2026-11-28 | 5.6a ✅ adversarial storage tests: a stolen storage device's keys, a compromised laptop offering plaintext, and a storage device forging a mirror are each stopped by their own layer, even with the other two gone. |
 | 2026-09-24 | Feasibility analysis finalized. SPEC.md draft 0.1, CLAUDE.md and TODO.md created. Next: P1 (license decision). |
 | 2026-09-24 | P1 done (GPL-3.0-or-later). P2: git initialized on `main` with `.gitignore` and `.gitattributes`, and all files staged. Initial commit pending. |

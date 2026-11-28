@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# BitBook's daemon as a systemd user service (TODO 5.7). It syncs the BitBook folder (~/BitBook) with your friends while
+# you're logged in, also with the window closed. Turn it on with:  systemctl --user enable --now bitbookd
+# The desktop app starts the daemon by itself when none runs, so this is optional; one daemon per folder either way (its
+# lock). It starts locked: the app or `bitbook unlock` unlocks it, unless the device was set up to unlock unattended.
+[Unit]
+Description=BitBook daemon (syncs your BitBook folder with your friends)
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bitbookd
+Restart=on-failure
+RestartSec=5
+Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+
+[Install]
+WantedBy=default.target

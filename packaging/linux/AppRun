@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The AppImage's entry point (TODO 5.7). The daemon keeps syncing after the window closes, and it runs from this
+# AppImage's mount, which lasts only while this script runs: so the script starts the daemon (a second one for the same
+# folder just exits, its lock), runs the app, and then waits for the daemon. `bitbook` and `bitbookd` work as
+# `BitBook.AppImage bitbook …` and `BitBook.AppImage bitbookd …`.
+here="$(dirname "$(readlink -f "$0")")"
+lib="$here/usr/lib/bitbook"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+case "${1:-}" in
+    bitbook|bitbookd)
+        tool="$1"
+        shift
+        exec "$lib/$tool" "$@"
+        ;;
+esac
+"$lib/bitbookd" "$@" &
+daemon=$!
+"$lib/BitBook" "$@"
+wait "$daemon"

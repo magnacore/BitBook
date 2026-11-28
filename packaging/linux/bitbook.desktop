@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=BitBook
+GenericName=Private social network
+Comment=Share posts, photos and chats with friends you met face to face, with no server in between
+Exec=bitbook-desktop
+Icon=bitbook
+Terminal=false
+Categories=Network;InstantMessaging;
+Keywords=social;friends;peer-to-peer;private;
+StartupWMClass=BitBook

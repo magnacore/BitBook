@@ -1,0 +1,22 @@
+Package: bitbook
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: @MAINTAINER@
+Installed-Size: @SIZE@
+Section: net
+Priority: optional
+Depends: @DEPENDS@
+Recommends: libmpv2, ffmpeg, bubblewrap, libsecret-tools
+Homepage: @HOMEPAGE@
+Description: private, friend-to-friend social network
+ BitBook keeps your social life in one folder of Markdown files and media,
+ synced peer to peer with friends you met face to face. There is no central
+ server, no ads, no tracking and no telemetry.
+ .
+ This package contains the desktop app (bitbook-desktop), the command line
+ (bitbook), the daemon (bitbookd) with a systemd user service, and the
+ networking sidecar. It carries its own .NET runtime.
+ .
+ Recommended: libmpv2 plays videos, ffmpeg makes thumbnails and reads QR codes
+ with the webcam, bubblewrap sandboxes plugins, libsecret-tools lets a device
+ unlock with the system keyring.
