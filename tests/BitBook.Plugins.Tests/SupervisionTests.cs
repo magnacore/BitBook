@@ -135,7 +135,9 @@ public sealed class SupervisionTests : IAsyncLifetime
         PluginStatus off = _plugins.Status(Id)!;
         Assert.False(off.Installed.Enabled);
         Assert.StartsWith("It crashed 3 times in 10 minutes.", off.LastError, StringComparison.Ordinal);
-        Assert.Contains(_bitbook.Notifications, n => n.PluginId == Id && n.Title == "Misbehaving test plugin was turned off");
+        // The notification follows the saved state and a log line (TurnOff), so it may come a moment after "disabled".
+        await PluginFixtures.EventuallyAsync(
+            () => _bitbook.Notifications.Any(n => n.PluginId == Id && n.Title == "Misbehaving test plugin was turned off"), what: "the turned-off notification");
         Assert.Empty(_plugins.Contributions().Commands);
 
         // The user may turn it on again.
