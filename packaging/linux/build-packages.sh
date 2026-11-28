@@ -16,7 +16,8 @@
 #   BITBOOK_VERSION      package version (default 0.0.0~git<commit>)
 #   BITBOOK_MAINTAINER   the .deb's Maintainer field (default: a placeholder until the project has an address)
 #   BITBOOK_DOTNET_ROOT  where the runtime is copied from (default: the dotnet on PATH, resolved)
-#   APPIMAGE_RUNTIME     an AppImage type-2 runtime file; without it, no AppImage (appimagetool would download one)
+#   APPIMAGE_RUNTIME     the AppImage type-2 runtime file pinned in appimage-runtime.sha256 (release 20251108 of
+#                        github.com/AppImage/type2-runtime); without it, no AppImage (appimagetool would download one)
 #   DOTNET, RUST_BIN     as in build.sh
 set -euo pipefail
 
@@ -117,6 +118,8 @@ dpkg-deb --root-owner-group -Zxz --build "${STAGE}" "${deb}"
 
 if [[ -n "${APPIMAGE_RUNTIME:-}" ]]; then
     step "AppImage"
+    (cd "$(dirname "${APPIMAGE_RUNTIME}")" && sha256sum --quiet -c <(sed "s|runtime-x86_64|$(basename "${APPIMAGE_RUNTIME}")|" "${HERE}/appimage-runtime.sha256")) \
+        || fail "${APPIMAGE_RUNTIME} isn't the pinned runtime (appimage-runtime.sha256)"
     appdir="${OUT}/BitBook.AppDir"
     mkdir -p "${appdir}"
     cp -rp "${STAGE}/usr" "${appdir}/usr"

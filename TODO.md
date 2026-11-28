@@ -559,7 +559,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - a signed and notarized macOS DMG with a launchd agent
   - Flatpak, AppImage and .deb with a systemd user service
     - [x] 5.7a Linux `.deb` with the systemd user service — done 2026-11-28 (`packaging/`, `./build.sh package`): the four programs in `/usr/lib/bitbook` on a private .NET 10 runtime (`AppHostRelativeDotNet`; plugins run on it too), the sidecar, the desktop entry and icon, `bitbookd.service`, the user guide, and every bundled package's and crate's license (`third-party/`). Dependencies from `dpkg-shlibdeps` plus ICU, OpenSSL and X11 by hand; libmpv2, FFmpeg, bubblewrap and secret-tool recommended. Checked by `smoke-test.sh` without installing: the CLI, the desktop app's start, the daemon on the private runtime with its sidecar, an account made through the CLI. 49 MB.
-    - [ ] 5.7b AppImage: `build-packages.sh` builds it when `APPIMAGE_RUNTIME` names an AppImage runtime file (`appimagetool` would download one otherwise); `AppRun` keeps the mount alive while the daemon runs. Waiting for the owner: the runtime file, and libmpv and FFmpeg bundled in it (5.3 CI, D4).
+    - [x] 5.7b AppImage — done 2026-11-28: built from the same folder as the `.deb` with the AppImage runtime pinned by hash (release `20251108`, downloaded once with the owner's approval), 63 MB; `AppRun` starts the daemon, runs the app and waits for the daemon, so the mount outlives the window, and hands `bitbook`/`bitbookd` on. `smoke-test.sh` checks it unpacked and through `AppRun`; a real FUSE mount was checked by hand. Like the `.deb`, it uses the system's libmpv and FFmpeg when present (bundling them is the media bullet below, with 5.3's CI).
     - [ ] 5.7c Flatpak: needs `flatpak-builder` (not installed), the Freedesktop runtime download, and an application ID (reverse DNS) chosen by the owner.
   - the sidecar bundled for each platform
   - the media engine's native libraries bundled for each platform (D4)
@@ -708,6 +708,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 | Date | Entry |
 |---|---|
+| 2026-11-28 | 5.7b ✅ AppImage: one 63 MB file that runs on most Linux systems, built with the `.deb` and checked the same way. Video playback and thumbnails use the system's libmpv and FFmpeg when they're installed. |
 | 2026-11-28 | 5.13 ✅ setting up BitBook no longer stops at the relay step: "Not now" lets you finish and add a relay later, with the "No relay" warning as the reminder. |
 | 2026-11-28 | 5.9a ✅ relay recipe (`deploy/relay/`): everything a friend needs to run the circle's relay, with Docker or as a service on a Raspberry Pi or rented server. Written from the relay's own source and syntax-checked; it still needs a first run on a real server. |
 | 2026-11-28 | 5.7a ✅ Linux package: `./build.sh package` makes a `.deb` (49 MB) with the app, the command line, the daemon and its background service, a private .NET runtime and every bundled license, then checks it by unpacking and running it, without installing anything. The AppImage and Flatpak wait for the owner's tools and choices. |

@@ -8,7 +8,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 - v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
 - The UI is structured so a later Android phone and tablet app can reuse it.
 
-**Status:** Stages P, 0, 1, 2, 3 and 4 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix, as do 4.6b's per-platform libmpv builds and the Windows plugin sandbox; the infrastructure tests are deferred to before Stage 6). Stage 5 (hardening) is in progress (5.1, 5.2, 5.4, 5.5, 5.11, 5.12 and 5.13 done; parts 5.6a, 5.7a and 5.9a). The spec is **1.2.1** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting; 1.2 makes audience feeds start at epoch 1 and keeps `storage` devices out of epoch keys; 1.2.1 clarifies which revocations start an epoch): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
+**Status:** Stages P, 0, 1, 2, 3 and 4 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix, as do 4.6b's per-platform libmpv builds and the Windows plugin sandbox; the infrastructure tests are deferred to before Stage 6). Stage 5 (hardening) is in progress (5.1, 5.2, 5.4, 5.5, 5.11, 5.12 and 5.13 done; parts 5.6a, 5.7a, 5.7b and 5.9a). The spec is **1.2.1** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting; 1.2 makes audience feeds start at epoch 1 and keeps `storage` devices out of epoch keys; 1.2.1 clarifies which revocations start an epoch): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
 
 ## Documents: read before changing anything
 

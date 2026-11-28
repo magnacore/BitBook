@@ -12,8 +12,8 @@
 #   scale runs the scale test (TODO 5.4, not part of `all`): one account with BITBOOK_SCALE_FRIENDS friends (default
 #         150) and six months of their posts; it measures indexing, timeline latency, index size, memory and
 #         starting again. BITBOOK_SCALE_REPORT names a file for the report (docs/validation/stage-5-scale.md).
-#   package builds the Linux packages (TODO 5.7, not part of `all`) into artifacts/linux/<version>/ and smoke-tests the
-#         .deb by unpacking and running it (nothing is installed). See packaging/AGENTS.md for BITBOOK_VERSION and
+#   package builds the Linux packages (TODO 5.7, not part of `all`) into artifacts/linux/<version>/ and smoke-tests
+#         them by unpacking and running them (nothing is installed): the .deb, and the AppImage with APPIMAGE_RUNTIME. See packaging/AGENTS.md for BITBOOK_VERSION and
 #         APPIMAGE_RUNTIME.
 #
 # Toolchains (AGENTS.md → Environment) can be overridden with environment variables:
@@ -123,6 +123,11 @@ build_package() {
     local version="${BITBOOK_VERSION:-0.0.0~git$(git -C "${REPO_ROOT}" rev-parse --short HEAD)}"
     step "Smoke test of the .deb"
     "${REPO_ROOT}/packaging/linux/smoke-test.sh" "${REPO_ROOT}/artifacts/linux/${version}/bitbook_${version}_amd64.deb"
+    local appimage="${REPO_ROOT}/artifacts/linux/${version}/BitBook-${version//\~/-}-x86_64.AppImage"
+    if [[ -f "${appimage}" ]]; then
+        step "Smoke test of the AppImage"
+        "${REPO_ROOT}/packaging/linux/smoke-test.sh" "${appimage}"
+    fi
 }
 
 case "${TARGET}" in
