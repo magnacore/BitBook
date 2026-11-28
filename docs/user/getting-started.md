@@ -3,7 +3,7 @@
 ## What you need
 
 - A computer running Linux (Windows and macOS follow before the first release).
-- A **relay address** from a friend who runs one, or your own (see [Relays](relays.md)). BitBook asks for it during setup, because there's no BitBook company relay to fall back on.
+- Ideally, a **relay address** from a friend who runs one, or your own (see [Relays](relays.md)). BitBook asks for it during setup, because there's no BitBook company relay to fall back on. You can also add it later.
 - Ten minutes, a pen and paper.
 
 ## Set up
@@ -20,7 +20,7 @@ For a new account:
 2. **A passphrase for this device**, twice. It protects your keys on this computer, and you type it when BitBook starts. Choose one you'll remember: it can't be recovered, though your recovery phrase can always set up the computer again.
 3. **Turn on disk encryption.** The passphrase protects your keys, but your posts and photos are stored as ordinary files. Turn on your computer's disk encryption (LUKS on Linux, BitLocker on Windows, FileVault on macOS), so a lost or stolen computer doesn't give them away.
 4. **Your recovery phrase**, shown once. Write the 24 words on paper, in order, and keep the paper somewhere safe. BitBook then asks for three of them to check. Don't photograph it or keep it in a file: anyone with these words can become you, and without them a lost account can't come back unless a friend helps.
-5. **Relay address**: paste the `https://…` address your friend gave you.
+5. **Relay address**: paste the `https://…` address your friend gave you, or choose **Not now** and add one later under **Settings**, **Network**, **Relays**. Until then, BitBook shows **No relay**: friends on strict networks may not reach you.
 6. **Are you at home?** If you're on your own home network, say yes: your devices and friends who visit find each other directly. Say "Not now" on a café or office network.
 7. **Show my code now**: if a friend is with you, show them your invite code. Otherwise, choose **Done**.
 
