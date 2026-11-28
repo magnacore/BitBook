@@ -8,8 +8,9 @@ Turn the built programs into what users install: per platform, the desktop app, 
 
 ## Ownership
 
-- `linux/build-packages.sh`: builds the `.deb` (and the AppImage when given a runtime file) into `artifacts/linux/<version>/`.
-- `linux/smoke-test.sh`: checks a built `.deb` by unpacking and running it, never installing it.
+- `linux/build-packages.sh`: builds the `.deb`, and the AppImage when given the pinned runtime file, into `artifacts/linux/<version>/`.
+- `linux/smoke-test.sh`: checks a built `.deb` or AppImage by unpacking and running it, never installing it.
+- `linux/appimage-runtime.sha256`: the AppImage runtime the build accepts (release `20251108` of `github.com/AppImage/type2-runtime`, downloaded once with the owner's approval into `artifacts/appimage-runtime/`).
 - `linux/third-party-notices.sh`: gathers the licenses of every bundled .NET package and Rust crate.
 - `linux/bitbook.desktop`, `linux/bitbook.svg`, `linux/bitbookd.service`, `linux/AppRun`, `linux/deb/`: the files the packages carry.
 
@@ -17,7 +18,7 @@ Turn the built programs into what users install: per platform, the desktop app, 
 
 - **Nothing is installed or deleted on the build machine.** Packages are checked by unpacking them into a new folder, with HOME inside it and the runtime directory in a short `artifacts/.run/<id>/` (the daemon's socket path must stay under 108 bytes). Every build goes into a new `artifacts/linux/<version>/` and stops if it exists (the owner removes old ones).
 - **One folder, one private runtime.** All four programs live in `/usr/lib/bitbook` with a .NET runtime in its `dotnet/` subfolder, which they find next to themselves (`AppHostRelativeDotNet`). Plugins run on the daemon's runtime (`PluginManager.Dotnet`), so a system .NET is never needed. Programs publish portable and framework-dependent (no RID: the lock files stay as they are); only `linux-x64` native files are packaged, and a file two programs share must be byte-identical.
-- **Nothing leaves the machine while packaging or checking**, outside the toolchains' own caches (invariant 7). The smoke test's folder has no DHT, mDNS or relays. `appimagetool` downloads its runtime unless `APPIMAGE_RUNTIME` names a local one, so without it the AppImage is skipped.
+- **Nothing leaves the machine while packaging or checking**, outside the toolchains' own caches (invariant 7). The smoke test's folder has no DHT, mDNS or relays. `appimagetool` downloads its runtime unless `APPIMAGE_RUNTIME` names a local one, so without it the AppImage is skipped; a runtime whose hash isn't in `appimage-runtime.sha256` is refused. Moving to another runtime release is a deliberate change of that file.
 - **Licenses travel with the binaries:** the runtime's `LICENSE.txt` and `ThirdPartyNotices.txt`, `third-party/` with every package's and crate's license files and an `INDEX.txt`, and the DEP-5 `copyright` file.
 - **The icon is the app's own:** `bitbook.svg` is the people glyph on the light theme's `Primary`, exactly as `Tray.cs` draws the window icon. Change both together.
 - The `.deb`'s Maintainer is a placeholder (`maintainers@bitbook.invalid`) until the project has an address: set `BITBOOK_MAINTAINER` for a real release.
@@ -29,7 +30,7 @@ Turn the built programs into what users install: per platform, the desktop app, 
 
 ## Verification
 
-- `./build.sh package` (`linux/build-packages.sh`, then `linux/smoke-test.sh` on the result)
+- `./build.sh package` (`linux/build-packages.sh`, then `linux/smoke-test.sh` on the `.deb`, and on the AppImage when `APPIMAGE_RUNTIME` is set). The AppImage's check runs it unpacked and through its runtime's extract-and-run mode, with no FUSE mount; a real mount was checked by hand once (2026-11-28).
 
 ## Child DOX Index
 
