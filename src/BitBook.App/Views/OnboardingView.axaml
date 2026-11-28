@@ -47,6 +47,7 @@
       <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.ARelayHelpsYourFriendsReach}" />
       <TextBox Text="{Binding Relay}" PlaceholderText="https://relay.example.org" AutomationProperties.Name="{x:Static l:Strings.RelayAddress}" />
       <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding SaveRelayCommand}" Content="{x:Static l:Strings.Continue}" />
+      <Button Classes="Text" Command="{Binding SkipRelayCommand}" Content="{x:Static l:Strings.NotNow}" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.TrustNetwork}}" Spacing="{StaticResource Space3}">
       <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.AreYouAtHomeOnA}" />

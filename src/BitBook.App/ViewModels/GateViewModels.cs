@@ -295,6 +295,17 @@ public sealed partial class OnboardingViewModel : PageViewModel
         }
     }
 
+    /// <summary>
+    /// "Not now": no relay yet (TODO 5.13, the owner's choice). Nothing is saved; the shell's "No relay" warning stays
+    /// until one is added in Settings, since friends behind strict networks may not reach this device without it.
+    /// </summary>
+    [RelayCommand]
+    public void SkipRelay()
+    {
+        Error = string.Empty;
+        Step = OnboardingStep.TrustNetwork;
+    }
+
     /// <summary>"Yes, I'm at home": local discovery on this network (SPEC §10.1); otherwise skipped.</summary>
     [RelayCommand]
     public async Task TrustNetworkAsync(bool trust)
