@@ -4,7 +4,7 @@ A relay passes encrypted traffic between friends whose computers can't reach eac
 
 This recipe runs **iroh-relay 1.2.0**, the open-source relay server of the networking library BitBook uses, at the version BitBook pins. It contacts nobody but Let's Encrypt (for its certificate) and the devices that use it.
 
-> **Status:** written from iroh-relay 1.2.0's source and checked for syntax, but not yet run end to end (TODO 5.9: it's to be tested by a non-developer on a real server). Tell the maintainers what didn't work.
+> **Status:** written from iroh-relay 1.2.0's source, and its configuration checked against the real 1.2.0 server on a development machine (`check-locally.sh`: local ports, a self-signed certificate). Not yet run on a real server with Let's Encrypt and friends connecting (TODO 5.9: a non-developer tries it). Tell the maintainers what didn't work.
 
 ## What you need
 
