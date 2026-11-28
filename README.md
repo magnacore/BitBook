@@ -45,6 +45,8 @@ You need the **.NET 10 SDK** and **Rust 1.97+** (with `rustfmt` and `clippy`). T
 ./build.sh rust       # Rust sidecar only
 ```
 
+`./build.sh package` builds a Linux `.deb` into `artifacts/linux/` and checks it without installing it ([packaging/AGENTS.md](packaging/AGENTS.md)).
+
 `build.sh` defaults to the maintainer's toolchain paths. To use your own, set `DOTNET=/path/to/dotnet` and `RUST_BIN=/path/to/rust/bin`. The build turns .NET telemetry off. The apps run, but there's no release or installer yet.
 
 ## Security

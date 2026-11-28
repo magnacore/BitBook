@@ -1,0 +1,25 @@
+---
+name: bitbook-packaging
+description: How BitBook's Linux packages are built and checked (packaging/linux, ./build.sh package) — the .deb on a private .NET runtime, the smoke test that runs it without installing, the AppImage's runtime file — and the traps already hit (lock files and RIDs, socket path length, dpkg-shlibdeps and private libraries, sed delimiters, appimagetool downloading). Use before changing packaging/, the programs' runtime dependencies, or how the daemon, sidecar or plugins are found.
+---
+
+# BitBook packaging (Linux)
+
+Contract: [packaging/AGENTS.md](../../../packaging/AGENTS.md). Build and check: `./build.sh package` (set `BITBOOK_VERSION`; each version gets a new `artifacts/linux/<version>/`, and the script stops if it exists: nothing is deleted).
+
+## How it fits together
+
+- All four programs (`BitBook`, `bitbook`, `bitbookd`, `bitbook-net`) share `/usr/lib/bitbook`, because each finds the next beside itself: the GUI's `DaemonLauncher` looks for `bitbookd` next to the app, the daemon for `bitbook-net` (`DaemonOptions.FromArgs`).
+- A private runtime sits in `/usr/lib/bitbook/dotnet` (host, `fxr`, `Microsoft.NETCore.App`, `Microsoft.AspNetCore.App`, copied from the SDK's runtime). The programs are published with `-p:AppHostRelativeDotNet=dotnet`, so their apphost looks only there. Plugins need the same: `PluginManager.Dotnet()` derives the `dotnet` host from the daemon's runtime folder, which a self-contained publish would break.
+- `/usr/bin` holds relative symlinks; the apphost resolves its real path, so `AppRelative` still works through them.
+
+## Traps already hit
+
+- **Publishing with `-r linux-x64` rewrites the lock files** (they have no RID sections). Publish portable and framework-dependent with `-p:RestoreLockedMode=true`, then copy only `runtimes/linux-x64`, `linux` and `unix` native files.
+- **Unix socket paths are limited to 108 bytes.** The smoke test's `XDG_RUNTIME_DIR` deep under `artifacts/` crashed the daemon at start (`ListenUnixSocket`); it now uses a short `artifacts/.run/<id>/`, as the test suite uses `tests/.run/`.
+- **`dpkg-shlibdeps` needs the package's `DEBIAN/` folder and `-l<dir>` for private libraries**, or it stops at the runtime's own `.so` files. Leave out `libcoreclrtraceptprovider.so`: it needs `liblttng-ust`, and .NET loads it only where LTTng exists. What's opened by name (ICU, OpenSSL by .NET; X11, ICE, SM by Avalonia) never shows up there: list it by hand.
+- **`Depends` alternatives contain `|`**: substitute them with `sed "s#…#…#"`, not `s|…|…|`.
+- **The newer `appimagetool` downloads its runtime from GitHub** unless `--runtime-file` is given. That's data leaving the machine: the script builds an AppImage only when `APPIMAGE_RUNTIME` names a local file.
+- **An AppImage's mount lasts only while `AppRun` runs**, but the daemon must outlive the window: `AppRun` starts the daemon, runs the app, then waits for the daemon.
+- **The desktop app can't be opened in a check** (it would show a window). Started with no `DISPLAY` or `WAYLAND_DISPLAY`, it must fail at Avalonia's `XOpenDisplay`: that proves the runtime and the assemblies load.
+- Bash heredocs inside Python heredocs: give the outer one a distinct marker (`<<'PYEOF'`), or an inner `EOF` ends it.

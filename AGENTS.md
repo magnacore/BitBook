@@ -8,7 +8,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 - v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
 - The UI is structured so a later Android phone and tablet app can reuse it.
 
-**Status:** Stages P, 0, 1, 2, 3 and 4 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix, as do 4.6b's per-platform libmpv builds and the Windows plugin sandbox; the infrastructure tests are deferred to before Stage 6). Stage 5 (hardening) is in progress (5.1, 5.2, 5.4, 5.5, 5.11 and 5.12 done). The spec is **1.2.1** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting; 1.2 makes audience feeds start at epoch 1 and keeps `storage` devices out of epoch keys; 1.2.1 clarifies which revocations start an epoch): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
+**Status:** Stages P, 0, 1, 2, 3 and 4 are done (2.2b and 2.4b, Windows and macOS, wait for the 5.3 matrix, as do 4.6b's per-platform libmpv builds and the Windows plugin sandbox; the infrastructure tests are deferred to before Stage 6). Stage 5 (hardening) is in progress (5.1, 5.2, 5.4, 5.5, 5.11, 5.12, 5.6a and 5.7a done). The spec is **1.2.1** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting; 1.2 makes audience feeds start at epoch 1 and keeps `storage` devices out of epoch keys; 1.2.1 clarifies which revocations start an epoch): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
 
 ## Documents: read before changing anything
 
@@ -58,7 +58,8 @@ src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .
             .App (shared UI), .Desktop (desktop head), .Media.Mpv (media engine), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host, .Plugins.Testing
 plugins/    samples/ (MastodonImporter, Reminders, UiExample), template/MyPlugin, test/Misbehaving, Plugin.targets (packs .bbplugin)
 native/     bitbook-net (Rust sidecar)
-docs/       adr/, research/, design/, validation/ (reports and spikes), test-vectors/ (v1/ vectors, Rust generator)
+docs/       adr/, research/, design/, validation/ (reports and spikes), test-vectors/ (v1/ vectors, Rust generator), user/ (the user guide)
+packaging/  linux/ (.deb and AppImage builds, smoke test, systemd user unit, desktop entry)
 tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Integration.Tests, BitBook.Architecture.Tests, BitBook.App.Tests, BitBook.Media.Tests, BitBook.Plugins.Tests
 .claude/    skills/ (project skills, see User Preferences)
 planned:    deploy/ (relay and node recipes)
@@ -74,7 +75,7 @@ planned:    deploy/ (relay and node recipes)
 
 ## Commands
 
-**Run everything CI runs:** `./build.sh` (or `./build.sh dotnet` / `./build.sh rust`). It must be green before any merge into `develop`, and it includes the **Core line-coverage gate (at least 90%, coverlet)**. The `bitbook-build` skill (`.claude/skills/bitbook-build/`) lists the toolchain gotchas.
+**Run everything CI runs:** `./build.sh` (or `./build.sh dotnet` / `./build.sh rust`; heavier, not in `all`: `soak`, `scale`, `package`). It must be green before any merge into `develop`, and it includes the **Core line-coverage gate (at least 90%, coverlet)**. The `bitbook-build` skill (`.claude/skills/bitbook-build/`) lists the toolchain gotchas.
 
 Individual commands:
 
@@ -264,7 +265,7 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` | root | How to contribute (a public summary of this contract: keep the two consistent), and the code of conduct (Contributor Covenant 2.1 by reference) |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
 | `BitBook.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `.editorconfig`, `build.sh` | root | Build configuration and the local build (see Commands) |
-| `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas), `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13), `bitbook-gui` (adding screens, Avalonia 12 traps, headless GUI tests), `bitbook-plugins` (writing, packing and testing plugins; the host's traps) and `bitbook-encryption` (SPEC §12: epoch keys, mirrors, storage devices). |
+| `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas), `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13), `bitbook-gui` (adding screens, Avalonia 12 traps, headless GUI tests), `bitbook-plugins` (writing, packing and testing plugins; the host's traps), `bitbook-encryption` (SPEC §12: epoch keys, mirrors, storage devices) and `bitbook-packaging` (the Linux packages and their traps). |
 | [src/AGENTS.md](src/AGENTS.md) | child | C# production code: project roles and allowed references |
 | [src/BitBook.Core/AGENTS.md](src/BitBook.Core/AGENTS.md) | grandchild (via `src/`) | Protocol core rules: crypto registry, strict parsers, vector-first tests |
 | [src/BitBook.Daemon/AGENTS.md](src/BitBook.Daemon/AGENTS.md) | grandchild (via `src/`) | Daemon host, API socket, states and keys |
@@ -275,7 +276,8 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 | [plugins/AGENTS.md](plugins/AGENTS.md) | child | Sample, template and test plugins: SDK only, packed by `Plugin.targets` |
 | [tests/AGENTS.md](tests/AGENTS.md) | child | Test framework, conventions, architecture tests |
 | [native/bitbook-net/AGENTS.md](native/bitbook-net/AGENTS.md) | child | Rust sidecar: thin, pinned, lints, toolchain |
-| [docs/AGENTS.md](docs/AGENTS.md) | child | ADRs, research, design specs, validation reports and spikes |
+| [docs/AGENTS.md](docs/AGENTS.md) | child | ADRs, research, design specs, validation reports and spikes, the user guide |
+| [packaging/AGENTS.md](packaging/AGENTS.md) | child | Installers and packages: the Linux `.deb` and AppImage on a private runtime, checked without installing |
 | [docs/test-vectors/AGENTS.md](docs/test-vectors/AGENTS.md) | grandchild (via `docs/`) | Golden test vectors (byte-exact, generated) and their independent generator |
 
 **When a subfolder gets its own AGENTS.md** (DOX "Child Doc Shape"): only when the folder is a **durable boundary** with its own purpose, rules, workflow or quality standards. Folders that just hold files under the parent's rules don't get one, because duplicating rules is against DOX style. Every child `AGENTS.md` uses the DOX section order (Purpose, Ownership, Local Contracts, Work Guidance, Verification, Child DOX Index) and is listed in its parent's index.
