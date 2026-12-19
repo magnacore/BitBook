@@ -4,15 +4,28 @@
 
 BitBook is free and open-source software (GPL-3.0-or-later). You meet friends **face to face**, scan each other's QR codes, and from then on your posts, photos, videos and chats sync **directly between your devices and theirs**, peer to peer. There's **no central server**, **no ads**, **no tracking** and **no telemetry**.
 
-> **Status: pre-release, in development.** There's nothing to install yet. The desktop app, the command line and the daemon work on Linux and are being hardened for a first release; the protocol spec is final (1.0, now 1.2.1 with compatible additions). See the [plan](TODO.md) for progress.
+> **Status: pre-release, in development.** There's nothing to install yet. The desktop app, the command line and the daemon work on Linux and are being hardened for a first release; the protocol spec is final (1.0, now 1.3 with compatible additions). See the [plan](TODO.md) for progress.
 
 **Source:** [github.com/magnacore/BitBook](https://github.com/magnacore/BitBook) · **Report a bug:** [issues](https://github.com/magnacore/BitBook/issues) · **Report a security problem:** [privately](https://github.com/magnacore/BitBook/security/advisories/new)
+
+## A first look
+
+<p align="center">
+  <img src="docs/images/screenshots/timeline-desktop.png" alt="BitBook on a desktop: the timeline with posts from three friends, and a conversation with one of them open beside it" width="100%">
+</p>
+<p align="center">
+  <img src="docs/images/screenshots/friends-desktop-dark.png" alt="The friends screen in dark mode: a friend request to approve by comparing a code, and three friends with when each last synced" width="61%">
+  <img src="docs/images/screenshots/timeline-phone.png" alt="The timeline in a phone-sized window" width="18.5%">
+  <img src="docs/images/screenshots/welcome-phone-dark.png" alt="The welcome screen in dark mode" width="18.5%">
+</p>
+
+<p align="center"><sub>The Linux desktop app, with sample people. It follows your system's light or dark mode, and adapts from a phone-sized window to a wide one.</sub></p>
 
 ## How it works
 
 - **Your folder is your account.** Everything you post is plain Markdown plus media in a single folder, like [Logseq](https://logseq.com/). Back it up, move it to another computer, read it with any text editor.
 - **Friends only.** Only people you've approved can even connect to you. Everything is encrypted in transit and signed by its author.
-- **Peer to peer, no servers.** Networking uses [Iroh](https://github.com/n0-computer/iroh) (QUIC and hole punching). Friends help deliver each other's posts, and a friend-run relay helps through home routers.
+- **Peer to peer, no servers.** Networking uses [Iroh](https://github.com/n0-computer/iroh) (QUIC and hole punching). Friends help deliver each other's posts and introduce each other's devices through home routers; a friend-run relay covers the networks that still can't connect directly.
 - **Big files work.** Photos and videos transfer verified and resumable, and large files download from several friends at once.
 - **Many devices.** Use the same identity on several computers at the same time. Pair a new device by scanning a QR code.
 - **Retention you control.** Old content is removed after 6 months by default, which you can change to suit your disk.
