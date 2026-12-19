@@ -576,6 +576,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [x] 5.11 User documentation: getting started, face-to-face invites, relays for friend circles, backups and recovery, privacy limits, and troubleshooting — done 2026-11-21: [docs/user/](docs/user/README.md), six pages in plain words with the app's own labels (each step checked against the views and the CLI). It says plainly what isn't there yet: an installer (5.7) and a one-command relay (5.9), and that setup needs a relay address. To revisit with 5.7, 5.9 and 5.10.
 - [x] 5.12 `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` — done 2026-11-21: CONTRIBUTING summarises AGENTS.md for newcomers (reading order, setup, GitFlow, tests and spec first, conventions, dependency approval, GPL and SPDX headers); the code of conduct adopts the Contributor Covenant 2.1 by reference, with reports through the repository's private reporting form (the owner's channel choice).
 - [x] 5.13 Onboarding: the relay step can be skipped (owner decision 2026-11-28) — done 2026-11-28: "Not now" next to "Continue" saves nothing and moves on; the shell's "No relay" warning stays until a relay is added in Settings. DESIGN.md, the user guide and `OnboardingTests` follow.
+- [x] 5.14 A guide for friends who test a pre-release (owner request 2026-12-19) — done 2026-12-19: `docs/testers/tester-guide.tex` and `build-guide.sh`, a 4-page PDF per AppImage (its file name and SHA-256 inside): what you need, starting it, the account, becoming friends in person or on a call (codes compared), what to try (a checklist), what to report and what never to share, stopping and removing it.
 
 **Exit criterion:** the security review is closed, installers work on all platforms, and the recipes have been verified by non-developers.
 
@@ -708,6 +709,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 | Date | Entry |
 |---|---|
+| 2026-12-19 | 5.14 ✅ a 4-page PDF guide for friends who help test BitBook, made for each test build so it carries that file's name and checksum. |
 | 2026-12-19 | P3 ✅ BitBook is public at github.com/magnacore/BitBook: the code, the docs and the user guide, under the GPL. Security problems can be reported privately there. |
 | 2026-11-28 | 5.7b ✅ AppImage: one 63 MB file that runs on most Linux systems, built with the `.deb` and checked the same way. Video playback and thumbnails use the system's libmpv and FFmpeg when they're installed. |
 | 2026-11-28 | 5.13 ✅ setting up BitBook no longer stops at the relay step: "Not now" lets you finish and add a relay later, with the "No relay" warning as the reminder. |

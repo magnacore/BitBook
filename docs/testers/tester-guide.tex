@@ -1,0 +1,260 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+%
+% The guide for friends who help test BitBook (pre-release). Built by build-guide.sh, which defines \BBVersion,
+% \BBFile and \BBHash for the AppImage it describes, with XeLaTeX (the Inter font, as in the app).
+\documentclass[11pt,a4paper]{article}
+
+\providecommand{\BBVersion}{0.0.0-test}
+\providecommand{\BBFile}{BitBook-0.0.0-test-x86\_64.AppImage}
+\providecommand{\BBHash}{(see the message that came with the file)}
+
+\usepackage{fontspec}
+\setmainfont{Inter}[Scale=0.95]
+\setmonofont{DejaVu Sans Mono}[Scale=0.82]
+\usepackage[margin=2.2cm,top=2.4cm,bottom=2.4cm]{geometry}
+\usepackage{xcolor}
+\definecolor{bbprimary}{HTML}{00696B}
+\definecolor{bbcontainer}{HTML}{E2FFFF}
+\definecolor{bbwarn}{HTML}{FFF3E0}
+\definecolor{bbwarnline}{HTML}{B26A00}
+\definecolor{bbgrey}{HTML}{5F6368}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{colorlinks=true,urlcolor=bbprimary,linkcolor=bbprimary,pdftitle={BitBook: a guide for testers},pdfauthor={The BitBook project}}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+\usepackage{parskip}
+\usepackage{microtype}
+\usepackage{titlesec}
+\titleformat{\section}{\Large\bfseries\color{bbprimary}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.4em}{0.5em}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{bbgrey}BitBook --- a guide for testers}
+\fancyhead[R]{\small\color{bbgrey}version \BBVersion}
+\fancyfoot[C]{\small\color{bbgrey}\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\usepackage[most]{tcolorbox}
+\newtcolorbox{note}[1][]{colback=bbcontainer,colframe=bbprimary,boxrule=0.6pt,arc=3pt,left=8pt,right=8pt,top=6pt,bottom=6pt,#1}
+\newtcolorbox{careful}[1][]{colback=bbwarn,colframe=bbwarnline,boxrule=0.6pt,arc=3pt,left=8pt,right=8pt,top=6pt,bottom=6pt,#1}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usepackage{array,tabularx,booktabs}
+
+\newcommand{\ui}[1]{\textbf{#1}}                  % a label in the app
+\newcommand{\cmd}[1]{\texttt{#1}}                 % something to type
+\newcommand{\checkbox}{$\square$}
+\newcommand{\cmdline}[1]{\par\smallskip\hspace*{1.2em}\cmd{#1}\par\smallskip}   % a command on a line of its own
+% BitBook's icon: the people glyph on the primary disc, as the app draws it.
+\newcommand{\bbicon}[1]{\pgfmathsetmacro{\bbiconscale}{(#1)/64}\begin{tikzpicture}[scale=\bbiconscale,x=1pt,y=1pt]
+  % As Tray.cs draws it: the people glyph (Theme/Icons.axaml IconPeople, a 24 x 24 box, y down) at 1.75x and offset
+  % 11 on a 64 x 64 Primary disc. The glyph is rebuilt from circles and arcs, with y flipped.
+  \fill[bbprimary] (32,32) circle (32);
+  \begin{scope}[shift={(11,53)},xscale=1.75,yscale=-1.75,white]
+    \fill (9,7) circle (4);
+    \fill (2,21) -- (2,19) arc[start angle=180,end angle=270,radius=5] -- (11,14) arc[start angle=270,end angle=360,radius=5] -- (16,21) -- cycle;
+    \fill (17,8) circle (3);
+    \fill (18,14) arc[start angle=270,end angle=360,radius=4] -- (22,21) -- (18,21) -- cycle;
+  \end{scope}
+\end{tikzpicture}}
+
+\begin{document}
+
+\begin{center}
+\bbicon{1.6cm}\par\medskip
+{\fontsize{26}{30}\selectfont\bfseries BitBook}\par\smallskip
+{\large A guide for friends who help test it}\par\medskip
+{\color{bbgrey}Version \BBVersion\ \textbullet\ pre-release \textbullet\ \href{https://github.com/magnacore/BitBook}{github.com/magnacore/BitBook}}
+\end{center}
+
+\section*{Thank you}
+
+BitBook is a private social network between friends who met: your posts, photos and chats stay in a folder on your
+own computer and go straight to your friends' computers. There is no company in the middle, no ads and no tracking.
+
+It isn't finished yet, and that's where you come in. Using it with the person who invited you, on your own computer
+and your own internet connection, shows what works in real life and what doesn't. Nothing you do can break anything:
+if something goes wrong, that's exactly what we want to find.
+
+\begin{note}
+\textbf{In short:} start BitBook, make an account, become friends with the person who invited you, post a few things
+to each other, and tell them what happened. It takes about 20 minutes.
+\end{note}
+
+\section{What you need}
+
+\begin{itemize}
+  \item A \textbf{Linux} laptop or desktop with a 64-bit Intel or AMD processor, and a recent system: Ubuntu 22.04 or
+        later, Debian 12 or later, Fedora 35 or later, Linux Mint 21 or later, or similar.
+  \item The file \cmd{\BBFile} (about 63\,MB), which you received from the person who invited you.
+  \item About 20 minutes, and a way to talk to that person while you set up: in the same room, or on a phone or video
+        call.
+  \item Nice to have: the system packages \cmd{libmpv2} (plays videos in BitBook) and \cmd{ffmpeg} (makes thumbnails,
+        and lets BitBook scan QR codes with your webcam). BitBook works without them.
+\end{itemize}
+
+\section{Get BitBook ready}
+
+\subsection{Check the file arrived intact (optional)}
+
+Open a terminal in the folder with the file, and type:
+
+\begin{note}
+\cmd{sha256sum \BBFile}
+\end{note}
+
+The long number it prints must be exactly:
+
+{\small\cmd{\BBHash}}
+
+If it differs, the file was damaged on the way: ask for it again.
+
+\subsection{Let it run}
+
+The file is the whole program: there's nothing to install.
+
+\begin{enumerate}
+  \item Right-click the file, open \ui{Properties}, then \ui{Permissions}, and tick \ui{Allow executing file as
+        program} (the wording differs a little between systems). Or, in a terminal:
+        \cmdline{chmod +x \BBFile}
+  \item Double-click it. BitBook's window opens.
+\end{enumerate}
+
+\begin{careful}
+\textbf{If nothing happens}, start it from a terminal to see why:
+\cmdline{./\BBFile}
+\begin{itemize}
+  \item A message about \textbf{FUSE}: install the package \cmd{fuse3} (for example \cmd{sudo apt install fuse3}), or start
+        it this way instead:
+        \cmdline{./\BBFile\ -{}-appimage-extract-and-run}
+  \item A \textbf{firewall} on your computer (for example Portmaster or OpenSnitch) may ask about \cmd{bitbook-net}: allow it.
+        That's BitBook's networking part; without it, BitBook can't reach anyone.
+\end{itemize}
+\end{careful}
+
+\section{Make your account}
+
+Choose \ui{I'm new to BitBook}, then:
+
+\begin{enumerate}
+  \item \textbf{Your name}, as your friends will see it, and a name for this computer (for example ``Laptop'').
+  \item \textbf{A passphrase}, twice. It protects BitBook on this computer, and you type it whenever BitBook starts.
+        Choose one you'll remember: nobody can recover it for you.
+  \item \textbf{Your recovery phrase}: 24 words, shown once. Write them on paper. BitBook then asks for three of them to
+        check. For this test the account is only for testing, but treat the words as you would a real one: they
+        \emph{are} the account.
+  \item \textbf{Relay address}: if the person who invited you gave you an address starting with \cmd{https://}, paste
+        it. Otherwise choose \ui{Not now}.
+  \item \textbf{Are you at home?} If you're on your own home network, choose \ui{Yes, I trust this network}. In a café
+        or an office, choose \ui{Not now}.
+  \item Choose \ui{Done}. You're in.
+\end{enumerate}
+
+\begin{note}
+BitBook may suggest turning on your computer's \textbf{disk encryption}. That's good advice for real use: the passphrase
+protects your keys, but your posts and photos are stored as ordinary files. For this test you can carry on without it.
+\end{note}
+
+\section{Become friends}
+
+In BitBook, friends meet: you exchange a code, and both check a second, short code. Together, these make sure you're
+friends with the right person and not someone who copied the invite. If you're not in the same place, do this on a phone
+or video call.
+
+\begin{enumerate}
+  \item The person who invited you opens \ui{Friends}, chooses \ui{Show my code}, and sends you the \textbf{invite link}
+        (it starts with \cmd{bitbook:invite}). It works \textbf{once}, for \textbf{15 minutes}.
+  \item You open \ui{Friends}, \ui{Add a friend}, paste the link (or scan the QR code with your webcam, if you have
+        \cmd{ffmpeg}), and choose \ui{Send friend request}.
+  \item Both screens now show a \textbf{6-digit code}. Read them to each other. Only if they match does the other person
+        choose \ui{Approve}.
+\end{enumerate}
+
+Within a minute or so, you each appear in the other's \ui{Friends} list.
+
+\begin{careful}
+\textbf{If the friend request doesn't arrive} after two or three minutes, your two internet connections may not let
+your computers reach each other directly (this depends on your routers). Try these, in order:
+\begin{enumerate}
+  \item Swap roles: \emph{you} show your code and the other person adds you. The invite should come from whoever is on
+        a home broadband connection rather than mobile internet.
+  \item In your router's settings, check that \textbf{UPnP} is on: it lets BitBook open a way in by itself.
+  \item If it still doesn't work, that's a real result, and an important one: tell the person who invited you. They may
+        set up a \emph{relay}, a small helper server they run, and give you its address.
+\end{enumerate}
+\end{careful}
+
+\section{Things to try}
+
+Do as many as you like, in both directions (you to them, and them to you). Tick what worked, and note what didn't.
+
+\renewcommand{\arraystretch}{1.35}
+\begin{tabularx}{\linewidth}{@{}c X c c@{}}
+\toprule
+ & \textbf{Try this} & \textbf{Worked} & \textbf{Problem} \\
+\midrule
+1 & Write a short text post. Does it appear on the other computer? & \checkbox & \checkbox \\
+2 & Post a photo. Does it appear, with its picture? & \checkbox & \checkbox \\
+3 & Comment on each other's posts, and add a reaction. & \checkbox & \checkbox \\
+4 & Send a chat message (open \ui{Chats}). & \checkbox & \checkbox \\
+5 & Edit one of your posts, then delete another. Does the other side follow? & \checkbox & \checkbox \\
+6 & Close BitBook's window, wait a few minutes, open it again. Does it catch up? & \checkbox & \checkbox \\
+7 & Restart your computer, start BitBook, unlock it. Is everything still there? & \checkbox & \checkbox \\
+8 & Post a video, if you have \cmd{libmpv2}. Does it play? & \checkbox & \checkbox \\
+9 & Change your name or picture under \ui{Me}. Does the other side see it? & \checkbox & \checkbox \\
+10 & Anything else you'd naturally do in a social app. & \checkbox & \checkbox \\
+\bottomrule
+\end{tabularx}
+
+\section{Tell us what happened}
+
+What helps most, for anything that didn't work or surprised you:
+
+\begin{itemize}
+  \item what you did, step by step;
+  \item what you expected, and what happened instead;
+  \item a screenshot, if you can;
+  \item your system (for example ``Ubuntu 24.04'') and how you're connected (home broadband, mobile hotspot, office);
+  \item BitBook's logs, if asked: they're in the hidden folder \cmd{\textasciitilde/BitBook/.local/logs/}.
+\end{itemize}
+
+Send it to the person who invited you, or open an issue at
+\href{https://github.com/magnacore/BitBook/issues}{github.com/magnacore/BitBook/issues}.
+
+\begin{careful}
+\textbf{Never send anyone your 24 words or your passphrase}, not even the person who invited you, and not in a bug
+report. Nobody working on BitBook will ever ask for them. If you think you've found a \textbf{security problem}, report
+it privately at \href{https://github.com/magnacore/BitBook/security/advisories/new}{github.com/magnacore/BitBook/security}
+instead of an open issue.
+\end{careful}
+
+\section{When you're done}
+
+\begin{itemize}
+  \item \textbf{Closing the window} (or \ui{Quit} in the tray menu) leaves BitBook syncing quietly in the background.
+        That's on purpose: friends' posts keep arriving.
+  \item \textbf{To stop it completely}, type in a terminal:
+        \cmdline{./\BBFile\ bitbook shutdown}
+  \item \textbf{To remove everything}, stop it first, then delete the folder \cmd{BitBook} in your home folder, and the
+        AppImage file. Nothing else was installed.
+\end{itemize}
+
+\section*{Good to know}
+
+\begin{itemize}
+  \item \textbf{This is a test version.} Use it for testing, not for anything you'd hate to lose or keep private.
+  \item \textbf{What BitBook sends:} only what you post, to the friends you chose, plus what's needed to find them. It
+        contacts no BitBook company server (there isn't one) and sends no usage statistics.
+  \item \textbf{Your friends keep what they've seen.} Removing a friend stops new posts, but can't take back what they
+        already received.
+  \item The full user guide is at
+        \href{https://github.com/magnacore/BitBook/tree/develop/docs/user}{github.com/magnacore/BitBook/tree/develop/docs/user}.
+\end{itemize}
+
+\vfill
+\begin{center}\small\color{bbgrey}
+BitBook is free software (GPL-3.0-or-later). Thank you for helping make it work in the real world.
+\end{center}
+
+\end{document}

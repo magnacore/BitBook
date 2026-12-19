@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds the testers' guide (tester-guide.tex) as a PDF for one AppImage: its version, file name and SHA-256 are written
+# into the guide, so testers can check the file they got. XeLaTeX (TeX Live) with the Inter font.
+#
+# Usage: docs/testers/build-guide.sh <BitBook-…-x86_64.AppImage>
+# Output: artifacts/docs/BitBook-tester-guide-<version>.pdf (a new file; an existing one is never overwritten).
+set -euo pipefail
+
+readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+fail() { printf 'build-guide: %s\n' "$*" >&2; exit 1; }
+[[ $# -eq 1 && -f "$1" ]] || fail "usage: build-guide.sh <BitBook-…-x86_64.AppImage>"
+command -v xelatex > /dev/null || fail "xelatex isn't installed (TeX Live)"
+
+readonly APPIMAGE="$(readlink -f "$1")"
+readonly FILE="$(basename "${APPIMAGE}")"
+[[ "${FILE}" =~ ^BitBook-(.+)-x86_64\.AppImage$ ]] || fail "${FILE} isn't named BitBook-<version>-x86_64.AppImage"
+readonly VERSION="${BASH_REMATCH[1]}"
+readonly HASH="$(sha256sum "${APPIMAGE}" | cut -d' ' -f1)"
+readonly OUT="${REPO_ROOT}/artifacts/docs"
+readonly PDF="${OUT}/BitBook-tester-guide-${VERSION}.pdf"
+[[ ! -e "${PDF}" ]] || fail "${PDF} exists already"
+
+work="${OUT}/build-${VERSION}-$(date +%H%M%S)"
+mkdir -p "${work}"
+# LaTeX needs underscores escaped in the file name; the rest is plain.
+printf '\\newcommand{\\BBVersion}{%s}\n\\newcommand{\\BBFile}{%s}\n\\newcommand{\\BBHash}{%s}\n\\input{%s}\n' \
+    "${VERSION}" "${FILE//_/\\_}" "${HASH}" "${REPO_ROOT}/docs/testers/tester-guide.tex" > "${work}/guide.tex"
+for _ in 1 2; do
+    (cd "${work}" && xelatex -interaction=nonstopmode -halt-on-error guide.tex > guide.build.log) || fail "xelatex failed (see ${work}/guide.build.log)"
+done
+cp "${work}/guide.pdf" "${PDF}"
+printf 'Built %s\n' "${PDF}"
