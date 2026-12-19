@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use iroh::endpoint::{Connection, RecvStream, SendStream, VarInt};
 use iroh::protocol::{AcceptError, ProtocolHandler};
-use iroh::{Endpoint, EndpointAddr, EndpointId};
+use iroh::{Endpoint, EndpointAddr, EndpointId, TransportAddr};
 use tokio::sync::{mpsc, oneshot};
 use tonic::Status;
 
@@ -76,7 +76,13 @@ impl RequestHub {
 
     /// Asks the daemon about one message. Without an attached `Serve` stream, or without an answer within
     /// [`REPLY_TIMEOUT`], the answer is [`Outcome::Close`].
-    pub async fn dispatch(&self, endpoint: EndpointId, from_stranger: bool, message: Vec<u8>) -> Outcome {
+    pub async fn dispatch(
+        &self,
+        endpoint: EndpointId,
+        from_stranger: bool,
+        seen_at: String,
+        message: Vec<u8>,
+    ) -> Outcome {
         let Some(serve) = self.serve.lock().unwrap_or_else(PoisonError::into_inner).clone() else {
             return Outcome::Close;
         };
@@ -91,6 +97,7 @@ impl RequestHub {
             endpoint_id: endpoint.as_bytes().to_vec(),
             from_stranger,
             message,
+            seen_at,
         };
         let outcome = if serve.send(Ok(request)).await.is_ok() {
             tokio::time::timeout(REPLY_TIMEOUT, receiver)
@@ -203,7 +210,7 @@ impl ProtocolHandler for BitbookProtocol {
             if let Ok(Ok((send, recv))) =
                 tokio::time::timeout(STRANGER_STREAM_TIMEOUT, connection.accept_bi()).await
             {
-                serve_stream(&self.hub, remote, true, send, recv).await;
+                serve_stream(&self.hub, remote, true, seen_address(&connection), send, recv).await;
             }
             // One message per connection for strangers (SPEC §9.3).
             connection.close(VarInt::from_u32(0), b"done");
@@ -212,7 +219,8 @@ impl ProtocolHandler for BitbookProtocol {
         }
         while let Ok((send, recv)) = connection.accept_bi().await {
             let hub = Arc::clone(&self.hub);
-            tokio::spawn(async move { serve_stream(&hub, remote, false, send, recv).await });
+            let seen = seen_address(&connection);
+            tokio::spawn(async move { serve_stream(&hub, remote, false, seen, send, recv).await });
         }
         Ok(())
     }
@@ -222,6 +230,7 @@ async fn serve_stream(
     hub: &RequestHub,
     remote: EndpointId,
     from_stranger: bool,
+    seen_at: String,
     mut send: SendStream,
     mut recv: RecvStream,
 ) {
@@ -229,7 +238,7 @@ async fn serve_stream(
         let _ = send.reset(VarInt::from_u32(NO_REPLY_CODE));
         return;
     };
-    match hub.dispatch(remote, from_stranger, message).await {
+    match hub.dispatch(remote, from_stranger, seen_at, message).await {
         Outcome::Reply(reply) => {
             if write_frame(&mut send, &reply).await.is_ok() {
                 let _ = send.finish();
@@ -276,18 +285,34 @@ pub async fn request(
     addr: EndpointAddr,
     message: &[u8],
     timeout: Duration,
-) -> Result<Vec<u8>, RequestError> {
+) -> Result<(Vec<u8>, String), RequestError> {
     tokio::time::timeout(timeout, async {
         let connection = endpoint
             .connect(addr, BITBOOK_ALPN)
             .await
             .map_err(|e| RequestError::Connect(e.to_string()))?;
         let result = exchange(&connection, message).await;
+        let seen = seen_address(&connection);
         connection.close(VarInt::from_u32(0), b"done");
-        result
+        result.map(|reply| (reply, seen))
     })
     .await
     .map_err(|_| RequestError::Timeout)?
+}
+
+/// Where the remote is seen (SPEC 1.3 §9.5): `ip:port` of the connection's selected path when it's direct, otherwise
+/// empty (a relayed path, or none selected yet).
+#[must_use]
+pub fn seen_address(connection: &Connection) -> String {
+    connection
+        .paths()
+        .iter()
+        .find(iroh::endpoint::Path::is_selected)
+        .and_then(|path| match path.remote_addr() {
+            TransportAddr::Ip(addr) => Some(addr.to_string()),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 async fn exchange(connection: &Connection, message: &[u8]) -> Result<Vec<u8>, RequestError> {
@@ -332,7 +357,12 @@ mod tests {
     async fn without_a_serve_stream_every_message_is_closed() {
         let hub = RequestHub::default();
         let outcome = hub
-            .dispatch(SecretKey::generate().public(), false, b"{}".to_vec())
+            .dispatch(
+                SecretKey::generate().public(),
+                false,
+                String::new(),
+                b"{}".to_vec(),
+            )
             .await;
         assert!(matches!(outcome, Outcome::Close));
     }
@@ -352,7 +382,12 @@ mod tests {
             })
         };
         let outcome = hub
-            .dispatch(SecretKey::generate().public(), true, b"{}".to_vec())
+            .dispatch(
+                SecretKey::generate().public(),
+                true,
+                String::new(),
+                b"{}".to_vec(),
+            )
             .await;
         daemon.await.expect("daemon task");
         assert!(matches!(outcome, Outcome::Reply(r) if r == b"right"));

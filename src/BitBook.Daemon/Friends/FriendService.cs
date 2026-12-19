@@ -180,7 +180,7 @@ public sealed partial class FriendService : IAsyncDisposable
 
         foreach (string type in HandledTypes)
         {
-            _router.Register(type, (from, fromStranger, message, ct) => HandleAsync(type, from, fromStranger, message, ct));
+            _router.Register(type, (from, fromStranger, _, message, ct) => HandleAsync(type, from, fromStranger, message, ct));
         }
         running.Retries = Task.Run(() => RetryLoopAsync(running.Stop.Token), CancellationToken.None);
     }

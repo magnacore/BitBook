@@ -57,6 +57,12 @@ public sealed partial class SyncService : IAsyncDisposable
     private readonly DaemonOptions _options;
     private readonly FeedSync _sync;
     private readonly Encryption.EpochKeys? _epochKeys;
+    private readonly SeenAddresses? _seen;
+    private readonly Introductions? _introductions;
+    private readonly ConcurrentDictionary<IdentityKey, DateTimeOffset> _introduced = new();
+
+    /// <summary>The least time between two introductions asked for the same friend.</summary>
+    internal static TimeSpan IntroductionPause { get; } = TimeSpan.FromMinutes(2);
     private readonly FeedIndexer _indexer;
     private readonly ContactStore _contacts;
     private readonly FriendService _friends;
@@ -74,9 +80,22 @@ public sealed partial class SyncService : IAsyncDisposable
     public SyncService(
         DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, AccessControl access, Publishing.CommentCopier copier,
         Devices.OwnDevices own, Devices.RecoverySources sources, DaemonTimings timings, ILogger<SyncService> logger, SeedingWindow? seeding = null, Media.IDiskSpace? disk = null,
-        FriendQuotas? quotas = null, TimeProvider? clock = null, Encryption.EpochKeys? epochKeys = null)
+        FriendQuotas? quotas = null, TimeProvider? clock = null, Encryption.EpochKeys? epochKeys = null, SeenAddresses? seen = null, Introductions? introductions = null)
     {
         _epochKeys = epochKeys;
+        _seen = seen;
+        _introductions = introductions;
+        if (_introductions is not null)
+        {
+            // Accepted an introduction to a friend's device: dial it now, while it dials this one (SPEC 1.3 §9.5).
+            _introductions.Accepted += (_, accepted) =>
+            {
+                if (_running is { } running)
+                {
+                    _ = Task.Run(() => DialAsync(running, accepted.Friend, [accepted.Address], running.Stop.Token), CancellationToken.None);
+                }
+            };
+        }
         _clock = clock ?? TimeProvider.System;
         _disk = disk;
         _quotas = quotas ?? new FriendQuotas(options ?? throw new ArgumentNullException(nameof(options)), TimeProvider.System);
@@ -165,7 +184,8 @@ public sealed partial class SyncService : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(ready);
         Running running = new(network, identity, new FolderLayout(_options.Folder, identity), Policy(media), new CancellationTokenSource()) { SeedingFor = TimeSpan.FromDays(media.SeedingWindowDays) };
         _running = running;
-        _router.Register(HeadsQuery.Type, (from, _, message, ct) => AnswerAsync(running, from, message, ct));
+        _router.Register(HeadsQuery.Type, (from, _, seenAt, message, ct) => AnswerAsync(running, from, seenAt, message, ct));
+        _introductions?.Start(network);
         IAsyncEnumerable<NetworkEvent> events = network.SubscribeAsync(running.Stop.Token);
         running.Events = Task.Run(() => WatchNetworkAsync(running, events), CancellationToken.None);
         running.Rounds = Task.Run(() => AntiEntropyAsync(running, ready, running.Stop.Token), CancellationToken.None);
@@ -183,6 +203,8 @@ public sealed partial class SyncService : IAsyncDisposable
         }
 
         _router.Unregister(HeadsQuery.Type);
+        _introductions?.Stop();
+        _seen?.Clear();
         await running.Stop.CancelAsync().ConfigureAwait(false);
         foreach (Task? task in new[] { running.Events, running.Rounds, running.Seeding })
         {
@@ -340,6 +362,11 @@ public sealed partial class SyncService : IAsyncDisposable
         }
 
         await FindUnreachedFriendsAsync(running, cancellationToken).ConfigureAwait(false);
+        if (_seen?.Expire() is { } advertise)
+        {
+            await AdvertiseAsync(running, advertise, cancellationToken).ConfigureAwait(false);
+        }
+
         await DropExpiredPartsAsync(running, cancellationToken).ConfigureAwait(false);
         return reached;
     }
@@ -428,7 +455,7 @@ public sealed partial class SyncService : IAsyncDisposable
     /// Answers a <c>HEADS_QUERY</c> about this identity's feeds: only feeds the asker may read (SPEC §9.3, §11). Other
     /// owners' feeds are served only by mesh (TODO 2.12), so they're answered empty.
     /// </summary>
-    private async Task<byte[]?> AnswerAsync(Running running, EndpointKey from, JsonObject message, CancellationToken cancellationToken)
+    private async Task<byte[]?> AnswerAsync(Running running, EndpointKey from, string? seenAt, JsonObject message, CancellationToken cancellationToken)
     {
         if (!HeadsQuery.TryRead(message, out HeadsQuery? query, out string? error))
         {
@@ -440,7 +467,7 @@ public sealed partial class SyncService : IAsyncDisposable
         if (own?.FindByEndpoint(from) is { IsRevoked: false, Role: DeviceRole.Storage })
         {
             // An own storage device gets this identity's mirror feeds and nothing else: never plaintext (SPEC §11.4, §12.4).
-            return query.Owner == running.Identity ? FittingReply(MirrorHeads(running.Layout, running.Identity, query.Feeds), _headsReplyBytes) : FittingReply([], _headsReplyBytes);
+            return query.Owner == running.Identity ? FittingReply(MirrorHeads(running.Layout, running.Identity, query.Feeds), _headsReplyBytes, seenAt) : FittingReply([], _headsReplyBytes, seenAt);
         }
 
         IdentityKey? friend = ownDevice ? running.Identity : _friends.FriendOf(from);
@@ -493,7 +520,8 @@ public sealed partial class SyncService : IAsyncDisposable
             }
         }
 
-        return FittingReply(feeds, _headsReplyBytes);
+        // Where the asker was seen, so a device behind a router learns its public address (SPEC 1.3 §9.5).
+        return FittingReply(feeds, _headsReplyBytes, seenAt);
     }
 
     /// <summary>The heads of <paramref name="owner"/>'s mirror feeds held in <paramref name="layout"/>, those asked for (all if null).</summary>
@@ -516,17 +544,17 @@ public sealed partial class SyncService : IAsyncDisposable
     /// The <c>HEADS</c> answer, within the message limit (SPEC §9.3, E15): as many feeds as fit, <c>main</c> first, then
     /// <c>self</c>, the audiences and the chats. A requester that knows the rest by name asks for them by feed ID.
     /// </summary>
-    internal static byte[] FittingReply(IReadOnlyList<FeedHeads> feeds, int limit = Limits.MessageBytes)
+    internal static byte[] FittingReply(IReadOnlyList<FeedHeads> feeds, int limit = Limits.MessageBytes, string? seen = null)
     {
         List<FeedHeads> ordered = [.. feeds.OrderBy(f => f.Name.Kind switch { FeedKind.Main => 0, FeedKind.Self => 1, FeedKind.Audience => 2, _ => 3 })
             .ThenBy(f => f.Name.Name, StringComparer.Ordinal).Take(Limits.FeedsPerOwner)];
-        byte[] reply = new HeadsReply(ordered).ToBytes();
+        byte[] reply = new HeadsReply(ordered) { Seen = seen }.ToBytes();
         while (reply.Length > limit && ordered.Count > 0)
         {
             // Each head is about the same size, so drop the share that's over, then check again.
             int over = (int)Math.Ceiling(ordered.Count * (1 - ((double)limit / reply.Length)));
             ordered.RemoveRange(ordered.Count - Math.Max(over, 1), Math.Max(over, 1));
-            reply = new HeadsReply(ordered).ToBytes();
+            reply = new HeadsReply(ordered) { Seen = seen }.ToBytes();
         }
 
         return reply;
@@ -558,6 +586,10 @@ public sealed partial class SyncService : IAsyncDisposable
     {
         const int Wanted = 2;
         int answered = await AskAsync(running, friend, friend, cancellationToken).ConfigureAwait(false) ? 1 : 0;
+        if (answered == 0 && await IntroducedAsync(running, friend, cancellationToken).ConfigureAwait(false))
+        {
+            answered = 1;
+        }
         foreach (IdentityKey peer in HeldFeeds(running, friend).SelectMany(f => MeshPeers(running, friend, f)).Distinct())
         {
             if (answered >= Wanted)
@@ -793,8 +825,14 @@ public sealed partial class SyncService : IAsyncDisposable
         try
         {
             byte[] bytes = await running.Network.RequestAsync(endpoint, query, hints, QueryTimeout, cancellationToken).ConfigureAwait(false);
-            return Message.TryParse(bytes, out JsonObject? message, out string? type, out _) && type == HeadsReply.Type
+            HeadsReply? reply = Message.TryParse(bytes, out JsonObject? message, out string? type, out _) && type == HeadsReply.Type
                 && HeadsReply.TryRead(message, owner, out HeadsReply? parsed, out _) ? parsed : null;
+            if (reply?.Seen is { } seen && _seen?.Report(endpoint, seen) is { } advertise)
+            {
+                await AdvertiseAsync(running, advertise, cancellationToken).ConfigureAwait(false);
+            }
+
+            return reply;
         }
         catch (NetworkException e)
         {
@@ -809,7 +847,7 @@ public sealed partial class SyncService : IAsyncDisposable
     }
 
     /// <summary>Asks <paramref name="via"/>'s devices for <paramref name="owner"/>'s heads, and syncs what it answers.</summary>
-    private async Task<bool> AskAsync(Running running, IdentityKey owner, IdentityKey via, CancellationToken cancellationToken)
+    private async Task<bool> AskAsync(Running running, IdentityKey owner, IdentityKey via, CancellationToken cancellationToken, IReadOnlyList<string>? extraAddresses = null)
     {
         IReadOnlyList<EndpointKey> endpoints;
         AddressHints? hints = null;
@@ -821,7 +859,7 @@ public sealed partial class SyncService : IAsyncDisposable
         {
             // Their reading devices: a storage device holds only mirrors, read separately (ReadThroughStorageAsync).
             endpoints = [.. contact.Endpoints.Where(e => contact.Devices.FindByEndpoint(e)?.Role != DeviceRole.Storage)];
-            hints = new AddressHints(contact.Addresses, contact.Relay);
+            hints = new AddressHints([.. contact.Addresses, .. extraAddresses ?? []], contact.Relay);
         }
         else if (via == owner && _sources.Get(owner) is { } source)
         {
@@ -970,6 +1008,74 @@ public sealed partial class SyncService : IAsyncDisposable
             // The friend's new device may read own feeds and held ones (SPEC §11.2).
             await _access.GrantAsync(running.Network, running.Identity, null, cancellationToken).ConfigureAwait(false);
             _ = Task.Run(() => GrantHeldAsync(running, running.Stop.Token), CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// None of <paramref name="friend"/>'s devices answered: asks mutual friends (the friend's audience members who are
+    /// this user's friends, SPEC 1.3 §9.5) to introduce this device, then dials the friend at the addresses they see.
+    /// At most once per <see cref="IntroductionPause"/> per friend, so an offline friend costs one question a while.
+    /// </summary>
+    private async Task<bool> IntroducedAsync(Running running, IdentityKey friend, CancellationToken cancellationToken)
+    {
+        DateTimeOffset now = _clock.GetUtcNow();
+        if (_introductions is null || (_introduced.TryGetValue(friend, out DateTimeOffset last) && now - last < IntroductionPause))
+        {
+            return false;
+        }
+
+        _introduced[friend] = now;
+        List<IdentityKey> introducers = [.. HeldFeeds(running, friend).SelectMany(f => MeshPeers(running, friend, f)).Distinct()];
+        IReadOnlyList<string> addresses = introducers.Count == 0 ? [] : await _introductions.AskAsync(friend, introducers, cancellationToken).ConfigureAwait(false);
+        return addresses.Count > 0 && await DialAsync(running, friend, addresses, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Dials <paramref name="friend"/>'s devices with <paramref name="addresses"/> as extra hints, again and again for
+    /// <see cref="Introductions.DialFor"/>, while the other side dials this one (SPEC 1.3 §9.5): both routers then let the
+    /// other in. Whatever answers is synced as usual. Returns whether a device answered.
+    /// </summary>
+    private async Task<bool> DialAsync(Running running, IdentityKey friend, IReadOnlyList<string> addresses, CancellationToken cancellationToken)
+    {
+        DateTimeOffset until = _clock.GetUtcNow() + Introductions.DialFor;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            // Each try is a fresh round: a device that didn't answer a moment ago may now.
+            RoundUnreachable.Value = new ConcurrentDictionary<EndpointKey, byte>();
+            if (await AskAsync(running, friend, friend, cancellationToken, addresses).ConfigureAwait(false))
+            {
+                return true;
+            }
+
+            if (_clock.GetUtcNow() >= until)
+            {
+                return false;
+            }
+
+            try
+            {
+                await Task.Delay(Introductions.DialEvery, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Advertises the addresses friends see this device at (SPEC 1.3 §9.5).</summary>
+    private async Task AdvertiseAsync(Running running, IReadOnlyList<string> addresses, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await running.Network.SetExternalAddressesAsync(addresses, cancellationToken).ConfigureAwait(false);
+            LogAdvertised(_logger, addresses.Count);
+        }
+        catch (NetworkException)
+        {
+            // The network is going away: the next run starts from nothing anyway.
         }
     }
 
@@ -1261,6 +1367,9 @@ public sealed partial class SyncService : IAsyncDisposable
 
         public Task? Seeding { get; set; }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Advertising {Count} addresses friends see this device at.")]
+    private static partial void LogAdvertised(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Through {Friend}'s storage device, {Feed}: {What}.")]
     private static partial void LogThroughStorage(ILogger logger, IdentityKey friend, string feed, string what);

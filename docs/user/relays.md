@@ -22,6 +22,13 @@ BitBook comes with a **relay recipe**: [deploy/relay/](../../deploy/relay/README
 
 Friends on the same home network, and friends whose networks allow direct connections, still reach each other. The app warns you with **No relay** when none is set, because friends behind strict networks may not reach you at all.
 
+Friends also help each other through home routers, without a relay:
+
+- When your computer talks to a friend's, the friend's tells it the address the internet sees it at. Your computer shares that address with your friends only, so they can reach you.
+- When two friends can't reach each other, a **mutual friend** whose computer both can reach introduces them: it tells each where the other is, and both computers try at the same moment, which most home routers let through. A computer that's always on in your circle (a friend's home server, for example) makes this work best.
+
+This works with most home routers. Some mobile and office networks change their address for every computer they talk to; behind those, only a relay helps.
+
 ## Privacy settings that go with it
 
 - **Local discovery** (`network.mdns`): on networks you marked as trusted, your devices announce themselves so nearby devices find them. On other networks, they only listen.

@@ -61,6 +61,19 @@ public interface INetworkTransport : IAsyncDisposable
     public Task<byte[]> RequestAsync(EndpointKey endpoint, ReadOnlyMemory<byte> message, AddressHints? hints, TimeSpan timeout, CancellationToken cancellationToken);
 
     /// <summary>
+    /// As <see cref="RequestAsync"/>, with where the peer answered from (SPEC 1.3 §9.5): <c>ip:port</c> of a direct path,
+    /// or <see langword="null"/> over a relay.
+    /// </summary>
+    /// <exception cref="NetworkException">The peer is unreachable, refused, or didn't answer in time.</exception>
+    public Task<NetworkReply> ExchangeAsync(EndpointKey endpoint, ReadOnlyMemory<byte> message, AddressHints? hints, TimeSpan timeout, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Replaces the public addresses advertised besides the ones the network finds itself (SPEC 1.3 §9.5: where friends
+    /// see this device). They appear in <see cref="GetAddressesAsync"/>. At most 16, each <c>ip:port</c>.
+    /// </summary>
+    public Task SetExternalAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Sets the handler for incoming <c>bitbook/1</c> messages. It returns the reply, or <see langword="null"/> to close
     /// the stream without one. Without a handler every incoming message is closed.
     /// </summary>
@@ -186,7 +199,13 @@ public sealed record PeerConnection(EndpointKey Endpoint, ConnectionType Type, T
 /// <param name="From">The authenticated sender.</param>
 /// <param name="FromStranger">Whether the sender isn't a peer: only the stranger-allowed messages apply (SPEC §9.3).</param>
 /// <param name="Message">The JSON message.</param>
-public sealed record IncomingRequest(EndpointKey From, bool FromStranger, ReadOnlyMemory<byte> Message);
+/// <param name="SeenAt">Where the sender was seen (<c>ip:port</c> of a direct path, SPEC 1.3 §9.5), or <see langword="null"/>.</param>
+public sealed record IncomingRequest(EndpointKey From, bool FromStranger, ReadOnlyMemory<byte> Message, string? SeenAt = null);
+
+/// <summary>A reply to a <c>bitbook/1</c> message.</summary>
+/// <param name="Message">The reply.</param>
+/// <param name="SeenAt">Where the peer answered from (<c>ip:port</c> of a direct path), or <see langword="null"/>.</param>
+public sealed record NetworkReply(byte[] Message, string? SeenAt);
 
 /// <summary>An imported blob.</summary>
 /// <param name="Hash">The blob hash (SPEC §6.8 <c>hash</c>).</param>

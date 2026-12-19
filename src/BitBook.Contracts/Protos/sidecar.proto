@@ -5,6 +5,7 @@
 // The sidecar is thin: it moves bytes and enforces the access lists the daemon gives it. Every social and
 // sync decision is the daemon's. Versioning: this package is v1 and only grows by adding fields, RPCs and
 // enum values; GetVersion's api_version says which revision a sidecar speaks.
+// Revisions: 1 (TODO 2.1); 2 (TODO 5.15): IncomingRequest.seen_at, RequestReply.seen_at, SetExternalAddresses.
 //
 // LAUNCH AND AUTHENTICATION (SPEC §11.5, THREAT_MODEL A10)
 // - The daemon starts the sidecar as a child process: `bitbook-net serve --socket <path>` (a Unix domain
@@ -70,6 +71,10 @@ service Sidecar {
 
   // This device's current direct addresses and home relay, for presence documents and invites (SPEC §9.2, §10.3).
   rpc GetAddresses(GetAddressesRequest) returns (Addresses);
+
+  // Replaces the public addresses this device advertises besides the ones it finds itself (SPEC 1.3 §9.5: where
+  // friends see it). They appear in GetAddresses and are offered in NAT traversal. At most 16, each "ip:port".
+  rpc SetExternalAddresses(SetExternalAddressesRequest) returns (SetExternalAddressesResponse);
 
   // Closes every connection, stops the router (which also shuts down the blob store, V5) and exits.
   rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
@@ -211,6 +216,13 @@ message Addresses {
   uint32 dht_port = 3;
 }
 
+message SetExternalAddressesRequest {
+  // "ip:port", at most 16. An empty list removes every one set before.
+  repeated string addresses = 1;
+}
+
+message SetExternalAddressesResponse {}
+
 message ShutdownRequest {}
 
 message ShutdownResponse {}
@@ -311,6 +323,9 @@ message OutgoingRequest {
 message RequestReply {
   // The JSON reply, at most 1 MiB.
   bytes message = 1;
+  // Where the replying device was seen: "ip:port" of the connection's direct path, or empty when it went through a
+  // relay or isn't known (SPEC 1.3 §9.5).
+  string seen_at = 2;
 }
 
 message IncomingRequest {
@@ -323,6 +338,9 @@ message IncomingRequest {
   bool from_stranger = 3;
   // The JSON message, at most 1 MiB.
   bytes message = 4;
+  // Where the remote was seen: "ip:port" of the connection's direct path, or empty when it came through a relay or
+  // isn't known (SPEC 1.3 §9.5).
+  string seen_at = 5;
 }
 
 message ServeReply {

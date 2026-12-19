@@ -43,7 +43,8 @@ Everything under `native/bitbook-net/`. The Iroh configuration rules themselves 
 - Integration tests take their scratch directories from `tests/common::Scratch` (under `CARGO_TARGET_TMPDIR`, deleted when the test passes, kept and printed when it fails), so test data never piles up.
 - Debug builds stay small (`Cargo.toml` profiles): dependencies get no debug info and `opt-level = 1`, this crate keeps line tables only (backtraces show file and line), and there's no incremental cache. Together they took a full build's `target/` from ~3.6 GB to ~1.5 GB.
 - Tests that spawn the sidecar binary wrap the child in a guard that kills it on failure; an orphaned sidecar holds the test's output pipe and hangs the run.
-- **The API is `src/BitBook.Contracts/Protos/sidecar.proto`** (shared with the daemon). Follow its launch rules: read one `Bootstrap` from stdin before listening, require the session token on every call, write only to `staging_dir` and `store_dir`, and keep no access state across restarts.
+- **The API is `src/BitBook.Contracts/Protos/sidecar.proto`** (shared with the daemon). Follow its launch rules: read one `Bootstrap` from stdin before listening, require the session token on every call, write only to `staging_dir` and `store_dir`, and keep no access state across restarts. Every change to it raises `API_VERSION` (`src/api.rs`) together with the daemon's `Supervision.ApiVersion`.
+- **Seen addresses** (SPEC 1.3 §9.5): the sidecar only reports where a request came from (`seen_at`, the connection's selected direct path) and advertises the external addresses the daemon sets (`SetExternalAddresses`, at most 16); deciding which to trust and advertise stays in C#.
 - Every `.rs` and `.toml` file starts with the SPDX header.
 
 ## Verification

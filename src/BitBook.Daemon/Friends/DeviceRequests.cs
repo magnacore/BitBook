@@ -53,7 +53,7 @@ public sealed partial class DeviceRequests(DaemonOptions options, ContactStore c
             _running = (network, self);
         }
 
-        router.Register(MessageTypes.DeviceAnnounce, HandleAsync);
+        router.Register(MessageTypes.DeviceAnnounce, (from, fromStranger, _, message, ct) => HandleAsync(from, fromStranger, message, ct));
     }
 
     /// <summary>Stops answering.</summary>

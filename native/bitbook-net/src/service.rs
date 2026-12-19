@@ -202,6 +202,17 @@ impl Sidecar for SidecarService {
         Ok(Response::new(v1::AddAddressHintsResponse {}))
     }
 
+    async fn set_external_addresses(
+        &self,
+        request: Request<v1::SetExternalAddressesRequest>,
+    ) -> Result<Response<v1::SetExternalAddressesResponse>, Status> {
+        self.node()
+            .await?
+            .set_external_addresses(&request.get_ref().addresses)
+            .await?;
+        Ok(Response::new(v1::SetExternalAddressesResponse {}))
+    }
+
     async fn set_relays(
         &self,
         request: Request<v1::SetRelaysRequest>,
@@ -232,8 +243,8 @@ impl Sidecar for SidecarService {
         &self,
         request: Request<v1::OutgoingRequest>,
     ) -> Result<Response<v1::RequestReply>, Status> {
-        let message = self.node().await?.request(request.get_ref()).await?;
-        Ok(Response::new(v1::RequestReply { message }))
+        let (message, seen_at) = self.node().await?.request(request.get_ref()).await?;
+        Ok(Response::new(v1::RequestReply { message, seen_at }))
     }
 
     async fn serve(

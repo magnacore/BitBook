@@ -22,7 +22,8 @@ public sealed class SupervisorTests
     public void TheHandshakeAcceptsOnlyThisApiAndProtocol()
     {
         Assert.Null(Supervision.CheckVersion(Version()));
-        Assert.Contains("API v2", Supervision.CheckVersion(Version(api: 2)), StringComparison.Ordinal);
+        Assert.Contains($"API v{Supervision.ApiVersion + 1}", Supervision.CheckVersion(Version(api: Supervision.ApiVersion + 1)), StringComparison.Ordinal);
+        Assert.Contains($"API v{Supervision.ApiVersion - 1}", Supervision.CheckVersion(Version(api: Supervision.ApiVersion - 1)), StringComparison.Ordinal);
         Assert.NotNull(Supervision.CheckVersion(Version(alpn: "bitbook/2")));
         Assert.NotNull(Supervision.CheckVersion(Version(format: 2)));
     }
@@ -43,7 +44,7 @@ public sealed class SupervisorTests
     [Fact]
     public async Task AnIncompatibleSidecarIsRefusedAtStart()
     {
-        FakeLauncher launcher = new() { Version = Version(api: 2) };
+        FakeLauncher launcher = new() { Version = Version(api: Supervision.ApiVersion + 1) };
         await using SidecarTransport transport = new(launcher, NullLogger<SidecarTransport>.Instance, Fast);
         await Assert.ThrowsAsync<IncompatibleSidecarException>(() => transport.StartAsync(NetworkOptions.LoopbackOnly, TestContext.Current.CancellationToken));
         Assert.True(launcher.Instances.Single().Disposed, "the refused sidecar is stopped");
@@ -135,7 +136,7 @@ public sealed class SupervisorTests
         return Assert.IsType<T>(Assert.Single(instance.Calls[method]));
     }
 
-    private static GetVersionResponse Version(uint api = 1, string alpn = "bitbook/1", uint format = 1)
+    private static GetVersionResponse Version(uint api = Supervision.ApiVersion, string alpn = "bitbook/1", uint format = 1)
     {
         return new GetVersionResponse { ApiVersion = api, Alpn = alpn, FormatVersion = format, SidecarVersion = "test", IrohVersion = "1.2.0" };
     }

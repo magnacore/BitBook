@@ -84,17 +84,30 @@ public sealed record HeadsReply(IReadOnlyList<FeedHeads> Feeds)
     /// <summary>The message type.</summary>
     public const string Type = "HEADS";
 
+    /// <summary>
+    /// Where the responder saw the query come from (<c>ip:port</c>, SPEC 1.3 §9.5): the asker's address as the internet
+    /// sees it, when the query came over a direct path; otherwise <see langword="null"/>. Advisory: an invalid one is
+    /// dropped on reading, never the reply.
+    /// </summary>
+    public string? Seen { get; init; }
+
     private const int MaxFeeds = Limits.FeedsPerOwner;
     private const int MaxHeadsPerFeed = Limits.ChainsPerFeed;
 
     /// <summary>The message bytes.</summary>
     public byte[] ToBytes()
     {
-        return Message.Write(Type, new KeyValuePair<string, JsonValue>("feeds", new JsonArray(Feeds.Select(f => (JsonValue)new JsonObject([
+        List<KeyValuePair<string, JsonValue>> fields = [new("feeds", new JsonArray(Feeds.Select(f => (JsonValue)new JsonObject([
             new("name", new JsonString(f.Name.Name)),
             new("feed_id", new JsonString(f.FeedId.ToHex())),
             new("heads", new JsonArray(f.Heads.Select(h => StrictJson.Parse(h.StoredBytes)))),
-        ])))));
+        ]))))];
+        if (Seen is not null)
+        {
+            fields.Add(new("seen", new JsonString(Seen)));
+        }
+
+        return Message.Write(Type, fields);
     }
 
     /// <summary>
@@ -153,7 +166,8 @@ public sealed record HeadsReply(IReadOnlyList<FeedHeads> Feeds)
             feeds.Add(new FeedHeads(name, feedId, parsed));
         }
 
-        reply = new HeadsReply(feeds);
+        string? seen = message.GetString("seen");
+        reply = new HeadsReply(feeds) { Seen = seen is not null && AddressRules.CheckAddress(seen) is null ? seen : null };
         error = null;
         return true;
     }

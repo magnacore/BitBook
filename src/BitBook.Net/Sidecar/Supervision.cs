@@ -23,7 +23,7 @@ public sealed record SupervisorOptions(
 public static class Supervision
 {
     /// <summary>The API revision this daemon speaks (<c>sidecar.proto</c>).</summary>
-    public const uint ApiVersion = 1;
+    public const uint ApiVersion = 2;
 
     /// <summary>
     /// The version handshake: the sidecar must speak this API revision, the <c>bitbook/1</c> ALPN and format 1.

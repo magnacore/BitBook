@@ -51,7 +51,7 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
             });
         }
 
-        router.Register(HeadsQuery.Type, (from, _, message, ct) => AnswerAsync(from, message, ct));
+        router.Register(HeadsQuery.Type, (from, _, _, message, ct) => AnswerAsync(from, message, ct));
         CancellationTokenSource stop = new();
         _running = (network, identity, stop, Task.Run(() => LoopAsync(network, identity, stop.Token), CancellationToken.None));
         await RefreshPeersAsync(network, identity, cancellationToken).ConfigureAwait(false);

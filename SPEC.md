@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.2.1** (2026-11-21), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7).
+**Version:** **1.3** (2026-12-19), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8).
 - 1.0 is 1.0-rc1 plus errata E1–E18 (§17.4). E12–E18 come from the review of this text against the implementation (TODO 2.18, `docs/validation/spec-1.0-review.md`), which also lists the parts not implemented yet.
 - 1.0-rc1 was draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
@@ -859,10 +859,12 @@ An invite is shown as a QR code containing the URI `bitbook:invite?d=<base64url(
 | `FRIEND_ACCEPT` | inviter → invitee (after the user approves) | `devices`, `profile`, `audiences` (feed names the invitee may read), `relay` | `FRIEND_ACCEPT_ACK` with `audiences` (the feed names the inviter may read) and `relay` |
 | `FRIEND_REJECT` | inviter → invitee (optional) | `devices` (so the invitee can bind the sender, see below) | `OK` (no fields) |
 | `UNFRIEND` | either way (optional courtesy) | none | `OK` |
-| `HEADS_QUERY` | any friend or own device | `owner` (the feed owner's identity) and `feeds`: a list of `feed_id`, or `null` for **every** feed of that owner the responder may serve to the requester | `HEADS`: `feeds`, a list of `{ "name": <feed name>, "feed_id": …, "heads": [<head>, …] }` with **every chain's** latest head, **only** for feeds the requester may read (§11). Others are silently omitted. |
+| `HEADS_QUERY` | any friend or own device | `owner` (the feed owner's identity) and `feeds`: a list of `feed_id`, or `null` for **every** feed of that owner the responder may serve to the requester | `HEADS`: `feeds`, a list of `{ "name": <feed name>, "feed_id": …, "heads": [<head>, …] }` with **every chain's** latest head, **only** for feeds the requester may read (§11). Others are silently omitted. Optionally `seen` (1.3): the `ip:port` the query arrived from, when it came over a direct path (§9.5). |
 | `DEVICE_ANNOUNCE` | new, unknown device of a friend (§3.6) | `devices` (a higher `seq`, identity-signed) | `OK`: the receiver asks its user to approve. Or `DEVICES_CURRENT` with `devices`, the receiver's held `devices.json`, if it's the same or a higher `seq`. |
 | `DEVICE_CLAIM_REQUEST` | existing own device → new device (§3.5) | `token`, `identity` | `DEVICE_CLAIM` with `claim` (§3.2), or `ERROR` |
 | `DEVICE_PAIR` | existing own device → new device (§3.5) | `token`, `identity`, `devices` (the new identity-signed `devices.json` including the new device), `role`, optionally `identity_key` (only on explicit user choice) | `PAIR_ACK` (no fields) once the new device has stored it (the user confirmed the code before `DEVICE_CLAIM`, §3.5 step 3, E14), or `ERROR` |
+| `INTRODUCE` (1.3) | a device → a device of a mutual friend (§9.5) | `identity`: the friend to be introduced to | `INTRODUCED` with `addrs`: the addresses (`ip:port`, at most 16) at which the introducer sees that friend's device that accepted, or `ERROR` |
+| `INTRODUCTION` (1.3) | the introducer → a device of that friend (§9.5) | `identity`, `endpoint`: who asked, and from which device; `addr`: the `ip:port` the introducer sees that device at | `OK` once the receiver has accepted and started to dial, or `ERROR` |
 | `ERROR` | response | `code`, `message` | none |
 
 **Rules for unknown endpoints (not on the allowlist):**
@@ -907,6 +909,35 @@ topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id (32) || topic_ke
 
   Heads learned this way are handled exactly like gossiped heads. Delivery is therefore **eventually complete**, and gossip only lowers latency.
 
+
+### 9.5 Seen addresses and introductions (1.3)
+
+Two devices behind home routers can't reach each other unless one learns the other's public address and both send to
+each other at about the same time. A relay (§10.1) does both; friends can too, without one:
+
+- **Seen addresses.** A device answering `HEADS_QUERY` over a direct path MAY add `seen`, the `ip:port` the query came
+  from: the asker's address as the internet sees it. A device MAY advertise an address that a friend's device reported
+  as `seen` within the last hour among its own direct addresses, in presence `addrs` (§10.3) and invites (§9.2); it
+  MUST NOT publish it anywhere else (the DHT holds the relay only, §10.1). A device advertises at most 4 such addresses,
+  the most recently reported first.
+- **Introductions.** When a device B can't reach any device of its friend A, it MAY send `INTRODUCE` with `identity` A
+  to a device C of a friend who is also A's friend (a mesh peer, §11.3).
+  - C MUST answer `not_allowed` unless both B's identity and A are its accepted friends and B's query came over a direct
+    path (C must see B's address). Otherwise C sends `INTRODUCTION` (`identity` B, `endpoint` B's device, `addr` where
+    C sees it) to A's reachable `full`/`node` devices, one at a time, and answers B with `INTRODUCED`: `addrs` holds
+    where C sees each device that answered `OK` (empty if none did).
+  - A's device MUST answer `not_allowed` unless `identity` is its accepted friend and `endpoint` a non-revoked `full`
+    or `node` device in that friend's device list. Otherwise it answers `OK` and, within 2 seconds, starts sending
+    `HEADS_QUERY` to `endpoint` at `addr`, repeating for up to 20 seconds until it gets an answer.
+  - On `INTRODUCED`, B sends `HEADS_QUERY` to A's device at the given `addrs`, repeating likewise.
+  - **Addresses go only between friends who chose it:** B's address reaches A because B asked to be introduced to A;
+    A's address reaches B only after A accepted. C learns only that B looked for A, both its friends.
+  - Rate limits: a device answers at most 6 `INTRODUCE` a minute from each friend, and accepts at most 6 `INTRODUCTION`
+    a minute from each friend. Beyond that it answers `rate_limited`.
+- This works where both routers keep one public port per local port whoever is sent to (endpoint-independent mapping,
+  most home routers). Where either side's router changes the port per destination (symmetric NAT, some mobile and
+  carrier networks), only a relay helps.
+
 ---
 
 ## 10. Finding peers
@@ -934,6 +965,7 @@ topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id (32) || topic_ke
 3. addresses from friends' presence documents
 4. DHT (which yields the home relay)
 5. connect via the relay, and let Iroh upgrade to a direct connection
+6. an introduction through a mutual friend's reachable device, when nothing above reached the friend (§9.5, 1.3)
 
 ### 10.3 Presence
 
@@ -951,7 +983,8 @@ It's stored at `feeds/main/presence/<device-endpoint>.json`, one per device, and
 - **Binding (normative):** a presence document is valid only if `owner`'s current `devices.json` has one non-revoked entry whose `endpoint` equals `endpoint` **and** whose `signing` equals `signer`, and its path is `presence/<endpoint>.json`. A `node` or `storage` device carries it in its own presence-only chain (§3.2).
 
 - It's updated when addresses change, at most once per 5 minutes.
-- **Direct IP addresses are shared only here**, never on the DHT.
+- **Direct IP addresses are shared only here**, never on the DHT. `addrs` MAY include addresses friends reported as
+  `seen` (§9.5).
 
 ---
 
@@ -1272,3 +1305,11 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | Section | Change | Compatible because |
 |---|---|---|
 | §12.1 | "A member device or an own device revoked" means one that can open the current epoch's key, a recipient (§12.2): since 1.2 a `storage` device never is, so revoking one starts no new epoch (found in TODO 5.2). | Wording: when to start an epoch is the owner's primary's choice alone, and readers follow whatever epoch `audience.json` names (§7.3), so no node can tell the difference. |
+
+### 17.8 Version 1.3 (2026-12-19, MINOR)
+
+| Section | Change | Compatible because |
+|---|---|---|
+| §9.3, §9.5 | `HEADS` MAY carry `seen`, the address the query came from; presence `addrs` MAY include such seen addresses. | An optional field of a message: earlier nodes ignore unknown fields (§17.1), and `addrs` is a list of addresses as before. |
+| §9.3, §9.5 | New messages `INTRODUCE` / `INTRODUCED` and `INTRODUCTION`, with their rules and rate limits. | New message types, which an earlier node answers with `bad_request`; the asker then goes on as before (no introduction). |
+| §10.2 | Step 6: an introduction when nothing else reached a friend. | It only adds a step after the existing ones. |
