@@ -9,15 +9,22 @@
              x:DataType="vm:PostViewModel">
   <Border Classes="Card">
     <StackPanel Spacing="{StaticResource Space3}">
+      <!-- Header: who, then one quiet line with when and who can see it (DESIGN.md §6) -->
       <DockPanel>
-        <Border DockPanel.Dock="Left" Classes="Avatar" Margin="0,0,12,0"><TextBlock Text="{Binding Initials}" /></Border>
-        <Border DockPanel.Dock="Right" Classes="Badge" VerticalAlignment="Top" ToolTip.Tip="{x:Static l:Strings.WhoCanSeeThis}"><TextBlock Text="{Binding Audience}" /></Border>
-        <StackPanel>
-          <TextBlock Classes="TitleMedium" Text="{Binding Author}" />
-          <WrapPanel ItemSpacing="{StaticResource Space2}">
-            <TextBlock Classes="BodySmall Variant" Text="{Binding When}" />
-            <TextBlock Classes="BodySmall Variant" Text="{x:Static l:Strings.Edited}" IsVisible="{Binding Edited}" />
-            <TextBlock Classes="BodySmall Variant" Text="{Binding Via}" IsVisible="{Binding HasVia}" TextWrapping="Wrap" />
+        <Border DockPanel.Dock="Left" Classes="Avatar" Margin="0,0,12,0" VerticalAlignment="Center"><TextBlock Text="{Binding Initials}" /></Border>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Classes="TitleMedium" Text="{Binding Author}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+          <WrapPanel ItemSpacing="6">
+            <TextBlock Classes="BodySmall Variant" Text="{Binding When}" VerticalAlignment="Center" />
+            <Ellipse Classes="Dot" />
+            <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space1}" Background="Transparent" ToolTip.Tip="{x:Static l:Strings.WhoCanSeeThis}" AutomationProperties.Name="{x:Static l:Strings.WhoCanSeeThis}">
+              <PathIcon Classes="Small" Data="{StaticResource IconPeople}" Foreground="{DynamicResource OnSurfaceVariant}" />
+              <TextBlock Classes="BodySmall Variant" Text="{Binding Audience}" VerticalAlignment="Center" />
+            </StackPanel>
+            <Ellipse Classes="Dot" IsVisible="{Binding Edited}" />
+            <TextBlock Classes="BodySmall Variant" Text="{x:Static l:Strings.Edited}" IsVisible="{Binding Edited}" VerticalAlignment="Center" />
+            <Ellipse Classes="Dot" IsVisible="{Binding HasVia}" />
+            <TextBlock Classes="BodySmall Variant" Text="{Binding Via}" IsVisible="{Binding HasVia}" TextWrapping="Wrap" VerticalAlignment="Center" />
           </WrapPanel>
         </StackPanel>
       </DockPanel>

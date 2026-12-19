@@ -9,22 +9,52 @@
              x:Class="BitBook.App.Views.MeView"
              x:DataType="vm:MeViewModel">
   <ScrollViewer>
-    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" MaxWidth="720">
+    <StackPanel Classes="Column" Spacing="{StaticResource Space6}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
-      <DockPanel>
-        <Border DockPanel.Dock="Left" Classes="Avatar" Margin="0,0,16,0"><TextBlock Text="{Binding Initials}" /></Border>
-        <StackPanel>
-          <TextBlock Classes="TitleLarge" Text="{Binding Name}" />
-          <SelectableTextBlock Classes="BodySmall" Text="{Binding Identity}" Foreground="{DynamicResource OnSurfaceVariant}" TextWrapping="Wrap" />
+      <!-- Who I am, centred (DESIGN.md §5.1) -->
+      <StackPanel HorizontalAlignment="Center" Spacing="{StaticResource Space2}" Margin="0,8,0,0">
+        <Border Classes="Avatar Large" HorizontalAlignment="Center"><TextBlock Text="{Binding Initials}" /></Border>
+        <TextBlock Classes="TitleLarge" Text="{Binding Name}" HorizontalAlignment="Center" TextAlignment="Center" />
+        <SelectableTextBlock Classes="BodySmall" Text="{Binding Identity}" Foreground="{DynamicResource OnSurfaceVariant}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="360" />
+      </StackPanel>
+      <!-- The profile, with labelled fields -->
+      <StackPanel Spacing="{StaticResource Space4}">
+        <StackPanel Spacing="{StaticResource Space2}">
+          <TextBlock Classes="FieldLabel" Text="{x:Static l:Strings.YourName}" />
+          <TextBox Text="{Binding Name}" PlaceholderText="{x:Static l:Strings.YourName}" AutomationProperties.Name="{x:Static l:Strings.YourName}" />
         </StackPanel>
-      </DockPanel>
-      <TextBox Text="{Binding Name}" PlaceholderText="{x:Static l:Strings.YourName}" AutomationProperties.Name="{x:Static l:Strings.YourName}" />
-      <TextBox Text="{Binding Bio}" PlaceholderText="{x:Static l:Strings.AFewWordsAboutYou}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.Name="{x:Static l:Strings.Bio}" />
-      <Button Classes="Filled" HorizontalAlignment="Left" Command="{Binding SaveProfileCommand}" Content="{x:Static l:Strings.SaveProfile}" />
-      <Border Classes="Divider" />
-      <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ShowDevicesCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconDevices}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.Devices}" VerticalAlignment="Center" /></StackPanel></Button>
-      <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ShowSettingsCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconSettings}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.Settings}" VerticalAlignment="Center" /></StackPanel></Button>
-      <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ShowPluginsCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconExtension}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.Plugins}" VerticalAlignment="Center" /></StackPanel></Button>
+        <StackPanel Spacing="{StaticResource Space2}">
+          <TextBlock Classes="FieldLabel" Text="{x:Static l:Strings.Bio}" />
+          <TextBox Text="{Binding Bio}" PlaceholderText="{x:Static l:Strings.AFewWordsAboutYou}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" VerticalContentAlignment="Top" AutomationProperties.Name="{x:Static l:Strings.Bio}" />
+        </StackPanel>
+        <Button Classes="Filled" HorizontalAlignment="Right" Command="{Binding SaveProfileCommand}" Content="{x:Static l:Strings.SaveProfile}" />
+      </StackPanel>
+      <!-- Everything else about this account, one grouped list -->
+      <Border Classes="Group">
+        <StackPanel>
+          <Button Classes="Row" Command="{Binding ShowDevicesCommand}" AutomationProperties.Name="{x:Static l:Strings.Devices}">
+            <DockPanel>
+              <PathIcon DockPanel.Dock="Left" Classes="Leading" Data="{StaticResource IconDevices}" />
+              <PathIcon DockPanel.Dock="Right" Classes="Chevron" Data="{StaticResource IconChevronRight}" />
+              <TextBlock Classes="BodyLarge" Text="{x:Static l:Strings.Devices}" VerticalAlignment="Center" />
+            </DockPanel>
+          </Button>
+          <Button Classes="Row" Command="{Binding ShowSettingsCommand}" AutomationProperties.Name="{x:Static l:Strings.Settings}">
+            <DockPanel>
+              <PathIcon DockPanel.Dock="Left" Classes="Leading" Data="{StaticResource IconSettings}" />
+              <PathIcon DockPanel.Dock="Right" Classes="Chevron" Data="{StaticResource IconChevronRight}" />
+              <TextBlock Classes="BodyLarge" Text="{x:Static l:Strings.Settings}" VerticalAlignment="Center" />
+            </DockPanel>
+          </Button>
+          <Button Classes="Row" Command="{Binding ShowPluginsCommand}" AutomationProperties.Name="{x:Static l:Strings.Plugins}">
+            <DockPanel>
+              <PathIcon DockPanel.Dock="Left" Classes="Leading" Data="{StaticResource IconExtension}" />
+              <PathIcon DockPanel.Dock="Right" Classes="Chevron" Data="{StaticResource IconChevronRight}" />
+              <TextBlock Classes="BodyLarge" Text="{x:Static l:Strings.Plugins}" VerticalAlignment="Center" />
+            </DockPanel>
+          </Button>
+        </StackPanel>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

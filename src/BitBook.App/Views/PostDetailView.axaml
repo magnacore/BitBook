@@ -9,7 +9,7 @@
              x:Class="BitBook.App.Views.PostDetailView"
              x:DataType="vm:PostDetailViewModel">
   <ScrollViewer>
-    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
+    <StackPanel Classes="Column" Spacing="{StaticResource Space3}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
       <ContentControl Content="{Binding Post}">
         <ContentControl.ContentTemplate><DataTemplate x:DataType="vm:PostViewModel"><views:PostCard /></DataTemplate></ContentControl.ContentTemplate>

@@ -1,6 +1,6 @@
 # BitBook GUI Design
 
-**Status:** draft 0.1 (2026-09-24). **Scope:** the Avalonia GUI (`src/BitBook.App`) on desktop now, and on phone and tablet later.
+**Status:** draft 0.1 (2026-09-24), with the layout rhythm of §5.1 (2026-12-19, TODO 5.16). **Scope:** the Avalonia GUI (`src/BitBook.App`) on desktop now, and on phone and tablet later.
 
 **Companion documents:**
 - [SPEC.md](SPEC.md): what the protocol does
@@ -137,6 +137,18 @@ Compact (phone)                      Expanded / Large (desktop)
  ⟳ = sync status   ◉ = connection   👥 = audience badge   ✎ = compose
 ```
 
+### 5.1 Layout rhythm (TODO 5.16)
+
+The details that make the screens feel finished. Every screen follows them, at every size class.
+
+- **One content column.** A destination's content sits in a centred column at most `ContentMaxWidth` (720) wide, with 24 px on each side (16 on compact). **The page's title sits in the same column**, so the title, the cards and the lists start on one left edge. Scroll bars stay at the window's edge. The detail pane uses the same column rules inside its own width.
+- **Top bars** are `TopBarHeight` (64) tall, with the title centred vertically, in the main area and the detail pane alike, so titles beside each other line up. Titles are `HeadlineMedium` from medium up and `HeadlineSmall` on compact, in weight 600 (Material 3's emphasized type).
+- **Navigation:** the rail is 80 px wide, with the compose button at its top. Each destination is an icon and a label, centred in the rail. The selected destination shows a **pill indicator** (56 × 32, `SecondaryContainer`) behind its icon only, never a block across the rail; its label turns `OnSurface` and weight 600, others stay `OnSurfaceVariant`. The navigation bar (compact) uses the same pill, 64 × 32.
+- **Lists** (chats, friends, devices, Me's links) are **grouped**: rows on one rounded `SurfaceContainerLow` surface (`Large` radius). A row is at least 56 px tall: avatar or icon, a title, optional supporting text, and a trailing element. A row that opens something ends with a **chevron**. Secondary or destructive actions on a row (unfriend, block) go in a **"More" menu (⋯)**, never as a row of text buttons.
+- **Forms** label their fields above them (`LabelLarge`, `OnSurfaceVariant`), not only with a placeholder, which disappears once there's text.
+- **Gate screens** (onboarding, unlock, the §3.7 prompts) are centred vertically and horizontally in a column at most 560 wide.
+- **"Older posts"** shows only while there may be more.
+
 ---
 
 ## 6. Components
@@ -145,13 +157,13 @@ BitBook uses **one component set**. Screens and plugin UI (§11) compose these, 
 
 | Component | Material 3 basis | Notes |
 |---|---|---|
-| **Post card** | Card (filled, `Medium` radius) | Avatar, author (`TitleMedium`), relative time, **audience badge**, body (`BodyLarge`, Markdown), media block (§7), actions (react, comment, more). Edited posts show "edited". |
+| **Post card** | Card (filled, `Medium` radius) | Avatar, author (`TitleMedium`), then one quiet line under the author: relative time · the **audience** (a people icon and its name; tapping or hovering says who can see it), body (`BodyLarge`, Markdown), media block (§7), actions (react, comment, more). Edited posts show "edited". |
 | **Media block** | Card content | 1 item: full width. 2–4 items: grid. More than 4: grid with a "+N" overlay. Aspect ratio preserved. |
 | **Composer** | Full-screen dialog (compact) or side sheet (expanded) | Text field, attachments row, **audience selector** (required, defaults to the last used), post button |
 | **Audience selector** | Chips (single select) | "Friends", "Close friends", …, with the member count, which opens the member list |
 | **Chat bubble** | Surface container shapes | Own messages use `PrimaryContainer`, the other person's use `SurfaceContainerHigh`. Timestamps are grouped. |
 | **Avatar** | Circular image (`Full` radius) | Initials on `TertiaryContainer` when there's no photo |
-| **Sync indicator** | Icon button plus a sheet | Quiet in the top bar. States: synced ✓ / syncing ⟳ with progress / offline ⚠ / no relay ⚠ (§8) |
+| **Sync indicator** | A small status pill plus a sheet | Quiet in the top bar: `SurfaceContainerHigh`, `OnSurfaceVariant`; a warning turns it `TertiaryContainer`. States: synced ✓ / syncing ⟳ with progress / offline ⚠ / no relay ⚠ (§8) |
 | **Connection badge** | Small icon | Direct or relayed, per friend and per transfer |
 | **Snackbar** | Snackbar (`InverseSurface`) | Short events: "3 new posts", "Posted", "Download failed. Retry." |
 | **Progress** | Linear (per media), circular (per action) | Always with a label when longer than 2 seconds: "1.3 GB of 4 GB · from Anna, Ben" |
@@ -238,7 +250,7 @@ Avalonia has no built-in media playback. V13 ([docs/validation/V13.md](docs/vali
 
 | Screen | Key content | Notes |
 |---|---|---|
-| **Onboarding** | Three paths: **Create identity** · **Add this device** (show pairing QR + 6-digit code) · **Restore** (24-word phrase) → passphrase (with one line under it: the passphrase protects the keys, not the files, so turn on the system's disk encryption, THREAT_MODEL A9) → **relay setup** ("Continue" with an `https://` address, or "Not now": then the shell's "No relay" warning stays until one is added in Settings) → "**Are you at home?** Trust this network so your devices and visiting friends can find each other" (optional, SPEC §10.1) → first invite | Show the recovery phrase once, then confirm three random words |
+| **Onboarding** | Three paths: **Create identity** · **Add this device** (show pairing QR + 6-digit code) · **Restore** (24-word phrase) → passphrase (with one line under it: the passphrase protects the keys, not the files, so turn on the system's disk encryption, THREAT_MODEL A9) → **relay setup** (one line says most people can skip it, as a friend's relay is picked up when they become friends; "Continue" with an `https://` address, or "Not now": then the shell's "No relay" warning stays until one is added in Settings) → "**Are you at home?** Trust this network so your devices and visiting friends can find each other" (optional, SPEC §10.1) → first invite | Show the recovery phrase once, then confirm three random words |
 | **Timeline** | Chronological post cards, "new posts" pill, pull or refresh | No algorithmic ordering, and no "suggested" content |
 | **Post detail** | Post, all media, comments and reactions | Detail pane on expanded layouts |
 | **Compose** | §6 Composer | Draft autosave (local) |

@@ -9,19 +9,19 @@
              x:Class="BitBook.App.Views.ConversationView"
              x:DataType="vm:ConversationViewModel">
   <DockPanel>
-    <DockPanel DockPanel.Dock="Bottom" Margin="{StaticResource PadPage}">
-      <Button DockPanel.Dock="Left" Classes="Icon" Command="{Binding AttachCommand}" AutomationProperties.Name="{x:Static l:Strings.Attach}"><PathIcon Data="{StaticResource IconAttach}" /></Button>
-      <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding SendCommand}" AutomationProperties.Name="{x:Static l:Strings.Send}"><PathIcon Data="{StaticResource IconSend}" /></Button>
+    <DockPanel DockPanel.Dock="Bottom" Classes="Column">
+      <Button DockPanel.Dock="Left" Classes="Icon" Margin="-12,0,4,0" VerticalAlignment="Bottom" Command="{Binding AttachCommand}" AutomationProperties.Name="{x:Static l:Strings.Attach}"><PathIcon Data="{StaticResource IconAttach}" /></Button>
+      <Button DockPanel.Dock="Right" Classes="Icon" Margin="4,0,-12,0" VerticalAlignment="Bottom" Command="{Binding SendCommand}" AutomationProperties.Name="{x:Static l:Strings.Send}"><PathIcon Data="{StaticResource IconSend}" /></Button>
       <TextBox Text="{Binding Draft}" PlaceholderText="{x:Static l:Strings.Message}" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{x:Static l:Strings.Message}" />
     </DockPanel>
-    <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding Files}" Margin="{StaticResource PadPage}">
+    <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding Files}" Classes="ColumnInset">
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="x:String"><TextBlock Classes="BodySmall Variant" Text="{Binding}" TextTrimming="CharacterEllipsis" /></DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
-    <StackPanel DockPanel.Dock="Bottom" Margin="{StaticResource PadPage}"><Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border></StackPanel>
+    <StackPanel DockPanel.Dock="Bottom" Classes="ColumnInset"><Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border></StackPanel>
     <ScrollViewer>
-      <ItemsControl ItemsSource="{Binding Messages}" Margin="{StaticResource PadPage}">
+      <ItemsControl ItemsSource="{Binding Messages}" Classes="Column">
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space2}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:MessageItem">

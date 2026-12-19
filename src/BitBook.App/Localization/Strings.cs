@@ -934,6 +934,12 @@ public static class Strings
     /// <summary>"It's a storage device: it keeps encrypted copies of your posts, which it can't read, reachable while your devices are off"</summary>
     public static string AddAsStorage => Get(nameof(AddAsStorage));
 
+    /// <summary>"Most people can skip this. If a friend runs a relay, BitBook picks it up when you become friends."</summary>
+    public static string MostPeopleCanSkipThis => Get(nameof(MostPeopleCanSkipThis));
+
+    /// <summary>"More actions"</summary>
+    public static string MoreActions => Get(nameof(MoreActions));
+
     /// <summary>The text named <paramref name="name"/>.</summary>
     public static string Get(string name)
     {

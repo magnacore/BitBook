@@ -338,8 +338,17 @@ public sealed class HostSecurityTests
     private static async Task<string> UploadAsync(CallInvoker api, string name, byte[] data)
     {
         using AsyncClientStreamingCall<MediaChunk, MediaHandle> upload = new Publishing.PublishingClient(api).UploadMedia(cancellationToken: Ct);
-        await upload.RequestStream.WriteAsync(new MediaChunk { Name = name, Data = ByteString.CopyFrom(data) }, Ct);
-        await upload.RequestStream.CompleteAsync();
+        try
+        {
+            await upload.RequestStream.WriteAsync(new MediaChunk { Name = name, Data = ByteString.CopyFrom(data) }, Ct);
+            await upload.RequestStream.CompleteAsync();
+        }
+        catch (RpcException)
+        {
+            // The host may refuse before the upload is written (a missing permission): the write then fails as Cancelled,
+            // and the call's own status, read below, says why.
+        }
+
         return (await upload.ResponseAsync).Handle;
     }
 

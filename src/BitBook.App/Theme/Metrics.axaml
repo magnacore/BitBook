@@ -54,10 +54,23 @@
   <Thickness x:Key="Pad8">32</Thickness>
   <Thickness x:Key="PadPage">16,8</Thickness>
 
+  <!-- Layout rhythm (DESIGN.md §5.1): the content column and the top bars -->
+  <sys:Double x:Key="ContentMaxWidth">720</sys:Double>
+  <sys:Double x:Key="GateMaxWidth">560</sys:Double>
+  <sys:Double x:Key="TopBarHeight">72</sys:Double>
+  <sys:Double x:Key="RailWidth">80</sys:Double>
+  <Thickness x:Key="PadColumn">24,4,24,24</Thickness>
+  <Thickness x:Key="PadColumnCompact">16,4,16,16</Thickness>
+  <Thickness x:Key="PadColumnBar">24,0</Thickness>
+  <Thickness x:Key="PadColumnBarCompact">16,0</Thickness>
+
   <!-- Touch targets and icons -->
   <sys:Double x:Key="TouchTarget">48</sys:Double>
   <sys:Double x:Key="IconSize">24</sys:Double>
   <sys:Double x:Key="AvatarSize">40</sys:Double>
+  <sys:Double x:Key="AvatarSizeLarge">72</sys:Double>
+  <sys:Double x:Key="IconSizeSmall">16</sys:Double>
+  <sys:Double x:Key="RowMinHeight">56</sys:Double>
 
   <!-- Motion -->
   <sys:TimeSpan x:Key="MotionShort">0:0:0.1</sys:TimeSpan>

@@ -8,7 +8,7 @@
              xmlns:pb="using:BitBook.Contracts.Daemon.V1"
              x:Class="BitBook.App.Views.AddFriendView"
              x:DataType="vm:AddFriendViewModel">
-  <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
+  <StackPanel Classes="Column" Spacing="{StaticResource Space3}">
     <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
     <Button Classes="Filled" Command="{Binding ScanCommand}" IsVisible="{Binding CanScan}" Content="{x:Static l:Strings.ScanTheirCode}" />
     <WrapPanel>

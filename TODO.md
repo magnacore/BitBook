@@ -578,6 +578,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [x] 5.13 Onboarding: the relay step can be skipped (owner decision 2026-11-28) — done 2026-11-28: "Not now" next to "Continue" saves nothing and moves on; the shell's "No relay" warning stays until a relay is added in Settings. DESIGN.md, the user guide and `OnboardingTests` follow.
 - [x] 5.14 A guide for friends who test a pre-release (owner request 2026-12-19) — done 2026-12-19: `docs/testers/tester-guide.tex` and `build-guide.sh`, a 4-page PDF per AppImage (its file name and SHA-256 inside): what you need, starting it, the account, becoming friends in person or on a call (codes compared), what to try (a checklist), what to report and what never to share, stopping and removing it.
 - [x] 5.15 ✅ 2026-12-19 Direct connections without a relay (owner request 2026-12-19): friends tell each other the public address they see (`seen` in `HEADS`), devices advertise it to friends, and a reachable mutual friend introduces two devices that can't reach each other so both dial at once (SPEC 1.3 §9.5). Helps most home routers (endpoint-independent mapping); a symmetric NAT on either side still needs a relay.
+- [x] 5.16 ✅ 2026-12-19 UI polish (owner request 2026-12-19: "think how an Apple UX designer would design it"): the layout rhythm of DESIGN.md §5.1 on every screen (one content column with the title in it, aligned top bars, the rail's pill indicator, grouped lists with a More menu, labelled fields, centred gate screens), checked in the layout pictures at every width.
 
 **Exit criterion:** the security review is closed, installers work on all platforms, and the recipes have been verified by non-developers.
 
@@ -711,6 +712,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 | Date | Entry |
 |---|---|
+| 2026-12-19 | 5.16 ✅ UI polish (owner request): page titles and content share one centred column, the navigation shows a pill behind the chosen icon, lists are grouped with a ⋯ menu for unfriending and blocking, Me has a centred profile and labelled fields, and the welcome screen is centred with the app's mark. Checked in light and dark pictures at every width. |
 | 2026-12-19 | 5.15 ✅ friends help each other through home routers without a relay (SPEC 1.3): a device learns from friends where the internet sees it and tells only its friends, and a mutual friend introduces two devices that can't reach each other so both dial at once. Tested on a model of home routers in the test network: with introductions switched off, the two friends never meet. |
 | 2026-12-19 | 5.14 ✅ a 4-page PDF guide for friends who help test BitBook, made for each test build so it carries that file's name and checksum. |
 | 2026-12-19 | P3 ✅ BitBook is public at github.com/magnacore/BitBook: the code, the docs and the user guide, under the GPL. Security problems can be reported privately there. |

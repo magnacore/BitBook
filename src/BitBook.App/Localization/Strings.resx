@@ -933,4 +933,10 @@
   <data name="AddAsStorage" xml:space="preserve">
     <value>It's a storage device: it keeps encrypted copies of your posts, which it can't read, reachable while your devices are off</value>
   </data>
+  <data name="MostPeopleCanSkipThis" xml:space="preserve">
+    <value>Most people can skip this. If a friend runs a relay, BitBook picks it up when you become friends.</value>
+  </data>
+  <data name="MoreActions" xml:space="preserve">
+    <value>More actions</value>
+  </data>
 </root>

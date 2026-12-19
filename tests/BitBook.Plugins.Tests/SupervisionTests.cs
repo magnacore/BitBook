@@ -97,6 +97,11 @@ public sealed class SupervisionTests : IAsyncLifetime
     public async Task APluginOnlyGetsWhatTheUserGranted()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
+
+        // Not a test of hang detection: a patient health check, so a busy machine (stress runs) can't restart the plugin
+        // while it floods.
+        await _plugins.DisposeAsync();
+        _plugins = new PluginManager(_folder, _folder, _bitbook, _confinement, TimeProvider.System, NullLogger<PluginManager>.Instance, Fast with { HealthTimeout = TimeSpan.FromSeconds(20) });
         Post users = _bitbook.AddPost(_bitbook.Identity, "the user's own post");
         await InstallAndStartAsync(["posts.write:main", "ui.contribute", "commands"]);
 

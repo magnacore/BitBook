@@ -82,6 +82,35 @@ public sealed class ShellTests
     }
 
     [Fact]
+    public async Task OlderPostsAreOfferedOnlyWhileMoreMayFollow()
+    {
+        // A short timeline has nothing older (DESIGN.md §5.1).
+        TestRig rig = LayoutTests.Populated();
+        ShellViewModel shell = new(rig.Services, new InlineUiThread());
+        rig.Connection.Set(DaemonState.Running);
+        Assert.False(Assert.IsType<TimelineViewModel>(shell.Page).HasOlder);
+
+        // A full page may have more behind it, until a page comes back short.
+        TestRig full = new();
+        full.Daemon.On<TimelineRequest>("Timeline", request => new TimelineResponse
+        {
+            Posts =
+            {
+                Enumerable.Range(0, string.IsNullOrEmpty(request.Before) ? TimelineViewModel.PageSize : 3)
+                    .Select(i => new TimelinePost { FeedOwner = "bb1anna", Feed = "main", Author = "bb1anna", AuthorName = "Anna", Id = $"01JC{i:D22}", Body = "Hi" }),
+            },
+        });
+        ShellViewModel fullShell = new(full.Services, new InlineUiThread());
+        full.Connection.Set(DaemonState.Running);
+        TimelineViewModel timeline = Assert.IsType<TimelineViewModel>(fullShell.Page);
+        Assert.True(timeline.HasOlder);
+
+        await timeline.LoadMoreAsync();
+        Assert.Equal(TimelineViewModel.PageSize + 3, timeline.Posts.Count);
+        Assert.False(timeline.HasOlder);
+    }
+
+    [Fact]
     public void TimesReadAsPeopleSayThem()
     {
         DateTimeOffset now = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);

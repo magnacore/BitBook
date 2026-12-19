@@ -17,7 +17,16 @@ Texts: add each to `Localization/Strings.resx` **and** a property line to `Local
 4. Only token resources and classes: `{StaticResource PadPage}`, `Classes="TitleMedium"`, `{DynamicResource OnSurfaceVariant}`. `UiRulesTests` fails on `#hex`, literal `FontSize`, or literal brushes outside `Theme/`.
 5. Add it to `LayoutTests` (renders at 400/720/1280 px into `layouts/` under the test output), then **look at the PNGs** with the Read tool. That found real defects: raw timestamps, a FAB over the composer, dark text in filled buttons.
 
+## Layout rhythm (DESIGN.md §5.1)
+
+- Page content goes in `Classes="Column"`, never a hand-set `MaxWidth`/`Margin`: the shell's title bar (`ColumnBar`) uses the same column, which is what keeps titles and content on one left edge. Compact insets come from the shell's `Compact` class (`UserControl.Compact :is(Control).Column`), so pages don't need to know the width.
+- Optical alignment: an icon button at a column's edge gets a −12 margin on that side (its 48 px target is wider than the 24 px glyph), as the shell's back and close buttons do.
+- Look at the dark pictures too (`Dark-*`): `window.RequestedThemeVariant = ThemeVariant.Dark` renders one window dark without touching the app.
+
 ## Avalonia 12 traps
+
+- **Styles beat the Fluent `ControlTheme`'s state selectors**, whatever their specificity: one `ListBox.Navigation ListBoxItem /template/ ContentPresenter#PART_ContentPresenter` setter clears every selected/pointer-over background Fluent draws.
+- **A `MenuFlyout`'s items can bind `$parent[UserControl]`** from a row's `DataTemplate` (checked by opening the menu headless and running the item's command, `LayoutTests.ARowsSecondaryActionsWaitInItsMoreMenuAndWork`): open it with `flyout.ShowAt(button)` and `HeadlessUi.Settle()`.
 
 - **The image decoder throws `NullReferenceException`** (in `Avalonia.Skia.ImmutableBitmap`) on bytes that aren't a picture. Check the signature first: `PictureFormat.IsPicture` / `IsPictureFile`.
 - `Bitmap.CopyPixels` has only the buffer overload `(PixelRect, nint, int bufferSize, int stride)`, in the bitmap's own `Format` (`Rgba8888` or `Bgra8888`): use `Marshal.AllocHGlobal` + `Marshal.Copy` (no `unsafe`).

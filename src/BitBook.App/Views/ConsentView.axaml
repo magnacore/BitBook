@@ -8,7 +8,7 @@
              x:Class="BitBook.App.Views.ConsentView"
              x:DataType="vm:ConsentViewModel">
   <ScrollViewer>
-    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" MaxWidth="720">
+    <StackPanel Classes="Column" Spacing="{StaticResource Space3}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" TextWrapping="Wrap" /></Border>
       <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" AutomationProperties.Name="{x:Static l:Strings.TitleInstallPlugin}" />
       <StackPanel Spacing="{StaticResource Space3}" IsVisible="{Binding HasPreview}">

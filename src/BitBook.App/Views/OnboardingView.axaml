@@ -9,7 +9,11 @@
              x:Class="BitBook.App.Views.OnboardingView"
              x:DataType="vm:OnboardingViewModel">
   <StackPanel Spacing="{StaticResource Space4}" MinWidth="280">
-    <TextBlock Classes="HeadlineMedium" Text="{Binding Title}" />
+    <!-- The app's mark, on the first screen only -->
+    <Border Classes="AppMark" IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Choose}}">
+      <PathIcon Data="{StaticResource IconPeople}" />
+    </Border>
+    <TextBlock Classes="HeadlineMedium" Text="{Binding Title}" FontWeight="SemiBold" />
     <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Choose}}" Spacing="{StaticResource Space3}">
       <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.APrivateSocialNetworkBetweenFriends}" />
@@ -45,9 +49,13 @@
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Relay}}" Spacing="{StaticResource Space3}">
       <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.ARelayHelpsYourFriendsReach}" />
-      <TextBox Text="{Binding Relay}" PlaceholderText="https://relay.example.org" AutomationProperties.Name="{x:Static l:Strings.RelayAddress}" />
+      <TextBlock Classes="BodyMedium Variant" TextWrapping="Wrap" Text="{x:Static l:Strings.MostPeopleCanSkipThis}" />
+      <StackPanel Spacing="{StaticResource Space2}">
+        <TextBlock Classes="FieldLabel" Text="{x:Static l:Strings.RelayAddress}" />
+        <TextBox Text="{Binding Relay}" PlaceholderText="https://relay.example.org" AutomationProperties.Name="{x:Static l:Strings.RelayAddress}" />
+      </StackPanel>
       <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding SaveRelayCommand}" Content="{x:Static l:Strings.Continue}" />
-      <Button Classes="Text" Command="{Binding SkipRelayCommand}" Content="{x:Static l:Strings.NotNow}" />
+      <Button Classes="Text" HorizontalAlignment="Stretch" Command="{Binding SkipRelayCommand}" Content="{x:Static l:Strings.NotNow}" />
     </StackPanel>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.TrustNetwork}}" Spacing="{StaticResource Space3}">
       <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.AreYouAtHomeOnA}" />
