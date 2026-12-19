@@ -6,6 +6,8 @@ BitBook is free and open-source software (GPL-3.0-or-later). You meet friends **
 
 > **Status: pre-release, in development.** There's nothing to install yet. The desktop app, the command line and the daemon work on Linux and are being hardened for a first release; the protocol spec is final (1.0, now 1.2.1 with compatible additions). See the [plan](TODO.md) for progress.
 
+**Source:** [github.com/magnacore/BitBook](https://github.com/magnacore/BitBook) · **Report a bug:** [issues](https://github.com/magnacore/BitBook/issues) · **Report a security problem:** [privately](https://github.com/magnacore/BitBook/security/advisories/new)
+
 ## How it works
 
 - **Your folder is your account.** Everything you post is plain Markdown plus media in a single folder, like [Logseq](https://logseq.com/). Back it up, move it to another computer, read it with any text editor.
