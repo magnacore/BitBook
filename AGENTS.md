@@ -245,7 +245,7 @@ When the user requests a durable behavior change, record it here or in the relev
 
 - (2026-09-24) Build tools may use their **default home cache locations**: `~/.nuget/packages`, `~/.dotnet` and `~/.cargo`. Anything else outside the repo still needs permission.
 - (2026-09-24) Plugins are **out-of-process C# programs in v1.0**, talking to the daemon through a permissioned API (analysis §9.1).
-- (2026-09-24) `AGENTS.md` is the root DOX rail, and `CLAUDE.md` only imports it.
+- (2026-09-24) `AGENTS.md` is the root DOX rail, and `CLAUDE.md` imports it. (2026-12-19) At the owner's request `CLAUDE.md` also repeats the **GitFlow** rule; keep the two consistent.
 - (2026-09-24) Learnings worth keeping become skills in `.claude/skills/<skill-name>/SKILL.md`, inside the repo.
 - (2026-09-24) Nothing is committed or pushed without the owner's go-ahead. The owner installs any required software.
 - (2026-09-24) Rust lives in `/opt/anaconda3/envs/rustvenv`. Use it; don't install others.
@@ -260,7 +260,7 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 
 | Path | Owner | Contents |
 |---|---|---|
-| `AGENTS.md`, `CLAUDE.md` | root | This contract. `CLAUDE.md` imports it for Claude Code. |
+| `AGENTS.md`, `CLAUDE.md` | root | This contract. `CLAUDE.md` imports it for Claude Code and restates the GitFlow rule. |
 | `feasability_analysis.md`, `SPEC.md`, `DESIGN.md`, `THREAT_MODEL.md`, `SECURITY.md`, `TODO.md`, `README.md` | root | Analysis, normative protocol spec, GUI design, threat model, vulnerability reporting, plan, public front page |
 | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` | root | How to contribute (a public summary of this contract: keep the two consistent), and the code of conduct (Contributor Covenant 2.1 by reference) |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
