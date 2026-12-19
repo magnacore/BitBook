@@ -62,6 +62,7 @@ docs/       adr/, research/, design/, validation/ (reports and spikes), test-vec
 packaging/  linux/ (.deb and AppImage builds, smoke test, systemd user unit, desktop entry)
 tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Integration.Tests, BitBook.Architecture.Tests, BitBook.App.Tests, BitBook.Media.Tests, BitBook.Plugins.Tests
 .claude/    skills/ (project skills, see User Preferences)
+.github/    workflows/ci.yml (CI, TODO P7b)
 deploy/     relay/ (a friend circle's iroh-relay: config, Docker Compose, systemd unit, README); node/ planned (5.10)
 ```
 
@@ -265,6 +266,7 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` | root | How to contribute (a public summary of this contract: keep the two consistent), and the code of conduct (Contributor Covenant 2.1 by reference) |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
 | `BitBook.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `.editorconfig`, `build.sh` | root | Build configuration and the local build (see Commands) |
+| `.github/workflows/ci.yml` | root | CI on GitHub Actions (TODO P7b): `./build.sh` on Linux, native Windows and macOS jobs (their tests report without failing until 2.2b/2.4b/5.3), the arm64 and x64 macOS sidecars. Only GitHub's own actions, pinned by commit; read-only token; telemetry off. |
 | `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas), `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13), `bitbook-gui` (adding screens, Avalonia 12 traps, headless GUI tests), `bitbook-plugins` (writing, packing and testing plugins; the host's traps), `bitbook-encryption` (SPEC §12: epoch keys, mirrors, storage devices) and `bitbook-packaging` (the Linux packages and their traps). |
 | [src/AGENTS.md](src/AGENTS.md) | child | C# production code: project roles and allowed references |
 | [src/BitBook.Core/AGENTS.md](src/BitBook.Core/AGENTS.md) | grandchild (via `src/`) | Protocol core rules: crypto registry, strict parsers, vector-first tests |

@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# CI (TODO P7b): the same checks as ./build.sh on Linux, plus native Windows and macOS jobs and the sidecar for the other
+# targets. Free on GitHub's standard runners for a public repository.
+#
+# Supply chain (THREAT_MODEL A13): only GitHub's own actions, pinned by commit; the Rust toolchain at the pinned version
+# through rustup; everything else from the runners' package managers. No secrets are used, and the token can only read.
+# No telemetry (invariant 7): the .NET CLI's is off for every job.
+name: CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  RUST_VERSION: "1.97.1"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (./build.sh)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "${RUST_VERSION}" --profile minimal --component clippy,rustfmt
+          rustup default "${RUST_VERSION}"
+      - name: protoc and FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler ffmpeg
+      - name: ./build.sh
+        run: RUST_BIN="$HOME/.cargo/bin" ./build.sh
+
+  sidecar-arm64:
+    name: Sidecar for Linux arm64 (Raspberry Pi)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust ${{ env.RUST_VERSION }} with the arm64 target
+        run: |
+          rustup toolchain install "${RUST_VERSION}" --profile minimal --target aarch64-unknown-linux-gnu
+          rustup default "${RUST_VERSION}"
+      - name: protoc and the arm64 linker
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler gcc-aarch64-linux-gnu
+      - name: Build
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --manifest-path native/bitbook-net/Cargo.toml --locked --release --target aarch64-unknown-linux-gnu
+
+  native:
+    # Windows and macOS aren't finished yet (TODO 2.2b, 2.4b, 5.3): these jobs show where they stand. Building must pass;
+    # the tests report without failing the run until the platform work is done.
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-2025
+            protoc: choco install protoc --no-progress -y
+            extra-target: ""
+          - name: macOS (arm64, and the x64 sidecar)
+            os: macos-15
+            protoc: brew install protobuf
+            extra-target: x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "${RUST_VERSION}" --profile minimal --component clippy
+          rustup default "${RUST_VERSION}"
+          if [[ -n "${{ matrix.extra-target }}" ]]; then rustup target add "${{ matrix.extra-target }}"; fi
+      - name: protoc
+        run: ${{ matrix.protoc }}
+      - name: .NET restore (locked) and build
+        run: |
+          dotnet restore BitBook.slnx --locked-mode
+          dotnet build BitBook.slnx --no-restore -nologo
+      - name: Sidecar build
+        run: cargo build --manifest-path native/bitbook-net/Cargo.toml --locked
+      - name: Sidecar for the other macOS architecture
+        if: matrix.extra-target != ''
+        run: cargo build --manifest-path native/bitbook-net/Cargo.toml --locked --release --target "${{ matrix.extra-target }}"
+      - name: Sidecar tests (reporting only, for now)
+        continue-on-error: true
+        run: cargo test --manifest-path native/bitbook-net/Cargo.toml --locked
+      - name: .NET tests (reporting only, for now)
+        continue-on-error: true
+        run: dotnet test --solution BitBook.slnx --no-build
