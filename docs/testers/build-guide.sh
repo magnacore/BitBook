@@ -4,13 +4,13 @@
 # Builds the testers' guide (tester-guide.tex) as a PDF for one AppImage: its version, file name and SHA-256 are written
 # into the guide, so testers can check the file they got. XeLaTeX (TeX Live) with the Inter font.
 #
-# Usage: docs/testers/build-guide.sh <BitBook-…-x86_64.AppImage>
+# Usage: docs/testers/build-guide.sh <BitBook-…-x86_64.AppImage> [<download page URL>]
 # Output: artifacts/docs/BitBook-tester-guide-<version>.pdf (a new file; an existing one is never overwritten).
 set -euo pipefail
 
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fail() { printf 'build-guide: %s\n' "$*" >&2; exit 1; }
-[[ $# -eq 1 && -f "$1" ]] || fail "usage: build-guide.sh <BitBook-…-x86_64.AppImage>"
+[[ ($# -eq 1 || $# -eq 2) && -f "$1" ]] || fail "usage: build-guide.sh <BitBook-…-x86_64.AppImage> [<download page URL>]"
 command -v xelatex > /dev/null || fail "xelatex isn't installed (TeX Live)"
 
 readonly APPIMAGE="$(readlink -f "$1")"
@@ -25,8 +25,14 @@ readonly PDF="${OUT}/BitBook-tester-guide-${VERSION}.pdf"
 work="${OUT}/build-${VERSION}-$(date +%H%M%S)"
 mkdir -p "${work}"
 # LaTeX needs underscores escaped in the file name; the rest is plain.
-printf '\\newcommand{\\BBVersion}{%s}\n\\newcommand{\\BBFile}{%s}\n\\newcommand{\\BBHash}{%s}\n\\input{%s}\n' \
-    "${VERSION}" "${FILE//_/\\_}" "${HASH}" "${REPO_ROOT}/docs/testers/tester-guide.tex" > "${work}/guide.tex"
+# A published build says where to download it (TODO 5.20); otherwise the guide says the file came from whoever invited them.
+get_it=""
+if [[ $# -eq 2 ]]; then
+    [[ "$2" =~ ^https://[A-Za-z0-9./_-]+$ ]] || fail "the download page must be a plain https:// URL"
+    get_it="$(printf '\\newcommand{\\BBGetIt}{which you can download from \\url{%s}, with this guide}' "$2")"
+fi
+printf '\\newcommand{\\BBVersion}{%s}\n\\newcommand{\\BBFile}{%s}\n\\newcommand{\\BBHash}{%s}\n%s\n\\input{%s}\n' \
+    "${VERSION}" "${FILE//_/\\_}" "${HASH}" "${get_it}" "${REPO_ROOT}/docs/testers/tester-guide.tex" > "${work}/guide.tex"
 for _ in 1 2; do
     (cd "${work}" && xelatex -interaction=nonstopmode -halt-on-error guide.tex > guide.build.log) || fail "xelatex failed (see ${work}/guide.build.log)"
 done
