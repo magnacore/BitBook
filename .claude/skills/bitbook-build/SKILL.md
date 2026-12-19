@@ -5,6 +5,8 @@ description: How to build, test and lint BitBook on this machine (.NET 10 and Ru
 
 # Building and testing BitBook
 
+**Space:** a full build leaves about 3–5 GB of `bin/`, `obj/` and Rust `target/` output. `./build.sh clean` removes it (only git-ignored folders with nothing tracked inside; `artifacts/` stays), and `./build.sh tester --publish` runs it after the release is up. The next build recompiles everything, the Rust sidecar taking longest; package caches in `~/.nuget` and `~/.cargo` aren't touched.
+
 ## Toolchains
 
 | Tool | Location |
