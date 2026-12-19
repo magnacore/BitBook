@@ -158,6 +158,11 @@ internal static class FriendCommands
             {
                 o.WriteLine(profile.Name);
                 o.WriteLine(profile.Identity);
+                if (profile.Avatar.Length > 0)
+                {
+                    o.WriteLine($"Photo: {profile.Avatar}");
+                }
+
                 if (profile.Bio.Length > 0)
                 {
                     o.WriteLine();
@@ -169,10 +174,21 @@ internal static class FriendCommands
 
         Option<string> name = new("--name") { Description = "Your name (1 to 64 bytes).", Required = true };
         Option<string> bio = new("--bio") { Description = "A few words about you (at most 4 KiB)." };
-        Command set = new("set", "Change your profile: friends see it after the next sync.") { name, bio };
+        Option<string> photo = new("--photo") { Description = "A picture to use as your photo (copied as a small WebP, without its location data; needs FFmpeg)." };
+        Option<bool> removePhoto = new("--remove-photo") { Description = "Remove your photo." };
+        Command set = new("set", "Change your profile: friends see it after the next sync. Your photo stays unless --photo or --remove-photo.") { name, bio, photo, removePhoto };
         set.SetAction((parse, ct) => s.CallAsync(parse, async client =>
         {
-            await client.SetProfileAsync(new SetProfileRequest { Name = parse.GetValue(name)!, Bio = parse.GetValue(bio) ?? string.Empty }, cancellationToken: ct);
+            string? picture = parse.GetValue(photo);
+            await client.SetProfileAsync(
+                new SetProfileRequest
+                {
+                    Name = parse.GetValue(name)!,
+                    Bio = parse.GetValue(bio) ?? string.Empty,
+                    AvatarFile = string.IsNullOrEmpty(picture) ? string.Empty : Path.GetFullPath(picture),
+                    RemoveAvatar = parse.GetValue(removePhoto),
+                },
+                cancellationToken: ct);
             s.Terminal.Out.WriteLine("Profile updated.");
             return ExitCodes.Ok;
         }));

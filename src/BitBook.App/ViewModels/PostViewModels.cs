@@ -231,6 +231,7 @@ public sealed partial class PostViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(post);
+        Avatar = services.Avatars.For(post.Author, post.AuthorName);
         Post = post;
         IsOwn = post.Author == self;
         Attachments = [.. post.AttachmentList.Select(a => new AttachmentViewModel(services, ui, post.FeedOwner, post.Feed, a))];
@@ -249,6 +250,9 @@ public sealed partial class PostViewModel : ObservableObject
 
     /// <summary>The avatar's initials.</summary>
     public string Initials => Display.Initials(Author);
+
+    /// <summary>The author's avatar: photo or initials (TODO 5.18).</summary>
+    public AvatarViewModel Avatar { get; }
 
     /// <summary>When it was posted, relative to now.</summary>
     public string When => Display.Relative(Display.TimeOf(Post.Id), DateTimeOffset.UtcNow);

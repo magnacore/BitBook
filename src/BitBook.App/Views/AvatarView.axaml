@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- An avatar (DESIGN.md §6, TODO 5.18): the person's photo in a circle, or their initials until there's one here.
+     Its DataContext is an AvatarViewModel; the class AvatarLarge makes it the profile's size. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:BitBook.App.ViewModels"
+             xmlns:views="using:BitBook.App.Views"
+             x:Class="BitBook.App.Views.AvatarView"
+             x:DataType="vm:AvatarViewModel">
+  <Border Classes="Avatar">
+    <Panel>
+      <TextBlock Text="{Binding Initials}" IsVisible="{Binding !HasPicture}" />
+      <Ellipse IsVisible="{Binding HasPicture}">
+        <Ellipse.Fill>
+          <ImageBrush Source="{Binding PicturePath, Converter={x:Static views:AvatarImageConverter.Instance}}" Stretch="UniformToFill" />
+        </Ellipse.Fill>
+      </Ellipse>
+    </Panel>
+  </Border>
+</UserControl>

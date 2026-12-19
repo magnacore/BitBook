@@ -37,9 +37,9 @@
       <Border Classes="Group" IsVisible="{Binding !!Friends.Count}">
         <ItemsControl ItemsSource="{Binding Friends}">
           <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="pb:Friend">
+            <DataTemplate x:DataType="vm:FriendRow">
               <DockPanel Classes="Row">
-                <Border DockPanel.Dock="Left" Classes="Avatar" Margin="0,0,16,0" VerticalAlignment="Center"><TextBlock Text="{Binding Name, Converter={x:Static views:InitialsConverter.Instance}}" /></Border>
+                <views:AvatarView DockPanel.Dock="Left" DataContext="{Binding Avatar}" Margin="0,0,16,0" VerticalAlignment="Center" />
                 <Button DockPanel.Dock="Right" Classes="Icon" VerticalAlignment="Center" AutomationProperties.Name="{x:Static l:Strings.MoreActions}" ToolTip.Tip="{x:Static l:Strings.MoreActions}">
                   <PathIcon Data="{StaticResource IconMore}" />
                   <Button.Flyout>

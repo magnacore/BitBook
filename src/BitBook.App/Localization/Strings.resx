@@ -939,4 +939,22 @@
   <data name="MoreActions" xml:space="preserve">
     <value>More actions</value>
   </data>
+  <data name="AddAPhoto" xml:space="preserve">
+    <value>Add a photo</value>
+  </data>
+  <data name="ChangePhoto" xml:space="preserve">
+    <value>Change photo</value>
+  </data>
+  <data name="RemovePhoto" xml:space="preserve">
+    <value>Remove photo</value>
+  </data>
+  <data name="ChooseAPhoto" xml:space="preserve">
+    <value>Choose a photo</value>
+  </data>
+  <data name="PhotoSaved" xml:space="preserve">
+    <value>Photo saved. Friends see it after the next sync.</value>
+  </data>
+  <data name="PhotoRemoved" xml:space="preserve">
+    <value>Photo removed</value>
+  </data>
 </root>

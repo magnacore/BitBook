@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using BitBook.Core.Encodings;
 using BitBook.Core.Layout;
+using BitBook.Core.Records;
 using BitBook.Daemon.Publishing;
 using BitBook.Daemon.Watching;
 
@@ -119,7 +120,9 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
         int expired = 0;
         foreach ((IdentityKey owner, FeedName feed) in FolderFeeds.Received(layout).ToList())
         {
-            List<Held> files = [.. Scan(layout, owner, feed)];
+            // The friend's photo belongs to their profile, a state document: it stays, whatever its age (SPEC 1.3.1 §13).
+            string? avatar = feed == FeedName.Main ? Avatar(layout, owner) : null;
+            List<Held> files = [.. Scan(layout, owner, feed).Where(f => f.Path != avatar)];
             List<string> old = [.. files.Where(f => f.Time < cutoff).Select(f => f.Path)];
             expired += await PruneAsync(self, owner, feed, old, cancellationToken).ConfigureAwait(false);
             media.AddRange(files.Where(f => f.IsMedia && f.Time >= cutoff));
@@ -151,6 +154,20 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
         }
 
         return new RetentionResult(expired, evicted);
+    }
+
+    /// <summary>The path the current profile of <paramref name="owner"/> names as its photo, if any.</summary>
+    private static string? Avatar(FolderLayout layout, IdentityKey owner)
+    {
+        string path = layout.FileInFeed(owner, FeedName.Main, "profile.md");
+        try
+        {
+            return File.Exists(path) && RecordReader.TryRead(File.ReadAllBytes(path), out BitBook.Core.Records.Record? record, out _) && record is ProfileRecord profile ? profile.Avatar : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

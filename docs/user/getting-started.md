@@ -24,6 +24,10 @@ For a new account:
 6. **Are you at home?** If you're on your own home network, say yes: your devices and friends who visit find each other directly. Say "Not now" on a café or office network.
 7. **Show my code now**: if a friend is with you, show them your invite code. Otherwise, choose **Done**.
 
+## Your photo
+
+Open **Me** and choose **Add a photo**. BitBook keeps a small copy of the picture, without the location your camera may have stored in it, and your friends see it beside your posts after the next sync. **Change photo** and **Remove photo** are in the same place. Your own picture file isn't touched. (BitBook uses FFmpeg to prepare the photo; Linux systems usually have it.)
+
 ## Your first post
 
 Open **Timeline** and write a post. It goes to **Friends (everyone)** unless you choose an audience. Friends receive it the next time their BitBook reaches yours, or a mutual friend's.

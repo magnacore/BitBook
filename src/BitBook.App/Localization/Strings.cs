@@ -940,6 +940,24 @@ public static class Strings
     /// <summary>"More actions"</summary>
     public static string MoreActions => Get(nameof(MoreActions));
 
+    /// <summary>"Add a photo"</summary>
+    public static string AddAPhoto => Get(nameof(AddAPhoto));
+
+    /// <summary>"Change photo"</summary>
+    public static string ChangePhoto => Get(nameof(ChangePhoto));
+
+    /// <summary>"Remove photo"</summary>
+    public static string RemovePhoto => Get(nameof(RemovePhoto));
+
+    /// <summary>"Choose a photo"</summary>
+    public static string ChooseAPhoto => Get(nameof(ChooseAPhoto));
+
+    /// <summary>"Photo saved. Friends see it after the next sync."</summary>
+    public static string PhotoSaved => Get(nameof(PhotoSaved));
+
+    /// <summary>"Photo removed"</summary>
+    public static string PhotoRemoved => Get(nameof(PhotoRemoved));
+
     /// <summary>The text named <paramref name="name"/>.</summary>
     public static string Get(string name)
     {

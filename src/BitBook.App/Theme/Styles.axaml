@@ -182,6 +182,14 @@
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="TextWrapping" Value="NoWrap" />
   </Style>
+  <Style Selector=":is(UserControl).AvatarLarge Border.Avatar">
+    <Setter Property="Width" Value="{StaticResource AvatarSizeLarge}" />
+    <Setter Property="Height" Value="{StaticResource AvatarSizeLarge}" />
+  </Style>
+  <Style Selector=":is(UserControl).AvatarLarge Border.Avatar TextBlock">
+    <Setter Property="FontSize" Value="{StaticResource TitleLargeSize}" />
+    <Setter Property="LineHeight" Value="{StaticResource TitleLargeLine}" />
+  </Style>
   <Style Selector="Border.Avatar.Large">
     <Setter Property="Width" Value="{StaticResource AvatarSizeLarge}" />
     <Setter Property="Height" Value="{StaticResource AvatarSizeLarge}" />

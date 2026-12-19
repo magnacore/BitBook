@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.3** (2026-12-19), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8).
+**Version:** **1.3.1** (2026-12-19), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9).
 - 1.0 is 1.0-rc1 plus errata E1–E18 (§17.4). E12–E18 come from the review of this text against the implementation (TODO 2.18, `docs/validation/spec-1.0-review.md`), which also lists the parts not implemented yet.
 - 1.0-rc1 was draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
@@ -584,7 +584,7 @@ It's located at `feeds/main/profile.md`, and it's the only replaceable record.
 |---|---|---|
 | `seq` | yes | increases with every change. The highest valid `seq` wins. |
 | `name` | yes | display name, at most 64 bytes |
-| `avatar` | no | a path under `media/` |
+| `avatar` | no | a path under `media/` in this feed: the author's picture, which readers show for them. The batch that sets it carries the file, like an attachment's. |
 
 The body is the bio, at most 4 KiB.
 
@@ -1098,7 +1098,7 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
 
 ## 13. Retention and deletion
 
-- **Receiver retention:** each node deletes received records and media older than `retention.months` (default 6, by ULID time) and never re-fetches them. This is local and never signalled to others.
+- **Receiver retention:** each node deletes received records and media older than `retention.months` (default 6, by ULID time) and never re-fetches them. This is local and never signalled to others. The file the current `profile` names as its `avatar` belongs to that state document and stays, whatever its age.
 - **Author retention:** the author MAY drop old batches and blobs from their own store once a newer snapshot exists (§8.1). Snapshot omission isn't a removal.
 - **Author deletion:** a `delete` record plus `remove` ops (§6.6). Receivers MUST remove the files and SHOULD remove derived data. There's no enforcement against modified clients.
 - **Unfriending:**
@@ -1313,3 +1313,10 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | §9.3, §9.5 | `HEADS` MAY carry `seen`, the address the query came from; presence `addrs` MAY include such seen addresses. | An optional field of a message: earlier nodes ignore unknown fields (§17.1), and `addrs` is a list of addresses as before. |
 | §9.3, §9.5 | New messages `INTRODUCE` / `INTRODUCED` and `INTRODUCTION`, with their rules and rate limits. | New message types, which an earlier node answers with `bad_request`; the asker then goes on as before (no introduction). |
 | §10.2 | Step 6: an introduction when nothing else reached a friend. | It only adds a step after the existing ones. |
+
+### 17.9 Version 1.3.1 (2026-12-19, PATCH)
+
+| Section | Change | Compatible because |
+|---|---|---|
+| §6.5 | Says what `avatar` is for (the author's picture) and that the batch setting it carries the file. | Wording only: the field and the batch rules are unchanged. |
+| §13 | Receiver retention keeps the file the current profile names as `avatar`. | Wording only: that file belongs to a state document, which retention always kept. |

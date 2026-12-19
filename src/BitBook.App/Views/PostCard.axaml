@@ -11,7 +11,7 @@
     <StackPanel Spacing="{StaticResource Space3}">
       <!-- Header: who, then one quiet line with when and who can see it (DESIGN.md §6) -->
       <DockPanel>
-        <Border DockPanel.Dock="Left" Classes="Avatar" Margin="0,0,12,0" VerticalAlignment="Center"><TextBlock Text="{Binding Initials}" /></Border>
+        <views:AvatarView DockPanel.Dock="Left" DataContext="{Binding Avatar}" Margin="0,0,12,0" VerticalAlignment="Center" />
         <StackPanel VerticalAlignment="Center">
           <TextBlock Classes="TitleMedium" Text="{Binding Author}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
           <WrapPanel ItemSpacing="6">
