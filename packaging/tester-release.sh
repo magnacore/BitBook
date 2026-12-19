@@ -7,8 +7,10 @@
 #   3. the testers' guide for that AppImage (docs/testers/build-guide.sh), and the AppImage's .sha256 file;
 #   4. only then, the older builds and guides in artifacts/ are deleted, and the new build's working folders, so only
 #      the newest is left (artifacts/appimage-runtime/ always stays);
-#   5. with --publish: the tag `testN` on this commit, pushed, and a GitHub *pre-release* `testN` with the AppImage, its
-#      checksum and the guide; then the older `testK` pre-releases and their tags are deleted. Nothing goes into the
+#   5. with --publish: the tag `testN` on this commit, pushed, and a GitHub *pre-release* `testN` with the AppImage, the
+#      macOS app (built and smoke-tested on GitHub's Mac by .github/workflows/packages.yml, started at step 2 with this
+#      version, TODO 5.7d), their checksums and the guide; then the older `testK` pre-releases and their tags are
+#      deleted. BITBOOK_SKIP_MACOS=1 publishes without the Mac build. Nothing goes into the
 #      repository's files: the builds live on the release page only;
 #   6. after publishing, `./build.sh clean` gives back the space the build took (TODO 5.21): bin/, obj/, the Rust
 #      target/ folders. artifacts/ keeps this build.
@@ -65,14 +67,40 @@ readonly GUIDE="${ARTIFACTS}/docs/BitBook-tester-guide-0.0.0-${TAG}.pdf"
 readonly PAGE="https://github.com/${REPOSITORY}/releases/tag/${TAG}"
 say "Test build ${NUMBER} (BitBook ${VERSION}) from ${COMMIT:0:7}"
 
-# --- 2. Build and smoke-test the packages.
+# --- 2. Build and smoke-test the packages: the Mac's on GitHub (publishing only) while Linux's build here.
+readonly MAC_DIR="${ARTIFACTS}/macos/${VERSION}"
+readonly MAC_ZIP="${MAC_DIR}/BitBook-0.0.0-${TAG}-macOS-arm64.zip"
+mac_run=""
+if ${publish} && [[ "${BITBOOK_SKIP_MACOS:-}" != "1" ]]; then
+    say "Starting the macOS build on GitHub (Packages workflow, ${VERSION})"
+    before="$(gh run list --repo "${REPOSITORY}" --workflow packages.yml --limit 50 --json databaseId --jq '.[].databaseId' | sort)"
+    gh workflow run packages.yml --repo "${REPOSITORY}" --ref develop -f version="${VERSION}"
+    for _ in $(seq 1 36); do
+        sleep 5
+        mac_run="$(gh run list --repo "${REPOSITORY}" --workflow packages.yml --event workflow_dispatch --limit 10 --json databaseId,headSha \
+            --jq ".[] | select(.headSha == \"${COMMIT}\") | .databaseId" | sort | comm -13 <(printf '%s\n' "${before}") - | tail -n 1)"
+        [[ -n "${mac_run}" ]] && break
+    done
+    [[ -n "${mac_run}" ]] || fail "the macOS build didn't start on GitHub (set BITBOOK_SKIP_MACOS=1 to publish without it)"
+fi
 BITBOOK_VERSION="${VERSION}" "${REPO_ROOT}/build.sh" package
 [[ -f "${APPIMAGE}" ]] || fail "the AppImage wasn't built"
+if [[ -n "${mac_run}" ]]; then
+    say "Waiting for the macOS build (https://github.com/${REPOSITORY}/actions/runs/${mac_run})"
+    gh run watch "${mac_run}" --repo "${REPOSITORY}" --interval 30 --exit-status > /dev/null || fail "the macOS build or its smoke test failed (see the run above)"
+    mkdir -p "${MAC_DIR}"
+    gh run download "${mac_run}" --repo "${REPOSITORY}" --name bitbook-macos --dir "${MAC_DIR}/download"
+    find "${MAC_DIR}/download" -name "$(basename "${MAC_ZIP}")" -exec mv {} "${MAC_ZIP}" \;
+    rm -rf -- "${MAC_DIR}/download"
+    [[ -f "${MAC_ZIP}" ]] || fail "the macOS build didn't give $(basename "${MAC_ZIP}")"
+    (cd "${MAC_DIR}" && sha256sum "$(basename "${MAC_ZIP}")" > "$(basename "${MAC_ZIP}").sha256")
+fi
 
 # --- 3. The guide (naming the download page when published) and the checksum file.
 say "The testers' guide"
 if ${publish}; then
-    "${REPO_ROOT}/docs/testers/build-guide.sh" "${APPIMAGE}" "${PAGE}"
+    # With the Mac build, the guide has its section too.
+    BITBOOK_MAC_ZIP="$([[ -f "${MAC_ZIP}" ]] && echo "${MAC_ZIP}" || true)" "${REPO_ROOT}/docs/testers/build-guide.sh" "${APPIMAGE}" "${PAGE}"
 else
     "${REPO_ROOT}/docs/testers/build-guide.sh" "${APPIMAGE}"
 fi
@@ -80,8 +108,8 @@ fi
 
 # --- 4. Only the newest build stays (generated files only, all under artifacts/).
 say "Clearing older builds"
-for dir in "${ARTIFACTS}"/linux/*; do
-    [[ -e "${dir}" && "${dir}" != "${DIR}" ]] && rm -rf -- "${dir}"
+for dir in "${ARTIFACTS}"/linux/* "${ARTIFACTS}"/macos/*; do
+    [[ -e "${dir}" && "${dir}" != "${DIR}" && "${dir}" != "${MAC_DIR}" ]] && rm -rf -- "${dir}"
 done
 for item in BitBook.AppDir publish stage shlibs shlibdeps.log; do
     rm -rf -- "${DIR:?}/${item}"
@@ -100,18 +128,21 @@ if ${publish}; then
     git push --quiet origin "refs/tags/${TAG}"
     notes="$(mktemp)"
     trap 'rm -f "${notes}"' EXIT
-    cat > "${notes}" <<EOF
-A **test build** of BitBook for friends who help test it: not a release, and not for everyday use yet. Linux, 64-bit Intel or AMD.
-
-1. Download **$(basename "${APPIMAGE}")** and the guide (**$(basename "${GUIDE}")**) below.
-2. Check the file: \`sha256sum $(basename "${APPIMAGE}")\` must print
-   \`$(cut -d' ' -f1 "${APPIMAGE}.sha256")\`
-3. Follow the guide: it takes about 20 minutes, with the person who invited you.
-
-Built from ${COMMIT:0:7} on \`develop\`. Older test builds are removed when a new one comes out.
-EOF
-    gh release create "${TAG}" --repo "${REPOSITORY}" --verify-tag --prerelease --title "BitBook test build ${NUMBER}" --notes-file "${notes}" \
-        "${APPIMAGE}" "${APPIMAGE}.sha256" "${GUIDE}"
+    {
+        printf 'A **test build** of BitBook for friends who help test it: not a release, and not for everyday use yet.\n\n'
+        printf '**Linux** (64-bit Intel or AMD): download **%s**. Check it: `sha256sum %s` must print\n`%s`\n\n' \
+            "$(basename "${APPIMAGE}")" "$(basename "${APPIMAGE}")" "$(cut -d' ' -f1 "${APPIMAGE}.sha256")"
+        if [[ -f "${MAC_ZIP}" ]]; then
+            printf '**Mac** (Apple Silicon: M1 or later): download **%s**. Check it: `shasum -a 256 %s` must print\n`%s`\n' \
+                "$(basename "${MAC_ZIP}")" "$(basename "${MAC_ZIP}")" "$(cut -d' ' -f1 "${MAC_ZIP}.sha256")"
+            printf 'It isn'"'"'t signed by Apple yet, so the first time, macOS asks you to allow it (the guide shows how).\n\n'
+        fi
+        printf 'Then follow the guide (**%s**): it takes about 20 minutes, with the person who invited you.\n\n' "$(basename "${GUIDE}")"
+        printf 'Built from %s on `develop`. Older test builds are removed when a new one comes out.\n' "${COMMIT:0:7}"
+    } > "${notes}"
+    assets=("${APPIMAGE}" "${APPIMAGE}.sha256" "${GUIDE}")
+    [[ -f "${MAC_ZIP}" ]] && assets+=("${MAC_ZIP}" "${MAC_ZIP}.sha256")
+    gh release create "${TAG}" --repo "${REPOSITORY}" --verify-tag --prerelease --title "BitBook test build ${NUMBER}" --notes-file "${notes}" "${assets[@]}"
     while read -r old; do
         [[ "${old}" =~ ^test[0-9]+$ && "${old}" != "${TAG}" ]] || continue
         say "Removing the older pre-release ${old}"

@@ -90,6 +90,11 @@ to each other, and tell them what happened. It takes about 20 minutes.
   \item A \textbf{Linux} laptop or desktop with a 64-bit Intel or AMD processor, and a recent system: Ubuntu 22.04 or
         later, Debian 12 or later, Fedora 35 or later, Linux Mint 21 or later, or similar.
   \item The file \cmd{\BBFile} (about 63\,MB), \BBGetIt.
+\ifdefined\BBMacFile
+  \item \textbf{Or a Mac} with Apple Silicon (M1 or later) and macOS 12 or later, and instead the file
+        \cmdline{\BBMacFile}
+        from the same place.
+\fi
   \item About 20 minutes, and a way to talk to that person while you set up: in the same room, or on a phone or video
         call.
   \item Nice to have: the system packages \cmd{libmpv2} (plays videos in BitBook) and \cmd{ffmpeg} (makes thumbnails,
@@ -134,6 +139,24 @@ The file is the whole program: there's nothing to install.
         That's BitBook's networking part; without it, BitBook can't reach anyone.
 \end{itemize}
 \end{careful}
+
+\ifdefined\BBMacFile
+\subsection{On a Mac}
+
+\begin{enumerate}
+  \item \textbf{Check the file (optional):} open \ui{Terminal} in the folder with it and type
+        \cmdline{shasum -a 256 \BBMacFile}
+        The long number it prints must be exactly:\par
+        {\small\cmd{\BBMacHash}}
+  \item Double-click the file: it unpacks \ui{BitBook}. Drag \ui{BitBook} into your \ui{Applications} folder.
+  \item Open it. Because this test version isn't signed by Apple yet, macOS stops it the first time (``BitBook Not
+        Opened''): choose \ui{Done}. Then open \ui{System Settings}, \ui{Privacy \& Security}, scroll down to the
+        message about BitBook, and choose \ui{Open Anyway} (macOS asks for your password). From then on it opens
+        normally.
+  \item If macOS asks whether \cmd{bitbook-net} may accept incoming network connections, choose \ui{Allow}: that's
+        BitBook's networking part.
+\end{enumerate}
+\fi
 
 \section{Make your account}
 
@@ -240,8 +263,11 @@ instead of an open issue.
         That's on purpose: friends' posts keep arriving.
   \item \textbf{To stop it completely}, type in a terminal:
         \cmdline{./\BBFile\ bitbook shutdown}
+\ifdefined\BBMacFile
+        On a Mac: \cmdline{/Applications/BitBook.app/Contents/MacOS/bitbook shutdown}
+\fi
   \item \textbf{To remove everything}, stop it first, then delete the folder \cmd{BitBook} in your home folder, and the
-        AppImage file. Nothing else was installed.
+        AppImage file (on a Mac, the \ui{BitBook} app). Nothing else was installed.
 \end{itemize}
 
 \section*{Good to know}
