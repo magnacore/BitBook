@@ -67,8 +67,8 @@ jobs:
         run: cargo build --manifest-path native/bitbook-net/Cargo.toml --locked --release --target aarch64-unknown-linux-gnu
 
   native:
-    # Windows and macOS aren't finished yet (TODO 2.2b, 2.4b, 5.3): these jobs show where they stand. Building must pass;
-    # the tests report without failing the run until the platform work is done.
+    # Building must pass on both. macOS's tests count too (all passed, 2026-12-19); Windows's report without failing the run
+    # until its platform work is done (TODO 2.2b, 2.4b, 5.3).
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -78,10 +78,12 @@ jobs:
             os: windows-2025
             protoc: choco install protoc --no-progress -y
             extra-target: ""
+            tests-count: false
           - name: macOS (arm64, and the x64 sidecar)
             os: macos-15
             protoc: brew install protobuf
             extra-target: x86_64-apple-darwin
+            tests-count: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -108,9 +110,9 @@ jobs:
       - name: Sidecar for the other macOS architecture
         if: matrix.extra-target != ''
         run: cargo build --manifest-path native/bitbook-net/Cargo.toml --locked --release --target "${{ matrix.extra-target }}"
-      - name: Sidecar tests (reporting only, for now)
-        continue-on-error: true
+      - name: Sidecar tests
+        continue-on-error: ${{ !matrix.tests-count }}
         run: cargo test --manifest-path native/bitbook-net/Cargo.toml --locked
-      - name: .NET tests (reporting only, for now)
-        continue-on-error: true
+      - name: .NET tests
+        continue-on-error: ${{ !matrix.tests-count }}
         run: dotnet test --solution BitBook.slnx --no-build
