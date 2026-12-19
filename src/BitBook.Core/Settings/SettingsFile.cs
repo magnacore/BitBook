@@ -44,6 +44,7 @@ public static partial class SettingsFile
 
         [storage]
         disk_cap_gb = 50
+        trash_months = 6              # how long removed files wait in .local/trash/ (0: deleted at the next run)
 
         [media]
         auto_download_mb = 50
@@ -73,6 +74,7 @@ public static partial class SettingsFile
         new IntSpec("retention.months", Shared: true, 1, 1200),
         new IntSpec("retention.snapshot_interval_days", Shared: false, 1, 3650),
         new IntSpec("storage.disk_cap_gb", Shared: false, 1, 1_000_000),
+        new IntSpec("storage.trash_months", Shared: false, 0, 1200),
         new IntSpec("media.auto_download_mb", Shared: false, 0, 1_048_576),
         new IntSpec("media.close_friends_auto_download_mb", Shared: false, 0, 1_048_576),
         new IntSpec("media.max_attachment_mb", Shared: true, 1, 1_048_576),
@@ -335,7 +337,7 @@ public static partial class SettingsFile
     {
         return new BitBookSettings(
             new RetentionSettings(Int(v, "retention.months", b.Retention.Months), Int(v, "retention.snapshot_interval_days", b.Retention.SnapshotIntervalDays)),
-            new StorageSettings(Int(v, "storage.disk_cap_gb", b.Storage.DiskCapGb)),
+            new StorageSettings(Int(v, "storage.disk_cap_gb", b.Storage.DiskCapGb), Int(v, "storage.trash_months", b.Storage.TrashMonths)),
             new MediaSettings(
                 Int(v, "media.auto_download_mb", b.Media.AutoDownloadMb),
                 Int(v, "media.close_friends_auto_download_mb", b.Media.CloseFriendsAutoDownloadMb),
@@ -364,6 +366,7 @@ public static partial class SettingsFile
             "retention.months" => (long)s.Retention.Months,
             "retention.snapshot_interval_days" => (long)s.Retention.SnapshotIntervalDays,
             "storage.disk_cap_gb" => (long)s.Storage.DiskCapGb,
+            "storage.trash_months" => (long)s.Storage.TrashMonths,
             "media.auto_download_mb" => (long)s.Media.AutoDownloadMb,
             "media.close_friends_auto_download_mb" => (long)s.Media.CloseFriendsAutoDownloadMb,
             "media.max_attachment_mb" => (long)s.Media.MaxAttachmentMb,

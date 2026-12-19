@@ -1522,7 +1522,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _mirrors?.Start(secrets, identity);
         _deviceRequests.Start(network, identity);
         await _sync.StartAsync(network, identity, _settings.Media, _watcher.InitialCheck, cancellationToken).ConfigureAwait(false);
-        _retention?.Start(identity, _settings.Retention.Months, (long)_settings.Storage.DiskCapGb * 1000 * 1000 * 1000, _timings.RetentionInterval, _watcher.InitialCheck);
+        _retention?.Start(identity, _settings.Retention.Months, (long)_settings.Storage.DiskCapGb * 1000 * 1000 * 1000, _timings.RetentionInterval, _watcher.InitialCheck, _settings.Storage.TrashMonths);
         _snapshots?.Start(identity, Ed25519KeyPair.FromSeed(secrets.SigningSeed), TimeSpan.FromDays(_settings.Retention.SnapshotIntervalDays), _timings.SnapshotCheckInterval, network, _watcher.InitialCheck);
         LogUnlocked(_logger, network.LocalEndpoint);
     }
@@ -2053,7 +2053,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         {
             _publisher.ConfigureLimits((long)after.Media.MaxAttachmentMb * 1024 * 1024, after.Media.DownscaleVideo1080p);
             _sync.ConfigureMedia(after.Media);
-            if (_retention is not null && changed.Any(k => k is "retention.months" or "storage.disk_cap_gb") && _keys.ReadIdentity() is IdentityKey identity)
+            if (_retention is not null && changed.Any(k => k is "retention.months" or "storage.disk_cap_gb" or "storage.trash_months") && _keys.ReadIdentity() is IdentityKey identity)
             {
                 _ = Task.Run(() => RestartRetentionAsync(identity, after), CancellationToken.None);
             }
@@ -2072,7 +2072,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
             if (_state == DaemonState.Running && _retention is not null)
             {
                 await _retention.StopAsync().ConfigureAwait(false);
-                _retention.Start(identity, settings.Retention.Months, (long)settings.Storage.DiskCapGb * 1000 * 1000 * 1000, _timings.RetentionInterval, Task.CompletedTask);
+                _retention.Start(identity, settings.Retention.Months, (long)settings.Storage.DiskCapGb * 1000 * 1000 * 1000, _timings.RetentionInterval, Task.CompletedTask, settings.Storage.TrashMonths);
             }
         }
         finally
@@ -2084,7 +2084,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <summary>Whether a change of <paramref name="key"/> applies at once while running; the rest at the next unlock.</summary>
     private static bool IsLive(string key)
     {
-        return key is "retention.months" or "storage.disk_cap_gb" or "ui.theme" || key.StartsWith("media.", StringComparison.Ordinal);
+        return key is "retention.months" or "storage.disk_cap_gb" or "storage.trash_months" or "ui.theme" || key.StartsWith("media.", StringComparison.Ordinal);
     }
 
     /// <summary>

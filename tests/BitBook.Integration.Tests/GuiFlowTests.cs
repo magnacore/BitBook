@@ -350,7 +350,7 @@ public sealed partial class GuiFlowTests : IAsyncLifetime
 
         me.ShowSettings();
         SettingsViewModel settings = Assert.IsType<SettingsViewModel>(ann.Shell.Detail);
-        await World.EventuallyAsync(() => Task.FromResult(settings.Settings.Count == 16), ct);
+        await World.EventuallyAsync(() => Task.FromResult(settings.Settings.Count == 17), ct);
         SettingItem months = settings.Settings.Single(s => s.Key == "retention.months");
         months.Text = "0";
         await settings.SaveAsync(months);

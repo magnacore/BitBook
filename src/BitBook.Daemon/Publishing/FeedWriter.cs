@@ -3,6 +3,7 @@ using System.Globalization;
 using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
+using BitBook.Core.Feeds;
 using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
 
@@ -55,6 +56,12 @@ public sealed record PublishedBatch(IdentityKey Owner, FeedName Feed, Batch Batc
 
     /// <summary>For a snapshot batch, its manifest file (a raw blob too, SPEC §8.1), seeded with the batch.</summary>
     public string? ManifestPath { get; init; }
+
+    /// <summary>
+    /// The blobs of the files this batch removed that no own feed uses any more (TODO 5.19): the blob store lets them go,
+    /// above all the copied parts of large files (SPEC §6.8), which would otherwise stay after the post is deleted.
+    /// </summary>
+    public IReadOnlyList<HashValue> Released { get; init; } = [];
 }
 
 /// <summary>What pruning a chain removed (SPEC §13 author retention).</summary>
@@ -127,7 +134,8 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         Interlocked.Increment(ref _version);
         try
         {
-            published = Publish(owner, feed, signer, files, staged ?? [], removals ?? []);
+            IReadOnlyList<HashValue> released = Released(new FolderLayout(folder, owner), feed, removals ?? []);
+            published = Publish(owner, feed, signer, files, staged ?? [], removals ?? []) with { Released = released };
         }
         finally
         {
@@ -551,6 +559,43 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
             {
                 File.Move(path, source, overwrite: false);
             }
+        }
+    }
+
+    /// <summary>
+    /// The blob hashes of the files <paramref name="removals"/> take out of <paramref name="feed"/> that no own feed still
+    /// uses afterwards, from the chains' add ops (no file is hashed). A chain that doesn't read gives nothing to release:
+    /// the batch is written all the same.
+    /// </summary>
+    private static List<HashValue> Released(FolderLayout layout, FeedName feed, IReadOnlyList<string> removals)
+    {
+        if (removals.Count == 0)
+        {
+            return [];
+        }
+
+        try
+        {
+            FeedMergeResult merged = FeedChains.MergeOwn(layout, feed);
+            List<HashValue> leaving = [.. removals.Where(merged.Files.ContainsKey).Select(p => merged.Files[p].Version.Hash).Distinct()];
+            if (leaving.Count == 0)
+            {
+                return [];
+            }
+
+            // A file with the same bytes elsewhere (another post, another audience) keeps its blob.
+            HashSet<string> gone = [.. removals];
+            HashSet<HashValue> kept = [.. merged.Files.Where(f => !gone.Contains(f.Key)).Select(f => f.Value.Version.Hash)];
+            foreach (FeedName other in FolderFeeds.Own(layout).Where(f => f != feed))
+            {
+                kept.UnionWith(FeedChains.MergeOwn(layout, other).Files.Values.Select(f => f.Version.Hash));
+            }
+
+            return [.. leaving.Where(h => !kept.Contains(h))];
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or FormatException)
+        {
+            return [];
         }
     }
 

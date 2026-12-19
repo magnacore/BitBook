@@ -62,6 +62,8 @@ Everything under `src/BitBook.Daemon/`. The API contract is `src/BitBook.Contrac
   - then the oldest friends' media go while they take more than `storage.disk_cap_gb`
   - each removal is a local purge first (never fetched again), deleted through `FeedWriter.PruneReceivedAsync`
   - batches, state documents and own feeds stay
+  - then `.local/trash/` folders older than `storage.trash_months` (SPEC 1.4, default 6; dated by the time ending their name, `<time>` or `plugin-<id>-<time>`) are deleted for good; undated ones stay
+- **Removed files free the blob store (TODO 5.19):** `FeedWriter.PublishAsync` works out, from the own chains' add ops, which removed files' blobs no own feed still uses (`PublishedBatch.Released`), and `Publisher` drops them after the batch: a deleted post's large file doesn't keep its copied 32 MiB parts.
 - **Author snapshots (SPEC §8.1, §13, `Publishing/AuthorSnapshots`):** at unlock and every `DaemonTimings.SnapshotCheckInterval`, on `full` devices only, in each own feed this device writes:
   - when its chain has batches after its last snapshot, and that snapshot (or the first batch) is older than `retention.snapshot_interval_days`, `FeedWriter.PublishSnapshotAsync` appends a snapshot of the whole merged feed (`FeedMergeResult.ToSnapshot`, with the state documents as they are in the folder). The manifest goes to `.manifest/<signer>/snapshots/<seq>.json` before the batch, and the head carries `last_snapshot`.
   - a snapshot is checked with `BatchRules` before it's written, never written over a batch published meanwhile (`expectedTip`), and never made of a chain that doesn't load cleanly

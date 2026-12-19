@@ -35,7 +35,7 @@ You'll see their new device under **Friends' new devices**. Ask them before appr
 
 ## I edited or deleted a file in my folder by hand
 
-BitBook notices. A post you edit by hand becomes an edit (friends see the new text, and the signed original is put back); a post file you delete becomes a delete. A file it can't use is moved to `.local/quarantine/` in your folder, and removed files go to `.local/trash/`. Nothing is deleted for good until you empty those folders.
+BitBook notices. A post you edit by hand becomes an edit (friends see the new text, and the signed original is put back); a post file you delete becomes a delete. A file it can't use is moved to `.local/quarantine/` in your folder, and removed files (deleted posts, removed attachments) go to `.local/trash/`. The trash is emptied of anything older than 6 months, so deleted videos don't fill your disk for ever; change that with `storage.trash_months` in `bitbook.toml` (0 empties it at once). The quarantine is kept until you empty it.
 
 ## Reporting a bug
 

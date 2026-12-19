@@ -584,10 +584,17 @@ public sealed partial class Publisher : IAsyncDisposable
                 await JoinAsync(running, published.Feed, cancellationToken).ConfigureAwait(false);
             }
 
+            if (published.Released.Count > 0)
+            {
+                // Files that left the feed: the store lets their blobs go, so a deleted video's parts free their space (TODO 5.19).
+                await running.Network.DropAsync(published.Released, cancellationToken).ConfigureAwait(false);
+            }
+
             if (running.Topics.TryGetValue(published.Feed.Name, out Key32 topic))
             {
                 await running.Network.BroadcastAsync(topic, new HeadAnnounce(published.Head).ToBytes(), cancellationToken).ConfigureAwait(false);
             }
+
         }
         catch (Exception e) when (e is NetworkException or IOException)
         {
