@@ -38,6 +38,25 @@ public sealed class QrImageConverter : IValueConverter
     }
 }
 
+/// <summary>A name as the initials an avatar shows (<see cref="Display.Initials"/>).</summary>
+public sealed class InitialsConverter : IValueConverter
+{
+    /// <summary>The shared instance.</summary>
+    public static InitialsConverter Instance { get; } = new();
+
+    /// <inheritdoc />
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return Display.Initials(value as string ?? string.Empty);
+    }
+
+    /// <inheritdoc />
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
 /// <summary>An RFC 3339 time as "5m ago", or "never" (<see cref="Display.Since"/>).</summary>
 public sealed class SinceConverter : IValueConverter
 {

@@ -9,12 +9,12 @@
              x:Class="BitBook.App.Views.FriendsView"
              x:DataType="vm:FriendsViewModel">
   <ScrollViewer>
-    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
+    <StackPanel Classes="Column" Spacing="{StaticResource Space4}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
-      <WrapPanel>
-        <Button Classes="Filled" Margin="0,0,8,8" Command="{Binding ShowInviteCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconQr}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.ShowMyCode}" VerticalAlignment="Center" /></StackPanel></Button>
-        <Button Classes="Tonal" Margin="0,0,8,8" Command="{Binding AddFriendCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconAdd}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.AddAFriend}" VerticalAlignment="Center" /></StackPanel></Button>
-        <Button Classes="Outlined" Margin="0,0,8,8" Command="{Binding ShowAudiencesCommand}" Content="{x:Static l:Strings.Audiences}" />
+      <WrapPanel ItemSpacing="{StaticResource Space2}" LineSpacing="{StaticResource Space2}">
+        <Button Classes="Filled" Command="{Binding ShowInviteCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconQr}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.ShowMyCode}" VerticalAlignment="Center" /></StackPanel></Button>
+        <Button Classes="Tonal" Command="{Binding AddFriendCommand}"><StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconAdd}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.AddAFriend}" VerticalAlignment="Center" /></StackPanel></Button>
+        <Button Classes="Outlined" Command="{Binding ShowAudiencesCommand}" Content="{x:Static l:Strings.Audiences}" />
       </WrapPanel>
       <TextBlock Classes="BodyLarge Variant" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" Text="{x:Static l:Strings.NoFriendsYetBitBookFriendsMeet}" />
       <ItemsControl ItemsSource="{Binding Requests}">
@@ -33,22 +33,31 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <ItemsControl ItemsSource="{Binding Friends}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="pb:Friend">
-            <DockPanel Margin="0,4">
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button Classes="Text" Content="{x:Static l:Strings.Unfriend}" Command="{Binding $parent[UserControl].((vm:FriendsViewModel)DataContext).UnfriendCommand}" CommandParameter="{Binding}" />
-                <Button Classes="Text" Content="{x:Static l:Strings.Block}" Command="{Binding $parent[UserControl].((vm:FriendsViewModel)DataContext).BlockCommand}" CommandParameter="{Binding}" />
-              </StackPanel>
-              <StackPanel>
-                <TextBlock Classes="TitleMedium" Text="{Binding Name}" />
-                <TextBlock Classes="BodySmall Variant" Text="{Binding LastSynced, Converter={x:Static views:SinceConverter.Instance}, StringFormat={x:Static l:Strings.LastSynced0}}" />
-              </StackPanel>
-            </DockPanel>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+      <!-- Friends, one grouped list (DESIGN.md §5.1): unfriending and blocking wait in each row's More menu -->
+      <Border Classes="Group" IsVisible="{Binding !!Friends.Count}">
+        <ItemsControl ItemsSource="{Binding Friends}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="pb:Friend">
+              <DockPanel Classes="Row">
+                <Border DockPanel.Dock="Left" Classes="Avatar" Margin="0,0,16,0" VerticalAlignment="Center"><TextBlock Text="{Binding Name, Converter={x:Static views:InitialsConverter.Instance}}" /></Border>
+                <Button DockPanel.Dock="Right" Classes="Icon" VerticalAlignment="Center" AutomationProperties.Name="{x:Static l:Strings.MoreActions}" ToolTip.Tip="{x:Static l:Strings.MoreActions}">
+                  <PathIcon Data="{StaticResource IconMore}" />
+                  <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                      <MenuItem Header="{x:Static l:Strings.Unfriend}" Command="{Binding $parent[UserControl].((vm:FriendsViewModel)DataContext).UnfriendCommand}" CommandParameter="{Binding}" />
+                      <MenuItem Header="{x:Static l:Strings.Block}" Command="{Binding $parent[UserControl].((vm:FriendsViewModel)DataContext).BlockCommand}" CommandParameter="{Binding}" />
+                    </MenuFlyout>
+                  </Button.Flyout>
+                </Button>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Classes="TitleMedium" Text="{Binding Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="BodySmall Variant" Text="{Binding LastSynced, Converter={x:Static views:SinceConverter.Instance}, StringFormat={x:Static l:Strings.LastSynced0}}" />
+                </StackPanel>
+              </DockPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Border>
       <ItemsControl ItemsSource="{Binding Blocked}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="x:String">

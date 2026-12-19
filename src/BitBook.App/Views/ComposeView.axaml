@@ -9,7 +9,7 @@
              x:Class="BitBook.App.Views.ComposeView"
              x:DataType="vm:ComposeViewModel">
   <ScrollViewer>
-    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
+    <StackPanel Classes="Column" Spacing="{StaticResource Space3}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
       <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.WhoCanSeeIt}" />
       <ListBox Classes="Chips" ItemsSource="{Binding Audiences}" SelectedItem="{Binding Audience}" SelectionMode="Single,AlwaysSelected" AutomationProperties.Name="{x:Static l:Strings.Audience}">

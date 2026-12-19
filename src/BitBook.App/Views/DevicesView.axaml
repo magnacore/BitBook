@@ -9,33 +9,41 @@
              x:Class="BitBook.App.Views.DevicesView"
              x:DataType="vm:DevicesViewModel">
   <ScrollViewer>
-    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}">
+    <StackPanel Classes="Column" Spacing="{StaticResource Space3}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
       <Border Classes="InfoBanner" IsVisible="{Binding AfterRestore}">
         <TextBlock Classes="BodyMedium" TextWrapping="Wrap" Text="{x:Static l:Strings.YourAccountIsBackTheDevices}" />
       </Border>
-      <ItemsControl ItemsSource="{Binding Devices}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="pb:DeviceInfo">
-            <DockPanel Margin="0,4">
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" IsVisible="{Binding !ThisDevice}">
-                <Button Classes="Text" Content="{x:Static l:Strings.MakePrimary}" IsVisible="{Binding !Primary}" Command="{Binding $parent[UserControl].((vm:DevicesViewModel)DataContext).MakePrimaryCommand}" CommandParameter="{Binding}" />
-                <Button Classes="Text" Content="{x:Static l:Strings.Revoke}" IsVisible="{Binding !Revoked}" Command="{Binding $parent[UserControl].((vm:DevicesViewModel)DataContext).RevokeCommand}" CommandParameter="{Binding}" />
-              </StackPanel>
-              <StackPanel>
-                <TextBlock Classes="TitleMedium" Text="{Binding Name}" />
-                <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
-                  <TextBlock Classes="BodySmall Variant" Text="{x:Static l:Strings.Primary}" IsVisible="{Binding Primary}" />
-                  <TextBlock Classes="BodySmall Variant" Text="{x:Static l:Strings.ThisDevice}" IsVisible="{Binding ThisDevice}" />
-                  <TextBlock Classes="BodySmall Error" Text="{x:Static l:Strings.Revoked}" IsVisible="{Binding Revoked}" />
+      <Border Classes="Group">
+        <ItemsControl ItemsSource="{Binding Devices}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="pb:DeviceInfo">
+              <DockPanel Classes="Row">
+                <PathIcon DockPanel.Dock="Left" Classes="Leading" Data="{StaticResource IconDevices}" VerticalAlignment="Center" />
+                <Button DockPanel.Dock="Right" Classes="Icon" VerticalAlignment="Center" IsVisible="{Binding !ThisDevice}" AutomationProperties.Name="{x:Static l:Strings.MoreActions}" ToolTip.Tip="{x:Static l:Strings.MoreActions}">
+                  <PathIcon Data="{StaticResource IconMore}" />
+                  <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                      <MenuItem Header="{x:Static l:Strings.MakePrimary}" IsVisible="{Binding !Primary}" Command="{Binding $parent[UserControl].((vm:DevicesViewModel)DataContext).MakePrimaryCommand}" CommandParameter="{Binding}" />
+                      <MenuItem Header="{x:Static l:Strings.Revoke}" IsVisible="{Binding !Revoked}" Command="{Binding $parent[UserControl].((vm:DevicesViewModel)DataContext).RevokeCommand}" CommandParameter="{Binding}" />
+                    </MenuFlyout>
+                  </Button.Flyout>
+                </Button>
+                <StackPanel VerticalAlignment="Center" Margin="0,4">
+                  <TextBlock Classes="TitleMedium" Text="{Binding Name}" />
+                  <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                    <TextBlock Classes="BodySmall Variant" Text="{x:Static l:Strings.Primary}" IsVisible="{Binding Primary}" />
+                    <TextBlock Classes="BodySmall Variant" Text="{x:Static l:Strings.ThisDevice}" IsVisible="{Binding ThisDevice}" />
+                    <TextBlock Classes="BodySmall Error" Text="{x:Static l:Strings.Revoked}" IsVisible="{Binding Revoked}" />
+                  </StackPanel>
+                  <TextBlock Classes="BodySmall Variant" Text="{Binding Role, Converter={x:Static views:DeviceRoleConverter.Instance}}" />
+                  <TextBlock Classes="BodySmall Variant" Text="{Binding LastSeen, Converter={x:Static views:SinceConverter.Instance}, StringFormat={x:Static l:Strings.LastSeen0}}" IsVisible="{Binding !ThisDevice}" />
                 </StackPanel>
-                <TextBlock Classes="BodySmall Variant" Text="{Binding Role, Converter={x:Static views:DeviceRoleConverter.Instance}}" />
-                <TextBlock Classes="BodySmall Variant" Text="{Binding LastSeen, Converter={x:Static views:SinceConverter.Instance}, StringFormat={x:Static l:Strings.LastSeen0}}" IsVisible="{Binding !ThisDevice}" />
-              </StackPanel>
-            </DockPanel>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+              </DockPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Border>
       <TextBox Text="{Binding Passphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.YourPassphraseToAddRevokeOr}" AutomationProperties.Name="{x:Static l:Strings.Passphrase}" IsVisible="{Binding HoldsIdentityKey}" />
       <StackPanel Spacing="4" IsVisible="{Binding !HoldsIdentityKey}">
         <TextBlock Classes="BodySmall Variant" TextWrapping="Wrap" Text="{x:Static l:Strings.NoIdentityKeyHereUseThePhrase}" />

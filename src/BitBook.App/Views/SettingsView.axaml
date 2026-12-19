@@ -9,7 +9,7 @@
              x:Class="BitBook.App.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
   <ScrollViewer>
-    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" MaxWidth="720">
+    <StackPanel Classes="Column" Spacing="{StaticResource Space3}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
       <ItemsControl ItemsSource="{Binding Settings}">
         <ItemsControl.ItemTemplate>

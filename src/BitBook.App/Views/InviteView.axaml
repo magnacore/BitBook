@@ -8,7 +8,7 @@
              xmlns:pb="using:BitBook.Contracts.Daemon.V1"
              x:Class="BitBook.App.Views.InviteView"
              x:DataType="vm:InviteViewModel">
-  <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" HorizontalAlignment="Center">
+  <StackPanel Classes="Column" Spacing="{StaticResource Space3}" HorizontalAlignment="Center">
     <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
     <TextBlock Classes="BodyLarge" Text="{x:Static l:Strings.YourFriendScansThisCodeWith}" TextAlignment="Center" TextWrapping="Wrap" />
     <Border Classes="QrPanel" HorizontalAlignment="Center">

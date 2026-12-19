@@ -330,12 +330,19 @@ public sealed partial class TimelineViewModel(PlatformServices services, IUiThre
     [ObservableProperty]
     public partial bool IsEmpty { get; set; }
 
+    /// <summary>Whether older posts may follow (the last page was full): "Older posts" shows only then (DESIGN.md §5.1).</summary>
+    [ObservableProperty]
+    public partial bool HasOlder { get; set; }
+
+    /// <summary>How many posts one page asks for.</summary>
+    public const int PageSize = 50;
+
     /// <inheritdoc />
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         string self = Services.Daemon.Status?.Identity ?? string.Empty;
         TimelineResponse? timeline = null;
-        if (await RunAsync(async () => timeline = await Daemon.TimelineAsync(new TimelineRequest { Limit = 50 }, cancellationToken: cancellationToken)))
+        if (await RunAsync(async () => timeline = await Daemon.TimelineAsync(new TimelineRequest { Limit = PageSize }, cancellationToken: cancellationToken)))
         {
             await AttachmentViewModel.ReleaseAsync(Posts.SelectMany(p => p.Attachments));
             Posts.Clear();
@@ -346,6 +353,7 @@ public sealed partial class TimelineViewModel(PlatformServices services, IUiThre
 
             HasNewPosts = false;
             IsEmpty = Posts.Count == 0;
+            HasOlder = timeline.Posts.Count >= PageSize;
             await MarkReadAsync(cancellationToken);
         }
     }
@@ -361,12 +369,14 @@ public sealed partial class TimelineViewModel(PlatformServices services, IUiThre
 
         string self = Services.Daemon.Status?.Identity ?? string.Empty;
         TimelineResponse? older = null;
-        if (await RunAsync(async () => older = await Daemon.TimelineAsync(new TimelineRequest { Limit = 50, Before = Posts[^1].Post.Id })))
+        if (await RunAsync(async () => older = await Daemon.TimelineAsync(new TimelineRequest { Limit = PageSize, Before = Posts[^1].Post.Id })))
         {
             foreach (TimelinePost post in older!.Posts)
             {
                 Posts.Add(new PostViewModel(Services, Ui, post, self));
             }
+
+            HasOlder = older.Posts.Count >= PageSize;
         }
     }
 

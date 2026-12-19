@@ -9,17 +9,14 @@
              x:Class="BitBook.App.Views.TimelineView"
              x:DataType="vm:TimelineViewModel">
   <DockPanel>
-    <StackPanel DockPanel.Dock="Top" Margin="{StaticResource PadPage}" Spacing="{StaticResource Space2}">
-      <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
-      <Button Classes="Tonal" HorizontalAlignment="Center" IsVisible="{Binding HasNewPosts}" Command="{Binding RefreshCommand}" Content="{x:Static l:Strings.NewPosts}" />
-    </StackPanel>
+    <Border DockPanel.Dock="Top" Classes="ErrorBanner Column" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
     <Panel>
       <StackPanel IsVisible="{Binding IsEmpty}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="{StaticResource Space3}" Margin="{StaticResource Pad6}">
         <PathIcon Data="{StaticResource IconPeople}" Width="{StaticResource Space12}" Height="{StaticResource Space12}" />
         <TextBlock Classes="BodyLarge Variant" Text="{x:Static l:Strings.NoPostsYetInviteAFriend}" TextAlignment="Center" />
       </StackPanel>
       <ScrollViewer IsVisible="{Binding !IsEmpty}">
-        <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" MaxWidth="720">
+        <StackPanel Classes="Column" Spacing="{StaticResource Space3}">
           <ItemsControl ItemsSource="{Binding Posts}">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space3}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
@@ -32,9 +29,11 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <Button Classes="Text" HorizontalAlignment="Center" Command="{Binding LoadMoreCommand}" Content="{x:Static l:Strings.OlderPosts}" />
+          <Button Classes="Text" HorizontalAlignment="Center" IsVisible="{Binding HasOlder}" Command="{Binding LoadMoreCommand}" Content="{x:Static l:Strings.OlderPosts}" />
         </StackPanel>
       </ScrollViewer>
+      <!-- New posts: a pill over the top of the list, instead of the list jumping -->
+      <Button Classes="Tonal" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="{StaticResource Pad2}" IsVisible="{Binding HasNewPosts}" Command="{Binding RefreshCommand}" Content="{x:Static l:Strings.NewPosts}" />
     </Panel>
   </DockPanel>
 </UserControl>

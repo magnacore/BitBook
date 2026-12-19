@@ -9,7 +9,7 @@
              x:Class="BitBook.App.Views.PluginDetailView"
              x:DataType="vm:PluginDetailViewModel">
   <ScrollViewer>
-    <StackPanel Margin="{StaticResource PadPage}" Spacing="{StaticResource Space3}" MaxWidth="720">
+    <StackPanel Classes="Column" Spacing="{StaticResource Space3}">
       <Button Classes="Text" HorizontalAlignment="Left" Command="{Binding BackCommand}" AutomationProperties.Name="{x:Static l:Strings.Plugins}">
         <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}"><PathIcon Data="{StaticResource IconBack}" /><TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.Plugins}" VerticalAlignment="Center" /></StackPanel>
       </Button>

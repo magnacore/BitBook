@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using BitBook.App.Services;
 using BitBook.App.ViewModels;
@@ -39,6 +41,55 @@ public sealed class LayoutTests
                 Assert.Contains(window.GetVisualDescendants(), v => v.GetType() == view && v.IsVisible);
             }
 
+            window.Close();
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public Task ARowsSecondaryActionsWaitInItsMoreMenuAndWork()
+    {
+        return HeadlessUi.RunAsync(async () =>
+        {
+            // Unfriending lives in a friend's More menu (DESIGN.md §5.1); its items reach the page's commands from the popup.
+            (ShellViewModel shell, Window window, TestRig rig) = OpenRig(1280, DaemonState.Running);
+            shell.Navigate(Destination.Friends);
+            HeadlessUi.Settle();
+            Button more = window.GetVisualDescendants().OfType<Button>().First(b => AutomationProperties.GetName(b) == Localization.Strings.MoreActions);
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
+            menu.ShowAt(more);
+            HeadlessUi.Settle();
+            Capture(window, "Friends-MoreMenu-1280");
+            MenuItem unfriend = menu.Items.OfType<MenuItem>().First(i => Equals(i.Header, Localization.Strings.Unfriend));
+            Assert.NotNull(unfriend.Command);
+            Assert.True(unfriend.Command.CanExecute(unfriend.CommandParameter));
+            unfriend.Command.Execute(unfriend.CommandParameter);
+            await Task.Delay(50);
+            HeadlessUi.Settle();
+            Assert.Equal("bb1anna", Assert.Single(rig.Daemon.RequestsTo<FriendActionRequest>("RemoveFriend")).Identity);
+            menu.Hide();
+            window.Close();
+        });
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(1280)]
+    public Task EveryDestinationRendersInTheDarkScheme(int width)
+    {
+        return HeadlessUi.RunAsync(() =>
+        {
+            (ShellViewModel shell, Window window) = Open(width, DaemonState.Running);
+            window.RequestedThemeVariant = ThemeVariant.Dark;
+            foreach (Destination destination in new[] { Destination.Timeline, Destination.Chats, Destination.Friends, Destination.Me })
+            {
+                shell.Navigate(destination);
+                Capture(window, $"Dark-{destination}-{width}");
+            }
+
+            shell.Navigate(Destination.Timeline);
+            shell.ShowSync();
+            Capture(window, $"Dark-Sync-{width}");
             window.Close();
             return Task.CompletedTask;
         });
