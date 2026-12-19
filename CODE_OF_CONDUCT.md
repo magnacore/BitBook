@@ -18,6 +18,6 @@ The Covenant's full text is the binding version; this summary doesn't replace it
 
 ## Reporting
 
-If someone's behaviour worries you, tell the maintainers privately through the repository's private reporting form (the **Security** tab, **Report a vulnerability**), starting the title with "Code of conduct". It's the project's one private channel, and only the maintainers see it. BitBook's repository isn't public yet; the form opens with it.
+If someone's behaviour worries you, tell the maintainers privately through the repository's private reporting form (the **Security** tab, **Report a vulnerability**), starting the title with "Code of conduct". It's the project's one private channel, and only the maintainers see it. The repository is [github.com/magnacore/BitBook](https://github.com/magnacore/BitBook).
 
 Reports are handled confidentially. The maintainers review each one, may ask questions, and decide on a response as the Covenant's enforcement guidelines describe: from a private word to a temporary or permanent ban. Nobody is penalised for a report made in good faith.

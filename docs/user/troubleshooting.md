@@ -39,4 +39,4 @@ BitBook notices. A post you edit by hand becomes an edit (friends see the new te
 
 ## Reporting a bug
 
-Once the repository is public, open an issue with what you did, what you expected and what happened. Leave out your recovery phrase, passphrase and personal posts. Security problems go to [SECURITY.md](../../SECURITY.md) instead, privately.
+Open an issue at [github.com/magnacore/BitBook/issues](https://github.com/magnacore/BitBook/issues) with what you did, what you expected and what happened. Leave out your recovery phrase, passphrase and personal posts. Security problems go to [SECURITY.md](../../SECURITY.md) instead, privately.

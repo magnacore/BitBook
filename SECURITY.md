@@ -8,7 +8,7 @@ BitBook is a private, friend-to-friend social network: your keys, your posts and
 
 Report it privately through GitHub's **private vulnerability reporting**: on the repository's **Security** tab, choose **Report a vulnerability**. Only the maintainers see the report, and we can discuss it, prepare a fix and publish an advisory there with you.
 
-BitBook is still in development and its repository isn't public yet. Private reporting opens together with the public repository.
+The repository is [github.com/magnacore/BitBook](https://github.com/magnacore/BitBook); the form is at [github.com/magnacore/BitBook/security/advisories/new](https://github.com/magnacore/BitBook/security/advisories/new).
 
 A useful report says:
 

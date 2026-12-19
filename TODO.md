@@ -61,7 +61,7 @@ The owner doesn't have this infrastructure yet, and getting it will take time, s
   - [x] `git init -b main`, `.gitignore` (.NET, Rust, OS files, dev data, key files), and `.gitattributes` (LF everywhere, test vectors byte-exact)
   - [x] the initial commit on `main` (the docs only)
   - [x] `develop` created from `main`. From now on, all work is on `feature/<todo-id>-<slug>` branches from `develop`.
-- [!] P3 Hosting and CI. **Waiting on the owner** to create the public repository. Until then, development is local only (AGENTS.md → Git workflow). Once it exists: add the remote, push `main` and `develop`, and enable CI (P7).
+- [x] P3 Hosting — done 2026-12-19: [github.com/magnacore/BitBook](https://github.com/magnacore/BitBook), public, GPL-3.0-or-later (the `LICENSE` file), `main` and `develop` pushed, `develop` the default branch until the first release, private vulnerability reporting on (SECURITY.md). CI is P7b.
 - [x] P4 `README.md`: what BitBook is, status ("pre-release, in development"), and links to the analysis, spec, plan and agent rules. — done 2026-09-24
 - [x] P5 .NET solution skeleton. — done 2026-09-24
   - `BitBook.slnx` with 12 `src/` projects (analysis §9 layout, including `BitBook.App` and the `BitBook.Desktop` head) and 2 test projects
@@ -708,6 +708,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 | Date | Entry |
 |---|---|
+| 2026-12-19 | P3 ✅ BitBook is public at github.com/magnacore/BitBook: the code, the docs and the user guide, under the GPL. Security problems can be reported privately there. |
 | 2026-11-28 | 5.7b ✅ AppImage: one 63 MB file that runs on most Linux systems, built with the `.deb` and checked the same way. Video playback and thumbnails use the system's libmpv and FFmpeg when they're installed. |
 | 2026-11-28 | 5.13 ✅ setting up BitBook no longer stops at the relay step: "Not now" lets you finish and add a relay later, with the "No relay" warning as the reminder. |
 | 2026-11-28 | 5.9a ✅ relay recipe (`deploy/relay/`): everything a friend needs to run the circle's relay, with Docker or as a service on a Raspberry Pi or rented server. Written from the relay's own source and syntax-checked; it still needs a first run on a real server. |

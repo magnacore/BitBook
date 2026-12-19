@@ -126,7 +126,7 @@ cargo build  --manifest-path native/bitbook-net/Cargo.toml --locked
 - Work happens on `feature/<todo-id>-<slug>` (for example `feature/P5-solution-skeleton`), branched from `develop` and merged back into `develop`.
 - Releases are prepared on `release/X.Y.Z` (from `develop`), then merged into `main` and `develop`. Urgent fixes go on `hotfix/X.Y.Z` (from `main`), merged into both.
 - Never commit directly to `main` or `develop` after the initial commit. Commit only when the owner asks.
-- **Local only for now:** there's no remote. Don't add a remote or push until the owner creates the public repository and says so.
+- **Remote:** `origin` is the public repository [github.com/magnacore/BitBook](https://github.com/magnacore/BitBook) (default branch `develop` until the first release). Push only when the owner asks; feature branches stay local unless asked.
 
 ## How to work here
 
@@ -250,7 +250,7 @@ When the user requests a durable behavior change, record it here or in the relev
 - (2026-09-24) Nothing is committed or pushed without the owner's go-ahead. The owner installs any required software.
 - (2026-09-24) Rust lives in `/opt/anaconda3/envs/rustvenv`. Use it; don't install others.
 - (2026-10-30) .NET is installed natively with apt (`/usr/bin/dotnet`); the conda `dotnet` environment was removed. Use it; don't install others.
-- (2026-09-24) Development is **local only** (GitFlow branches in the local repo). Push only after the owner creates the public repository and asks.
+- (2026-12-19) The public repository is **github.com/magnacore/BitBook** (GPL-3.0-or-later). Push only when the owner asks; commits keep the owner's configured author identity (her choice).
 - (2026-09-24) The plugin SDK and plugin API are **GPL-3.0-or-later**, so plugins must be GPL too (analysis §9.1).
 - (2026-09-24) Any subfolder **may** have its own `AGENTS.md` when DOX calls for it, meaning the folder is a durable boundary with its own purpose or rules (Child DOX Index).
 
