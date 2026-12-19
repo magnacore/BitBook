@@ -221,6 +221,8 @@ Endpoint::builder(presets::Minimal)                // Builder::empty() + TLS pro
 
 **Consequence:** relays coordinate hole punching, so without one, two friends behind home routers can probably connect only on the same LAN. **Every friend circle needs one relay** (§7.5).
 
+*(Revised 2026-12-19, TODO 5.15, from iroh 1.2.0's source: iroh learns its public address only from relays (QAD) or the router (portmapper), and punches holes only inside a connection that already works. BitBook now supplies both from friends instead (SPEC 1.3 §9.5): a friend's answer says where it sees the device, which advertises that to friends, and a mutual friend both can reach introduces two devices so they dial each other at once. That covers most home routers (endpoint-independent mapping) without a relay; symmetric NATs (some mobile and carrier networks) still need one, so a relay stays recommended, not required. Measured only on the in-memory router model so far; a real-network check is V6.)*
+
 **5. The iroh-blobs quality caveat:**
 - iroh-blobs 0.103.0, the version for iroh 1.x, says it's "not yet considered production quality" and points to 0.35 for production.
 - 0.35 requires the pre-1.0 **iroh ^0.35**, which rules it out, because BitBook is on iroh 1.2.0.

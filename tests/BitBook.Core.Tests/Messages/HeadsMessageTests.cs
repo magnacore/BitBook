@@ -72,4 +72,20 @@ public sealed class HeadsMessageTests
         Assert.True(Head.TryParse(TestVectors.Bytes(file), out Head? head, out string? error), error);
         return head;
     }
+    [Fact]
+    public void AReplyMayCarryWhereTheAskerWasSeen()
+    {
+        HeadsReply reply = new([new FeedHeads(FeedName.Main, AliceMain.Feed, [AliceMain])]) { Seen = "203.0.113.7:41641" };
+        Assert.True(Message.TryParse(reply.ToBytes(), out JsonObject? message, out _, out _));
+        Assert.True(HeadsReply.TryRead(message, AliceMain.Owner, out HeadsReply? read, out string? error), error);
+        Assert.Equal("203.0.113.7:41641", read.Seen);
+
+        // Without it (as before SPEC 1.3), and with one that isn't an address: the reply stands, the address is dropped.
+        Assert.True(Message.TryParse(new HeadsReply([]).ToBytes(), out message, out _, out _));
+        Assert.True(HeadsReply.TryRead(message, AliceMain.Owner, out read, out _));
+        Assert.Null(read.Seen);
+        JsonObject bogus = (JsonObject)StrictJson.Parse(Encoding.UTF8.GetBytes("{\"type\":\"HEADS\",\"feeds\":[],\"seen\":\"not an address\"}"));
+        Assert.True(HeadsReply.TryRead(bogus, AliceMain.Owner, out read, out _));
+        Assert.Null(read.Seen);
+    }
 }

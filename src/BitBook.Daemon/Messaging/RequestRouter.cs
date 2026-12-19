@@ -10,9 +10,10 @@ namespace BitBook.Daemon.Messaging;
 /// <summary>Handles one parsed <c>bitbook/1</c> message: the reply, or <see langword="null"/> to close the stream unanswered.</summary>
 /// <param name="from">The authenticated sender.</param>
 /// <param name="fromStranger">Whether the sender isn't a peer.</param>
+/// <param name="seenAt">Where the sender was seen (<c>ip:port</c> of a direct path, SPEC 1.3 §9.5), or <see langword="null"/>.</param>
 /// <param name="message">The message.</param>
 /// <param name="cancellationToken">Cancels the handling.</param>
-public delegate Task<byte[]?> MessageHandler(EndpointKey from, bool fromStranger, JsonObject message, CancellationToken cancellationToken);
+public delegate Task<byte[]?> MessageHandler(EndpointKey from, bool fromStranger, string? seenAt, JsonObject message, CancellationToken cancellationToken);
 
 /// <summary>
 /// The one handler of incoming <c>bitbook/1</c> messages (SPEC §9.3): it parses the envelope, applies the stranger rule
@@ -51,7 +52,7 @@ public sealed class RequestRouter
         }
 
         return _handlers.TryGetValue(type, out MessageHandler? handler)
-            ? handler(request.From, request.FromStranger, message, cancellationToken)
+            ? handler(request.From, request.FromStranger, request.SeenAt, message, cancellationToken)
             : Task.FromResult(request.FromStranger ? null : Message.Error(ErrorCodes.BadRequest, $"{type} isn't supported"));
     }
 }

@@ -46,6 +46,73 @@ public sealed class InMemoryNetwork(int seed = 1)
     internal Lock Sync => _sync;
 
     private readonly HashSet<(EndpointKey, EndpointKey)> _separated = [];
+    private readonly HashSet<EndpointKey> _behindNat = [];
+    private readonly Dictionary<(EndpointKey From, EndpointKey To), DateTime> _sent = [];
+
+    /// <summary>How long a router keeps the way back open after a device sent to a peer (30 s by default).</summary>
+    public TimeSpan NatPinhole { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Puts a device behind a home router (a port-restricted cone NAT, SPEC 1.3 §9.5): a request reaches it only from a
+    /// peer it holds a connection with (as gossip neighbours do, whose traffic keeps the router's mapping alive) or sent
+    /// something to within <see cref="NatPinhole"/>, and it's seen at a public address of its own
+    /// (<see cref="PublicAddress"/>) instead of its local one. The router starts with no way in open.
+    /// </summary>
+    public void PutBehindNat(EndpointKey endpoint)
+    {
+        lock (_sync)
+        {
+            _behindNat.Add(endpoint);
+            foreach ((EndpointKey From, EndpointKey To) opened in _sent.Keys.Where(k => k.From == endpoint).ToList())
+            {
+                _sent.Remove(opened);
+            }
+        }
+    }
+
+    /// <summary>Where the internet sees a device: its public address behind a router, otherwise its own address.</summary>
+    public string PublicAddress(EndpointKey endpoint)
+    {
+        lock (_sync)
+        {
+            return _behindNat.Contains(endpoint) ? $"198.18.{endpoint.Key.Span[0]}.{endpoint.Key.Span[1]}:{40000 + endpoint.Key.Span[2]}" : InMemoryTransport.LocalAddress(endpoint);
+        }
+    }
+
+    /// <summary>Notes that <paramref name="from"/> sent to <paramref name="to"/>: its router lets the answer back in.</summary>
+    internal void Sent(EndpointKey from, EndpointKey to)
+    {
+        lock (_sync)
+        {
+            _sent[(from, to)] = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>Whether a packet from <paramref name="from"/> gets through <paramref name="to"/>'s router, if it has one.</summary>
+    internal bool PassesNat(EndpointKey from, EndpointKey to)
+    {
+        lock (_sync)
+        {
+            return !_behindNat.Contains(to)
+                || (_online.TryGetValue(to, out InMemoryTransport? target) && target.Connected.Contains(from))
+                || (_sent.TryGetValue((to, from), out DateTime at) && DateTime.UtcNow - at < NatPinhole);
+        }
+    }
+
+    /// <summary>
+    /// Whether a request from <paramref name="from"/> reaches <paramref name="to"/>: through its router (<see cref="PassesNat"/>),
+    /// and, unless they're already connected, sent to the public address it's seen at, which the asker must know from
+    /// <paramref name="hints"/> (presence, an invite or an introduction): nothing else tells where a device behind a router is.
+    /// </summary>
+    internal bool Reaches(EndpointKey from, EndpointKey to, AddressHints? hints)
+    {
+        lock (_sync)
+        {
+            return !_behindNat.Contains(to)
+                || (_online.TryGetValue(to, out InMemoryTransport? target) && target.Connected.Contains(from))
+                || (PassesNat(from, to) && hints is not null && hints.Direct.Contains(PublicAddress(to)));
+        }
+    }
 
     internal void SetOnline(InMemoryTransport transport, bool online)
     {
@@ -111,10 +178,14 @@ public sealed class InMemoryNetwork(int seed = 1)
         }
     }
 
-    /// <summary>Whether blob and gossip connections between the two are allowed: each lists the other, and nothing separates them.</summary>
+    /// <summary>
+    /// Whether a gossip connection between the two is allowed: each lists the other, nothing separates them, and one can
+    /// dial the other (behind routers, <see cref="PutBehindNat"/>, only an existing connection does: gossip has no addresses).
+    /// </summary>
     internal static bool MutualPeers(InMemoryTransport a, InMemoryTransport b)
     {
-        return a.Peers.ContainsKey(b.LocalEndpoint) && b.Peers.ContainsKey(a.LocalEndpoint) && !a.Network.AreSeparated(a.LocalEndpoint, b.LocalEndpoint);
+        return a.Peers.ContainsKey(b.LocalEndpoint) && b.Peers.ContainsKey(a.LocalEndpoint) && !a.Network.AreSeparated(a.LocalEndpoint, b.LocalEndpoint)
+            && (a.Network.Reaches(a.LocalEndpoint, b.LocalEndpoint, null) || a.Network.Reaches(b.LocalEndpoint, a.LocalEndpoint, null));
     }
 
     /// <summary>
@@ -216,6 +287,7 @@ public sealed class InMemoryTransport : INetworkTransport
     private readonly Dictionary<Key32, HashSet<EndpointKey>> _readers = [];
     private readonly Dictionary<HashValue, HashSet<Key32>> _blobFeeds = [];
     private readonly Dictionary<HashValue, StoredBlob> _store = [];
+    private readonly HashSet<string> _external = [];
     private readonly Dictionary<EndpointKey, Queue<DateTime>> _strangers = [];
     private IncomingRequestHandler? _handler;
     private NetworkAddresses? _addresses;
@@ -315,9 +387,51 @@ public sealed class InMemoryTransport : INetworkTransport
             return Task.FromResult(changed);
         }
 
-        // A loopback address in the same ip:port form the sidecar reports (an invite carries it, SPEC §9.2).
-        int port = 20000 + (LocalEndpoint.Key.Span[0] << 6) + (LocalEndpoint.Key.Span[1] & 63);
-        return Task.FromResult(new NetworkAddresses([$"127.0.0.1:{port}"], null));
+        return Task.FromResult(OwnAddresses());
+    }
+
+    /// <summary>
+    /// A loopback address in the same ip:port form the sidecar reports (an invite carries it, SPEC §9.2), and the external
+    /// addresses set (SPEC 1.3 §9.5).
+    /// </summary>
+    private NetworkAddresses OwnAddresses()
+    {
+        string[] external;
+        lock (_network.Sync)
+        {
+            external = [.. _external];
+        }
+
+        return new NetworkAddresses([LocalAddress(LocalEndpoint), .. external.Where(e => e != LocalAddress(LocalEndpoint))], null);
+    }
+
+    /// <summary>A device's local address on the in-memory network.</summary>
+    internal static string LocalAddress(EndpointKey endpoint) => $"127.0.0.1:{20000 + (endpoint.Key.Span[0] << 6) + (endpoint.Key.Span[1] & 63)}";
+
+    /// <inheritdoc />
+    public Task SetExternalAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+        RequireStarted();
+        if (addresses.Count > 16)
+        {
+            throw new NetworkException(NetworkErrorKind.InvalidArgument, "at most 16 external addresses");
+        }
+
+        bool changed;
+        lock (_network.Sync)
+        {
+            changed = !_external.SetEquals(addresses);
+            _external.Clear();
+            _external.UnionWith(addresses);
+        }
+
+        if (changed && Volatile.Read(ref _addresses) is null)
+        {
+            Events.Publish(new AddressesChanged(OwnAddresses()));
+        }
+
+        return Task.CompletedTask;
     }
 
     /// <summary>Moves the device to new addresses (another network), reporting <see cref="AddressesChanged"/> as the sidecar does.</summary>
@@ -448,13 +562,21 @@ public sealed class InMemoryTransport : INetworkTransport
     /// <inheritdoc />
     public async Task<byte[]> RequestAsync(EndpointKey endpoint, ReadOnlyMemory<byte> message, AddressHints? hints, TimeSpan timeout, CancellationToken cancellationToken)
     {
+        return (await ExchangeAsync(endpoint, message, hints, timeout, cancellationToken).ConfigureAwait(false)).Message;
+    }
+
+    /// <inheritdoc />
+    public async Task<NetworkReply> ExchangeAsync(EndpointKey endpoint, ReadOnlyMemory<byte> message, AddressHints? hints, TimeSpan timeout, CancellationToken cancellationToken)
+    {
         RequireStarted();
         if (message.Length > 1024 * 1024)
         {
             throw new NetworkException(NetworkErrorKind.InvalidArgument, "a bitbook/1 message is at most 1 MiB");
         }
 
-        InMemoryTransport target = _network.Find(endpoint) is { } found && !_network.AreSeparated(LocalEndpoint, endpoint)
+        // Sending opens this side's router for the answer, whether or not the packet gets through the other's (SPEC 1.3 §9.5).
+        _network.Sent(LocalEndpoint, endpoint);
+        InMemoryTransport target = _network.Find(endpoint) is { } found && !_network.AreSeparated(LocalEndpoint, endpoint) && _network.Reaches(LocalEndpoint, endpoint, hints)
             ? found
             : throw new NetworkException(NetworkErrorKind.Unavailable, "the peer is unreachable");
         bool stranger;
@@ -477,14 +599,18 @@ public sealed class InMemoryTransport : INetworkTransport
         byte[]? reply;
         try
         {
-            reply = await handler(new IncomingRequest(LocalEndpoint, stranger, message.ToArray()), cancellationToken).WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+            reply = await handler(new IncomingRequest(LocalEndpoint, stranger, message.ToArray(), _network.PublicAddress(LocalEndpoint)), cancellationToken).WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException e)
         {
             throw new NetworkException(NetworkErrorKind.Timeout, "the exchange timed out", e);
         }
 
-        return reply ?? throw new NetworkException(NetworkErrorKind.Unavailable, "closed without a reply");
+        // The answer travels back on the same path: the other side's router now knows this one too.
+        _network.Sent(endpoint, LocalEndpoint);
+        return reply is null
+            ? throw new NetworkException(NetworkErrorKind.Unavailable, "closed without a reply")
+            : new NetworkReply(reply, _network.PublicAddress(endpoint));
     }
 
     /// <inheritdoc />
@@ -713,7 +839,9 @@ public sealed class InMemoryTransport : INetworkTransport
             StoredBlob? blob = null;
             lock (_network.Sync)
             {
-                if (InMemoryNetwork.MutualPeers(this, provider) && provider.Serves(hash, LocalEndpoint))
+                // A fetch dials the provider: behind a router, only over a connection a request already made.
+                if (Peers.ContainsKey(endpoint) && !_network.AreSeparated(LocalEndpoint, endpoint) && _network.Reaches(LocalEndpoint, endpoint, null)
+                    && provider.Serves(hash, LocalEndpoint))
                 {
                     blob = provider._store[hash];
                     _store[hash] = blob;

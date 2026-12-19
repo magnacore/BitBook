@@ -219,6 +219,14 @@ public sealed record MirrorSource(MirrorIndex Index, IReadOnlyList<Head> Heads, 
 
         public Task<byte[]> RequestAsync(EndpointKey endpoint, ReadOnlyMemory<byte> message, AddressHints? hints, TimeSpan timeout, CancellationToken cancellationToken) => inner.RequestAsync(endpoint, message, hints, timeout, cancellationToken);
 
+
+        public Task<NetworkReply> ExchangeAsync(EndpointKey endpoint, ReadOnlyMemory<byte> message, AddressHints? hints, TimeSpan timeout, CancellationToken cancellationToken) =>
+
+            inner.ExchangeAsync(endpoint, message, hints, timeout, cancellationToken);
+
+
+        public Task SetExternalAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken cancellationToken) => inner.SetExternalAddressesAsync(addresses, cancellationToken);
+
         public void SetRequestHandler(IncomingRequestHandler handler) => inner.SetRequestHandler(handler);
 
         public Task<AddedBlob> AddFileAsync(string path, Key32? feedId, CancellationToken cancellationToken) => inner.AddFileAsync(path, feedId, cancellationToken);

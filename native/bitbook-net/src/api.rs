@@ -8,4 +8,4 @@ pub mod v1 {
 }
 
 /// The revision of the API this sidecar speaks (`GetVersionResponse.api_version`).
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;

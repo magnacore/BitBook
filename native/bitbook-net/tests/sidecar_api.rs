@@ -235,7 +235,7 @@ async fn calls_without_the_session_token_are_refused() -> TestResult {
     let version = client.get_version(v1::GetVersionRequest {}).await?.into_inner();
     assert_eq!(
         (version.api_version, version.alpn.as_str(), version.format_version),
-        (1, "bitbook/1", 1)
+        (bitbook_net::api::API_VERSION, "bitbook/1", 1)
     );
     let again = client
         .start(v1::StartRequest::default())
@@ -295,6 +295,69 @@ async fn friends_exchange_bitbook_messages_and_strangers_are_marked_and_limited(
     assert!(
         refused >= 2,
         "the 6th and later stranger connections within a minute are refused"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn each_side_learns_where_the_other_is_seen_and_external_addresses_are_advertised() -> TestResult {
+    let dir = scratch("seen");
+    let mut alice = Sidecar::spawn(&dir, "a").await?;
+    let mut bob = Sidecar::spawn(&dir, "b").await?;
+    alice.befriend(&mut bob).await?;
+    bob.befriend(&mut alice).await?;
+    let mut seen = bob.serve(br#"{"type":"HEADS","feeds":[]}"#).await?;
+
+    // Over a direct path (loopback here), Bob's daemon is told where Alice's query came from, and Alice's where
+    // Bob answered from (SPEC 1.3 §9.5): each is one of the other's own addresses.
+    let reply = alice
+        .client
+        .request(v1::OutgoingRequest {
+            endpoint_id: bob.id.clone(),
+            message: br#"{"type":"HEADS_QUERY","owner":"bb1x","feeds":null}"#.to_vec(),
+            ..Default::default()
+        })
+        .await?
+        .into_inner();
+    let alice_addresses = alice.hints().await?.direct;
+    let bob_addresses = bob.hints().await?.direct;
+    let request = seen.recv().await.ok_or("bob saw the request")?;
+    assert!(
+        alice_addresses.contains(&request.seen_at),
+        "bob sees alice at {} (her addresses: {alice_addresses:?})",
+        request.seen_at
+    );
+    assert!(
+        bob_addresses.contains(&reply.seen_at),
+        "alice sees bob at {} (his addresses: {bob_addresses:?})",
+        reply.seen_at
+    );
+
+    // An external address joins the advertised ones, and leaves again when the list no longer names it.
+    let external = "203.0.113.7:41641".to_owned();
+    alice
+        .client
+        .set_external_addresses(v1::SetExternalAddressesRequest {
+            addresses: vec![external.clone()],
+        })
+        .await?;
+    assert!(alice.hints().await?.direct.contains(&external));
+    alice
+        .client
+        .set_external_addresses(v1::SetExternalAddressesRequest { addresses: vec![] })
+        .await?;
+    assert!(!alice.hints().await?.direct.contains(&external));
+
+    // Anything but ip:port is refused.
+    let bad = alice
+        .client
+        .set_external_addresses(v1::SetExternalAddressesRequest {
+            addresses: vec!["example.org:80".to_owned()],
+        })
+        .await;
+    assert_eq!(
+        bad.map(|_| ()).map_err(|s| s.code()),
+        Err(tonic::Code::InvalidArgument)
     );
     Ok(())
 }

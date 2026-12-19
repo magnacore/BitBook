@@ -168,6 +168,7 @@ pub struct Node {
     dht_port: Option<u16>,
     mdns: Mutex<MdnsState>,
     relays: tokio::sync::Mutex<BTreeSet<RelayUrl>>,
+    external: tokio::sync::Mutex<BTreeSet<SocketAddr>>,
     topics: Mutex<HashMap<[u8; 32], Topic>>,
     hub: Arc<RequestHub>,
     events: EventBus,
@@ -264,6 +265,7 @@ impl Node {
                 running: None,
             }),
             relays: tokio::sync::Mutex::new(config.relays.into_iter().collect()),
+            external: tokio::sync::Mutex::default(),
             topics: Mutex::default(),
             hub,
             events,
@@ -402,6 +404,33 @@ impl Node {
             self.endpoint
                 .insert_relay(added.clone(), Arc::new(RelayConfig::from(added.clone())))
                 .await;
+        }
+        *current = wanted;
+        Ok(())
+    }
+
+    /// Replaces the external addresses this endpoint advertises besides its own (SPEC 1.3 §9.5: where friends see it).
+    ///
+    /// # Errors
+    ///
+    /// `INVALID_ARGUMENT` for more than 16 addresses or one that isn't `ip:port`.
+    pub async fn set_external_addresses(&self, addresses: &[String]) -> Result<(), Status> {
+        if addresses.len() > 16 {
+            return Err(Status::invalid_argument("at most 16 external addresses"));
+        }
+        let wanted = addresses
+            .iter()
+            .map(|a| {
+                a.parse::<SocketAddr>()
+                    .map_err(|e| Status::invalid_argument(format!("external address {a}: {e}")))
+            })
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        let mut current = self.external.lock().await;
+        for removed in current.difference(&wanted) {
+            self.endpoint.remove_external_addr(removed).await;
+        }
+        for added in wanted.difference(&current) {
+            self.endpoint.add_external_addr(*added).await;
         }
         *current = wanted;
         Ok(())
@@ -885,7 +914,7 @@ impl Node {
     /// # Errors
     ///
     /// `INVALID_ARGUMENT` for bad arguments, `UNAVAILABLE` if connecting fails, `DEADLINE_EXCEEDED` on timeout.
-    pub async fn request(&self, request: &v1::OutgoingRequest) -> Result<Vec<u8>, Status> {
+    pub async fn request(&self, request: &v1::OutgoingRequest) -> Result<(Vec<u8>, String), Status> {
         let id = endpoint_id(&request.endpoint_id)?;
         let addr = endpoint_addr(id, &request.direct, &request.relay)?;
         let timeout = if request.timeout_ms == 0 {

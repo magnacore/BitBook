@@ -152,6 +152,22 @@ public sealed partial class SidecarTransport : INetworkTransport
     /// <inheritdoc />
     public async Task<byte[]> RequestAsync(EndpointKey endpoint, ReadOnlyMemory<byte> message, AddressHints? hints, TimeSpan timeout, CancellationToken cancellationToken)
     {
+        return (await ExchangeAsync(endpoint, message, hints, timeout, cancellationToken).ConfigureAwait(false)).Message;
+    }
+
+    /// <inheritdoc />
+    public async Task SetExternalAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+        Live live = await ReadyAsync(cancellationToken).ConfigureAwait(false);
+        V1.SetExternalAddressesRequest request = new();
+        request.Addresses.AddRange(addresses);
+        await Call(live.Instance.Client.SetExternalAddressesAsync(request, cancellationToken: cancellationToken)).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<NetworkReply> ExchangeAsync(EndpointKey endpoint, ReadOnlyMemory<byte> message, AddressHints? hints, TimeSpan timeout, CancellationToken cancellationToken)
+    {
         Live live = await ReadyAsync(cancellationToken).ConfigureAwait(false);
         V1.OutgoingRequest request = new()
         {
@@ -167,7 +183,7 @@ public sealed partial class SidecarTransport : INetworkTransport
 
         DateTime deadline = DateTime.UtcNow + timeout + TimeSpan.FromSeconds(5);
         V1.RequestReply reply = await Call(live.Instance.Client.RequestAsync(request, deadline: deadline, cancellationToken: cancellationToken)).ConfigureAwait(false);
-        return reply.Message.ToByteArray();
+        return new NetworkReply(reply.Message.ToByteArray(), reply.SeenAt.Length == 0 ? null : reply.SeenAt);
     }
 
     /// <inheritdoc />
@@ -724,7 +740,7 @@ public sealed partial class SidecarTransport : INetworkTransport
         {
             try
             {
-                IncomingRequest incoming = new(ProtoMapping.Endpoint(request.EndpointId), request.FromStranger, request.Message.ToByteArray());
+                IncomingRequest incoming = new(ProtoMapping.Endpoint(request.EndpointId), request.FromStranger, request.Message.ToByteArray(), request.SeenAt.Length == 0 ? null : request.SeenAt);
                 byte[]? answer = await handler(incoming, cancellationToken).ConfigureAwait(false);
                 if (answer is not null)
                 {
