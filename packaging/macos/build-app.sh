@@ -87,11 +87,21 @@ cp "${REPO_ROOT}/LICENSE" "${REPO_ROOT}/README.md" "${REPO_ROOT}/SECURITY.md" "$
 cp -R "${REPO_ROOT}/docs/user" "${doc}/user-guide"
 CARGO_PLATFORM="${CARGO_TARGET}" "${REPO_ROOT}/packaging/linux/third-party-notices.sh" "${OUT}/publish" "${doc}/third-party"
 
-# Apple Silicon runs only signed code: an ad-hoc signature (no identity, no notarization) over the whole bundle, inside
-# out, after the last file is in place. A real signature needs an Apple Developer account (TODO 5.8).
-step "Ad-hoc signature"
-codesign --force --deep --sign - --timestamp=none "${APP}"
-codesign --verify --deep --strict "${APP}" || fail "the bundle's signature doesn't verify"
+# Apple Silicon runs only signed code: every program and library carries a signature. Most already do (Microsoft's
+# runtime and app hosts, the vendors' native libraries, and the linker's ad-hoc one on the sidecar); any without one
+# gets an ad-hoc signature (no identity, no notarization). The bundle itself isn't sealed: codesign takes the runtime's
+# folder Microsoft.NETCore.App for a nested app (macOS ignores case) and refuses it. A real signature, and sealing the
+# bundle, need an Apple Developer account (TODO 5.8); until then macOS asks the user to allow the app once.
+step "Signatures"
+signed=0
+while read -r file; do
+    if ! codesign --verify "${file}" 2> /dev/null; then
+        codesign --force --sign - --timestamp=none "${file}"
+        signed=$((signed + 1))
+    fi
+    codesign --verify "${file}" || fail "${file#"${APP}/"} isn't signed"
+done < <(find "${MACOS}" -type f -exec sh -c 'file -b "$1" | grep -q "Mach-O" && echo "$1"' _ {} \;)
+printf '  %s files ad-hoc signed here; every program and library verifies\n' "${signed}"
 
 step "Zip"
 readonly ZIP="${OUT}/BitBook-${VERSION//\~/-}-macOS-arm64.zip"

@@ -4,6 +4,7 @@
 //! that this process must be the first to create. Either way, every call needs the session token from stdin.
 
 use std::future::Future;
+#[cfg(unix)]
 use std::path::Path;
 use std::sync::Arc;
 

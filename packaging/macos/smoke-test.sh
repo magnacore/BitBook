@@ -4,6 +4,7 @@
 # Checks a built BitBook-…-macOS-arm64.zip without installing it (TODO 5.7d), as packaging/linux/smoke-test.sh checks
 # the Linux packages: it unpacks the app into a new folder and runs what it carries from there, with HOME, the
 # runtime directory (TMPDIR) and the BitBook folder inside it, and nothing that leaves the machine:
+#   - every program and library in it is signed (ad-hoc at least: Apple Silicon runs nothing else);
 #   - the CLI runs, and the bundled .NET host finds its own runtimes;
 #   - the daemon starts on the bundle's runtime, not a system one, and starts the bundle's sidecar;
 #   - an account is created through the CLI, and the daemon runs it;
@@ -34,8 +35,10 @@ pids=()
 cleanup() { for pid in "${pids[@]}"; do kill "${pid}" 2>/dev/null || true; done; pkill -f "${BIN}/bitbookd" 2>/dev/null || true; }
 trap cleanup EXIT
 
-echo "== the bundle's signature"
-codesign --verify --deep --strict "${APP}" || fail "the app's signature doesn't verify"
+echo "== every program and library is signed (Apple Silicon runs nothing else)"
+while read -r file; do
+    codesign --verify "${file}" 2> /dev/null || fail "${file#"${APP}/"} isn't signed"
+done < <(find "${BIN}" -type f -exec sh -c 'file -b "$1" | grep -q "Mach-O" && echo "$1"' _ {} \;)
 
 # Nothing leaves the machine: no DHT, no mDNS, no relays.
 mkdir -p "${FOLDER}"
