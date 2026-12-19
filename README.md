@@ -4,7 +4,7 @@
 
 BitBook is free and open-source software (GPL-3.0-or-later). You meet friends **face to face**, scan each other's QR codes, and from then on your posts, photos, videos and chats sync **directly between your devices and theirs**, peer to peer. There's **no central server**, **no ads**, **no tracking** and **no telemetry**.
 
-> **Status: pre-release, in development.** There's nothing to install yet. The desktop app, the command line and the daemon work on Linux and are being hardened for a first release; the protocol spec is final (1.0, now 1.3.1 with compatible additions). See the [plan](TODO.md) for progress.
+> **Status: pre-release, in development.** There's nothing to install yet. The desktop app, the command line and the daemon work on Linux and are being hardened for a first release; the protocol spec is final (1.0, now 1.4 with compatible additions). See the [plan](TODO.md) for progress.
 
 **Source:** [github.com/magnacore/BitBook](https://github.com/magnacore/BitBook) · **Report a bug:** [issues](https://github.com/magnacore/BitBook/issues) · **Report a security problem:** [privately](https://github.com/magnacore/BitBook/security/advisories/new)
 
@@ -41,7 +41,7 @@ Windows, macOS and Linux desktop (x64 and arm64), plus headless always-on nodes 
 |---|---|
 | [docs/user/](docs/user/README.md) | **The user guide**: getting started, friends, relays, backups and recovery, privacy, troubleshooting |
 | [feasability_analysis.md](feasability_analysis.md) | Why BitBook is built this way: decisions, alternatives, risks |
-| [SPEC.md](SPEC.md) | The protocol and file formats (normative, 1.3.1) |
+| [SPEC.md](SPEC.md) | The protocol and file formats (normative, 1.4) |
 | [DESIGN.md](DESIGN.md) | The GUI design: Material 3, light and dark mode, media playback |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | What BitBook protects against, and what it doesn't |
 | [SECURITY.md](SECURITY.md) | How to report a security problem privately |

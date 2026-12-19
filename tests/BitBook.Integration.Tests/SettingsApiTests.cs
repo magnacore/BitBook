@@ -27,7 +27,7 @@ public sealed class SettingsApiTests : IAsyncLifetime
 
         // Every key, with its value and rule.
         SettingsResponse all = await laptop.Client.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: ct);
-        Assert.Equal(16, all.Settings.Count);
+        Assert.Equal(17, all.Settings.Count);
         Setting months = all.Settings.Single(s => s.Key == "retention.months");
         Assert.Equal((6L, true, true, "an integer from 1 to 1200"), (months.Value.Integer, months.Shared, months.Live, months.Rule));
 

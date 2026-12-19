@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.3.1** (2026-12-19), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9).
+**Version:** **1.4** (2026-12-19), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10).
 - 1.0 is 1.0-rc1 plus errata E1–E18 (§17.4). E12–E18 come from the review of this text against the implementation (TODO 2.18, `docs/validation/spec-1.0-review.md`), which also lists the parts not implemented yet.
 - 1.0-rc1 was draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
@@ -1132,6 +1132,7 @@ snapshot_interval_days = 30
 
 [storage]
 disk_cap_gb = 50
+trash_months = 6      # how long removed files wait in .local/trash/ (1.4)
 
 [media]
 auto_download_mb = 50
@@ -1166,6 +1167,7 @@ theme = "system"      # system | light | dark (1.1)
 | `retention.months` | integer 1–1200 |
 | `retention.snapshot_interval_days` | integer 1–3650 |
 | `storage.disk_cap_gb` | integer 1–1000000 |
+| `storage.trash_months` | integer 0–1200: files a node removed from its folder (deleted posts, removed attachments, replaced photos) wait in `.local/trash/` this many months, then are deleted for good; 0 deletes them at the next run (1.4) |
 | `media.auto_download_mb`, `media.close_friends_auto_download_mb` | integer 0–1048576 |
 | `media.max_attachment_mb` | integer 1–1048576 |
 | `media.seeding_window_days` | integer 0–3650 |
@@ -1320,3 +1322,9 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 |---|---|---|
 | §6.5 | Says what `avatar` is for (the author's picture) and that the batch setting it carries the file. | Wording only: the field and the batch rules are unchanged. |
 | §13 | Receiver retention keeps the file the current profile names as `avatar`. | Wording only: that file belongs to a state document, which retention always kept. |
+
+### 17.10 Version 1.4 (2026-12-19, MINOR)
+
+| Section | Change | Compatible because |
+|---|---|---|
+| §15 | New device-local setting `storage.trash_months` (default 6): how long removed files wait in `.local/trash/` before they're deleted for good. | A new optional key: earlier daemons keep it and ignore it (§15), and `.local/` is never exchanged between nodes. |

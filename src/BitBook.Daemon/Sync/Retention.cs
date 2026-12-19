@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Globalization;
 using BitBook.Core.Encodings;
 using BitBook.Core.Layout;
 using BitBook.Core.Records;
@@ -10,14 +11,18 @@ namespace BitBook.Daemon.Sync;
 /// <summary>What a retention run removed.</summary>
 /// <param name="Expired">Records and media older than <c>retention.months</c>.</param>
 /// <param name="Evicted">Media removed, oldest first, to bring friends' media under <c>storage.disk_cap_gb</c>.</param>
-public sealed record RetentionResult(int Expired, int Evicted);
+/// <param name="Emptied">Folders of <c>.local/trash/</c> deleted for good, older than <c>storage.trash_months</c>.</param>
+public sealed record RetentionResult(int Expired, int Evicted, int Emptied = 0);
 
 /// <summary>
 /// Receiver retention and the disk cap (SPEC §13, §15, TODO 3.6), in friends' feeds only (their outboxes to this user
 /// included), never in own ones:
 /// <list type="bullet">
 /// <item>records and their media older than <c>retention.months</c> (by their ULID time) are deleted;</item>
-/// <item>then, while friends' media take more than <c>storage.disk_cap_gb</c>, the oldest media go.</item>
+/// <item>then, while friends' media take more than <c>storage.disk_cap_gb</c>, the oldest media go;</item>
+/// <item>and what waited in <c>.local/trash/</c> longer than <c>storage.trash_months</c> is deleted for good (SPEC 1.4
+/// §15, TODO 5.19): removed files (deleted posts, removed attachments, replaced photos, removed plugins' data) aren't
+/// lost at once, but don't fill the disk either.</item>
 /// </list>
 /// Each removal becomes a local purge first (<see cref="PurgeList"/>), so it's never fetched again and acts as a tombstone
 /// here only (SPEC §8.3); it's never signalled to anyone. A file removed this way comes back only if the user asks for it
@@ -39,7 +44,7 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
     /// Runs retention once <paramref name="ready"/> completes (the file watcher's first check), then every
     /// <paramref name="interval"/>, until <see cref="StopAsync"/>.
     /// </summary>
-    public void Start(IdentityKey self, int months, long capBytes, TimeSpan interval, Task ready)
+    public void Start(IdentityKey self, int months, long capBytes, TimeSpan interval, Task ready, int? trashMonths = null)
     {
         ArgumentNullException.ThrowIfNull(ready);
         lock (_lock)
@@ -51,7 +56,7 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
 
             _stop = new CancellationTokenSource();
             CancellationToken token = _stop.Token;
-            _loop = Task.Run(() => LoopAsync(self, months, capBytes, interval, ready, token), CancellationToken.None);
+            _loop = Task.Run(() => LoopAsync(self, months, capBytes, interval, ready, trashMonths, token), CancellationToken.None);
         }
     }
 
@@ -81,7 +86,7 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
         return new ValueTask(StopAsync());
     }
 
-    private async Task LoopAsync(IdentityKey self, int months, long capBytes, TimeSpan interval, Task ready, CancellationToken cancellationToken)
+    private async Task LoopAsync(IdentityKey self, int months, long capBytes, TimeSpan interval, Task ready, int? trashMonths, CancellationToken cancellationToken)
     {
         try
         {
@@ -90,7 +95,7 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
             {
                 try
                 {
-                    await RunAsync(self, months, capBytes, cancellationToken).ConfigureAwait(false);
+                    await RunAsync(self, months, capBytes, cancellationToken, trashMonths).ConfigureAwait(false);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
@@ -112,7 +117,8 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
     /// <param name="months">How long received content is kept (<c>retention.months</c>).</param>
     /// <param name="capBytes">The budget for friends' media (<c>storage.disk_cap_gb</c>).</param>
     /// <param name="cancellationToken">Cancels the run.</param>
-    public async Task<RetentionResult> RunAsync(IdentityKey self, int months, long capBytes, CancellationToken cancellationToken)
+    /// <param name="trashMonths">How long removed files wait in <c>.local/trash/</c> (<c>storage.trash_months</c>); <see langword="null"/> leaves the trash alone.</param>
+    public async Task<RetentionResult> RunAsync(IdentityKey self, int months, long capBytes, CancellationToken cancellationToken, int? trashMonths = null)
     {
         FolderLayout layout = new(options.Folder, self);
         DateTimeOffset cutoff = clock.GetUtcNow().AddMonths(-months);
@@ -153,8 +159,53 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
             LogPruned(logger, expired, months, evicted, capBytes / 1024 / 1024 / 1024);
         }
 
-        return new RetentionResult(expired, evicted);
+        int emptied = trashMonths is int keep ? EmptyTrash(keep) : 0;
+        return new RetentionResult(expired, evicted, emptied);
     }
+
+    /// <summary>
+    /// Deletes for good the folders of <c>.local/trash/</c> older than <paramref name="months"/> (by the time at the end
+    /// of their name: <c>&lt;time&gt;</c> for removed feed files, <c>plugin-&lt;id&gt;-&lt;time&gt;</c> for a removed plugin's
+    /// data). A folder without such a time was put there by someone else and stays.
+    /// </summary>
+    private int EmptyTrash(int months)
+    {
+        string trash = Path.Combine(options.Folder, ".local", "trash");
+        if (!Directory.Exists(trash))
+        {
+            return 0;
+        }
+
+        DateTimeOffset cutoff = clock.GetUtcNow().AddMonths(-months);
+        int emptied = 0;
+        foreach (string directory in Directory.EnumerateDirectories(trash))
+        {
+            string name = Path.GetFileName(directory);
+            if (name.Length >= TrashTime.Length
+                && DateTimeOffset.TryParseExact(name[^TrashTime.Length..], TrashTimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset at)
+                && (months == 0 || at < cutoff))
+            {
+                Directory.Delete(directory, recursive: true);
+                emptied++;
+            }
+        }
+
+        if (emptied > 0)
+        {
+            LogTrashEmptied(logger, emptied, months);
+        }
+
+        return emptied;
+    }
+
+    /// <summary>How the trash's folders end: the time they were put there (<c>FeedWriter</c>, <c>PluginStore</c>).</summary>
+    private const string TrashTimeFormat = "yyyyMMdd'T'HHmmss'Z'";
+
+    /// <summary>An example of that time, for its length.</summary>
+    private const string TrashTime = "20261219T000000Z";
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Emptied {Count} folders of the trash older than {Months} months.")]
+    private static partial void LogTrashEmptied(ILogger logger, int count, int months);
 
     /// <summary>The path the current profile of <paramref name="owner"/> names as its photo, if any.</summary>
     private static string? Avatar(FolderLayout layout, IdentityKey owner)

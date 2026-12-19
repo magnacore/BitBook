@@ -49,6 +49,32 @@ public sealed class RetentionTests : IDisposable
     }
 
     [Fact]
+    public async Task TheTrashIsEmptiedOfWhatWaitedLongerThanTheMonths()
+    {
+        // SPEC 1.4 §15, TODO 5.19: removed files wait in .local/trash/ for storage.trash_months, then go for good.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string trash = Path.Combine(_root, ".local", "trash");
+        string old = Directory.CreateDirectory(Path.Combine(trash, "20260401T120000Z", "main", "media")).FullName;
+        File.WriteAllBytes(Path.Combine(old, "video.mp4"), new byte[1000]);
+        string oldPlugin = Directory.CreateDirectory(Path.Combine(trash, "plugin-org.example.notes-20260301T080000Z")).FullName;
+        string recent = Directory.CreateDirectory(Path.Combine(trash, "20261020T090000Z", "main")).FullName;
+        string undated = Directory.CreateDirectory(Path.Combine(trash, "kept by hand")).FullName;
+
+        (Retention retention, _) = New();
+        Assert.Equal(new RetentionResult(0, 0, 0), await retention.RunAsync(_me, months: 6, capBytes: long.MaxValue, ct));
+        Assert.True(Directory.Exists(old));
+
+        Assert.Equal(new RetentionResult(0, 0, 2), await retention.RunAsync(_me, months: 6, capBytes: long.MaxValue, ct, trashMonths: 6));
+        Assert.False(Directory.Exists(Path.Combine(trash, "20260401T120000Z")) || Directory.Exists(oldPlugin));
+        Assert.True(Directory.Exists(recent) && Directory.Exists(undated));
+
+        // 0: everything dated goes at the next run; what someone else put there stays.
+        Assert.Equal(new RetentionResult(0, 0, 1), await retention.RunAsync(_me, months: 6, capBytes: long.MaxValue, ct, trashMonths: 0));
+        Assert.False(Directory.Exists(Path.Combine(trash, "20261020T090000Z")));
+        Assert.True(Directory.Exists(undated));
+    }
+
+    [Fact]
     public async Task AFriendsPhotoStaysWithTheirProfileHoweverOld()
     {
         // SPEC 1.3.1 §13: the file the current profile names as its avatar belongs to it, a state document (TODO 5.18).

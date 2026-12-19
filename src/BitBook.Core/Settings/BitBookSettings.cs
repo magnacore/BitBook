@@ -47,7 +47,8 @@ public sealed record RetentionSettings(int Months = 6, int SnapshotIntervalDays 
 
 /// <summary><c>[storage]</c>.</summary>
 /// <param name="DiskCapGb">The disk budget for received media, in GB.</param>
-public sealed record StorageSettings(int DiskCapGb = 50);
+/// <param name="TrashMonths">How many months removed files wait in <c>.local/trash/</c> before they're deleted for good (SPEC 1.4); 0 deletes them at the next run.</param>
+public sealed record StorageSettings(int DiskCapGb = 50, int TrashMonths = 6);
 
 /// <summary><c>[media]</c>.</summary>
 /// <param name="AutoDownloadMb">Media from friends up to this size downloads automatically.</param>

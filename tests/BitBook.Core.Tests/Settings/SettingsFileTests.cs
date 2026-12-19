@@ -21,6 +21,17 @@ public sealed partial class SettingsFileTests
     }
 
     [Fact]
+    public void TheTrashKeepsWhatTheMonthsSay()
+    {
+        // SPEC 1.4: storage.trash_months, device-local, 0 to 1200 (0 empties it at every run).
+        Assert.True(SettingsFile.TryParse("[storage]\ntrash_months = 0\n", out BitBookSettings? none, out IReadOnlyList<SettingsProblem> errors, out _), string.Join("; ", errors));
+        Assert.Equal(0, none.Storage.TrashMonths);
+        Assert.True(SettingsFile.TryParse("[storage]\ntrash_months = 24\n", out BitBookSettings? two, out _, out _));
+        Assert.Equal(24, two.Storage.TrashMonths);
+        Assert.Equal(6, BitBookSettings.Default.Storage.TrashMonths);
+    }
+
+    [Fact]
     public void TheSpecExampleIsValid()
     {
         string spec = File.ReadAllText(TestVectors.RepoPath("SPEC.md"));
@@ -37,6 +48,8 @@ public sealed partial class SettingsFileTests
     [InlineData("[retention]\nmonths = \"6\"\n", "retention.months", 2)]
     [InlineData("[retention]\nmonths = 6.5\n", "retention.months", 2)]
     [InlineData("\n[storage]\ndisk_cap_gb = 99999999999\n", "storage.disk_cap_gb", 3)]
+    [InlineData("\n[storage]\ntrash_months = 1201\n", "storage.trash_months", 3)]
+    [InlineData("\n[storage]\ntrash_months = -1\n", "storage.trash_months", 3)]
     [InlineData("[network]\nmdns = \"sometimes\"\n", "network.mdns", 2)]
     [InlineData("[network]\nmdns = \"Trusted\"\n", "network.mdns", 2)]
     [InlineData("[network]\ndht = \"yes\"\n", "network.dht", 2)]
@@ -147,12 +160,14 @@ public sealed partial class SettingsFileTests
     public void EverySettingIsDescribedWithItsValueAndRule()
     {
         IReadOnlyList<SettingValue> all = SettingsFile.Describe(BitBookSettings.Default with { Network = BitBookSettings.Default.Network with { Mdns = MdnsMode.Off } });
-        Assert.Equal(16, all.Count);
+        Assert.Equal(17, all.Count);
         Assert.Equal(all.Select(s => s.Key).Order(StringComparer.Ordinal), all.Select(s => s.Key));
         Assert.All(all, s => Assert.True(SettingsFile.IsKnown(s.Key)));
         Assert.Equal(SettingsFile.SharedKeys.Order(StringComparer.Ordinal), all.Where(s => s.Shared).Select(s => s.Key));
         Assert.Equal(6, Assert.IsType<JsonInt>(all.Single(s => s.Key == "retention.months").Value).Value);
         Assert.Equal("an integer from 1 to 1200", all.Single(s => s.Key == "retention.months").Rule);
+        Assert.Equal(6, Assert.IsType<JsonInt>(all.Single(s => s.Key == "storage.trash_months").Value).Value);
+        Assert.Equal("an integer from 0 to 1200", all.Single(s => s.Key == "storage.trash_months").Rule);
         Assert.Equal("off", Assert.IsType<JsonString>(all.Single(s => s.Key == "network.mdns").Value).Value);
         Assert.Equal("passphrase", Assert.IsType<JsonString>(all.Single(s => s.Key == "unlock.mode").Value).Value);
         Assert.Equal("system", Assert.IsType<JsonString>(all.Single(s => s.Key == "ui.theme").Value).Value);
