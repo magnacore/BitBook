@@ -582,7 +582,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [x] 5.17 ✅ 2026-12-19 README screenshots (owner request): four screens rendered headless with sample people (`docs/images/update-screenshots.sh`), in a "first look" section of the README.
 - [x] 5.18 ✅ 2026-12-19 Profile photos (owner request 2026-12-19): set or remove a photo on Me (and `bitbook profile set --photo/--remove-photo`), re-encoded by FFmpeg as a WebP of at most 512 px and 256 KiB without metadata, carried in the profile's batch (SPEC 1.3.1 §6.5), kept through receiver retention (§13), and shown wherever an avatar appears (`AvatarViewModel`, one per person).
 - [x] 5.19 ✅ 2026-12-19 Deleted posts free their space (owner request 2026-12-19; do after 5.18): when an own post is deleted, or edited to drop an attachment, drop its blobs from the store at once (`DropAsync`), above all the copied 32 MiB parts of files over 256 MiB, which today stay in `.local/` for good. `deletes/` stays: its records are a few hundred bytes and tell friends to remove the post. Test: post a large video, delete it, the store's space comes back. Later, the owner's call: a seeding window for own large files too (they're held twice while the post exists).
-- [ ] 5.20 A proper release build for testers (owner request 2026-12-19; after 5.19): one command builds the next test version's AppImage (and `.deb`), its smoke test and its tester guide, and when it succeeds clears the older builds and guides from `artifacts/` (keeping `appimage-runtime/`), so only the newest build is left.
+- [x] 5.20 ✅ 2026-12-19 A proper release build for testers (owner request 2026-12-19; after 5.19): one command builds the next test version's AppImage (and `.deb`), its smoke test and its tester guide, and when it succeeds clears the older builds and guides from `artifacts/` (keeping `appimage-runtime/`), so only the newest build is left.
 
 **Exit criterion:** the security review is closed, installers work on all platforms, and the recipes have been verified by non-developers.
 
@@ -718,6 +718,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 | Date | Entry |
 |---|---|
+| 2026-12-19 | 5.20 ✅ one command for a test build: `./build.sh tester` builds the next test version with its checks and guide and clears the older builds; with `--publish` testers download it from a GitHub pre-release (the builds never go into the repository), and older test pre-releases are removed. |
 | 2026-12-19 | 5.19 ✅ deleted posts free their space: the hidden store lets go of a removed file at once (a deleted video's copied parts included, unless another post uses the same file), and the trash in `.local/` is emptied of anything older than 6 months (`storage.trash_months`, SPEC 1.4; it used to keep everything for ever). |
 | 2026-12-19 | 5.18 ✅ profile photos: add, change or remove one on Me (or with `bitbook profile set --photo`); BitBook keeps a small copy without the camera's location data, friends get it with the profile and keep it however old it gets, and it shows beside the person everywhere. SPEC 1.3.1 says so. |
 | 2026-12-19 | 5.17 ✅ the README shows the app: the timeline with a chat open, friends in dark mode, and two phone-sized screens, generated from the app itself so they stay current. |

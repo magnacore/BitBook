@@ -1,12 +1,14 @@
 % SPDX-License-Identifier: GPL-3.0-or-later
 %
 % The guide for friends who help test BitBook (pre-release). Built by build-guide.sh, which defines \BBVersion,
-% \BBFile and \BBHash for the AppImage it describes, with XeLaTeX (the Inter font, as in the app).
+% \BBFile and \BBHash for the AppImage it describes (and \BBGetIt, where to download it, for a published build), with
+% XeLaTeX (the Inter font, as in the app).
 \documentclass[11pt,a4paper]{article}
 
 \providecommand{\BBVersion}{0.0.0-test}
 \providecommand{\BBFile}{BitBook-0.0.0-test-x86\_64.AppImage}
 \providecommand{\BBHash}{(see the message that came with the file)}
+\providecommand{\BBGetIt}{which you received from the person who invited you}
 
 \usepackage{fontspec}
 \setmainfont{Inter}[Scale=0.95]
@@ -87,7 +89,7 @@ to each other, and tell them what happened. It takes about 20 minutes.
 \begin{itemize}
   \item A \textbf{Linux} laptop or desktop with a 64-bit Intel or AMD processor, and a recent system: Ubuntu 22.04 or
         later, Debian 12 or later, Fedora 35 or later, Linux Mint 21 or later, or similar.
-  \item The file \cmd{\BBFile} (about 63\,MB), which you received from the person who invited you.
+  \item The file \cmd{\BBFile} (about 63\,MB), \BBGetIt.
   \item About 20 minutes, and a way to talk to that person while you set up: in the same room, or on a phone or video
         call.
   \item Nice to have: the system packages \cmd{libmpv2} (plays videos in BitBook) and \cmd{ffmpeg} (makes thumbnails,

@@ -9,6 +9,7 @@ Turn the built programs into what users install: per platform, the desktop app, 
 ## Ownership
 
 - `linux/build-packages.sh`: builds the `.deb`, and the AppImage when given the pinned runtime file, into `artifacts/linux/<version>/`.
+- `tester-release.sh` (`./build.sh tester [--publish]`, TODO 5.20): the next test build `0.0.0~testN` from a clean commit (packages, smoke tests, the testers' guide, the AppImage's `.sha256`), then only the newest build is kept in `artifacts/`; with `--publish`, from a clean, pushed `develop`, it's the GitHub pre-release `testN` (AppImage, checksum, guide) and the older `testK` pre-releases and tags are deleted.
 - `linux/smoke-test.sh`: checks a built `.deb` or AppImage by unpacking and running it, never installing it.
 - `linux/appimage-runtime.sha256`: the AppImage runtime the build accepts (release `20251108` of `github.com/AppImage/type2-runtime`, downloaded once with the owner's approval into `artifacts/appimage-runtime/`).
 - `linux/third-party-notices.sh`: gathers the licenses of every bundled .NET package and Rust crate.
@@ -16,7 +17,8 @@ Turn the built programs into what users install: per platform, the desktop app, 
 
 ## Local Contracts
 
-- **Nothing is installed or deleted on the build machine.** Packages are checked by unpacking them into a new folder, with HOME inside it and the runtime directory in a short `artifacts/.run/<id>/` (the daemon's socket path must stay under 108 bytes). Every build goes into a new `artifacts/linux/<version>/` and stops if it exists (the owner removes old ones).
+- **Nothing is installed or deleted on the build machine.** Packages are checked by unpacking them into a new folder, with HOME inside it and the runtime directory in a short `artifacts/.run/<id>/` (the daemon's socket path must stay under 108 bytes). Every build goes into a new `artifacts/linux/<version>/` and stops if it exists. Only `tester-release.sh` deletes, at the owner's request (2026-12-19), and only generated files under `artifacts/` after the new build passed: older builds and guides, and the new build's working folders. `artifacts/appimage-runtime/` always stays.
+- **Test builds are published as GitHub pre-releases only**, never committed: tags `testN` (not `vX.Y.Z`, which GitFlow keeps for releases on `main`), on a commit that's on `origin/develop`, and only the newest is kept. Publishing needs the owner's go-ahead each time it's run (it's public).
 - **One folder, one private runtime.** All four programs live in `/usr/lib/bitbook` with a .NET runtime in its `dotnet/` subfolder, which they find next to themselves (`AppHostRelativeDotNet`). Plugins run on the daemon's runtime (`PluginManager.Dotnet`), so a system .NET is never needed. Programs publish portable and framework-dependent (no RID: the lock files stay as they are); only `linux-x64` native files are packaged, and a file two programs share must be byte-identical.
 - **Nothing leaves the machine while packaging or checking**, outside the toolchains' own caches (invariant 7). The smoke test's folder has no DHT, mDNS or relays. `appimagetool` downloads its runtime unless `APPIMAGE_RUNTIME` names a local one, so without it the AppImage is skipped; a runtime whose hash isn't in `appimage-runtime.sha256` is refused. Moving to another runtime release is a deliberate change of that file.
 - **Licenses travel with the binaries:** the runtime's `LICENSE.txt` and `ThirdPartyNotices.txt`, `third-party/` with every package's and crate's license files and an `INDEX.txt`, and the DEP-5 `copyright` file.
@@ -30,7 +32,7 @@ Turn the built programs into what users install: per platform, the desktop app, 
 
 ## Verification
 
-- `./build.sh package` (`linux/build-packages.sh`, then `linux/smoke-test.sh` on the `.deb`, and on the AppImage when `APPIMAGE_RUNTIME` is set). The AppImage's check runs it unpacked and through its runtime's extract-and-run mode, with no FUSE mount; a real mount was checked by hand once (2026-11-28).
+- `./build.sh package` (`linux/build-packages.sh`, then `linux/smoke-test.sh` on the `.deb`, and on the AppImage when `APPIMAGE_RUNTIME` is set). `./build.sh tester` runs it too, then the guide. The AppImage's check runs it unpacked and through its runtime's extract-and-run mode, with no FUSE mount; a real mount was checked by hand once (2026-11-28).
 
 ## Child DOX Index
 

@@ -3,7 +3,7 @@
 #
 # Local build: runs the same checks CI will run (TODO P7).
 #
-# Usage: ./build.sh [all|dotnet|rust|soak|scale|package]   (default: all)
+# Usage: ./build.sh [all|dotnet|rust|soak|scale|package|tester [--publish]]   (default: all)
 #
 #   soak  runs the heavy soaks (not part of `all`): the V5 iroh-blobs suite, then the daemon soak (TODO 3.8:
 #         real daemons and sidecars, several providers, churn, kills; it writes about 9x the size to disk).
@@ -15,6 +15,9 @@
 #   package builds the Linux packages (TODO 5.7, not part of `all`) into artifacts/linux/<version>/ and smoke-tests
 #         them by unpacking and running them (nothing is installed): the .deb, and the AppImage with APPIMAGE_RUNTIME. See packaging/AGENTS.md for BITBOOK_VERSION and
 #         APPIMAGE_RUNTIME.
+#   tester builds the next test build for testers (TODO 5.20, packaging/tester-release.sh): the packages, their smoke tests
+#         and the testers' guide, then clears older builds from artifacts/. With --publish it also makes it a GitHub
+#         pre-release (`testN`, from a clean, pushed develop) and removes the older test pre-releases.
 #
 # Toolchains (AGENTS.md → Environment) can be overridden with environment variables:
 #   DOTNET    path to the dotnet executable (default: dotnet on PATH, the apt install)
@@ -150,8 +153,12 @@ case "${TARGET}" in
     package)
         build_package
         ;;
+    tester)
+        "${REPO_ROOT}/packaging/tester-release.sh" "${@:2}"
+        exit 0
+        ;;
     *)
-        printf 'usage: %s [all|dotnet|rust|soak|scale|package]\n' "$0" >&2
+        printf 'usage: %s [all|dotnet|rust|soak|scale|package|tester [--publish]]\n' "$0" >&2
         exit 2
         ;;
 esac

@@ -5,7 +5,7 @@ description: How BitBook's Linux packages are built and checked (packaging/linux
 
 # BitBook packaging (Linux)
 
-Contract: [packaging/AGENTS.md](../../../packaging/AGENTS.md). Build and check: `./build.sh package` (set `BITBOOK_VERSION`; each version gets a new `artifacts/linux/<version>/`, and the script stops if it exists: nothing is deleted).
+Contract: [packaging/AGENTS.md](../../../packaging/AGENTS.md). Build and check: `./build.sh package` (set `BITBOOK_VERSION`; each version gets a new `artifacts/linux/<version>/`, and the script stops if it exists: nothing is deleted). For testers: `./build.sh tester [--publish]` (`packaging/tester-release.sh`): next `0.0.0~testN`, guide, checksum, older builds cleared; `--publish` makes it the GitHub pre-release `testN` (from a clean, pushed `develop`) and deletes older test pre-releases.
 
 ## How it fits together
 
