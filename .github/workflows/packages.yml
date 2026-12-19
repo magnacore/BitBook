@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Packages that can't be built on the Linux development machine (TODO 5.7d), checked like the Linux ones:
+#   - macOS (Apple Silicon): BitBook.app, ad-hoc signed, zipped, smoke-tested on the runner.
+# Runs on every push to develop (so packaging stays checked), and by hand or from packaging/tester-release.sh with the
+# test build's version, which then downloads the zip and attaches it to the GitHub pre-release.
+#
+# Same rules as ci.yml: only GitHub's own actions, pinned by commit; a read-only token; no secrets; no telemetry.
+name: Packages
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version, for example 0.0.0~test6 (empty: 0.0.0~git<commit>)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}-${{ inputs.version }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  RUST_VERSION: "1.97.1"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos:
+    name: macOS app (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "${RUST_VERSION}" --profile minimal --target aarch64-apple-darwin
+          rustup default "${RUST_VERSION}"
+      - name: protoc
+        run: brew install protobuf
+      - name: Build BitBook.app
+        env:
+          BITBOOK_VERSION: ${{ inputs.version }}
+        run: |
+          [[ -n "${BITBOOK_VERSION}" ]] || unset BITBOOK_VERSION
+          packaging/macos/build-app.sh
+      - name: Smoke test
+        run: packaging/macos/smoke-test.sh artifacts/macos/*/BitBook-*-macOS-arm64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bitbook-macos
+          path: artifacts/macos/*/BitBook-*-macOS-arm64.zip
+          if-no-files-found: error
+          retention-days: 30

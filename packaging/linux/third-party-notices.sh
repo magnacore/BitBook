@@ -7,6 +7,7 @@
 # licenses ask for their notices to travel with the binaries. The .NET runtime's own notices are in dotnet/.
 #
 # Usage: third-party-notices.sh <folder of publish outputs> <output folder>
+# CARGO_PLATFORM: the sidecar's target (default x86_64-unknown-linux-gnu; the macOS build passes its own).
 set -euo pipefail
 
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -43,7 +44,7 @@ done <<< "${packages}"
 
 # Cargo: every crate the sidecar's release build uses.
 printf '\n== Rust crates (bitbook-net) ==\n' >> "${index}"
-cargo metadata --manifest-path "${REPO_ROOT}/native/bitbook-net/Cargo.toml" --format-version 1 --locked --offline --filter-platform x86_64-unknown-linux-gnu \
+cargo metadata --manifest-path "${REPO_ROOT}/native/bitbook-net/Cargo.toml" --format-version 1 --locked --offline --filter-platform "${CARGO_PLATFORM:-x86_64-unknown-linux-gnu}" \
     | python3 -I -c '
 import json, sys
 meta = json.load(sys.stdin)
