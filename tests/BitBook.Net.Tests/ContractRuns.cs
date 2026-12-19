@@ -6,6 +6,26 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BitBook.Net.Tests;
 
+/// <summary>
+/// Scratch folders under the git-ignored <c>tests/.run/</c>, with short paths: a sidecar's socket lives in one, and a Unix
+/// socket path has at most 103 bytes, which a folder under the test output can pass on a machine with a longer checkout
+/// path (GitHub's runners: <c>/home/runner/work/BitBook/BitBook</c>).
+/// </summary>
+internal static class Scratch
+{
+    /// <summary>A new scratch folder's path (not created yet).</summary>
+    public static string New()
+    {
+        DirectoryInfo? dir = new(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "BitBook.slnx")))
+        {
+            dir = dir.Parent;
+        }
+
+        return Path.Combine(dir?.FullName ?? AppContext.BaseDirectory, "tests", ".run", Guid.NewGuid().ToString("N")[..8]);
+    }
+}
+
 /// <summary>The transport contract against the in-memory fake.</summary>
 public sealed class InMemoryTransportContractTests : TransportContractTests
 {

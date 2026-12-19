@@ -20,7 +20,7 @@ public abstract class TransportContractTests : IAsyncLifetime
     private readonly List<TestNode> _nodes = [];
 
     /// <summary>A scratch directory for this test, under the test output (never /tmp).</summary>
-    protected string Directory { get; } = Path.Combine(AppContext.BaseDirectory, "t", Guid.NewGuid().ToString("N")[..8]);
+    protected string Directory { get; } = Scratch.New();
 
     public ValueTask InitializeAsync()
     {
