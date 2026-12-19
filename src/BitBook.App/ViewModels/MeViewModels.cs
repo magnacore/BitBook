@@ -33,10 +33,15 @@ public sealed partial class MeViewModel(PlatformServices services, IUiThread ui,
     /// <summary>The avatar's initials.</summary>
     public string Initials => Display.Initials(Name);
 
+    /// <summary>Your avatar: photo or initials (TODO 5.18).</summary>
+    [ObservableProperty]
+    public partial AvatarViewModel? Avatar { get; set; }
+
     /// <inheritdoc />
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         Identity = Services.Daemon.Status?.Identity ?? string.Empty;
+        Avatar = Identity.Length > 0 ? Services.Avatars.For(Identity, Name) : null;
         Profile? profile = null;
         if (Identity.Length > 0 && await RunAsync(async () => profile = await Daemon.GetProfileAsync(new GetProfileRequest { Identity = Identity }, cancellationToken: cancellationToken)))
         {
@@ -54,6 +59,31 @@ public sealed partial class MeViewModel(PlatformServices services, IUiThread ui,
         {
             OnPropertyChanged(nameof(Initials));
             navigator.Notify(Strings.ProfileSaved);
+        }
+    }
+
+    /// <summary>
+    /// Sets your photo from a picture you choose (TODO 5.18): the daemon copies it as a small WebP without its location
+    /// data, and friends get it with your profile. The avatar follows when the profile is indexed (<see cref="Avatars"/>).
+    /// </summary>
+    [RelayCommand]
+    public async Task ChangePhotoAsync()
+    {
+        IReadOnlyList<string> picked = await Services.Files.PickFilesAsync(Strings.ChooseAPhoto, multiple: false, CancellationToken.None);
+        if (picked.Count > 0
+            && await RunAsync(() => Daemon.SetProfileAsync(new SetProfileRequest { Name = Name.Trim(), Bio = Bio.Trim(), AvatarFile = picked[0] }).ResponseAsync))
+        {
+            navigator.Notify(Strings.PhotoSaved);
+        }
+    }
+
+    /// <summary>Removes your photo: your initials show again, here and at your friends.</summary>
+    [RelayCommand]
+    public async Task RemovePhotoAsync()
+    {
+        if (await RunAsync(() => Daemon.SetProfileAsync(new SetProfileRequest { Name = Name.Trim(), Bio = Bio.Trim(), RemoveAvatar = true }).ResponseAsync))
+        {
+            navigator.Notify(Strings.PhotoRemoved);
         }
     }
 

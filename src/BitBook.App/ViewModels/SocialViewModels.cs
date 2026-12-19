@@ -14,11 +14,29 @@ namespace BitBook.App.ViewModels;
 /// <param name="Unread">Unread messages.</param>
 public sealed record ConversationItem(string Identity, string Name, uint Unread)
 {
+    /// <summary>The friend's avatar: photo or initials (TODO 5.18).</summary>
+    public AvatarViewModel? Avatar { get; init; }
+
     /// <summary>The avatar's initials.</summary>
     public string Initials => Display.Initials(Name);
 
     /// <summary>Whether anything is unread.</summary>
     public bool HasUnread => Unread > 0;
+}
+
+/// <summary>A friend in the friends list, with their avatar (TODO 5.18).</summary>
+/// <param name="Friend">The friend, as the daemon lists them.</param>
+/// <param name="Avatar">Their photo or initials.</param>
+public sealed record FriendRow(Friend Friend, AvatarViewModel Avatar)
+{
+    /// <summary>Their identity (bb1…).</summary>
+    public string Identity => Friend.Identity;
+
+    /// <summary>Their name.</summary>
+    public string Name => Friend.Name;
+
+    /// <summary>When they were last synced (RFC 3339), or empty.</summary>
+    public string LastSynced => Friend.LastSynced;
 }
 
 /// <summary>The conversation list (TODO 4.7): one per friend, unread ones marked.</summary>
@@ -49,7 +67,8 @@ public sealed partial class ChatsViewModel(PlatformServices services, IUiThread 
             foreach (Friend f in friends!.Friends)
             {
                 uint count = unread!.Feeds.FirstOrDefault(u => u.FeedOwner == f.Identity && u.Feed == $"chat-{self}")?.Unread ?? 0;
-                Conversations.Add(new ConversationItem(f.Identity, f.Name.Length > 0 ? f.Name : Display.Abbreviate(f.Identity), count));
+                string name = f.Name.Length > 0 ? f.Name : Display.Abbreviate(f.Identity);
+                Conversations.Add(new ConversationItem(f.Identity, name, count) { Avatar = Services.Avatars.For(f.Identity, f.Name) });
             }
         }
     }
@@ -205,8 +224,8 @@ public sealed partial class FriendsViewModel(PlatformServices services, IUiThrea
     /// <inheritdoc />
     public override string Title => Strings.TitleFriends;
 
-    /// <summary>Friends.</summary>
-    public ObservableCollection<Friend> Friends { get; } = [];
+    /// <summary>Friends, each with their avatar.</summary>
+    public ObservableCollection<FriendRow> Friends { get; } = [];
 
     /// <summary>Requests waiting for you.</summary>
     public ObservableCollection<ReceivedFriendRequest> Requests { get; } = [];
@@ -227,7 +246,7 @@ public sealed partial class FriendsViewModel(PlatformServices services, IUiThrea
         FriendList? list = null;
         if (await RunAsync(async () => list = await Daemon.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: cancellationToken)))
         {
-            Replace(Friends, list!.Friends);
+            Replace(Friends, list!.Friends.Select(f => new FriendRow(f, Services.Avatars.For(f.Identity, f.Name))));
             Replace(Requests, list.PendingIn);
             Replace(Sent, list.PendingOut);
             Replace(Blocked, list.Blocked);
@@ -266,11 +285,11 @@ public sealed partial class FriendsViewModel(PlatformServices services, IUiThrea
 
     /// <summary>Ends a friendship.</summary>
     [RelayCommand]
-    public Task UnfriendAsync(Friend friend) => ActAsync(() => Daemon.RemoveFriendAsync(new FriendActionRequest { Identity = friend.Identity }).ResponseAsync, Strings.Unfriended);
+    public Task UnfriendAsync(FriendRow friend) => ActAsync(() => Daemon.RemoveFriendAsync(new FriendActionRequest { Identity = friend.Identity }).ResponseAsync, Strings.Unfriended);
 
     /// <summary>Blocks someone.</summary>
     [RelayCommand]
-    public Task BlockAsync(Friend friend) => ActAsync(() => Daemon.BlockIdentityAsync(new FriendActionRequest { Identity = friend.Identity }).ResponseAsync, Strings.BlockedDone);
+    public Task BlockAsync(FriendRow friend) => ActAsync(() => Daemon.BlockIdentityAsync(new FriendActionRequest { Identity = friend.Identity }).ResponseAsync, Strings.BlockedDone);
 
     /// <summary>Unblocks someone.</summary>
     [RelayCommand]

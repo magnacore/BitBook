@@ -20,7 +20,7 @@
               <Button Classes="Row"
                       Command="{Binding $parent[UserControl].((vm:ChatsViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name}">
                 <DockPanel>
-                  <Border DockPanel.Dock="Left" Classes="Avatar" Margin="0,0,16,0"><TextBlock Text="{Binding Initials}" /></Border>
+                  <views:AvatarView DockPanel.Dock="Left" DataContext="{Binding Avatar}" Margin="0,0,16,0" VerticalAlignment="Center" />
                   <PathIcon DockPanel.Dock="Right" Classes="Chevron" Data="{StaticResource IconChevronRight}" Margin="8,0,0,0" />
                   <Border DockPanel.Dock="Right" Classes="Badge" IsVisible="{Binding HasUnread}" VerticalAlignment="Center"><TextBlock Text="{Binding Unread}" /></Border>
                   <TextBlock Classes="TitleMedium" Text="{Binding Name}" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />

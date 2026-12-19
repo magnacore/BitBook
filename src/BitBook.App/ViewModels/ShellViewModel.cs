@@ -400,6 +400,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
     private void OnEvent(DaemonEvent item)
     {
         Sync.OnEvent(item);
+        _services.Avatars.OnEvent(item);
         if (item.Settings is { } changed && changed.Keys.Contains("ui.theme"))
         {
             _ = LoadThemeAsync();

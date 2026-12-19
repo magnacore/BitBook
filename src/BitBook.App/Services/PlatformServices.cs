@@ -79,4 +79,9 @@ public sealed record PlatformServices(
 
     /// <summary>What plays now, and requests to show a picture or go fullscreen (one per app, DESIGN.md §7).</summary>
     public ViewModels.MediaHub MediaHub { get; } = new();
+
+    /// <summary>People's avatars, photo or initials, shared by every screen (one per app, TODO 5.18).</summary>
+    public ViewModels.Avatars Avatars => _avatars ??= new ViewModels.Avatars(this);
+
+    private ViewModels.Avatars? _avatars;
 }

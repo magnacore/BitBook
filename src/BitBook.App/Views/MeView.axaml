@@ -13,9 +13,15 @@
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
       <!-- Who I am, centred (DESIGN.md §5.1) -->
       <StackPanel HorizontalAlignment="Center" Spacing="{StaticResource Space2}" Margin="0,8,0,0">
-        <Border Classes="Avatar Large" HorizontalAlignment="Center"><TextBlock Text="{Binding Initials}" /></Border>
+        <views:AvatarView Classes="AvatarLarge" DataContext="{Binding Avatar}" HorizontalAlignment="Center" />
         <TextBlock Classes="TitleLarge" Text="{Binding Name}" HorizontalAlignment="Center" TextAlignment="Center" />
         <SelectableTextBlock Classes="BodySmall" Text="{Binding Identity}" Foreground="{DynamicResource OnSurfaceVariant}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="360" />
+        <!-- The photo (TODO 5.18): add or change it, or remove it -->
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="{StaticResource Space2}">
+          <Button Classes="Tonal" Command="{Binding ChangePhotoCommand}" Content="{x:Static l:Strings.AddAPhoto}" IsVisible="{Binding !Avatar.HasPicture, FallbackValue=True}" />
+          <Button Classes="Tonal" Command="{Binding ChangePhotoCommand}" Content="{x:Static l:Strings.ChangePhoto}" IsVisible="{Binding Avatar.HasPicture, FallbackValue=False}" />
+          <Button Classes="Text" Command="{Binding RemovePhotoCommand}" Content="{x:Static l:Strings.RemovePhoto}" IsVisible="{Binding Avatar.HasPicture, FallbackValue=False}" />
+        </StackPanel>
       </StackPanel>
       <!-- The profile, with labelled fields -->
       <StackPanel Spacing="{StaticResource Space4}">

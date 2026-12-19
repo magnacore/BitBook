@@ -29,6 +29,7 @@
 //   `TimelinePost.generator` and `ChatMessage.generator` (SPEC §6.1).
 // - 5 (TODO 5.2): `recovery_phrase` on AddDevice, MakePrimary, RevokeDevice, MergeDevices and RecoverWithFriend (a
 //   device without the identity key signs with the 24 words instead), `Status.holds_identity_key`.
+// - 6 (TODO 5.18): profile photos, `SetProfileRequest.avatar_file` and `remove_avatar`.
 //
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
@@ -776,6 +777,12 @@ message SetProfileRequest {
   string name = 1;
   // At most 4 KiB.
   string bio = 2;
+  // A picture on this computer to use as the profile photo (API 6, TODO 5.18). It's copied, never moved: re-encoded as
+  // a WebP of at most 512 px and 256 KiB, which also drops its metadata (location included). INVALID_ARGUMENT if it
+  // isn't a picture BitBook can read. Empty keeps the current photo.
+  string avatar_file = 3;
+  // Removes the profile photo (API 6). Not together with `avatar_file`.
+  bool remove_avatar = 4;
 }
 
 message SetProfileResponse {}

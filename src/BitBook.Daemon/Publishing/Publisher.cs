@@ -424,6 +424,35 @@ public sealed partial class Publisher : IAsyncDisposable
     }
 
     /// <summary>
+    /// Prepares a profile photo (TODO 5.18, SPEC §6.5): <paramref name="source"/>, a picture on this computer, re-encoded
+    /// by the thumbnail tool into <paramref name="temporary"/> as a WebP of at most 512 px and 256 KiB, which also drops
+    /// its metadata (location included), staged as <c>avatar.webp</c> in the media folder of the profile record
+    /// <paramref name="owner"/>. The user's file is never changed. Without the tool, or for a file it can't read, the
+    /// photo is refused rather than posted as it is (it could carry where it was taken).
+    /// </summary>
+    internal async Task<StagedFile> StageAvatarAsync(Ulid owner, string source, string temporary, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(source))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"'{source}' isn't a file.");
+        }
+
+        string mime = MediaTypes.FromFileName(source);
+        if (!mime.StartsWith("image/", StringComparison.Ordinal))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "A profile photo is a picture: JPEG, PNG, WebP or GIF.");
+        }
+
+        if (_thumbnails is not { } thumbnails || !await thumbnails.MakeAsync(source, mime, temporary, cancellationToken).ConfigureAwait(false))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "BitBook couldn't prepare that picture: it needs FFmpeg for photos, and a picture FFmpeg can read.");
+        }
+
+        BlobHashes hashes = await BlobHasher.HashFileAsync(temporary, cancellationToken).ConfigureAwait(false);
+        return new StagedFile(FeedPaths.MediaPath(owner, "avatar.webp"), "media", temporary, hashes);
+    }
+
+    /// <summary>
     /// Copies attachments (never moving them) into <c>.local/tmp/</c>, hashed as they're copied, for the media folder of
     /// record <paramref name="owner"/>: <c>media/YYYY/MM/&lt;ULID&gt;/&lt;name&gt;</c>, numbered when a name is taken
     /// (by this call or by <paramref name="taken"/>, the paths the feed already has or had).

@@ -64,7 +64,7 @@ public enum DaemonRefusal
 public sealed partial class DaemonCore : IAsyncDisposable
 {
     /// <summary>The API revision the daemon speaks (<c>daemon.proto</c>).</summary>
-    public const uint ApiVersion = 5;
+    public const uint ApiVersion = 6;
 
     private static readonly TimeSpan FailedUnlockDelay = TimeSpan.FromSeconds(1);
 
@@ -577,23 +577,61 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
     }
 
-    /// <summary>Publishes a new <c>profile.md</c> (SPEC §6.5): the next <c>seq</c>, signed by this device.</summary>
-    public async Task SetProfileAsync(string name, string bio, CancellationToken cancellationToken)
+    /// <summary>
+    /// Publishes a new <c>profile.md</c> (SPEC §6.5): the next <c>seq</c>, signed by this device. The photo stays as it
+    /// is unless <paramref name="avatarFile"/> names a new one (re-encoded, <see cref="Publisher.StageAvatarAsync"/>, and
+    /// carried in the same batch) or <paramref name="removeAvatar"/> removes it; a replaced or removed photo's file is
+    /// removed from the feed in that batch (TODO 5.18).
+    /// </summary>
+    public async Task SetProfileAsync(string name, string bio, CancellationToken cancellationToken, string? avatarFile = null, bool removeAvatar = false)
     {
         CheckProfile(name, bio, optional: false);
+        if (!string.IsNullOrEmpty(avatarFile) && removeAvatar)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Either a new photo or no photo, not both.");
+        }
+
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        string? temporary = null;
         try
         {
             DeviceSecrets secrets = _state == DaemonState.Running && _secrets is not null ? _secrets : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
             IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
             DateTimeOffset now = _clock.GetUtcNow();
-            long seq = (ReadProfile(identity)?.Seq ?? 0) + 1;
+            Ulid id = Ulid.New(now);
+            ProfileRecord? current = ReadProfile(identity);
+            long seq = (current?.Seq ?? 0) + 1;
+            string? avatar = removeAvatar ? null : current?.Avatar;
+            List<StagedFile> staged = [];
+            if (!string.IsNullOrEmpty(avatarFile))
+            {
+                temporary = _writer.NewTemporaryPath();
+                StagedFile photo = await _publisher.StageAvatarAsync(id, avatarFile, temporary, cancellationToken).ConfigureAwait(false);
+                staged.Add(photo);
+                avatar = photo.Path;
+            }
+
+            // The photo it replaces leaves the feed with it (readers remove it too, SPEC §6.6).
+            List<string> removals = [];
+            if (current?.Avatar is { } old && old != avatar && File.Exists(new FolderLayout(_options.Folder, identity).FileInFeed(identity, FeedName.Main, old)))
+            {
+                removals.Add(old);
+            }
+
             using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
-            byte[] profile = RecordWriter.Profile(new RecordHeader(Ulid.New(now), identity, now), seq, name.Trim(), null, bio ?? string.Empty, signer);
-            await _writer.PublishAsync(identity, FeedName.Main, signer, [new FileWrite("profile.md", "profile", profile)], cancellationToken).ConfigureAwait(false);
+            byte[] profile = RecordWriter.Profile(new RecordHeader(id, identity, now), seq, name.Trim(), avatar, bio ?? string.Empty, signer);
+            await _writer.PublishAsync(
+                identity, FeedName.Main, signer, [new FileWrite("profile.md", "profile", profile)], cancellationToken, staged.Count > 0 ? staged : null, removals.Count > 0 ? removals : null)
+                .ConfigureAwait(false);
+            temporary = null;
         }
         finally
         {
+            if (temporary is not null)
+            {
+                File.Delete(temporary);
+            }
+
             _gate.Release();
         }
     }

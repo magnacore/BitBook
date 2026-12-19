@@ -3,6 +3,7 @@ using BitBook.Core.Crypto;
 using BitBook.Core.Encodings;
 using BitBook.Core.Keys;
 using BitBook.Core.Layout;
+using BitBook.Core.Records;
 using BitBook.Daemon.Publishing;
 using BitBook.Daemon.Sync;
 using BitBook.Daemon.Watching;
@@ -45,6 +46,30 @@ public sealed class RetentionTests : IDisposable
         Assert.True(purged.IsPurged(_friend, FeedName.Main, $"posts/2026/04/{old}.md"));
         Assert.True(purged.IsPurged(_friend, FeedName.ChatTo(_me), $"messages/2026/04/{old}.md"));
         Assert.Equal(new RetentionResult(0, 0), await retention.RunAsync(_me, months: 6, capBytes: long.MaxValue, ct));
+    }
+
+    [Fact]
+    public async Task AFriendsPhotoStaysWithTheirProfileHoweverOld()
+    {
+        // SPEC 1.3.1 §13: the file the current profile names as its avatar belongs to it, a state document (TODO 5.18).
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        FolderLayout layout = new(_root, _me);
+        Ulid set = Ulid.New(Now.AddMonths(-9));
+        string avatar = $"media/{FeedPaths.YearMonth(set)}/{set}/avatar.webp";
+        string photo = Write(layout, _friend, FeedName.Main, avatar, 20_000);
+        string formerPhoto = Write(layout, _friend, FeedName.Main, $"media/{FeedPaths.YearMonth(set)}/{set}/old-avatar.webp", 20_000);
+        using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(Enumerable.Repeat((byte)2, 32).ToArray());
+        string profile = layout.FileInFeed(_friend, FeedName.Main, "profile.md");
+        await File.WriteAllBytesAsync(profile, RecordWriter.Profile(new RecordHeader(set, _friend, set.Time), 3, "Friend", avatar, string.Empty, signer), ct);
+
+        (Retention retention, _) = New();
+        Assert.Equal(new RetentionResult(1, 0), await retention.RunAsync(_me, months: 6, capBytes: long.MaxValue, ct));
+        Assert.True(File.Exists(photo) && File.Exists(profile));
+        Assert.False(File.Exists(formerPhoto));
+
+        // Nor is it evicted over the disk cap.
+        Assert.Equal(new RetentionResult(0, 0), await retention.RunAsync(_me, months: 600, capBytes: 1, ct));
+        Assert.True(File.Exists(photo));
     }
 
     [Fact]

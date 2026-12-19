@@ -100,7 +100,7 @@ public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationL
         ArgumentNullException.ThrowIfNull(context);
         return Refusals(async () =>
         {
-            await core.SetProfileAsync(request.Name, request.Bio, context.CancellationToken).ConfigureAwait(false);
+            await core.SetProfileAsync(request.Name, request.Bio, context.CancellationToken, request.AvatarFile, request.RemoveAvatar).ConfigureAwait(false);
             return new SetProfileResponse();
         });
     }

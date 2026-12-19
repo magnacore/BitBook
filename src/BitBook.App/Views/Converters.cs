@@ -38,16 +38,36 @@ public sealed class QrImageConverter : IValueConverter
     }
 }
 
-/// <summary>A name as the initials an avatar shows (<see cref="Display.Initials"/>).</summary>
-public sealed class InitialsConverter : IValueConverter
+/// <summary>
+/// An avatar's photo from its local path (TODO 5.18): decoded small, as avatars are at most 72 px (twice that for sharp
+/// screens), and only when the file really is a picture (the decoder throws on anything else).
+/// </summary>
+public sealed class AvatarImageConverter : IValueConverter
 {
+    /// <summary>The width photos are decoded to.</summary>
+    public const int DecodeWidth = 160;
+
     /// <summary>The shared instance.</summary>
-    public static InitialsConverter Instance { get; } = new();
+    public static AvatarImageConverter Instance { get; } = new();
 
     /// <inheritdoc />
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        return Display.Initials(value as string ?? string.Empty);
+        if (value is not string { Length: > 0 } path || !PictureFormat.IsPictureFile(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            using FileStream stream = File.OpenRead(path);
+            return Bitmap.DecodeToWidth(stream, DecodeWidth);
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            // Not a picture Avalonia can read: the initials stay.
+            return null;
+        }
     }
 
     /// <inheritdoc />
