@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -31,7 +32,16 @@ public static class PluginServer
             Args = ["--hostBuilder:reloadConfigOnChange=false"],
         });
         builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(k => k.ListenUnixSocket(socket, o => o.Protocols = HttpProtocols.Http2));
+        // The plugin's own endpoint (SPEC §11.5): a Unix socket, or on Windows a named pipe only this user can open.
+        if (OperatingSystem.IsWindows())
+        {
+            builder.WebHost.UseNamedPipes(pipes => pipes.CurrentUserOnly = true);
+            builder.WebHost.ConfigureKestrel(k => k.ListenNamedPipe(LocalSocket.PipeName(socket), o => o.Protocols = HttpProtocols.Http2));
+        }
+        else
+        {
+            builder.WebHost.ConfigureKestrel(k => k.ListenUnixSocket(socket, o => o.Protocols = HttpProtocols.Http2));
+        }
         builder.Services.AddSingleton(session);
         builder.Services.AddSingleton<PluginTokenInterceptor>();
         builder.Services.AddTransient<PublishingService>();

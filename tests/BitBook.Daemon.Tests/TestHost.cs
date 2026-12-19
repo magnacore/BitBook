@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-using System.Net.Sockets;
 using BitBook.Core.Crypto;
 using BitBook.Core.Encodings;
 using BitBook.Net;
@@ -59,12 +58,7 @@ internal sealed class RunningDaemon : IAsyncDisposable
         string socket = Options.SocketPath;
         SocketsHttpHandler handler = new()
         {
-            ConnectCallback = async (_, token) =>
-            {
-                Socket unix = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-                await unix.ConnectAsync(new UnixDomainSocketEndPoint(socket), token);
-                return new NetworkStream(unix, ownsSocket: true);
-            },
+            ConnectCallback = (_, token) => Contracts.LocalSocket.ConnectAsync(socket, token),
         };
         _channel = GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = handler });
         Client = new Contracts.Daemon.V1.Daemon.DaemonClient(_channel);

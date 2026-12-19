@@ -54,7 +54,7 @@ public sealed class ProfilePhotoTests : IAsyncLifetime
             async () =>
             {
                 await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
-                return (await bob.Client.GetProfileAsync(aliceProfile, cancellationToken: ct)).Avatar == avatar && File.Exists(bobsCopy);
+                return await AvatarAsync(bob, aliceProfile, ct) == avatar && File.Exists(bobsCopy);
             },
             ct,
             TimeSpan.FromSeconds(60));
@@ -77,10 +77,26 @@ public sealed class ProfilePhotoTests : IAsyncLifetime
             async () =>
             {
                 await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
-                return (await bob.Client.GetProfileAsync(aliceProfile, cancellationToken: ct)).Avatar.Length == 0 && !File.Exists(bobsCopy);
+                return await AvatarAsync(bob, aliceProfile, ct) is { Length: 0 } && !File.Exists(bobsCopy);
             },
             ct,
             TimeSpan.FromSeconds(60));
+    }
+
+    /// <summary>
+    /// The avatar <paramref name="reader"/> holds for someone, or <see langword="null"/> for a moment while it indexes their
+    /// feed again (GetProfile answers NOT_FOUND then; the app waits for the next change, as this does).
+    /// </summary>
+    private static async Task<string?> AvatarAsync(RunningDaemon reader, GetProfileRequest whose, CancellationToken ct)
+    {
+        try
+        {
+            return (await reader.Client.GetProfileAsync(whose, cancellationToken: ct)).Avatar;
+        }
+        catch (RpcException e) when (e.StatusCode == StatusCode.NotFound)
+        {
+            return null;
+        }
     }
 
     private static void RequireFfmpeg()

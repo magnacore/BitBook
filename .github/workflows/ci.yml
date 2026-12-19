@@ -105,6 +105,8 @@ jobs:
         run: |
           dotnet restore BitBook.slnx --locked-mode
           dotnet build BitBook.slnx --no-restore -nologo
+      - name: Sidecar lint (this platform's code too)
+        run: cargo clippy --manifest-path native/bitbook-net/Cargo.toml --all-targets --locked -- -D warnings
       - name: Sidecar build
         run: cargo build --manifest-path native/bitbook-net/Cargo.toml --locked
       - name: Sidecar for the other macOS architecture

@@ -10,7 +10,7 @@
   <key>CFBundleIdentifier</key>
   <string>io.github.magnacore.BitBook</string>
   <key>CFBundleExecutable</key>
-  <string>BitBook</string>
+  <string>BitBook.Desktop</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-using System.Net.Sockets;
 using Grpc.Net.Client;
 
 namespace BitBook.Contracts;
 
 /// <summary>
-/// A gRPC channel to a folder's daemon over its Unix socket (<c>daemon.proto</c> TRANSPORT): plain HTTP/2, because only
-/// the user can open the socket. The CLI and the GUI use it alike.
+/// A gRPC channel to a folder's daemon over its local endpoint (<c>daemon.proto</c> TRANSPORT, <see cref="LocalSocket"/>: a
+/// Unix socket, or a named pipe on Windows): plain HTTP/2, because only the user can open it. The CLI, the GUI and
+/// plugins use it alike.
 /// </summary>
 public static class DaemonChannel
 {
@@ -16,20 +16,7 @@ public static class DaemonChannel
         ArgumentException.ThrowIfNullOrEmpty(socketPath);
         SocketsHttpHandler handler = new()
         {
-            ConnectCallback = async (_, cancellationToken) =>
-            {
-                Socket unix = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-                try
-                {
-                    await unix.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), cancellationToken).ConfigureAwait(false);
-                    return new NetworkStream(unix, ownsSocket: true);
-                }
-                catch
-                {
-                    unix.Dispose();
-                    throw;
-                }
-            },
+            ConnectCallback = (_, cancellationToken) => LocalSocket.ConnectAsync(socketPath, cancellationToken),
         };
         return GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = handler, DisposeHttpClient = true });
     }

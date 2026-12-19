@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 
@@ -26,7 +27,17 @@ public static class DaemonHost
                 ContentRootPath = AppContext.BaseDirectory,
                 Args = ["--hostBuilder:reloadConfigOnChange=false"],
             });
-            builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(options.SocketPath, listen => listen.Protocols = HttpProtocols.Http2));
+            // The API's local endpoint (SPEC §11.5): a Unix socket, or on Windows a named pipe only this user can open.
+            if (OperatingSystem.IsWindows())
+            {
+                builder.WebHost.UseNamedPipes(pipes => pipes.CurrentUserOnly = true);
+                builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenNamedPipe(LocalSocket.PipeName(options.SocketPath), listen => listen.Protocols = HttpProtocols.Http2));
+            }
+            else
+            {
+                builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(options.SocketPath, listen => listen.Protocols = HttpProtocols.Http2));
+            }
+
             builder.Services.AddSingleton(options);
             builder.Services.AddSingleton(folderLock);
             builder.Services.AddSingleton<IKeyring, SecretToolKeyring>();
@@ -121,12 +132,15 @@ public static class DaemonHost
     /// </summary>
     private static void PrepareSocket(DaemonOptions options)
     {
+        string own = Path.GetDirectoryName(options.SocketPath)!;
         if (OperatingSystem.IsWindows())
         {
-            throw new PlatformNotSupportedException("The daemon's named pipe comes with TODO 2.4b.");
+            // The API is a named pipe that grants only this user (Kestrel's CurrentUserOnly): the directories hold plugins'
+            // pipes' names only, under the user's own profile (TODO 2.4b).
+            Directory.CreateDirectory(own);
+            return;
         }
 
-        string own = Path.GetDirectoryName(options.SocketPath)!;
         foreach (string directory in new[] { options.RuntimeDirectory, own })
         {
             Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);

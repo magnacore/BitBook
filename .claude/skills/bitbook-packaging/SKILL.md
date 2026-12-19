@@ -9,7 +9,7 @@ Contract: [packaging/AGENTS.md](../../../packaging/AGENTS.md). Build and check: 
 
 ## How it fits together
 
-- All four programs (`BitBook`, `bitbook`, `bitbookd`, `bitbook-net`) share `/usr/lib/bitbook`, because each finds the next beside itself: the GUI's `DaemonLauncher` looks for `bitbookd` next to the app, the daemon for `bitbook-net` (`DaemonOptions.FromArgs`).
+- All four programs (`BitBook.Desktop`, `bitbook`, `bitbookd`, `bitbook-net`) share `/usr/lib/bitbook` (the desktop one isn't called `BitBook`: macOS and Windows file systems ignore case, so it would collide with `bitbook`; CI's first Mac build found it), because each finds the next beside itself: the GUI's `DaemonLauncher` looks for `bitbookd` next to the app, the daemon for `bitbook-net` (`DaemonOptions.FromArgs`).
 - A private runtime sits in `/usr/lib/bitbook/dotnet` (host, `fxr`, `Microsoft.NETCore.App`, `Microsoft.AspNetCore.App`, copied from the SDK's runtime). The programs are published with `-p:AppHostRelativeDotNet=dotnet`, so their apphost looks only there. Plugins need the same: `PluginManager.Dotnet()` derives the `dotnet` host from the daemon's runtime folder, which a self-contained publish would break.
 - `/usr/bin` holds relative symlinks; the apphost resolves its real path, so `AppRelative` still works through them.
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Serves the sidecar API on a Unix domain socket (SPEC §11.5). The socket's directory must be private to
-//! the user (mode 0700), and the socket itself is made 0600. The Windows named pipe follows in TODO 2.2b.
+//! Serves the sidecar API on the daemon's local endpoint (SPEC §11.5): on Unix a domain socket, whose directory must be
+//! private to the user (mode 0700) and which is made 0600; on Windows a named pipe (TODO 2.2b), local clients only,
+//! that this process must be the first to create. Either way, every call needs the session token from stdin.
 
 use std::future::Future;
 use std::path::Path;
@@ -51,6 +52,131 @@ pub async fn serve_unix(
     let listener = tokio::net::UnixListener::bind(socket)?;
     std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
 
+    let incoming = tokio_stream::wrappers::UnixListenerStream::new(listener);
+    let result = run(incoming, launch, stop).await;
+    let _ = std::fs::remove_file(socket);
+    result
+}
+
+/// Serves on a Windows named pipe (TODO 2.2b): `name` is `\\.\pipe\…`. The first instance must be new (a pipe of
+/// that name made by another program is refused, so nothing can sit in the middle), only local clients connect, and
+/// each connection gets the next instance. The pipe's default access lets only its creator and administrators write;
+/// the session token keeps out everything else of this user.
+///
+/// # Errors
+///
+/// When the name isn't a local pipe name or can't be created, or the server fails.
+#[cfg(windows)]
+pub async fn serve_pipe(
+    name: &str,
+    launch: Launch,
+    stop: impl Future<Output = ()> + Send,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use tokio::net::windows::named_pipe::ServerOptions;
+
+    if !name.starts_with(r"\\.\pipe\") || name.len() <= r"\\.\pipe\".len() {
+        return Err("the pipe must be a local one: \\\\.\\pipe\\<name>".into());
+    }
+    let first = ServerOptions::new()
+        .first_pipe_instance(true)
+        .reject_remote_clients(true)
+        .create(name)?;
+    let (sender, receiver) = tokio::sync::mpsc::channel(16);
+    let pipe = name.to_owned();
+    let accepting = tokio::spawn(async move {
+        let mut server = first;
+        loop {
+            if let Err(e) = server.connect().await {
+                let _ = sender.send(Err(e)).await;
+                return;
+            }
+            // The next instance is ready before this one is handed on, so a client never finds the pipe missing.
+            let next = match ServerOptions::new().reject_remote_clients(true).create(&pipe) {
+                Ok(next) => next,
+                Err(e) => {
+                    let _ = sender.send(Err(e)).await;
+                    return;
+                }
+            };
+            let connected = std::mem::replace(&mut server, next);
+            if sender.send(Ok(PipeConnection(connected))).await.is_err() {
+                return;
+            }
+        }
+    });
+    let result = run(
+        tokio_stream::wrappers::ReceiverStream::new(receiver),
+        launch,
+        stop,
+    )
+    .await;
+    accepting.abort();
+    result
+}
+
+/// A connected instance of the sidecar's named pipe, as tonic takes a connection.
+#[cfg(windows)]
+struct PipeConnection(tokio::net::windows::named_pipe::NamedPipeServer);
+
+#[cfg(windows)]
+impl tonic::transport::server::Connected for PipeConnection {
+    type ConnectInfo = ();
+
+    fn connect_info(&self) -> Self::ConnectInfo {}
+}
+
+#[cfg(windows)]
+impl tokio::io::AsyncRead for PipeConnection {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.0).poll_read(cx, buf)
+    }
+}
+
+#[cfg(windows)]
+impl tokio::io::AsyncWrite for PipeConnection {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.0).poll_write(cx, buf)
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.0).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.0).poll_shutdown(cx)
+    }
+}
+
+/// The API on accepted connections, until `stop` completes or the daemon calls `Shutdown`; then the node stops.
+async fn run<I, IO, IE>(
+    incoming: I,
+    launch: Launch,
+    stop: impl Future<Output = ()> + Send,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+where
+    I: tokio_stream::Stream<Item = Result<IO, IE>>,
+    IO: tokio::io::AsyncRead
+        + tokio::io::AsyncWrite
+        + tonic::transport::server::Connected
+        + Unpin
+        + Send
+        + 'static,
+    IE: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
     let token = launch.token;
     let shutdown = Arc::new(Notify::new());
     let service = Arc::new(SidecarService::new(launch, Arc::clone(&shutdown)));
@@ -62,7 +188,6 @@ pub async fn serve_unix(
             check_token(&token, request.metadata())?;
             Ok(request)
         });
-    let incoming = tokio_stream::wrappers::UnixListenerStream::new(listener);
     let (graceful, graceful_signal) = tokio::sync::oneshot::channel::<()>();
     let server = Server::builder()
         .add_service(authenticated)
@@ -84,7 +209,6 @@ pub async fn serve_unix(
         }
     };
     service.stop().await;
-    let _ = std::fs::remove_file(socket);
     result.map_err(Into::into)
 }
 

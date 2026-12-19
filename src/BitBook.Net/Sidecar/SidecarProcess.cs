@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Buffers.Binary;
 using System.Diagnostics;
-using System.Net.Sockets;
 using System.Security.Cryptography;
+using BitBook.Contracts;
 using BitBook.Contracts.Sidecar.V1;
 using Google.Protobuf;
 using Grpc.Core.Interceptors;
@@ -64,7 +64,7 @@ public sealed class ProcessSidecarLauncher(SidecarLaunchOptions options, ReadOnl
         ObjectDisposedException.ThrowIf(_disposed, this);
         PrivateDirectory.Ensure(options.RuntimeDirectory);
         string socket = Path.Combine(Path.GetFullPath(options.RuntimeDirectory), $"net-{RandomNumberGenerator.GetHexString(8, lowercase: true)}.sock");
-        if (System.Text.Encoding.UTF8.GetByteCount(socket) > MaxSocketPathBytes)
+        if (!OperatingSystem.IsWindows() && System.Text.Encoding.UTF8.GetByteCount(socket) > MaxSocketPathBytes)
         {
             throw new NetworkException(NetworkErrorKind.NotRunning, $"the socket path is longer than {MaxSocketPathBytes} bytes (a Unix limit): use a shorter runtime directory");
         }
@@ -78,8 +78,17 @@ public sealed class ProcessSidecarLauncher(SidecarLaunchOptions options, ReadOnl
             UseShellExecute = false,
         };
         start.ArgumentList.Add("serve");
-        start.ArgumentList.Add("--socket");
-        start.ArgumentList.Add(socket);
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows: the named pipe that stands for this socket path (SPEC §11.5, TODO 2.2b).
+            start.ArgumentList.Add("--pipe");
+            start.ArgumentList.Add(@"\\.\pipe\" + LocalSocket.PipeName(socket));
+        }
+        else
+        {
+            start.ArgumentList.Add("--socket");
+            start.ArgumentList.Add(socket);
+        }
         Process process;
         try
         {
@@ -178,20 +187,7 @@ public sealed class ProcessSidecarLauncher(SidecarLaunchOptions options, ReadOnl
         {
             SocketsHttpHandler handler = new()
             {
-                ConnectCallback = async (_, cancellationToken) =>
-                {
-                    Socket unix = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-                    try
-                    {
-                        await unix.ConnectAsync(new UnixDomainSocketEndPoint(socket), cancellationToken).ConfigureAwait(false);
-                        return new NetworkStream(unix, ownsSocket: true);
-                    }
-                    catch
-                    {
-                        unix.Dispose();
-                        throw;
-                    }
-                },
+                ConnectCallback = (_, cancellationToken) => LocalSocket.ConnectAsync(socket, cancellationToken),
             };
             _channel = GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions
             {
