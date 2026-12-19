@@ -3,7 +3,7 @@
 #
 # Local build: runs the same checks CI will run (TODO P7).
 #
-# Usage: ./build.sh [all|dotnet|rust|soak|scale|package|tester [--publish]]   (default: all)
+# Usage: ./build.sh [all|dotnet|rust|soak|scale|package|tester [--publish]|clean]   (default: all)
 #
 #   soak  runs the heavy soaks (not part of `all`): the V5 iroh-blobs suite, then the daemon soak (TODO 3.8:
 #         real daemons and sidecars, several providers, churn, kills; it writes about 9x the size to disk).
@@ -17,7 +17,10 @@
 #         APPIMAGE_RUNTIME.
 #   tester builds the next test build for testers (TODO 5.20, packaging/tester-release.sh): the packages, their smoke tests
 #         and the testers' guide, then clears older builds from artifacts/. With --publish it also makes it a GitHub
-#         pre-release (`testN`, from a clean, pushed develop) and removes the older test pre-releases.
+#         pre-release (`testN`, from a clean, pushed develop) and removes the older test pre-releases, then runs clean.
+#   clean removes the regenerable build outputs to give the space back (TODO 5.21): every bin/ and obj/, the Rust target/
+#         folders and leftover test sockets, each only if git ignores it and nothing in it is tracked. artifacts/ (the
+#         newest build and the AppImage runtime) stays. The next build recompiles everything (the package caches stay).
 #
 # Toolchains (AGENTS.md → Environment) can be overridden with environment variables:
 #   DOTNET    path to the dotnet executable (default: dotnet on PATH, the apt install)
@@ -133,6 +136,27 @@ build_package() {
     fi
 }
 
+build_clean() {
+    step "Removing regenerable build outputs (TODO 5.21)"
+    cd "${REPO_ROOT}"
+    local before
+    before="$(du -sh . | cut -f1)"
+    local -a outputs=()
+    mapfile -d '' outputs < <(find . -path ./.git -prune -o -path ./artifacts -prune -o -type d \( -name bin -o -name obj \) -print0)
+    outputs+=(./native/bitbook-net/target ./docs/test-vectors/generator/target ./tests/.run ./artifacts/.run)
+    local dir
+    for dir in "${outputs[@]}"; do
+        [[ -d "${dir}" ]] || continue
+        # Only what git ignores and tracks nothing in: never a source folder that happens to be called bin.
+        if ! git check-ignore -q "${dir}" || [[ -n "$(git ls-files -- "${dir}")" ]]; then
+            printf '  kept %s (not a build output)\n' "${dir}"
+            continue
+        fi
+        rm -rf -- "${dir}"
+    done
+    printf '  %s before, %s now (artifacts/ kept)\n' "${before}" "$(du -sh . | cut -f1)"
+}
+
 case "${TARGET}" in
     all)
         build_dotnet
@@ -157,8 +181,11 @@ case "${TARGET}" in
         "${REPO_ROOT}/packaging/tester-release.sh" "${@:2}"
         exit 0
         ;;
+    clean)
+        build_clean
+        ;;
     *)
-        printf 'usage: %s [all|dotnet|rust|soak|scale|package|tester [--publish]]\n' "$0" >&2
+        printf 'usage: %s [all|dotnet|rust|soak|scale|package|tester [--publish]|clean]\n' "$0" >&2
         exit 2
         ;;
 esac

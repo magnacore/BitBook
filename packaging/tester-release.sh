@@ -9,7 +9,9 @@
 #      the newest is left (artifacts/appimage-runtime/ always stays);
 #   5. with --publish: the tag `testN` on this commit, pushed, and a GitHub *pre-release* `testN` with the AppImage, its
 #      checksum and the guide; then the older `testK` pre-releases and their tags are deleted. Nothing goes into the
-#      repository's files: the builds live on the release page only.
+#      repository's files: the builds live on the release page only;
+#   6. after publishing, `./build.sh clean` gives back the space the build took (TODO 5.21): bin/, obj/, the Rust
+#      target/ folders. artifacts/ keeps this build.
 #
 # Usage: packaging/tester-release.sh [--publish]      (or ./build.sh tester [--publish])
 # Needs: the AppImage runtime in artifacts/appimage-runtime/ (or APPIMAGE_RUNTIME), xelatex; for --publish, `gh` signed
@@ -117,6 +119,9 @@ EOF
         git tag -d "${old}" > /dev/null 2>&1 || true
     done < <(gh release list --repo "${REPOSITORY}" --limit 200 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease) | .tagName')
     say "Published: ${PAGE}"
+
+    # 6. The release is up: the build outputs are regenerable, so they give their space back.
+    "${REPO_ROOT}/build.sh" clean
 fi
 
 say "Ready: ${APPIMAGE}"

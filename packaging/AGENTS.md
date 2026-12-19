@@ -9,7 +9,7 @@ Turn the built programs into what users install: per platform, the desktop app, 
 ## Ownership
 
 - `linux/build-packages.sh`: builds the `.deb`, and the AppImage when given the pinned runtime file, into `artifacts/linux/<version>/`.
-- `tester-release.sh` (`./build.sh tester [--publish]`, TODO 5.20): the next test build `0.0.0~testN` from a clean commit (packages, smoke tests, the testers' guide, the AppImage's `.sha256`), then only the newest build is kept in `artifacts/`; with `--publish`, from a clean, pushed `develop`, it's the GitHub pre-release `testN` (AppImage, checksum, guide) and the older `testK` pre-releases and tags are deleted.
+- `tester-release.sh` (`./build.sh tester [--publish]`, TODO 5.20): the next test build `0.0.0~testN` from a clean commit (packages, smoke tests, the testers' guide, the AppImage's `.sha256`), then only the newest build is kept in `artifacts/`; with `--publish`, from a clean, pushed `develop`, it's the GitHub pre-release `testN` (AppImage, checksum, guide) and the older `testK` pre-releases and tags are deleted, then `./build.sh clean` gives back the build's space (TODO 5.21).
 - `linux/smoke-test.sh`: checks a built `.deb` or AppImage by unpacking and running it, never installing it.
 - `linux/appimage-runtime.sha256`: the AppImage runtime the build accepts (release `20251108` of `github.com/AppImage/type2-runtime`, downloaded once with the owner's approval into `artifacts/appimage-runtime/`).
 - `linux/third-party-notices.sh`: gathers the licenses of every bundled .NET package and Rust crate.
