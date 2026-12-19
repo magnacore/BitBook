@@ -8,7 +8,7 @@ namespace BitBook.Net.Tests;
 /// <summary>The supervisor with the real binary: a killed sidecar comes back with its peers and grants (ADR-0014).</summary>
 public sealed class RealRestartTests : IAsyncLifetime
 {
-    private readonly string _directory = Path.Combine(AppContext.BaseDirectory, "t", Guid.NewGuid().ToString("N")[..8]);
+    private readonly string _directory = Scratch.New();
     private readonly List<IAsyncDisposable> _cleanup = [];
     private readonly List<ProcessSidecarLauncher> _launchers = [];
 

@@ -57,11 +57,13 @@ jobs:
         run: |
           rustup toolchain install "${RUST_VERSION}" --profile minimal --target aarch64-unknown-linux-gnu
           rustup default "${RUST_VERSION}"
-      - name: protoc and the arm64 linker
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler gcc-aarch64-linux-gnu
+      - name: protoc, and the arm64 compiler with its C library headers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler gcc-aarch64-linux-gnu libc6-dev-arm64-cross
       - name: Build
         env:
+          # The linker for Rust, and the compiler for the C in its dependencies (ring), both for arm64.
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
         run: cargo build --manifest-path native/bitbook-net/Cargo.toml --locked --release --target aarch64-unknown-linux-gnu
 
   native:
