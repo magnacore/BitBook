@@ -2,11 +2,11 @@
 //! `bitbook-net`: the BitBook networking sidecar, started by the daemon (`sidecar.proto`, LAUNCH).
 //!
 //! ```text
-//! bitbook-net serve --socket <path>    # read the Bootstrap from stdin, then serve the API
+//! bitbook-net serve --socket <path>    # Unix: read the Bootstrap from stdin, then serve the API on the socket
+//! bitbook-net serve --pipe <name>      # Windows: the same on the named pipe \\.\pipe\<name> (TODO 2.2b)
 //! bitbook-net --version
 //! ```
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[tokio::main]
@@ -21,20 +21,23 @@ async fn main() -> ExitCode {
             );
             ExitCode::SUCCESS
         }
-        ["serve", "--socket", socket] => serve(PathBuf::from(socket)).await,
-        ["serve", "--pipe", _] => {
-            eprintln!("bitbook-net: named pipes come with TODO 2.2b");
-            ExitCode::from(2)
-        }
+        ["serve", "--socket", socket] => serve_socket(socket).await,
+        ["serve", "--pipe", pipe] => serve_pipe(pipe).await,
         _ => {
-            eprintln!("usage: bitbook-net serve --socket <path> | --version");
+            eprintln!("usage: bitbook-net serve --socket <path> | serve --pipe <name> | --version");
             ExitCode::from(2)
         }
     }
 }
 
-#[cfg(unix)]
-async fn serve(socket: PathBuf) -> ExitCode {
+/// Reads the launch data from stdin; the returned future completes when the daemon closes stdin (it's gone).
+async fn launch() -> Result<
+    (
+        bitbook_net::bootstrap::Launch,
+        impl std::future::Future<Output = ()> + Send,
+    ),
+    ExitCode,
+> {
     use tokio::io::AsyncReadExt;
 
     let mut stdin = tokio::io::stdin();
@@ -42,7 +45,7 @@ async fn serve(socket: PathBuf) -> ExitCode {
         Ok(launch) => launch,
         Err(e) => {
             eprintln!("bitbook-net: {e}");
-            return ExitCode::from(2);
+            return Err(ExitCode::from(2));
         }
     };
     // The daemon keeps stdin open: end of file means it's gone, so stop.
@@ -50,7 +53,11 @@ async fn serve(socket: PathBuf) -> ExitCode {
         let mut buffer = [0u8; 64];
         while matches!(stdin.read(&mut buffer).await, Ok(n) if n > 0) {}
     };
-    match bitbook_net::server::serve_unix(&socket, launch, parent_gone).await {
+    Ok((launch, parent_gone))
+}
+
+fn finish(result: Result<(), Box<dyn std::error::Error + Send + Sync>>) -> ExitCode {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("bitbook-net: {e}");
@@ -59,8 +66,34 @@ async fn serve(socket: PathBuf) -> ExitCode {
     }
 }
 
+#[cfg(unix)]
+async fn serve_socket(socket: &str) -> ExitCode {
+    match launch().await {
+        Ok((launch, parent_gone)) => {
+            finish(bitbook_net::server::serve_unix(std::path::Path::new(socket), launch, parent_gone).await)
+        }
+        Err(code) => code,
+    }
+}
+
 #[cfg(not(unix))]
-async fn serve(_socket: PathBuf) -> ExitCode {
-    eprintln!("bitbook-net: Unix sockets aren't available here; named pipes come with TODO 2.2b");
+#[allow(clippy::unused_async)] // the same signature as on the platform that has it
+async fn serve_socket(_socket: &str) -> ExitCode {
+    eprintln!("bitbook-net: Unix sockets aren't available here: use serve --pipe");
+    ExitCode::from(2)
+}
+
+#[cfg(windows)]
+async fn serve_pipe(pipe: &str) -> ExitCode {
+    match launch().await {
+        Ok((launch, parent_gone)) => finish(bitbook_net::server::serve_pipe(pipe, launch, parent_gone).await),
+        Err(code) => code,
+    }
+}
+
+#[cfg(not(windows))]
+#[allow(clippy::unused_async)] // the same signature as on the platform that has it
+async fn serve_pipe(_pipe: &str) -> ExitCode {
+    eprintln!("bitbook-net: named pipes are Windows only: use serve --socket");
     ExitCode::from(2)
 }

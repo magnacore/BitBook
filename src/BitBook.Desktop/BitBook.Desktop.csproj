@@ -4,7 +4,8 @@
   <PropertyGroup>
     <Description>BitBook desktop app (Avalonia desktop head).</Description>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>BitBook</AssemblyName>
+    <!-- Not "BitBook": the CLI is "bitbook", and macOS and Windows don't tell the two apart in one folder. -->
+    <AssemblyName>BitBook.Desktop</AssemblyName>
     <RootNamespace>BitBook.Desktop</RootNamespace>
   </PropertyGroup>
   <ItemGroup>

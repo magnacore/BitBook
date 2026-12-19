@@ -17,5 +17,5 @@ case "${1:-}" in
 esac
 "$lib/bitbookd" "$@" &
 daemon=$!
-"$lib/BitBook" "$@"
+"$lib/BitBook.Desktop" "$@"
 wait "$daemon"

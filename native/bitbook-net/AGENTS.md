@@ -17,8 +17,8 @@ Everything under `native/bitbook-net/`. The Iroh configuration rules themselves 
 - **Targets:** `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` build locally (arm64 via the conda cross linker, see the `bitbook-build` skill). macOS and Windows are built in CI.
 - The protocol constants (`BITBOOK_ALPN`, `FORMAT_VERSION`) must match `BitBook.Core.ProtocolConstants`.
 - **Modules:**
-  - `main.rs`: `bitbook-net serve --socket <path>`; reads the `Bootstrap` from stdin and exits when stdin closes
-  - `server.rs`: the Unix-socket server (directory 0700 and owned by the user, socket 0600, only a stale socket is ever removed), token interceptor, bounded graceful shutdown
+  - `main.rs`: `bitbook-net serve --socket <path>` (Unix) or `serve --pipe \\.\pipe\<name>` (Windows, TODO 2.2b); reads the `Bootstrap` from stdin and exits when stdin closes
+  - `server.rs`: the Unix-socket server (directory 0700 and owned by the user, socket 0600, only a stale socket is ever removed) and the Windows named-pipe server (local clients only, `first_pipe_instance` so no other program's pipe is used, the default access list, which lets only its creator and administrators write), both on one `run` with the token interceptor and a bounded graceful shutdown. Windows code is linted by CI's Windows job.
   - `service.rs`: the `Sidecar` gRPC service and the constant-time token check
   - `node.rs`: the running node: endpoint, router, blob store (GC on, `bb/<hash>` tags), gossip, downloader, address lookups (hints, DHT on a port it picks and reports as `Addresses.dht_port`, mDNS by mode), relays, path rules
   - `endpoint.rs`: the endpoint's ALPNs and relay mode (`presets::Minimal`, no n0 services); its `builder` is the Stage 0 test helper

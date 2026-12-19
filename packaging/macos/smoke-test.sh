@@ -86,7 +86,7 @@ for _ in $(seq 1 30); do kill -0 "${daemon}" 2>/dev/null || break; sleep 1; done
 ! kill -0 "${daemon}" 2>/dev/null || fail "the daemon didn't stop on SIGTERM"
 
 echo "== the desktop app starts, and starts its daemon from the bundle"
-"${BIN}/BitBook" > "${WORK}/desktop.log" 2>&1 &
+"${BIN}/BitBook.Desktop" > "${WORK}/desktop.log" 2>&1 &
 desktop=$!
 pids+=("${desktop}")
 started=""

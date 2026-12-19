@@ -113,13 +113,22 @@ mod tests {
     use super::{parse, read};
     use crate::api::v1::Bootstrap;
 
+    /// An absolute path on this platform: `/run/bitbook/…` on Unix, `C:\run\bitbook\…` on Windows.
+    fn absolute(path: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{}", path.replace('/', "\\"))
+        } else {
+            path.to_owned()
+        }
+    }
+
     fn valid() -> Bootstrap {
         Bootstrap {
             session_token: vec![7; 32],
             endpoint_secret_key: vec![9; 32],
-            store_dir: "/run/bitbook/blobs".into(),
-            staging_dir: "/run/bitbook/staging".into(),
-            folder_root: "/home/a/BitBook".into(),
+            store_dir: absolute("/run/bitbook/blobs"),
+            staging_dir: absolute("/run/bitbook/staging"),
+            folder_root: absolute("/home/a/BitBook"),
         }
     }
 

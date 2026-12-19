@@ -65,7 +65,7 @@ for project in BitBook.Daemon BitBook.Cli BitBook.Desktop; do
         done
     )
 done
-[[ -x "${MACOS}/BitBook" && -x "${MACOS}/bitbookd" && -x "${MACOS}/bitbook" ]] || fail "a program's launcher is missing"
+[[ -x "${MACOS}/BitBook.Desktop" && -x "${MACOS}/bitbookd" && -x "${MACOS}/bitbook" ]] || fail "a program's launcher is missing"
 
 step "Private .NET runtime from ${DOTNET_ROOT_SRC}"
 runtime="$(find "${DOTNET_ROOT_SRC}/shared/Microsoft.NETCore.App" -mindepth 1 -maxdepth 1 -type d -name '10.*' -exec basename {} \; | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
