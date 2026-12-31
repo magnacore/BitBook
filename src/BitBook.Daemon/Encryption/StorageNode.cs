@@ -217,29 +217,21 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
         return File.Exists(path) && ReadersDocument.TryParse(File.ReadAllBytes(path), out ReadersDocument? readers, out _) && readers.Feed == mirror.Name ? readers.Endpoints : [];
     }
 
-    private async Task LoopAsync(INetworkTransport network, IdentityKey identity, CancellationToken cancellationToken)
+    private Task LoopAsync(INetworkTransport network, IdentityKey identity, CancellationToken cancellationToken)
     {
-        try
+        return LongRunning.RepeatAsync("fetching mirrors", async ct =>
         {
-            while (!cancellationToken.IsCancellationRequested)
+            try
             {
-                try
-                {
-                    await FetchRoundAsync(network, identity, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception e) when (e is NetworkException or IOException or InvalidOperationException)
-                {
-                    LogServeFailed(logger, "a fetch round", e);
-                }
-
-                RoundDone?.Invoke(this, EventArgs.Empty);
-                await Task.Delay(timings.StorageFetchInterval, cancellationToken).ConfigureAwait(false);
+                await FetchRoundAsync(network, identity, ct).ConfigureAwait(false);
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // Locked.
-        }
+            finally
+            {
+                RoundDone?.Invoke(this, EventArgs.Empty);
+            }
+
+            return timings.StorageFetchInterval;
+        }, timings.StorageFetchInterval, TimeProvider.System, logger, cancellationToken);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Mirror {Mirror}: {Problem}")]

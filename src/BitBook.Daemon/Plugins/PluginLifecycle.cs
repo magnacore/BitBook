@@ -12,7 +12,8 @@ namespace BitBook.Daemon.Plugins;
 /// <param name="core">The daemon.</param>
 /// <param name="backend">What plugins hear of.</param>
 /// <param name="plugins">The plugin host.</param>
-public sealed class PluginLifecycle(DaemonCore core, DaemonPluginBackend backend, PluginManager plugins) : IHostedService, IDisposable
+/// <param name="logger">Logging.</param>
+public sealed class PluginLifecycle(DaemonCore core, DaemonPluginBackend backend, PluginManager plugins, ILogger<PluginLifecycle> logger) : IHostedService, IDisposable
 {
     private readonly CancellationTokenSource _stop = new();
     private Task? _loop;
@@ -49,29 +50,22 @@ public sealed class PluginLifecycle(DaemonCore core, DaemonPluginBackend backend
     private async Task FollowAsync(IAsyncEnumerable<DaemonEvent> events)
     {
         bool running = false;
-        try
+        await LongRunning.FollowAsync("plugins", events, async item =>
         {
-            await foreach (DaemonEvent item in events.ConfigureAwait(false))
+            if (item.StatusChanged is { } status && (status.State == DaemonState.Running) != running)
             {
-                if (item.StatusChanged is { } status && (status.State == DaemonState.Running) != running)
+                running = !running;
+                if (running)
                 {
-                    running = !running;
-                    if (running)
-                    {
-                        await plugins.StartAllAsync(_stop.Token).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await plugins.StopAllAsync().ConfigureAwait(false);
-                    }
+                    await plugins.StartAllAsync(_stop.Token).ConfigureAwait(false);
                 }
-
-                backend.Observe(item);
+                else
+                {
+                    await plugins.StopAllAsync().ConfigureAwait(false);
+                }
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // The daemon stops.
-        }
+
+            backend.Observe(item);
+        }, logger, _stop.Token).ConfigureAwait(false);
     }
 }

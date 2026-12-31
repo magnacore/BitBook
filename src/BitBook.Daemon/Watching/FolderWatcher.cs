@@ -42,6 +42,9 @@ public sealed partial class FolderWatcher : IAsyncDisposable
     private readonly Sync.FeedIndexer _indexer;
     private readonly TimeProvider _clock;
     private readonly ILogger<FolderWatcher> _logger;
+
+    /// <summary>What failures are logged as.</summary>
+    private const string Work = "watching the folder";
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Running? _running;
 
@@ -182,7 +185,8 @@ public sealed partial class FolderWatcher : IAsyncDisposable
     {
         foreach (FeedTarget target in Targets(running).ToList())
         {
-            await CheckAsync(running, target, full: true, cancellationToken).ConfigureAwait(false);
+            // One feed that can't be read now leaves the others their check.
+            await LongRunning.TryAsync(Work, () => CheckAsync(running, target, full: true, cancellationToken), _logger, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -211,62 +215,37 @@ public sealed partial class FolderWatcher : IAsyncDisposable
     {
         TimeSpan tick = Quiet / 4 > TimeSpan.FromMilliseconds(20) ? Quiet / 4 : TimeSpan.FromMilliseconds(20);
         DateTimeOffset nextFull = _clock.GetUtcNow() + FullCheckInterval;
-        try
-        {
-            // First, everything that changed while the daemon wasn't watching (SPEC §4.2).
-            await CheckAllAsync(running, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
-        {
-            LogLoopFailed(_logger, e);
-        }
-        finally
-        {
-            running.Ready.TrySetResult();
-        }
 
-        while (!cancellationToken.IsCancellationRequested)
+        // First, everything that changed while the daemon wasn't watching (SPEC §4.2).
+        await LongRunning.TryAsync(Work, () => CheckAllAsync(running, cancellationToken), _logger, cancellationToken).ConfigureAwait(false);
+        running.Ready.TrySetResult();
+
+        // A folder that changes under the watcher's feet never stops the watching: the next full check sees what a failed one missed.
+        await LongRunning.RepeatAsync(Work, async ct =>
         {
-            try
+            DateTimeOffset now = _clock.GetUtcNow();
+            if (now >= nextFull)
             {
-                DateTimeOffset now = _clock.GetUtcNow();
-                if (now >= nextFull)
+                TouchAll(running, full: true);
+                nextFull = now + FullCheckInterval;
+            }
+
+            foreach ((string key, (DateTimeOffset at, bool full)) in running.Dirty.ToArray())
+            {
+                if (now - at < Quiet || !running.Dirty.TryRemove(new KeyValuePair<string, (DateTimeOffset, bool)>(key, (at, full))))
                 {
-                    TouchAll(running, full: true);
-                    nextFull = now + FullCheckInterval;
+                    continue;
                 }
 
-                foreach ((string key, (DateTimeOffset at, bool full)) in running.Dirty.ToArray())
+                FeedTarget? target = Targets(running).FirstOrDefault(t => t.Key == key);
+                if (target is not null)
                 {
-                    if (now - at < Quiet || !running.Dirty.TryRemove(new KeyValuePair<string, (DateTimeOffset, bool)>(key, (at, full))))
-                    {
-                        continue;
-                    }
-
-                    FeedTarget? target = Targets(running).FirstOrDefault(t => t.Key == key);
-                    if (target is not null)
-                    {
-                        await CheckAsync(running, target, full, cancellationToken).ConfigureAwait(false);
-                    }
+                    await CheckAsync(running, target, full, ct).ConfigureAwait(false);
                 }
+            }
 
-                await Task.Delay(tick, _clock, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // Locked or stopping.
-                return;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
-            {
-                // A folder that changes under the watcher's feet: never let that stop the watching.
-                LogLoopFailed(_logger, e);
-            }
-        }
+            return tick;
+        }, tick, _clock, _logger, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -848,9 +827,6 @@ public sealed partial class FolderWatcher : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "No file-system events for {Directory}; changes there are found by the periodic check.")]
     private static partial void LogNoEvents(ILogger logger, string directory, Exception exception);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "The file watcher's loop hit an error and continues.")]
-    private static partial void LogLoopFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Checking {Feed} for hand changes failed.")]
     private static partial void LogCheckFailed(ILogger logger, string feed, Exception exception);

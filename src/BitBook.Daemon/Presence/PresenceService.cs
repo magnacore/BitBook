@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Threading.Channels;
 using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
@@ -66,7 +67,8 @@ public sealed partial class PresenceService : IAsyncDisposable
         _running = running;
         IAsyncEnumerable<NetworkEvent> events = network.SubscribeAsync(running.Stop.Token);
         running.Events = Task.Run(() => WatchAsync(running, events), CancellationToken.None);
-        await PublishAsync(running, cancellationToken).ConfigureAwait(false);
+        await PublishAsync(running, onlyIfChanged: false, cancellationToken).ConfigureAwait(false);
+        running.Publisher = Task.Run(() => PublishChangesAsync(running, running.Stop.Token), CancellationToken.None);
         foreach (IdentityKey owner in HeldOwners(running))
         {
             await ConsumeAsync(running, owner, cancellationToken).ConfigureAwait(false);
@@ -83,7 +85,7 @@ public sealed partial class PresenceService : IAsyncDisposable
         }
 
         await running.Stop.CancelAsync().ConfigureAwait(false);
-        foreach (Task? task in new[] { running.Events, running.Pending })
+        foreach (Task? task in new[] { running.Events, running.Publisher })
         {
             if (task is not null)
             {
@@ -152,8 +154,11 @@ public sealed partial class PresenceService : IAsyncDisposable
             .OfType<string>().Distinct(StringComparer.Ordinal).Take(AddressRules.MaxAddresses)];
     }
 
-    /// <summary>Writes the next presence document with the network's current addresses.</summary>
-    private async Task PublishAsync(Running running, CancellationToken cancellationToken)
+    /// <summary>
+    /// Writes the next presence document with the network's current addresses; with <paramref name="onlyIfChanged"/>, only
+    /// if they aren't those of the last one.
+    /// </summary>
+    private async Task PublishAsync(Running running, bool onlyIfChanged, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -161,6 +166,12 @@ public sealed partial class PresenceService : IAsyncDisposable
             NetworkAddresses addresses = await running.Network.GetAddressesAsync(cancellationToken).ConfigureAwait(false);
             List<string> direct = [.. addresses.Direct.Where(a => AddressRules.CheckAddress(a) is null).Distinct(StringComparer.Ordinal).Take(AddressRules.MaxAddresses)];
             Uri? relay = addresses.Relay ?? (running.OwnRelays.Count > 0 ? running.OwnRelays[0] : null);
+            if (onlyIfChanged && running.Published is { } published && relay == published.Relay
+                && direct.Order(StringComparer.Ordinal).SequenceEqual(published.Direct.Order(StringComparer.Ordinal)))
+            {
+                return;
+            }
+
             EndpointKey endpoint = running.Network.LocalEndpoint;
             string path = $"presence/{endpoint}.json";
             string full = running.Layout.FileInFeed(running.Identity, FeedName.Main, path);
@@ -181,37 +192,35 @@ public sealed partial class PresenceService : IAsyncDisposable
     }
 
     /// <summary>
-    /// Publishes again when the addresses changed: now if 5 minutes passed since the last document, else once at that
-    /// moment (later changes before then are folded into it).
+    /// Publishes again whenever the addresses changed: now if <see cref="DaemonTimings.PresenceInterval"/> passed since the
+    /// last document, else once at that moment (later changes before then are folded into it). A publication that failed is
+    /// tried again soon, or friends would keep looking for this device where it was.
     /// </summary>
-    private async Task OnAddressesChangedAsync(Running running, NetworkAddresses addresses)
+    private Task PublishChangesAsync(Running running, CancellationToken cancellationToken)
     {
-        if (running.Published is { } published && addresses.Direct.Order(StringComparer.Ordinal).SequenceEqual(published.Direct.Order(StringComparer.Ordinal))
-            && addresses.Relay == published.Relay)
+        return LongRunning.RepeatAsync("publishing this device's addresses", async ct =>
         {
-            return;
-        }
-
-        TimeSpan wait = running.LastPublished + _timings.PresenceInterval - _clock.GetUtcNow();
-        if (wait <= TimeSpan.Zero)
-        {
-            await PublishAsync(running, running.Stop.Token).ConfigureAwait(false);
-        }
-        else if (running.Pending is null || running.Pending.IsCompleted)
-        {
-            running.Pending = Task.Run(async () =>
+            await running.Moved.Reader.WaitToReadAsync(ct).ConfigureAwait(false);
+            TimeSpan wait = running.LastPublished + _timings.PresenceInterval - _clock.GetUtcNow();
+            if (wait > TimeSpan.Zero)
             {
-                try
-                {
-                    await Task.Delay(wait, _clock, running.Stop.Token).ConfigureAwait(false);
-                    await PublishAsync(running, running.Stop.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    // Locked meanwhile.
-                }
-            }, CancellationToken.None);
-        }
+                await Task.Delay(wait, _clock, ct).ConfigureAwait(false);
+            }
+
+            // Taken before the addresses are read: a move from here on asks again.
+            running.Moved.Reader.TryRead(out _);
+            try
+            {
+                await PublishAsync(running, onlyIfChanged: true, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                running.Moved.Writer.TryWrite(true);
+                throw;
+            }
+
+            return TimeSpan.Zero;
+        }, _timings.AfterFailure, _clock, _logger, cancellationToken);
     }
 
     /// <summary>
@@ -260,26 +269,17 @@ public sealed partial class PresenceService : IAsyncDisposable
         }
     }
 
-    private async Task WatchAsync(Running running, IAsyncEnumerable<NetworkEvent> events)
+    private Task WatchAsync(Running running, IAsyncEnumerable<NetworkEvent> events)
     {
-        try
+        return LongRunning.FollowAsync("address changes", events, item =>
         {
-            await foreach (NetworkEvent item in events.ConfigureAwait(false))
+            if (item is AddressesChanged)
             {
-                if (item is AddressesChanged changed)
-                {
-                    await OnAddressesChangedAsync(running, changed.Addresses).ConfigureAwait(false);
-                }
+                running.Moved.Writer.TryWrite(true);
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // Stopping.
-        }
-        catch (Exception e) when (e is IOException or NetworkException or InvalidOperationException)
-        {
-            LogPublishFailed(_logger, e);
-        }
+
+            return Task.CompletedTask;
+        }, _logger, running.Stop.Token);
     }
 
     /// <summary>This identity and every friend whose main feed is held.</summary>
@@ -299,9 +299,6 @@ public sealed partial class PresenceService : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Information, Message = "Presence {Seq} published: {Count} direct addresses, relay {Relay}.")]
     private static partial void LogPublished(ILogger logger, long seq, int count, Uri? relay);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Publishing presence failed.")]
-    private static partial void LogPublishFailed(ILogger logger, Exception exception);
-
     [LoggerMessage(Level = LogLevel.Warning, Message = "Reading {Owner}'s presence failed.")]
     private static partial void LogConsumeFailed(ILogger logger, IdentityKey owner, Exception exception);
 
@@ -310,7 +307,10 @@ public sealed partial class PresenceService : IAsyncDisposable
     {
         public Task? Events { get; set; }
 
-        public Task? Pending { get; set; }
+        public Task? Publisher { get; set; }
+
+        /// <summary>Holds a mark while the addresses may have changed since the last document.</summary>
+        public Channel<bool> Moved { get; } = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
         public DateTimeOffset LastPublished { get; set; }
 

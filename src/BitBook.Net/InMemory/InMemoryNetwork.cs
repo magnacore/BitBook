@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using BitBook.Core.Crypto;
 using BitBook.Core.Encodings;
@@ -17,7 +18,8 @@ namespace BitBook.Net.InMemory;
 /// <item>a blob is served only to own devices or through a feed grant (SPEC §11.2);</item>
 /// <item>fetched files are placed only as new files, inside the folder or staging.</item>
 /// </list>
-/// Faults can be injected: gossip loss (<see cref="GossipLossRate"/>) and devices going offline.
+/// Faults can be injected: gossip loss (<see cref="GossipLossRate"/>), devices going offline, and calls that fail
+/// (<see cref="Fault"/>).
 /// </summary>
 /// <param name="seed">Seeds the random gossip loss, so a failing test can be replayed.</param>
 public sealed class InMemoryNetwork(int seed = 1)
@@ -28,6 +30,13 @@ public sealed class InMemoryNetwork(int seed = 1)
 
     /// <summary>The share of gossip deliveries silently dropped, 0 to 1 (gossip is best effort, V8).</summary>
     public double GossipLossRate { get; set; }
+
+    /// <summary>
+    /// Makes calls fail, as while the sidecar restarts or because of a defect: asked with the device and the name of the
+    /// <see cref="INetworkTransport"/> method it calls, the exception to throw, or <see langword="null"/> to let it through.
+    /// Requests ask as <see cref="INetworkTransport.ExchangeAsync"/>.
+    /// </summary>
+    public Func<EndpointKey, string, Exception?>? Fault { get; set; }
 
     /// <summary>Creates a transport (not yet started) with a random endpoint.</summary>
     /// <param name="folderRoot">The device's BitBook folder (raw downloads go inside it).</param>
@@ -790,11 +799,16 @@ public sealed class InMemoryTransport : INetworkTransport
         return ValueTask.CompletedTask;
     }
 
-    private void RequireStarted()
+    private void RequireStarted([CallerMemberName] string call = "")
     {
         if (!_started || _disposed)
         {
             throw new NetworkException(NetworkErrorKind.NotRunning, "the network isn't started");
+        }
+
+        if (_network.Fault?.Invoke(LocalEndpoint, call) is { } fault)
+        {
+            throw fault;
         }
     }
 

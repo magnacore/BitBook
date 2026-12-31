@@ -93,7 +93,7 @@ python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1]).mpv_client_api_version(
 if [[ -x "${BIN}/ffmpeg" ]]; then
     echo "== photos: the package's own FFmpeg"
     "${BIN}/ffmpeg" -hide_banner -loglevel error -nostdin -f lavfi -i testsrc=size=1200x900 -frames:v 1 "${WORK}/photo.png" || fail "the package's ffmpeg doesn't run"
-    "${BIN}/bitbook" --folder "${FOLDER}" profile set --photo "${WORK}/photo.png" > "${WORK}/photo.txt" 2>&1 || fail "bitbook profile set --photo: $(cat "${WORK}/photo.txt")"
+    "${BIN}/bitbook" --folder "${FOLDER}" profile set --name Smoke --photo "${WORK}/photo.png" > "${WORK}/photo.txt" 2>&1 || fail "bitbook profile set --photo: $(cat "${WORK}/photo.txt")"
     [[ -n "$(find "${FOLDER}/feeds/main" -name '*.webp')" ]] || fail "the profile photo wasn't made"
 fi
 

@@ -166,28 +166,12 @@ public sealed partial class AuthorSnapshots(DaemonOptions options, FeedWriter wr
     {
         using (signer)
         {
-            try
+            await ready.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await LongRunning.RepeatAsync("snapshots", async ct =>
             {
-                await ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-                while (!cancellationToken.IsCancellationRequested)
-                {
-                    try
-                    {
-                        await RunAsync(self, signer, every, network, cancellationToken).ConfigureAwait(false);
-                    }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NetworkException)
-                    {
-                        // A file in use, a chain that changed meanwhile, or a manifest over its limits: the next run tries again.
-                        LogRunFailed(logger, e);
-                    }
-
-                    await Task.Delay(check, clock, cancellationToken).ConfigureAwait(false);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                // Stopping.
-            }
+                await RunAsync(self, signer, every, network, ct).ConfigureAwait(false);
+                return check;
+            }, check, clock, logger, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -196,7 +180,4 @@ public sealed partial class AuthorSnapshots(DaemonOptions options, FeedWriter wr
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "No snapshot of {Feed}: {Reason}.")]
     private static partial void LogSkipped(ILogger logger, string feed, string reason);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A snapshot run stopped early; the next one tries again.")]
-    private static partial void LogRunFailed(ILogger logger, Exception exception);
 }
