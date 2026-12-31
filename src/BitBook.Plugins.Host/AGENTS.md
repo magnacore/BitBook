@@ -22,7 +22,7 @@ Everything under `src/BitBook.Plugins.Host/`. The contract it serves is `src/Bit
 - **Running means connected:** a plugin is offered (commands, contributions) only once its channel is open.
 - **Supervision** (`PluginManager.RunningPlugin`): health pings; a crash or a silent plugin restarts after `PluginTimings.Backoff`; 3 crashes in 10 minutes turn it off with a notification. Nothing a plugin does may throw into the daemon. A plugin's server stops through `PluginServer.StopAsync`, which waits at most `StopGrace` (5 s) for open calls, so a broken or endless stream never holds up a lock, restart or removal.
 - **Files:** code in `.local/plugins/<id>/<version>/` (staged, then moved), the registry in `.local/plugins/plugins.json`, data in `.local/plugins-data/<id>/`, uploads in `.local/plugins-staging/<id>/`, the log in `.local/logs/plugins.log` (one line per action, newlines flattened). Removing moves data to `.local/trash/`; nothing here deletes user data.
-- **Confinement** (`Confinement.cs`): `BubblewrapConfinement` on Linux (no network, no user files, code read-only); `NoConfinement` elsewhere, whose level text the consent dialog shows, and installs then need `confirmed`. A Windows AppContainer launcher comes with TODO 5.3.
+- **Confinement** (`Confinement.cs`): `BubblewrapConfinement` on Linux (no network, no user files, code read-only); `AppContainerConfinement` on Windows (the same limits; the identity comes from the data folder's path, is admitted to the plugin's pipe and folders by name, and is registered with Windows only while the plugin runs); `NoConfinement` elsewhere, whose level text the consent dialog shows, and installs then need `confirmed`. A sandbox that can't be set up means the plugin doesn't start, never that it runs without one. `WindowsProcess` holds the calls into Windows: its environment, its three inherited handles and its job are lists of what a plugin gets, so nothing is added without a reason written beside it.
 
 ## Work Guidance
 
@@ -31,7 +31,7 @@ Everything under `src/BitBook.Plugins.Host/`. The contract it serves is `src/Bit
 
 ## Verification
 
-- `tests/BitBook.Plugins.Tests`: `HostSecurityTests` (the malicious-plugin suite, in process), `SupervisionTests` (real plugin processes under bubblewrap: confinement, grants, crashes, hangs, removal), `SampleTests`.
+- `tests/BitBook.Plugins.Tests`: `HostSecurityTests` (the malicious-plugin suite, in process), `SupervisionTests` (real plugin processes in the system's sandbox: confinement, grants, crashes, hangs, removal), `SampleTests`, `WindowsSandboxTests` (only GitHub's Windows can run them: `gh workflow run try.yml`, see the root contract).
 - `tests/BitBook.Integration.Tests/CliTests.Plugins.cs`: a real daemon, the CLI and a sample plugin end to end.
 
 ## Child DOX Index
