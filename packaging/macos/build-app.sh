@@ -6,7 +6,7 @@
 # Runs on a Mac (CI's macOS job); nothing is installed.
 #
 #   artifacts/macos/<version>/BitBook.app
-#   artifacts/macos/<version>/BitBook-<version>-macOS-arm64.zip     (ditto, so the bundle's links and signature survive)
+#   artifacts/macos/<version>/BitBook-<version>-macOS-arm64.dmg     (the app, and a link to Applications to drag it to)
 #
 # The layout follows the Linux package: the four programs (BitBook, bitbook, bitbookd, bitbook-net) in one folder,
 # Contents/MacOS, with a private .NET runtime in its dotnet/ subfolder (AppHostRelativeDotNet), so nothing depends on a
@@ -114,8 +114,19 @@ while read -r file; do
 done < <(find "${MACOS}" -type f -exec sh -c 'file -b "$1" | grep -q "Mach-O" && echo "$1"' _ {} \;)
 printf '  %s files ad-hoc signed here; every program and library verifies\n' "${signed}"
 
-step "Zip"
-readonly ZIP="${OUT}/BitBook-${VERSION//\~/-}-macOS-arm64.zip"
-(cd "${OUT}" && ditto -c -k --keepParent BitBook.app "${ZIP}")
-step "Done: ${ZIP}"
-ls -lh "${ZIP}"
+# What the user opens: the app beside a link to Applications, to drag it there. Compressed and read-only, made with
+# macOS's own hdiutil.
+step "Disk image"
+readonly DMG="${OUT}/BitBook-${VERSION//\~/-}-macOS-arm64.dmg"
+mkdir -p "${OUT}/image"
+ditto "${APP}" "${OUT}/image/BitBook.app"
+ln -s /Applications "${OUT}/image/Applications"
+# hdiutil now and then finds its own new volume busy on GitHub's machines: once more, then it's an error.
+for attempt in 1 2 3; do
+    hdiutil create -volname BitBook -srcfolder "${OUT}/image" -fs HFS+ -format UDZO -ov "${DMG}" && break
+    [[ "${attempt}" != 3 ]] || fail "hdiutil made no disk image"
+    sleep 5
+done
+hdiutil verify "${DMG}"
+step "Done: ${DMG}"
+ls -lh "${DMG}"
