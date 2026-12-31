@@ -315,6 +315,44 @@ public sealed class SqliteIndexTests : IAsyncLifetime
         Assert.All(reads, r => Assert.Equal(50, r.Count)); // every read sees a whole feed, never half a replacement
     }
 
+    /// <summary>
+    /// A record and its attachments are one reading (TODO 5.28): a feed replaced in between must not show a post without its
+    /// photo, not even for a moment, because an edit saved in that moment would drop the photo from the post.
+    /// </summary>
+    [Fact]
+    public async Task APostIsNeverReadWithoutItsPhotoWhileItsFeedIsReplaced()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Ulid id = Ulid.FromParts(Time.ToUnixTimeMilliseconds(), new byte[10]);
+        Attachment photo = new($"media/2026/09/{id}/a.jpg", null, "image/jpeg", 3, Hashing.Blake3("jpg"u8), BlobKind.Raw, Hashing.Blake3("jpg"u8), null);
+        Record post = Read(RecordWriter.Post(new RecordHeader(id, Alice, Time), "main", [photo], "trip", _alice));
+        await _index.ReplaceFeedAsync(Snapshot(Alice, FeedName.Main, post), ct);
+        Record other = Read(RecordWriter.Post(Header(Bob, 5), "main", [], "bob's", _bob));
+
+        using CancellationTokenSource enough = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task writes = Task.Run(async () =>
+        {
+            // Two feeds in turn: a single one gets the same row numbers back each time, which hides the gap between two readings.
+            while (!enough.IsCancellationRequested)
+            {
+                await _index.ReplaceFeedAsync(Snapshot(Bob, FeedName.Main, other), ct);
+                await _index.ReplaceFeedAsync(Snapshot(Alice, FeedName.Main, post), ct);
+            }
+        }, ct);
+        int without = 0;
+        await Parallel.ForAsync(0, 2000, ct, async (_, token) =>
+        {
+            IndexedRecord? read = await _index.RecordAsync(new RecordTarget(Alice, id), token);
+            if (read?.Attachments.Count != 1)
+            {
+                Interlocked.Increment(ref without);
+            }
+        });
+        await enough.CancelAsync();
+        await writes;
+        Assert.Equal(0, without);
+    }
+
     [Fact]
     public void ReconciliationFindsAddedRemovedAndChangedFilesAndSkipsTheManifest()
     {

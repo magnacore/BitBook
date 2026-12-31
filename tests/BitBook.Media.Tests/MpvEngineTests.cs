@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -146,20 +147,19 @@ public sealed class MpvEngineTests : IDisposable
     }
 
     [Theory]
-    [InlineData("vaapi-copy", 2160, 30, true)]
-    [InlineData("vaapi-copy", 1440, 60, true)]
-    [InlineData("vaapi-copy", 1080, 60, false)]
-    [InlineData("vaapi", 2160, 60, false)]      // straight onto the graphics card: nothing is copied
-    [InlineData("no", 2160, 60, false)]
-    [InlineData(null, 2160, 60, false)]
-    public void BigVideoIsntCopiedBackFromTheGraphicsCard(string? decoder, long height, double fps, bool tooSlow)
+    [InlineData(2160, 30, true, "vaapi,nvdec")]
+    [InlineData(1440, 60, true, "vaapi,nvdec")]
+    [InlineData(1080, 60, true, "auto-safe")]
+    [InlineData(0, 0, true, "auto-safe")]       // the file doesn't say
+    [InlineData(2160, 60, false, "auto-safe")]
+    public void BigVideoIsntCopiedBackFromTheGraphicsCardOnLinux(long height, double fps, bool linux, string expected)
     {
-        Assert.Equal(tooSlow, MpvPlayer.CopiesTooMuch(decoder, height, fps));
+        Assert.Equal(expected, MpvPlayer.DecodingFor(height, fps, linux));
     }
 
     /// <summary>
-    /// Copying decoded 4K frames back from the graphics card can't keep up (10 to 48 of 60 frames a second, V13),
-    /// where the processor alone can: the player changes over as soon as it knows the size.
+    /// Copying decoded 4K frames back from the graphics card can't keep up (10 to 48 of 60 frames a second, V13), where the
+    /// processor alone can. The first picture must be there too: a decoder changed under way waited for the next key frame.
     /// </summary>
     [Fact]
     public async Task A4KVideoIsDecodedByTheProcessorWhereTheCardWouldCopy()
@@ -167,29 +167,54 @@ public sealed class MpvEngineTests : IDisposable
         MpvEngine engine = new(headless: true);
         Assert.SkipUnless(OperatingSystem.IsLinux() && engine.IsAvailable && Environment.GetEnvironmentVariable("BITBOOK_LIBMPV") is { Length: > 0 }, "Needs Linux and libmpv (set BITBOOK_LIBMPV).");
         CancellationToken ct = TestContext.Current.CancellationToken;
-        await using MpvPlayer small = (MpvPlayer)engine.CreatePlayer();
-        small.Open(await ClipAsync("640x480", "small.mp4"));
-        Assert.SkipUnless(await BecomesAsync(small, d => d?.EndsWith("-copy", StringComparison.Ordinal) == true), "This machine's graphics card doesn't decode H.264.");
+        string small = await ClipAsync("640x480", "small.mp4");
+        string big = await ClipAsync("3840x2160", "big.mp4", seconds: 0.4);
+        await using MpvPlayer player = (MpvPlayer)engine.CreatePlayer();
+        player.Open(small);
+        string? first = await DecoderAsync(player, d => d is not null);
+        Assert.SkipUnless(first?.EndsWith("-copy", StringComparison.Ordinal) == true, $"This machine's graphics card doesn't decode H.264 here ({first ?? "nothing decoded"}).");
 
-        await using MpvPlayer big = (MpvPlayer)engine.CreatePlayer();
-        big.Open(await ClipAsync("3840x2160", "big.mp4"));
-        Assert.True(await BecomesAsync(big, d => d == "no"), "the 4K video is still copied");
-        await Task.Delay(300, ct);
-        Assert.Equal("no", await Task.Run(() => Read(big, "hwdec-current"), ct));
+        player.Open(big);
+        Assert.Equal("no", await DecoderAsync(player, d => d == "no"));
+        Assert.Equal("2160", await Task.Run(() => Read(player, "height"), ct));
 
-        static async Task<bool> BecomesAsync(MpvPlayer player, Func<string?, bool> expected)
+        player.Open(small);     // and a small one after it is decoded by the card again
+        Assert.Equal(first, await DecoderAsync(player, d => d == first));
+
+        // The decoder once it's the expected one, or the last one seen.
+        static async Task<string?> DecoderAsync(MpvPlayer player, Func<string?, bool> expected)
         {
-            for (int i = 0; i < 50; i++)
+            DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+            string? decoder;
+            do
             {
-                if (expected(await Task.Run(() => Read(player, "hwdec-current"), TestContext.Current.CancellationToken)))
+                decoder = await Task.Run(() => Read(player, "hwdec-current"), TestContext.Current.CancellationToken);
+                if (expected(decoder))
                 {
-                    return true;
+                    break;
                 }
 
-                await Task.Delay(100, TestContext.Current.CancellationToken);
+                await Task.Delay(50, TestContext.Current.CancellationToken);
             }
+            while (DateTime.UtcNow < deadline);
 
-            return false;
+            return decoder;
+        }
+    }
+
+    /// <summary>mpv waits for the player's choice of decoder: a player closed in that moment must still close.</summary>
+    [Fact]
+    public async Task APlayerClosesWhileItOpensAFile()
+    {
+        MpvEngine engine = new(headless: true);
+        Assert.SkipUnless(engine.IsAvailable && Environment.GetEnvironmentVariable("BITBOOK_LIBMPV") is { Length: > 0 }, "libmpv isn't available (set BITBOOK_LIBMPV).");
+        string clip = await ClipAsync();
+        for (int i = 0; i < 40; i++)
+        {
+            MpvPlayer player = (MpvPlayer)engine.CreatePlayer();
+            player.Open(clip);
+            await Task.Delay(i, TestContext.Current.CancellationToken);
+            await Task.Run(async () => await player.DisposeAsync(), TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         }
     }
 
@@ -220,14 +245,15 @@ public sealed class MpvEngineTests : IDisposable
         }
     }
 
-    private async Task<string> ClipAsync(string size = "160x120", string name = "clip.mp4")
+    private async Task<string> ClipAsync(string size = "160x120", string name = "clip.mp4", double seconds = 2)
     {
         string? ffmpeg = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator).Select(d => Path.Combine(d, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg")).FirstOrDefault(File.Exists);
         Assert.SkipWhen(ffmpeg is null, "FFmpeg makes the test clip, and it isn't installed.");
         Directory.CreateDirectory(_folder);
         string clip = Path.Combine(_folder, name);
         ProcessStartInfo start = new(ffmpeg!) { RedirectStandardError = true, UseShellExecute = false };
-        foreach (string arg in new[] { "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", $"testsrc=duration=2:size={size}:rate=25", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-shortest", "-pix_fmt", "yuv420p", clip })
+        string length = seconds.ToString(CultureInfo.InvariantCulture);
+        foreach (string arg in new[] { "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", $"testsrc=duration={length}:size={size}:rate=25", "-f", "lavfi", "-i", $"sine=frequency=440:duration={length}", "-shortest", "-pix_fmt", "yuv420p", clip })
         {
             start.ArgumentList.Add(arg);
         }

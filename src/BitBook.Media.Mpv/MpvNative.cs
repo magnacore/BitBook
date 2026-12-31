@@ -21,6 +21,7 @@ internal static partial class MpvNative
     public const int EventIdEndFile = 7;
     public const int EventFileLoaded = 8;
     public const int EventPropertyChange = 22;
+    public const int EventHook = 25;
 
     public const int EndFileReasonError = 4;
 
@@ -62,6 +63,18 @@ internal static partial class MpvNative
 
     [DllImport(Library)]
     private static extern int mpv_observe_property(IntPtr context, ulong replyUserdata, IntPtr name, int format);
+
+    [DllImport(Library)]
+    private static extern int mpv_get_property(IntPtr context, IntPtr name, int format, out long data);
+
+    [DllImport(Library)]
+    private static extern int mpv_set_property_string(IntPtr context, IntPtr name, IntPtr value);
+
+    [DllImport(Library)]
+    private static extern int mpv_hook_add(IntPtr context, ulong replyUserdata, IntPtr name, int priority);
+
+    [DllImport(Library)]
+    public static extern int mpv_hook_continue(IntPtr context, ulong id);
 
     [DllImport(Library)]
     public static extern IntPtr mpv_wait_event(IntPtr context, double timeout);
@@ -120,6 +133,45 @@ internal static partial class MpvNative
         }
     }
 
+    /// <summary>Asks to be waited for at <paramref name="name"/> (a hook): mpv goes on after <see cref="mpv_hook_continue"/>.</summary>
+    public static int AddHook(IntPtr context, string name)
+    {
+        IntPtr n = Marshal.StringToCoTaskMemUTF8(name);
+        try
+        {
+            return mpv_hook_add(context, 0, n, 0);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(n);
+        }
+    }
+
+    /// <summary>Sets a property and waits until mpv's core has it: only while a hook holds the core.</summary>
+    public static int SetPropertyNow(IntPtr context, string name, string value)
+    {
+        IntPtr n = Marshal.StringToCoTaskMemUTF8(name);
+        IntPtr v = Marshal.StringToCoTaskMemUTF8(value);
+        try
+        {
+            return mpv_set_property_string(context, n, v);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(n);
+            Marshal.FreeCoTaskMem(v);
+        }
+    }
+
+    /// <summary>A whole-number property, or null if it isn't there: only while a hook holds the core.</summary>
+    public static long? ReadInt64Now(IntPtr context, string name) => ReadNow(context, name, FormatInt64);
+
+    /// <summary>A number property, or null if it isn't there: only while a hook holds the core.</summary>
+    public static double? ReadDoubleNow(IntPtr context, string name)
+    {
+        return ReadNow(context, name, FormatDouble) is long bits ? BitConverter.Int64BitsToDouble(bits) : null;
+    }
+
     /// <summary>Runs an mpv command without waiting for it (never block the caller on mpv's core, V13).</summary>
     public static int CommandAsync(IntPtr context, params string[] args)
     {
@@ -146,6 +198,19 @@ internal static partial class MpvNative
     public static string ErrorText(int error)
     {
         return Marshal.PtrToStringUTF8(mpv_error_string(error)) ?? $"error {error}";
+    }
+
+    private static long? ReadNow(IntPtr context, string name, int format)
+    {
+        IntPtr n = Marshal.StringToCoTaskMemUTF8(name);
+        try
+        {
+            return mpv_get_property(context, n, format, out long data) < 0 ? null : data;
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(n);
+        }
     }
 
     private static IntPtr Load()
@@ -232,6 +297,14 @@ internal static partial class MpvNative
         public IntPtr Name;
         public int Format;
         public IntPtr Data;
+    }
+
+    /// <summary><c>mpv_event_hook</c>.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct EventHookData
+    {
+        public IntPtr Name;
+        public ulong Id;
     }
 
     /// <summary><c>mpv_event_end_file</c>.</summary>

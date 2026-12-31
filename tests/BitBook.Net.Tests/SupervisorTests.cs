@@ -72,7 +72,9 @@ public sealed class SupervisorTests
         launcher.FailNext = 2;
         first.Crash();
         await transport.SetRelaysAsync([new Uri("https://relay.example.org")], ct);
-        Assert.True(await WaitAsync(() => events.Any<NetworkRestarted>(r => r.Restarts == 1), ct));
+        Assert.True(
+            await WaitAsync(() => events.Any<NetworkRestarted>(r => r.Restarts == 1), ct),
+            $"restarted {transport.Restarts} times, {launcher.FailNext} failures left, {launcher.Instances.Count} started");
         Assert.Equal(1, transport.Restarts);
 
         FakeInstance second = launcher.Instances[^1];
@@ -87,6 +89,22 @@ public sealed class SupervisorTests
 
         // The network works again.
         Assert.Equal(added.Hash, (await transport.AddFileAsync(Path.Combine(AppContext.BaseDirectory, "y.jpg"), null, ct)).Hash);
+    }
+
+    /// <summary>What a start can throw isn't a closed list (TODO 5.27): an unexpected error is tried again like any other.</summary>
+    [Fact]
+    public async Task AnUnexpectedErrorWhileRestartingIsTriedAgainToo()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        FakeLauncher launcher = new();
+        await using SidecarTransport transport = new(launcher, NullLogger<SidecarTransport>.Instance, Fast);
+        await transport.StartAsync(NetworkOptions.LoopbackOnly, ct);
+
+        launcher.Failure = new UnauthorizedAccessException("the runtime folder can't be written");
+        launcher.FailNext = 2;
+        launcher.Instances[0].Crash();
+        Assert.True(await WaitAsync(() => transport.Restarts == 1, ct), $"restarted {transport.Restarts} times, {launcher.FailNext} failures left");
+        await transport.GetAddressesAsync(ct);
     }
 
     [Fact]
@@ -143,7 +161,8 @@ public sealed class SupervisorTests
 
     private static async Task<bool> WaitAsync(Func<bool> done, CancellationToken ct)
     {
-        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        // Long, because a busy CI machine is slow and a wait that succeeds costs nothing; what never happens still fails.
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
         while (!done())
         {
             if (DateTime.UtcNow > deadline)
@@ -171,6 +190,8 @@ public sealed class SupervisorTests
 
         public int FailNext { get; set; }
 
+        public Exception Failure { get; set; } = new NetworkException(NetworkErrorKind.NotRunning, "the binary failed to start");
+
         public List<FakeInstance> Instances { get; } = [];
 
         public Task<ISidecarInstance> LaunchAsync(CancellationToken cancellationToken)
@@ -178,7 +199,7 @@ public sealed class SupervisorTests
             if (FailNext > 0)
             {
                 FailNext--;
-                throw new NetworkException(NetworkErrorKind.NotRunning, "the binary failed to start");
+                throw Failure;
             }
 
             FakeInstance instance = new(Version);
