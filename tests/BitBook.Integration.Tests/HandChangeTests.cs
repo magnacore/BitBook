@@ -40,6 +40,7 @@ public sealed class HandChangeTests : IAsyncLifetime
         (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
         using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
         AsyncServerStreamingCall<DaemonEvent> events = alice.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        Assert.True(await events.ResponseStream.MoveNext(ct)); // the current status: from here on, nothing is missed
         CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Hello\n" }, cancellationToken: ct);
         string file = PathOf(alice, status, post.Path);
         byte[] original = await File.ReadAllBytesAsync(file, ct);

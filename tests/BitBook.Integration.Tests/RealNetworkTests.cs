@@ -85,6 +85,7 @@ public sealed class RealNetworkTests : IAsyncLifetime
         bob = await _world.RestartAsync(bob, "bob");
         using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Grpc.Core.AsyncServerStreamingCall<DaemonEvent> events = bob.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        Assert.True(await events.ResponseStream.MoveNext(ct)); // the current status: from here on, nothing is missed
         List<TransferProgress> transfers = [];
         Task listening = Task.Run(async () =>
         {
