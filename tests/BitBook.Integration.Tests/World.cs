@@ -63,6 +63,12 @@ internal sealed class World : IAsyncDisposable
 
     public bool RealNetwork { get; }
 
+    /// <summary>
+    /// Whether a restarted device asks for its last port, as BitBook does (TODO 5.34). Off: every restart is a new address,
+    /// so the tests also cover a device whose port was taken, or that moved to another network.
+    /// </summary>
+    public bool KeepPorts { get; init; }
+
     /// <summary>Whether daemons make real thumbnails with FFmpeg (TODO 3.1); off unless a test needs them.</summary>
     public bool Thumbnails { get; init; }
 
@@ -226,6 +232,12 @@ internal sealed class World : IAsyncDisposable
             Headless = headless,
         };
         string settings = Path.Combine(folder, "bitbook.toml");
+        string port = Path.Combine(folder, ".local", "port");
+        if (!KeepPorts && File.Exists(port))
+        {
+            File.Delete(port);
+        }
+
         if (RealNetwork && !File.Exists(settings))
         {
             // Nothing leaves the machine: no relays, no DHT, no mDNS (invariant 7).

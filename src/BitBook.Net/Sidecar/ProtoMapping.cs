@@ -54,6 +54,7 @@ internal static class ProtoMapping
             DhtPublish = options.DhtPublish,
             DhtPublicBootstrap = options.DhtPublicBootstrap,
             Mdns = Mdns(options.Mdns),
+            PreferredPort = (uint)options.PreferredPort,
         };
         request.Relays.AddRange(options.Relays.Select(RelayText));
         request.DhtBootstrap.AddRange(options.DhtBootstrap);
@@ -76,7 +77,7 @@ internal static class ProtoMapping
             return new NetworkAddresses([], null);
         }
 
-        return new NetworkAddresses([.. addresses.Direct], addresses.Relay.Length == 0 ? null : new Uri(addresses.Relay)) { DhtPort = (int)addresses.DhtPort };
+        return new NetworkAddresses([.. addresses.Direct], addresses.Relay.Length == 0 ? null : new Uri(addresses.Relay)) { DhtPort = (int)addresses.DhtPort, Port = (int)addresses.Port };
     }
 
     public static ConnectionType Connection(V1.ConnectionType type)

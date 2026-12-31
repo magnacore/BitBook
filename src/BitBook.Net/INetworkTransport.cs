@@ -129,6 +129,12 @@ public sealed record NetworkOptions(
     IReadOnlyList<string> MdnsTrusted,
     IReadOnlyList<string> BindAddresses)
 {
+    /// <summary>
+    /// The UDP port to listen on if it's free, 0 for any (TODO 5.34): with the last run's, friends find this device where
+    /// it was.
+    /// </summary>
+    public int PreferredPort { get; init; }
+
     /// <summary>The network settings of <c>bitbook.toml</c>.</summary>
     public static NetworkOptions From(NetworkSettings settings)
     {
@@ -171,6 +177,9 @@ public sealed record NetworkAddresses(IReadOnlyList<string> Direct, Uri? Relay)
 {
     /// <summary>The DHT node's UDP port on this device's IPv4 addresses, or 0 when no DHT runs (SPEC §10.3 <c>dht</c>, E10).</summary>
     public int DhtPort { get; init; }
+
+    /// <summary>The UDP port this device listens on, or 0 if unknown: the next start's <see cref="NetworkOptions.PreferredPort"/>.</summary>
+    public int Port { get; init; }
 }
 
 /// <summary>How a connection travels.</summary>
