@@ -96,7 +96,7 @@ procedure EndPrograms;
 var
   Locator, Services, Found, Item: Variant;
   I: Integer;
-  Folder: String;
+  Folder, Path: String;
 begin
   Folder := Lowercase(ExpandConstant('{app}\app\'));
   try
@@ -107,8 +107,11 @@ begin
     begin
       Item := Found.ItemIndex(I);
       if not VarIsNull(Item.ExecutablePath) then
-        if Pos(Folder, Lowercase(Item.ExecutablePath)) = 1 then
+      begin
+        Path := Item.ExecutablePath;
+        if Pos(Folder, Lowercase(Path)) = 1 then
           Item.Terminate(0);
+      end;
     end;
     Sleep(1000);
   except
