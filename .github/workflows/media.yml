@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The media libraries BitBook ships (libmpv and FFmpeg, TODO 4.6b and 5.7), built from the sources pinned in
+# packaging/media/sources.txt, for Linux, Windows and macOS. A build is kept in GitHub's cache under the content of
+# packaging/media/, so it's made again only when something there changes. Packages.yml calls this and puts the result in
+# the packages; packaging/media/fetch.sh gets Linux's for the packages built on the development machine.
+#
+# Same rules as ci.yml: only GitHub's own actions, pinned by commit; a read-only token; no secrets.
+name: Media libraries
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+    paths: ["packaging/media/**", ".github/workflows/media.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Media libraries (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-22.04      # the oldest system BitBook supports decides which glibc it's built against
+          - target: win-x64
+            os: ubuntu-24.04
+          - target: osx-arm64
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Built before?
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: artifacts/media/${{ matrix.target }}
+          key: media-${{ matrix.target }}-${{ hashFiles('packaging/media/build.sh', 'packaging/media/sources.txt', 'packaging/media/requirements.txt') }}
+      - name: Tools (Linux)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential nasm cmake ninja-build pkg-config python3-venv \
+            ${{ matrix.target == 'win-x64' && 'gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix' || 'patchelf hwdata libegl-dev libfontconfig-dev libasound2-dev libpulse-dev' }}
+      - name: Tools (macOS)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
+        run: for tool in pkg-config cmake ninja; do command -v "${tool}" || brew install "${tool/pkg-config/pkgconf}"; done
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/tools"
+          "${RUNNER_TEMP}/tools/bin/pip" install --quiet --require-hashes --only-binary :all: -r packaging/media/requirements.txt
+          export PATH="${RUNNER_TEMP}/tools/bin:${PATH}"
+          packaging/media/build.sh "${{ matrix.target }}" "${RUNNER_TEMP}/media"
+      - name: Check
+        if: steps.cache.outputs.cache-hit == 'true' && matrix.target != 'win-x64'
+        run: packaging/media/check.sh "${{ matrix.target }}" "artifacts/media/${{ matrix.target }}"
+      # (upload-artifact drops the programs' executable bits, so they travel in an archive.)
+      - run: tar -czf "bitbook-media-${{ matrix.target }}.tar.gz" -C artifacts/media "${{ matrix.target }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bitbook-media-${{ matrix.target }}
+          path: bitbook-media-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
