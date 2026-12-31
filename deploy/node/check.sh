@@ -97,10 +97,11 @@ before="$(copies)"
 asha post "Written after the restart" < /dev/null > /dev/null
 wait_for 120 "a copy of the new post" has_more_copies_than "${before}"
 
-step "It stops cleanly and keeps everything"
+step "It stops cleanly, and an updated box (a new container) is still the same computer"
 kept="$(copies)"
 compose stop box
 [ "$(docker inspect -f '{{.State.ExitCode}}' "$(compose ps -aq box)")" = "0" ] || fail "the box didn't stop cleanly"
+compose down
 compose up -d box
 wait_for 90 "the guest's device after an update" lists 'Asha +running, encrypted copies'
 [ "$(copies)" -ge "${kept}" ] || fail "copies are gone"

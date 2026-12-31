@@ -52,6 +52,9 @@ internal static class LocalApi
             Args = ["--hostBuilder:reloadConfigOnChange=false"],
         });
 
+        // One question to the API is six lines of the web server's log: they'd bury what the daemon itself says.
+        builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
+
         // The API's local endpoint (SPEC §11.5): a Unix socket, or on Windows a named pipe only this user can open.
         if (OperatingSystem.IsWindows())
         {

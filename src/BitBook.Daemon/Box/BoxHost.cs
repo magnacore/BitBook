@@ -21,6 +21,9 @@ public static class BoxHost
         {
             LocalApi.Prepare(options.RuntimeDirectory, options.SocketPath);
             WebApplicationBuilder builder = LocalApi.CreateBuilder(options.SocketPath);
+
+            // Its host reads this log (`docker compose logs`, `journalctl`): a line each, with whose daemon says it.
+            builder.Logging.AddSimpleConsole(console => console.SingleLine = true);
             builder.Services.AddSingleton(options);
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton(BoxTimings.Default);
