@@ -5,6 +5,9 @@
 # packaging/media/, so it's made again only when something there changes. ci.yml calls this and tests with the result;
 # packages.yml puts it in the packages; packaging/media/fetch.sh gets Linux's for those built on the development machine.
 #
+# One Linux job hands out what's in the cache, for every target: Macs are scarce at GitHub, and a run that finds none for
+# 15 minutes fails. Only what isn't in the cache is built, each target on a system of its own.
+#
 # Same rules as ci.yml: only GitHub's own actions, pinned by commit; a read-only token; no secrets.
 name: Media libraries
 
@@ -16,19 +19,82 @@ permissions:
   contents: read
 
 jobs:
+  cached:
+    name: Media libraries (from the cache)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      id: ${{ steps.media.outputs.id }}
+      missing: ${{ steps.missing.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: media
+        run: echo "id=$(packaging/media/build.sh --id)" >> "${GITHUB_OUTPUT}"
+      - id: linux-x64
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: artifacts/media/linux-x64
+          key: media-linux-x64-${{ steps.media.outputs.id }}
+      - id: win-x64
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: artifacts/media/win-x64
+          key: media-win-x64-${{ steps.media.outputs.id }}
+      - id: osx-arm64
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: artifacts/media/osx-arm64
+          key: media-osx-arm64-${{ steps.media.outputs.id }}
+      # (upload-artifact drops the programs' executable bits, so they travel in an archive.)
+      - id: missing
+        name: What's here, and what has to be built
+        run: |
+          missing=()
+          for target in linux-x64 win-x64 osx-arm64; do
+            if [[ -n "$(ls -A "artifacts/media/${target}" 2>/dev/null)" ]]; then
+              tar -czf "bitbook-media-${target}.tar.gz" -C artifacts/media "${target}"
+            else
+              missing+=("\"${target}\"")
+            fi
+          done
+          targets="[$(IFS=,; echo "${missing[*]}")]"
+          echo "To build: ${targets}"
+          echo "targets=${targets}" >> "${GITHUB_OUTPUT}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !contains(fromJSON(steps.missing.outputs.targets), 'linux-x64') }}
+        with:
+          name: bitbook-media-linux-x64-${{ steps.media.outputs.id }}
+          path: bitbook-media-linux-x64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !contains(fromJSON(steps.missing.outputs.targets), 'win-x64') }}
+        with:
+          name: bitbook-media-win-x64-${{ steps.media.outputs.id }}
+          path: bitbook-media-win-x64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !contains(fromJSON(steps.missing.outputs.targets), 'osx-arm64') }}
+        with:
+          name: bitbook-media-osx-arm64-${{ steps.media.outputs.id }}
+          path: bitbook-media-osx-arm64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
   build:
+    needs: cached
+    if: needs.cached.outputs.missing != '[]'
     name: Media libraries (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: linux-x64
-            os: ubuntu-22.04      # the oldest system BitBook supports decides which glibc it's built against
-          - target: win-x64
-            os: ubuntu-24.04
-          - target: osx-arm64
-            os: macos-15
-    runs-on: ${{ matrix.os }}
+        target: ${{ fromJSON(needs.cached.outputs.missing) }}
+    # Linux's on the oldest system BitBook supports, which decides the glibc it's built against.
+    runs-on: ${{ matrix.target == 'osx-arm64' && 'macos-15' || matrix.target == 'linux-x64' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
