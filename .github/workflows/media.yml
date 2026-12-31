@@ -56,6 +56,10 @@ jobs:
           "${RUNNER_TEMP}/tools/bin/pip" install --quiet --require-hashes --only-binary :all: -r packaging/media/requirements.txt
           export PATH="${RUNNER_TEMP}/tools/bin:${PATH}"
           packaging/media/build.sh "${{ matrix.target }}" "${RUNNER_TEMP}/media"
+      # Loading libmpv needs what every Linux desktop has; the tools above bring it only when the set is built here.
+      - name: Desktop libraries (Linux)
+        if: steps.cache.outputs.cache-hit == 'true' && matrix.target == 'linux-x64'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libfontconfig1 libpulse0 libasound2
       - name: Check
         if: steps.cache.outputs.cache-hit == 'true' && matrix.target != 'win-x64'
         run: packaging/media/check.sh "${{ matrix.target }}" "artifacts/media/${{ matrix.target }}"
