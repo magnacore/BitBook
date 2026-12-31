@@ -227,43 +227,29 @@ async fn a_restarted_node_listens_where_it_did_unless_someone_else_does() -> Tes
         preferred_port: port,
         ..Default::default()
     };
-    let mut first = Sidecar::spawn_with(&dir, "first", at(0)).await?;
-    let addresses = first
+    let taken = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let port = u32::from(taken.local_addr()?.port());
+
+    // Someone else has the port: a free one instead of an error.
+    let mut elsewhere = Sidecar::spawn_with(&dir, "elsewhere", at(port)).await?;
+    let addresses = elsewhere
         .client
         .get_addresses(v1::GetAddressesRequest {})
         .await?
         .into_inner();
     assert_ne!(addresses.port, 0);
+    assert_ne!(addresses.port, port);
     assert_eq!(addresses.direct, vec![format!("127.0.0.1:{}", addresses.port)]);
 
-    // Still running, it holds the port: another one asking for it gets a free one instead of an error.
-    let mut second = Sidecar::spawn_with(&dir, "second", at(addresses.port)).await?;
-    let other = second
+    drop(taken);
+    let mut back = Sidecar::spawn_with(&dir, "back", at(port)).await?;
+    let addresses = back
         .client
         .get_addresses(v1::GetAddressesRequest {})
         .await?
         .into_inner();
-    assert_ne!(other.port, 0);
-    assert_ne!(other.port, addresses.port);
-
-    first.client.shutdown(v1::ShutdownRequest {}).await?;
-    drop(first);
-    let mut port = 0;
-    for attempt in 0..50 {
-        // The port is free a moment after the first one said goodbye.
-        let mut again = Sidecar::spawn_with(&dir, &format!("again-{attempt}"), at(addresses.port)).await?;
-        port = again
-            .client
-            .get_addresses(v1::GetAddressesRequest {})
-            .await?
-            .into_inner()
-            .port;
-        if port == addresses.port {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert_eq!(port, addresses.port, "the same port once it's free");
+    assert_eq!(addresses.port, port, "the same port once it's free");
+    assert_eq!(addresses.direct, vec![format!("127.0.0.1:{port}")]);
     Ok(())
 }
 

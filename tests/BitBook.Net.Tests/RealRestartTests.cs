@@ -75,7 +75,9 @@ public sealed class RealRestartTests : IAsyncLifetime
         // She's where Bob knew her: the new process listens at the same port (TODO 5.34). Her grants and peers came back by
         // replay.
         Assert.NotEqual(0, where.Port);
-        Assert.Equal((where.Port, where.Direct), ((await alice.GetAddressesAsync(ct)).Port, (await alice.GetAddressesAsync(ct)).Direct));
+        NetworkAddresses now = await alice.GetAddressesAsync(ct);
+        Assert.Equal(where.Port, now.Port);
+        Assert.Equal(where.Direct, now.Direct);
         string target = Path.Combine(bobFolder, "media", "p.jpg");
         // One attempt, no retries: the blob must have survived the kill (the store commits before AddFile returns).
         await bob.FetchAsync(new FetchRequest(added.Hash, BlobKind.Raw, [alice.LocalEndpoint], target, 5), null, ct);
