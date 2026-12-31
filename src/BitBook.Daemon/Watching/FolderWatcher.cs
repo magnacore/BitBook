@@ -300,6 +300,13 @@ public sealed partial class FolderWatcher : IAsyncDisposable
                 return;
             }
 
+            // The check at unlock has no events to wait for, and a save can begin just as the quiet period ends (TODO 5.29).
+            if (target.Role != FeedRole.Received && IsBeingChanged(running, target, loaded))
+            {
+                running.Dirty[target.Key] = (_clock.GetUtcNow(), true);
+                return;
+            }
+
             bool acted = target.Role switch
             {
                 FeedRole.OwnIntents => await HandleOwnAsync(running, target, loaded, intents: true, cancellationToken).ConfigureAwait(false),
@@ -326,6 +333,31 @@ public sealed partial class FolderWatcher : IAsyncDisposable
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// Whether something found missing or changed was so until less than a quiet period ago: a save may still be going on,
+    /// and acting on half of it would lose the rest. A missing file has no time of its own, so its folder's counts.
+    /// </summary>
+    private bool IsBeingChanged(Running running, FeedTarget target, LoadedFeed loaded)
+    {
+        DateTime now = _clock.GetUtcNow().UtcDateTime;
+        foreach (string path in loaded.Missing.Concat(loaded.Problems.Select(p => p.Path).Where(p => IsExpected(loaded, p))).Distinct(StringComparer.Ordinal))
+        {
+            FileSystemInfo changed = new FileInfo(running.Layout.FileInFeed(target.Owner, target.Feed, path));
+            while (!changed.Exists && Path.GetDirectoryName(changed.FullName) is string parent)
+            {
+                changed = new DirectoryInfo(parent);
+            }
+
+            // A time in the future (another clock) says nothing about now, so it doesn't hold the check up for ever.
+            if ((now - changed.LastWriteTimeUtc).Duration() < Quiet)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private async Task<bool> HandleOwnAsync(Running running, FeedTarget target, LoadedFeed loaded, bool intents, CancellationToken cancellationToken)
