@@ -81,11 +81,11 @@ public static class DaemonHost
             builder.Services.AddSingleton<INetworkFactory, SidecarNetworkFactory>();
             builder.Services.AddSingleton<DaemonCore>();
 
-            // Plugins (TODO 4.14): confined by bubblewrap where it's installed (Linux), else run with the user's rights
-            // after an extra confirmation; each one's socket sits next to the API's, in the daemon's private directory.
+            // Plugins (TODO 4.14): confined by the OS (bubblewrap on Linux where it's installed, AppContainer on Windows),
+            // else run with the user's rights after an extra confirmation; each one's socket sits next to the API's, in
+            // the daemon's private directory.
             builder.Services.AddSingleton<Plugins.DaemonPluginBackend>();
-            builder.Services.AddSingleton<BitBook.Plugins.Host.IConfinement>(_ =>
-                BitBook.Plugins.Host.BubblewrapConfinement.Find() is { } bwrap ? new BitBook.Plugins.Host.BubblewrapConfinement(bwrap) : new BitBook.Plugins.Host.NoConfinement());
+            builder.Services.AddSingleton(_ => BitBook.Plugins.Host.Confinement.ForThisMachine());
             builder.Services.AddSingleton(sp => new BitBook.Plugins.Host.PluginManager(
                 options.Folder,
                 Path.GetDirectoryName(options.SocketPath)!,

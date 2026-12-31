@@ -25,7 +25,7 @@ public sealed class LayoutTests
         Assert.Equal(FeedKind.Mirror, mirror.Kind);
         Assert.Equal(1, mirror.Epoch);
 
-        // main and aud-* feeds start at epoch 0, so their first mirror is epoch 0 (plain decimal, SPEC §4.1).
+        // The epoch is a plain decimal, and 0 is a well-formed one (SPEC §4.1), though audience feeds start at 1 (§7.3).
         Assert.True(FeedName.TryParse("mirror-aud-close-0", out FeedName? first));
         Assert.Equal(0, first.Epoch);
         Assert.Equal(Bob, FeedName.ChatTo(Bob).Recipient);

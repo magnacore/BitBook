@@ -23,8 +23,68 @@ public interface IConfinement
     /// <summary>What this machine's confinement is.</summary>
     public ConfinementLevel Level { get; }
 
-    /// <summary>The process to start for <paramref name="launch"/>.</summary>
-    public ProcessStartInfo StartInfo(PluginLaunch launch);
+    /// <summary>
+    /// Who the plugin is to the OS, where that isn't the user: on Windows the identity (SID) of its AppContainer, which its
+    /// API pipe must admit. <see langword="null"/> elsewhere.
+    /// </summary>
+    public string? Identity(PluginLaunch launch) => null;
+
+    /// <summary>Starts the plugin, confined.</summary>
+    /// <exception cref="InvalidOperationException">Its confinement can't be set up here: it isn't started.</exception>
+    /// <exception cref="System.ComponentModel.Win32Exception">The OS refused to start it.</exception>
+    public PluginProcess Start(PluginLaunch launch);
+}
+
+/// <summary>A started plugin: its process and the other ends of its three streams.</summary>
+/// <param name="process">The process.</param>
+/// <param name="input">Writes to its standard input.</param>
+/// <param name="output">Reads its standard output.</param>
+/// <param name="error">Reads its standard error.</param>
+/// <param name="guard">Ends what it left running when disposed, where the OS has such a thing.</param>
+public sealed class PluginProcess(Process process, TextWriter input, TextReader output, TextReader error, IDisposable? guard = null) : IDisposable
+{
+    /// <summary>The process.</summary>
+    public Process Process { get; } = process;
+
+    /// <summary>Writes to its standard input.</summary>
+    public TextWriter Input { get; } = input;
+
+    /// <summary>Reads its standard output.</summary>
+    public TextReader Output { get; } = output;
+
+    /// <summary>Reads its standard error.</summary>
+    public TextReader Error { get; } = error;
+
+    /// <summary>Starts an ordinary process whose streams are redirected.</summary>
+    internal static PluginProcess Start(ProcessStartInfo start)
+    {
+        Process process = Process.Start(start) ?? throw new InvalidOperationException("The plugin didn't start.");
+        return new PluginProcess(process, process.StandardInput, process.StandardOutput, process.StandardError);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        guard?.Dispose();
+        Process.Dispose();
+        Output.Dispose();
+        Error.Dispose();
+    }
+}
+
+/// <summary>Which confinement this machine has.</summary>
+public static class Confinement
+{
+    /// <summary>The strongest there is here: AppContainer on Windows, bubblewrap on Linux where it's installed, or none.</summary>
+    public static IConfinement ForThisMachine()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return new AppContainerConfinement();
+        }
+
+        return BubblewrapConfinement.Find() is { } bwrap ? new BubblewrapConfinement(bwrap) : new NoConfinement();
+    }
 }
 
 /// <summary>
@@ -45,7 +105,9 @@ public sealed class BubblewrapConfinement(string bwrap) : IConfinement
     public ConfinementLevel Level { get; } = new(true, "Sandboxed: can't read your files or use the internet");
 
     /// <inheritdoc />
-    public ProcessStartInfo StartInfo(PluginLaunch launch)
+    public PluginProcess Start(PluginLaunch launch) => PluginProcess.Start(StartInfo(launch));
+
+    private ProcessStartInfo StartInfo(PluginLaunch launch)
     {
         ArgumentNullException.ThrowIfNull(launch);
         ProcessStartInfo start = new(bwrap) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -86,9 +148,8 @@ public sealed class BubblewrapConfinement(string bwrap) : IConfinement
 }
 
 /// <summary>
-/// No OS confinement: macOS (owner decision, ADR-0010), Linux without bubblewrap, and Windows until AppContainer is
-/// verified there (TODO 4.14, with the 5.3 matrix). The API permissions still apply; the consent dialog says plainly
-/// that the OS doesn't confine the plugin, and asks for an extra confirmation.
+/// No OS confinement: macOS (owner decision, ADR-0010) and Linux without bubblewrap. The API permissions still apply; the
+/// consent dialog says plainly that the OS doesn't confine the plugin, and asks for an extra confirmation.
 /// </summary>
 public sealed class NoConfinement : IConfinement
 {
@@ -96,7 +157,9 @@ public sealed class NoConfinement : IConfinement
     public ConfinementLevel Level { get; } = new(false, $"Not sandboxed on {(OperatingSystem.IsMacOS() ? "macOS" : RuntimeInformation.OSDescription)}: this plugin could read your BitBook folder and use the internet. Install it only if you trust the author.");
 
     /// <inheritdoc />
-    public ProcessStartInfo StartInfo(PluginLaunch launch)
+    public PluginProcess Start(PluginLaunch launch) => PluginProcess.Start(StartInfo(launch));
+
+    private static ProcessStartInfo StartInfo(PluginLaunch launch)
     {
         ArgumentNullException.ThrowIfNull(launch);
         ProcessStartInfo start = new(launch.Dotnet) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = launch.Data };
