@@ -20,6 +20,23 @@ internal sealed class MpvPlayer : IMediaPlayer
     private const ulong Height = 5;
     private const ulong Fps = 6;
 
+    /// <summary>
+    /// The file and nothing else (TODO 5.26). mpv recognizes playlists, edit lists and cue sheets by what's in them, so a
+    /// friend's "video.mp4" could name a web address and playing it would show a stranger the user's IP address. Only
+    /// FFmpeg's demuxer reads files, it may open local files only, nothing a file refers to is opened, and nothing that
+    /// lies beside it (subtitles, sound, covers) either.
+    /// </summary>
+    private static readonly (string Name, string Value)[] OnlyTheFile =
+    [
+        ("demuxer", "lavf"),
+        ("demuxer-lavf-o", "protocol_whitelist=file"),
+        ("access-references", "no"),
+        ("autoload-files", "no"),
+        ("sub-auto", "no"),
+        ("audio-file-auto", "no"),
+        ("cover-art-auto", "no"),
+    ];
+
     private readonly Lock _gate = new();
     private readonly Thread _events;
     private IntPtr _handle;
@@ -56,6 +73,11 @@ internal sealed class MpvPlayer : IMediaPlayer
         Set("idle", "yes");
         Set("pause", "yes");
         Set("hwdec", "auto-safe");
+        foreach ((string name, string value) in OnlyTheFile)
+        {
+            Set(name, value);
+        }
+
         Set("vo", headless ? "null" : "libmpv");
         if (headless)
         {
