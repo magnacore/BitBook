@@ -311,6 +311,8 @@ dependencies = [
  "iroh-mainline-address-lookup",
  "iroh-mdns-address-lookup",
  "n0-mainline",
+ "netdev 0.45.1",
+ "netdev 0.46.3",
  "prost",
  "tokio",
  "tokio-stream",

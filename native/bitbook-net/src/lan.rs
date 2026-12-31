@@ -2,9 +2,10 @@
 //! The local network's fingerprint, for the mDNS `trusted` mode (SPEC §10.1, TODO D8):
 //! `hex(first 16 bytes of BLAKE3.derive_key("bitbook/v1/lan-fingerprint", gateway_mac))`.
 //!
-//! The gateway is the next hop of the IPv4 default route, and its MAC comes from the neighbour table. When
-//! either is unknown (no default route, some VPNs, or a platform not supported yet), there's no fingerprint,
-//! and the network counts as untrusted: mDNS then doesn't announce (fail closed).
+//! The gateway is the next hop of the IPv4 default route, and its MAC comes from the neighbour table: read from
+//! `/proc` on Linux, and through `netdev`, which iroh uses for the same, on macOS and Windows. When either is
+//! unknown (no default route, some VPNs), there's no fingerprint, and the network counts as untrusted: mDNS then
+//! doesn't announce (fail closed).
 
 use std::fmt::Write;
 use std::net::Ipv4Addr;
@@ -36,11 +37,21 @@ fn current_gateway_mac() -> Option<[u8; 6]> {
     gateway_mac(&arp, &interface, gateway)
 }
 
-// macOS and Windows read the routing and neighbour tables through OS APIs; until that's written (TODO 2.2b),
-// their networks are untrusted, so mDNS browses but never announces there in the `trusted` mode.
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn current_gateway_mac() -> Option<[u8; 6]> {
+    let gateway = netdev::get_default_gateway().ok()?;
+    known_gateway(&gateway.ipv4, gateway.mac_addr.octets())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 fn current_gateway_mac() -> Option<[u8; 6]> {
     None
+}
+
+/// The MAC of an IPv4 gateway, when it's known: `netdev` gives zeros while the neighbour table has no entry for it.
+#[must_use]
+pub fn known_gateway(ipv4: &[Ipv4Addr], mac: [u8; 6]) -> Option<[u8; 6]> {
+    (!ipv4.is_empty() && mac != [0; 6]).then_some(mac)
 }
 
 /// Finds the IPv4 default route with the lowest metric in `/proc/net/route` text: its interface and gateway.
@@ -98,7 +109,7 @@ pub fn gateway_mac(arp_table: &str, interface: &str, ip: Ipv4Addr) -> Option<[u8
 mod tests {
     use std::net::Ipv4Addr;
 
-    use super::{default_gateway, fingerprint, gateway_mac};
+    use super::{default_gateway, fingerprint, gateway_mac, known_gateway};
 
     const ROUTE: &str = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT
 wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0
@@ -142,6 +153,67 @@ eth0\t0000000A\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0
             None,
             "incomplete entries don't count"
         );
+    }
+
+    #[test]
+    fn a_gateway_without_an_address_or_a_mac_is_unknown() {
+        let router = [Ipv4Addr::new(192, 168, 1, 1)];
+        let mac = [0x02, 0x00, 0x5e, 0x10, 0x20, 0x30];
+        assert_eq!(known_gateway(&router, mac), Some(mac));
+        assert_eq!(known_gateway(&router, [0; 6]), None);
+        assert_eq!(known_gateway(&[], mac), None, "only an IPv6 gateway");
+    }
+
+    /// The system's own tools must name the same router. GitHub's machines have one; elsewhere (a computer that's
+    /// offline, or behind a VPN) there may be none to compare.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn the_gateway_is_the_one_the_systems_own_tools_name() {
+        let theirs = system_gateway_mac();
+        assert!(
+            theirs.is_some() || std::env::var_os("GITHUB_ACTIONS").is_none(),
+            "the system's tools name no gateway"
+        );
+        assert_eq!(super::current(), theirs.map(fingerprint));
+    }
+
+    #[cfg(target_os = "macos")]
+    fn system_gateway_mac() -> Option<[u8; 6]> {
+        let route = output("route", &["-n", "get", "default"])?;
+        let gateway = route
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("gateway: "))?;
+        let arp = output("arp", &["-n", gateway])?; // "? (192.168.1.1) at 2:0:5e:10:20:30 on en0 …"
+        parse_mac(arp.split(" at ").nth(1)?.split_whitespace().next()?, ':')
+    }
+
+    #[cfg(target_os = "windows")]
+    fn system_gateway_mac() -> Option<[u8; 6]> {
+        let script = "$r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | \
+            Select-Object -First 1; (Get-NetNeighbor -InterfaceIndex $r.InterfaceIndex -IPAddress $r.NextHop).LinkLayerAddress";
+        parse_mac(
+            output("powershell", &["-NoProfile", "-Command", script])?.trim(),
+            '-',
+        )
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    fn output(program: &str, arguments: &[&str]) -> Option<String> {
+        let done = std::process::Command::new(program)
+            .args(arguments)
+            .output()
+            .ok()?;
+        String::from_utf8(done.stdout).ok()
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    fn parse_mac(text: &str, separator: char) -> Option<[u8; 6]> {
+        let bytes: Vec<u8> = text
+            .split(separator)
+            .map(|b| u8::from_str_radix(b, 16))
+            .collect::<Result<_, _>>()
+            .ok()?;
+        bytes.try_into().ok()
     }
 
     #[test]
