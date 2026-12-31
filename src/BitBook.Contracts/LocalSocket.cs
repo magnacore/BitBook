@@ -30,16 +30,16 @@ public static class LocalSocket
     }
 
     /// <summary>
-    /// Whether a server listens at <paramref name="socketPath"/> yet: its socket file is there, or on Windows, where a
-    /// pipe has no file, a connection to it opens within a moment.
+    /// Whether a server listens at <paramref name="socketPath"/> yet: a connection to it opens within a moment. The socket
+    /// file alone doesn't say so: it's there a moment before the server accepts, and after one that crashed.
     /// </summary>
     /// <exception cref="UnauthorizedAccessException">On Windows, the pipe belongs to another user.</exception>
     public static async ValueTask<bool> IsListeningAsync(string socketPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(socketPath);
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !File.Exists(socketPath))
         {
-            return File.Exists(socketPath);
+            return false;
         }
 
         using CancellationTokenSource soon = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -50,6 +50,10 @@ public static class LocalSocket
             return true;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (SocketException)
         {
             return false;
         }

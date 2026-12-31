@@ -172,10 +172,14 @@ public sealed class MpvEngineTests : IDisposable
         await using MpvPlayer player = (MpvPlayer)engine.CreatePlayer();
         player.Open(small);
         string? first = await DecoderAsync(player, d => d is not null);
+
+        // What the player asked for, whatever this machine then does with it: a wrong choice must not pass as a skip.
+        Assert.Equal("auto-safe", await Task.Run(() => Read(player, "hwdec"), ct));
         Assert.SkipUnless(first?.EndsWith("-copy", StringComparison.Ordinal) == true, $"This machine's graphics card doesn't decode H.264 here ({first ?? "nothing decoded"}).");
 
         player.Open(big);
         Assert.Equal("no", await DecoderAsync(player, d => d == "no"));
+        Assert.Equal("vaapi,nvdec", await Task.Run(() => Read(player, "hwdec"), ct));
         Assert.Equal("2160", await Task.Run(() => Read(player, "height"), ct));
 
         player.Open(small);     // and a small one after it is decoded by the card again
