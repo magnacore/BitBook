@@ -283,7 +283,7 @@ public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationL
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return Refusals(() => core.StartJoinAsync(request.Passphrase, request.DeviceName.Length == 0 ? null : request.DeviceName, context.CancellationToken));
+        return Refusals(() => core.StartJoinAsync(request.Passphrase, request.DeviceName.Length == 0 ? null : request.DeviceName, context.CancellationToken, request.OnlyRole));
     }
 
     /// <inheritdoc />
@@ -597,7 +597,7 @@ public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationL
         return new InviteInfo { Uri = invite.Uri, Token = invite.Token, Expires = Core.Encodings.Rfc3339.Format(invite.Expires) };
     }
 
-    private static async Task<T> Refusals<T>(Func<Task<T>> call)
+    internal static async Task<T> Refusals<T>(Func<Task<T>> call)
     {
         try
         {

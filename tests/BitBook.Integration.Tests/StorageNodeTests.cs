@@ -163,6 +163,53 @@ public sealed class StorageNodeTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task AStorageDeviceLeavesTheDiskRoomAndCatchesUpOnceThereIsSome()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
+        IdentityKey a = IdentityKey.Parse(aliceStatus.Identity);
+        string film = Path.Combine(_world.Root, "lake.bin");
+        await File.WriteAllBytesAsync(film, [.. Enumerable.Range(0, 300_000).Select(i => (byte)(i % 251))], ct);
+        await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "The lake", AttachmentFiles = { film } }, cancellationToken: ct);
+
+        // The storage device's disk has 100 kB more than the 1 GiB every device leaves free (TODO 5.10a).
+        _world.FreeBytes = Daemon.Sync.MediaPolicy.ReserveBytes + 100_000;
+        (RunningDaemon storage, _) = await _world.PairAsync(alice, "alice-store", "Home storage", role: DeviceRole.Storage);
+        long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
+        FeedName mirror = Mirrors.MirrorOf(FeedName.Main, epoch);
+        string Copies(RunningDaemon daemon) => Path.Combine(new FolderLayout(daemon.Options.Folder, a).FeedDirectory(a, mirror), "c");
+        static long Largest(string copies) => Directory.Exists(copies) ? Directory.EnumerateFiles(copies).Max(f => new FileInfo(f).Length) : 0;
+        await World.EventuallyAsync(() => Task.FromResult(Largest(Copies(alice)) > 300_000), ct, TimeSpan.FromSeconds(30));
+
+        // It takes what fits and says how much waits; the film isn't fetched.
+        StorageNode node = storage.App.Services.GetRequiredService<StorageNode>();
+        await World.EventuallyAsync(
+            async () =>
+            {
+                await node.FetchNowAsync(ct);
+                return Largest(Copies(storage)) > 0 && (await storage.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).CopiesWaiting == 1;
+            },
+            ct,
+            TimeSpan.FromSeconds(30));
+        Assert.InRange(Largest(Copies(storage)), 1, 100_000);
+
+        // With room again, the next rounds bring the rest.
+        await _world.StopAsync(storage);
+        _world.FreeBytes = null;
+        storage = await _world.StartAgainAsync("alice-store");
+        node = storage.App.Services.GetRequiredService<StorageNode>();
+        await World.EventuallyAsync(
+            async () =>
+            {
+                await node.FetchNowAsync(ct);
+                return Directory.EnumerateFiles(Copies(alice)).Select(Path.GetFileName).Order().SequenceEqual(Directory.EnumerateFiles(Copies(storage)).Select(Path.GetFileName).Order());
+            },
+            ct,
+            TimeSpan.FromSeconds(30));
+        Assert.Equal(0u, (await storage.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).CopiesWaiting);
+    }
+
     /// <summary>What Bob's daemon knows and finds, for a failure's message.</summary>
     private static async Task<string> DescribeAsync(RunningDaemon bob, IdentityKey a, long epoch, EndpointKey storageEndpoint, CancellationToken ct)
     {

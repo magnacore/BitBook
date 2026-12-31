@@ -65,7 +65,7 @@ public enum DaemonRefusal
 public sealed partial class DaemonCore : IAsyncDisposable
 {
     /// <summary>The API revision the daemon speaks (<c>daemon.proto</c>).</summary>
-    public const uint ApiVersion = 7;
+    public const uint ApiVersion = 8;
 
     private static readonly TimeSpan FailedUnlockDelay = TimeSpan.FromSeconds(1);
 
@@ -117,6 +117,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private JoinSession? _join;
     private RestoreSession? _restore;
     private string? _joinPassphrase;
+    private CoreRole? _joinOnly;
     private int _disposed;
 
     /// <summary>Creates the core and reads the folder's state and settings.</summary>
@@ -274,6 +275,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
             DiskFreeBytes = (ulong)Math.Max(0, free),
             DiskLow = free is > 0 and < 2 * Sync.MediaPolicy.ReserveBytes,
             HoldsIdentityKey = _keys.HoldsIdentityKey,
+            CopiesWaiting = (uint)(_storageMode?.Waiting ?? 0),
         };
     }
 
@@ -988,7 +990,11 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// the network with this device's endpoint, and a pairing offer that answers only pairing messages. Nothing is
     /// written until an existing device delivered the device list.
     /// </summary>
-    public async Task<Status> StartJoinAsync(string passphrase, string? deviceName, CancellationToken cancellationToken)
+    /// <param name="passphrase">Protects the new keys.</param>
+    /// <param name="deviceName">The device's name.</param>
+    /// <param name="cancellationToken">Cancels the start.</param>
+    /// <param name="only">Join only in this role (TODO 5.10a); <see langword="null"/> for the one the existing device's user chooses.</param>
+    public async Task<Status> StartJoinAsync(string passphrase, string? deviceName, CancellationToken cancellationToken, DeviceRole only = DeviceRole.Unspecified)
     {
         if (string.IsNullOrEmpty(passphrase))
         {
@@ -1020,6 +1026,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
                 join.Claimed += (_, _) => Publish(new DaemonEvent { StatusChanged = GetStatus() });
                 _join = join;
                 _joinPassphrase = passphrase;
+                _joinOnly = only == DeviceRole.Unspecified ? null : RoleOf(only);
                 _network.SetRequestHandler(join.HandleAsync);
                 _ = Task.Run(() => ExpireJoinAsync(join), CancellationToken.None);
             }
@@ -1101,13 +1108,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         DeviceSecrets secrets = _secrets ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
         PairOffer offer = ReadOffer(pairingUri);
-        CoreRole coreRole = role switch
-        {
-            DeviceRole.Unspecified or DeviceRole.Full => CoreRole.Full,
-            DeviceRole.Node => CoreRole.Node,
-            DeviceRole.Storage => CoreRole.Storage,
-            _ => throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Unknown role."),
-        };
+        CoreRole coreRole = RoleOf(role);
         IReadOnlyList<DeviceList> rivals = await _sync.RefreshOwnDevicesAsync(cancellationToken).ConfigureAwait(false);
         DeviceEntry entry = await _adder.AddAsync(network, secrets, identity, offer, coreRole, unlock, canAddDevices, cancellationToken, rivals).ConfigureAwait(false);
         return ToInfo(entry, _own.Current, network.LocalEndpoint);
@@ -1409,6 +1410,14 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <c>plaintext</c> or <c>keyring</c> unlocks unattended from its next start; switched back to <c>passphrase</c>, the
     /// passphrase given now protects it again. A mode that can't be applied leaves the key as it was, and says why.
     /// </summary>
+    private static CoreRole RoleOf(DeviceRole role) => role switch
+    {
+        DeviceRole.Unspecified or DeviceRole.Full => CoreRole.Full,
+        DeviceRole.Node => CoreRole.Node,
+        DeviceRole.Storage => CoreRole.Storage,
+        _ => throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Unknown role."),
+    };
+
     private void ProtectAsSettingsSay(DeviceSecrets secrets, string passphrase)
     {
         if (_settings is not { } settings)
@@ -1544,6 +1553,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
             _storageMode = _storage ?? throw new InvalidOperationException("This device is a storage device, but storage isn't available.");
             List<Uri> relays = [.. _settings!.Network.Relays.Select(r => new Uri(r))];
             await _relays.AttachAsync(network, relays, cancellationToken).ConfigureAwait(false);
+            _storageMode.Limit((long)_settings.Storage.DiskCapGb * 1000 * 1000 * 1000);
             await _storageMode.StartAsync(network, identity, cancellationToken).ConfigureAwait(false);
             LogUnlocked(_logger, network.LocalEndpoint);
             return;
@@ -1643,6 +1653,13 @@ public sealed partial class DaemonCore : IAsyncDisposable
                 return "this device stopped pairing";
             }
 
+            if (_joinOnly is { } only && pair.Role != only)
+            {
+                return only == CoreRole.Storage
+                    ? "it only joins as a storage device, which keeps encrypted copies. Add it again, and choose that"
+                    : $"it only joins with the role \"{only.ToString().ToLowerInvariant()}\". Add it again, and choose that";
+            }
+
             SetAsideInterruptedInit(keep: pair.Identity);
             if (pair.Role == CoreRole.Storage)
             {
@@ -1657,6 +1674,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
             // Argon2id is CPU-heavy: keep it off the network's thread.
             await Task.Run(() => _keys.CommitJoined(pair.Identity, secrets, passphrase, pair.IdentitySeed), cancellationToken).ConfigureAwait(false);
+            ProtectAsSettingsSay(secrets, passphrase);
             LogJoined(_logger, pair.Identity, pair.Role);
             _join = null;
             _joinPassphrase = null;
@@ -2087,7 +2105,12 @@ public sealed partial class DaemonCore : IAsyncDisposable
         {
             _publisher.ConfigureLimits((long)after.Media.MaxAttachmentMb * 1024 * 1024, after.Media.DownscaleVideo1080p);
             _sync.ConfigureMedia(after.Media);
-            if (_retention is not null && changed.Any(k => k is "retention.months" or "storage.disk_cap_gb" or "storage.trash_months") && _keys.ReadIdentity() is IdentityKey identity)
+            if (_storageMode is { } storage)
+            {
+                // A storage device runs no retention: only its own limit applies there.
+                storage.Limit((long)after.Storage.DiskCapGb * 1000 * 1000 * 1000);
+            }
+            else if (_retention is not null && changed.Any(k => k is "retention.months" or "storage.disk_cap_gb" or "storage.trash_months") && _keys.ReadIdentity() is IdentityKey identity)
             {
                 _ = Task.Run(() => RestartRetentionAsync(identity, after), CancellationToken.None);
             }

@@ -31,17 +31,27 @@ public sealed record DaemonOptions(string Folder, string RuntimeDirectory, strin
     /// </summary>
     public bool Headless { get; init; }
 
+    /// <summary>
+    /// Started by a box (<c>--supervised</c>, TODO 5.10a): stops when its standard input ends, so it never outlives the box.
+    /// </summary>
+    public bool Supervised { get; init; }
+
     /// <summary>The daemon's socket.</summary>
     public string SocketPath => DaemonEndpoint.SocketPath(Folder, RuntimeDirectory);
 
-    /// <summary>Reads <c>--folder &lt;path&gt;</c> and <c>--sidecar &lt;path&gt;</c>; everything else takes its default.</summary>
+    /// <summary>
+    /// Reads <c>--folder &lt;path&gt;</c>, <c>--sidecar &lt;path&gt;</c>, <c>--headless</c>, and what a box adds (<c>--supervised</c>,
+    /// <c>--runtime &lt;path&gt;</c>: the box's own runtime directory); everything else takes its default.
+    /// </summary>
     /// <exception cref="ArgumentException">An unknown option, or an option without a value.</exception>
     public static DaemonOptions FromArgs(IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
         string folder = Environment.GetEnvironmentVariable("BITBOOK_FOLDER") is { Length: > 0 } fromEnv ? fromEnv : DaemonEndpoint.DefaultFolder();
         string sidecar = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "bitbook-net.exe" : "bitbook-net");
+        string runtime = DaemonEndpoint.RuntimeDirectory();
         bool headless = false;
+        bool supervised = false;
         for (int i = 0; i < args.Count; i++)
         {
             if (args[i] == "--headless")
@@ -50,7 +60,13 @@ public sealed record DaemonOptions(string Folder, string RuntimeDirectory, strin
                 continue;
             }
 
-            if (args[i] is not ("--folder" or "--sidecar"))
+            if (args[i] == "--supervised")
+            {
+                supervised = true;
+                continue;
+            }
+
+            if (args[i] is not ("--folder" or "--sidecar" or "--runtime"))
             {
                 throw new ArgumentException($"Unknown option {args[i]}.");
             }
@@ -61,6 +77,9 @@ public sealed record DaemonOptions(string Folder, string RuntimeDirectory, strin
                 case "--folder":
                     folder = value;
                     break;
+                case "--runtime":
+                    runtime = value;
+                    break;
                 default:
                     sidecar = value;
                     break;
@@ -69,9 +88,10 @@ public sealed record DaemonOptions(string Folder, string RuntimeDirectory, strin
             i++;
         }
 
-        return new DaemonOptions(Path.GetFullPath(folder), DaemonEndpoint.RuntimeDirectory(), sidecar, MachineBinding.DefaultInstallationIdPath(), KdfSettings.Default)
+        return new DaemonOptions(Path.GetFullPath(folder), Path.GetFullPath(runtime), sidecar, MachineBinding.DefaultInstallationIdPath(), KdfSettings.Default)
         {
             Headless = headless,
+            Supervised = supervised,
             Ffmpeg = BundledFfmpeg(AppContext.BaseDirectory),
         };
     }

@@ -31,6 +31,7 @@
 //   device without the identity key signs with the 24 words instead), `Status.holds_identity_key`.
 // - 6 (TODO 5.18): profile photos, `SetProfileRequest.avatar_file` and `remove_avatar`.
 // - 7 (TODO 5.24): the user's own reactions, `TimelinePost.own_reactions` and `PostReaction.own`; Unreact.
+// - 8 (TODO 5.10a): `StartJoinRequest.only_role`; `Status.copies_waiting`, on a storage device that's full.
 //
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
@@ -485,6 +486,8 @@ message Status {
   // Whether this device keeps the identity key (opened with the passphrase). Without it ("identity offline"), adding,
   // revoking, merging and changing the primary need the recovery phrase instead.
   bool holds_identity_key = 12;
+  // On a storage device: how many encrypted copies wait because they don't fit in `storage.disk_cap_gb` or on the disk.
+  uint32 copies_waiting = 13;
 }
 
 message Pairing {
@@ -513,6 +516,10 @@ message StartJoinRequest {
   string passphrase = 1;
   // This device's name in devices.json (for example "Work laptop"). Defaults to "This computer".
   string device_name = 2;
+  // Join only in this role: the existing device is refused if its user chose another (they can choose again). A box
+  // joins a friend's account only as a storage device, so it never gets readable copies by mistake (TODO 5.10a).
+  // Unspecified: whatever the existing device's user chooses.
+  DeviceRole only_role = 3;
 }
 
 message ConfirmJoinRequest {

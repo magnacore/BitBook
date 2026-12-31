@@ -10,7 +10,6 @@ namespace BitBook.Cli;
 internal static class AccountCommands
 {
     /// <summary>How long <c>init --join</c> waits for the existing device and for the account to arrive.</summary>
-    private static readonly TimeSpan PairingWait = TimeSpan.FromMinutes(10);
 
     public static IEnumerable<Command> Build(CliSession s)
     {
@@ -135,46 +134,14 @@ internal static class AccountCommands
         return command;
     }
 
-    /// <summary><c>init --join</c>: shows the pairing code, waits for the existing device, compares codes, waits for the account.</summary>
+    /// <summary><c>init --join</c>: joins an existing account with a passphrase the user chooses.</summary>
     private static async Task<int> JoinAsync(CliSession s, ParseResult parse, Daemon.DaemonClient client, string deviceName, CancellationToken ct)
     {
         string passphrase = s.Passphrase("Choose a passphrase for this device", confirm: true);
-        Status status = await client.StartJoinAsync(new StartJoinRequest { Passphrase = passphrase, DeviceName = deviceName }, cancellationToken: ct);
-        s.Terminal.Out.WriteLine("On a device of your account, scan this code (or run: bitbook devices pair <code>):");
-        s.Terminal.Out.WriteLine(QrText.Render(status.Pairing.Uri));
-        s.Terminal.Out.WriteLine(status.Pairing.Uri);
-        DateTime deadline = DateTime.UtcNow + PairingWait;
-        while (status.Pairing is not { Code.Length: > 0 } && status.State == DaemonState.Pairing)
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                await client.CancelJoinAsync(new CancelJoinRequest(), cancellationToken: ct);
-                s.Terminal.Err.WriteLine("bitbook: no device scanned the code in time.");
-                return ExitCodes.Refused;
-            }
-
-            await Task.Delay(500, ct);
-            status = await client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct);
-        }
-
-        s.Terminal.Out.WriteLine($"Account: {status.Pairing.Identity}");
-        s.Terminal.Out.WriteLine($"Code: {status.Pairing.Code}");
-        bool match = s.Confirm("Does the other device show the same code?");
-        status = await client.ConfirmJoinAsync(new ConfirmJoinRequest { CodesMatch = match }, cancellationToken: ct);
-        if (!match)
-        {
-            s.Terminal.Err.WriteLine("bitbook: pairing cancelled.");
-            return ExitCodes.Refused;
-        }
-
-        // Paired, the daemon passes through STARTING on its way to RUNNING.
-        while (status.State is DaemonState.Pairing or DaemonState.Starting && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(500, ct);
-            status = await client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct);
-        }
-
-        return Status(s, parse, status);
+        Status? joined = await Joining.RunAsync(
+            s, client, new StartJoinRequest { Passphrase = passphrase, DeviceName = deviceName },
+            "On a device of your account, scan this code (or run: bitbook devices pair <code>):", "Does the other device show the same code?", ct);
+        return joined is null ? ExitCodes.Refused : Status(s, parse, joined);
     }
 
     private static Command Export(CliSession s)

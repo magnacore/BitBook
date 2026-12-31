@@ -30,6 +30,9 @@ public sealed record MediaPolicy(long AutoBytes, long CloseFriendsBytes, Func<Id
     /// <summary>The free bytes on the folder's disk, if known (the daemon's <see cref="Media.IDiskSpace"/>).</summary>
     public Func<long>? FreeBytes { get; init; }
 
+    /// <summary>Takes the space for an encrypted copy of this size, if there's room (a <c>storage</c> device, TODO 5.10a); <see langword="null"/> for no limit.</summary>
+    public Func<long, bool>? TakesCopy { get; init; }
+
     /// <summary>Whether a media file of <paramref name="size"/> from <paramref name="owner"/> downloads on its own.</summary>
     public bool Downloads(IdentityKey owner, long size)
     {
@@ -266,7 +269,7 @@ public sealed partial class FeedSync(
                 continue;
             }
 
-            if (op.Kind is "media" && !policy.Downloads(owner, op.Size))
+            if ((op.Kind is "media" && !policy.Downloads(owner, op.Size)) || (op.Kind is "cipher" && policy.TakesCopy is { } takes && !takes(op.Size)))
             {
                 waiting++;
                 continue;

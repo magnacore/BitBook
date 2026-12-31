@@ -26,14 +26,23 @@ namespace BitBook.Daemon.Encryption;
 /// <param name="router">Incoming messages.</param>
 /// <param name="timings">How often it asks.</param>
 /// <param name="logger">The log.</param>
-public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, FeedSync sync, FeedWriter writer, RequestRouter router, DaemonTimings timings, ILogger<StorageNode> logger) : IDisposable
+/// <param name="disk">The free space on the folder's disk.</param>
+public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, FeedSync sync, FeedWriter writer, RequestRouter router, DaemonTimings timings, ILogger<StorageNode> logger, Media.IDiskSpace? disk = null) : IDisposable
 {
     private readonly SemaphoreSlim _round = new(1, 1);
     private (INetworkTransport Network, IdentityKey Identity, CancellationTokenSource Stop, Task Loop)? _running;
     private bool _subscribed;
+    private long _limit = long.MaxValue;
+    private int _waiting;
+
+    /// <summary>How many encrypted copies didn't fit in the last round (TODO 5.10a): they wait for room.</summary>
+    public int Waiting => Volatile.Read(ref _waiting);
 
     /// <summary>A round of fetching finished (tests wait for it).</summary>
     public event EventHandler? RoundDone;
+
+    /// <summary>The most this device holds, in bytes (<c>storage.disk_cap_gb</c>); from the next round on.</summary>
+    public void Limit(long bytes) => Volatile.Write(ref _limit, bytes);
 
     /// <summary>Starts serving and fetching.</summary>
     public async Task StartAsync(INetworkTransport network, IdentityKey identity, CancellationToken cancellationToken)
@@ -102,6 +111,8 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
             DeviceList devices = own.Current;
             int batches = 0;
             byte[] query = new HeadsQuery(identity, null).ToBytes();
+            SpaceBudget budget = new(Volatile.Read(ref _limit), Held(identity), disk is null ? null : () => disk.FreeBytes(options.Folder));
+            MediaPolicy policy = new(long.MaxValue, long.MaxValue, _ => true) { TakesCopy = budget.TryTake };
             foreach (DeviceEntry device in devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node && d.Endpoint != network.LocalEndpoint))
             {
                 HeadsReply? reply;
@@ -119,13 +130,18 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
                 // Only mirror feeds are ever taken, whatever is answered: a storage device holds no plaintext (SPEC §11.4).
                 foreach (FeedHeads feed in reply?.Feeds.Where(f => f.Name.Kind == FeedKind.Mirror) ?? [])
                 {
-                    SyncResult result = await sync.SyncAsync(network, identity, identity, feed.Name, devices, feed.Heads, Everything, cancellationToken, [device.Endpoint]).ConfigureAwait(false);
+                    SyncResult result = await sync.SyncAsync(network, identity, identity, feed.Name, devices, feed.Heads, policy, cancellationToken, [device.Endpoint]).ConfigureAwait(false);
                     batches += result.NewBatches;
                     foreach (string problem in result.Problems)
                     {
                         LogProblem(logger, feed.Name.Name, problem);
                     }
                 }
+            }
+
+            if (Interlocked.Exchange(ref _waiting, budget.Refused) == 0 && budget.Refused > 0)
+            {
+                LogFull(logger, budget.Refused);
             }
 
             await RefreshPeersAsync(network, identity, cancellationToken).ConfigureAwait(false);
@@ -137,8 +153,12 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
         }
     }
 
-    /// <summary>Everything is fetched: a storage device keeps the whole mirror (its size is the owner's to judge).</summary>
-    private static MediaPolicy Everything { get; } = new(long.MaxValue, long.MaxValue, _ => true);
+    /// <summary>What the mirrors held here take, in bytes.</summary>
+    private long Held(IdentityKey identity)
+    {
+        FolderLayout layout = new(options.Folder, identity);
+        return FolderFeeds.Mirrors(layout).Sum(mirror => new DirectoryInfo(layout.FeedDirectory(identity, mirror)).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length));
+    }
 
     /// <summary>
     /// Answers a <c>HEADS_QUERY</c> for the owner's mirror feeds: each one to the endpoints in its <c>readers.json</c> and
@@ -236,6 +256,9 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Mirror {Mirror}: {Problem}")]
     private static partial void LogProblem(ILogger logger, string mirror, string problem);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} encrypted copies don't fit: this device reached storage.disk_cap_gb, or its disk is nearly full. They wait until there's room.")]
+    private static partial void LogFull(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Serving {What} failed.")]
     private static partial void LogServeFailed(ILogger logger, string what, Exception exception);
