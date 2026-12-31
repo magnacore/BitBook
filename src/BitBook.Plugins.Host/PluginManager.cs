@@ -143,11 +143,7 @@ public sealed partial class PluginManager : IAsyncDisposable
             _store.WriteCode(manifest.Id, manifest.Version.ToString(3), package.Files);
             if (before is not null && before.Version != manifest.Version.ToString(3))
             {
-                string old = _store.CodeDirectory(manifest.Id, before.Version);
-                if (Directory.Exists(old))
-                {
-                    Directory.Delete(old, recursive: true);
-                }
+                PatientFile.DeleteDirectory(_store.CodeDirectory(manifest.Id, before.Version));
             }
 
             InstalledPlugin entry = new(manifest.Id, manifest.Version.ToString(3), true, granted, hash, signature.State, signature.Author);

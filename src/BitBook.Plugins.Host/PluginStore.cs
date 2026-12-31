@@ -95,11 +95,7 @@ public sealed class PluginStore(string folder)
             File.WriteAllBytes(full, content);
         }
 
-        if (Directory.Exists(target))
-        {
-            Directory.Delete(target, recursive: true);
-        }
-
+        PatientFile.DeleteDirectory(target);
         PatientFile.MoveDirectory(staging, target);
     }
 
@@ -109,12 +105,7 @@ public sealed class PluginStore(string folder)
     /// </summary>
     public void RemoveFiles(string id, DateTimeOffset now)
     {
-        string code = Path.Combine(Root, id);
-        if (Directory.Exists(code))
-        {
-            Directory.Delete(code, recursive: true);
-        }
-
+        PatientFile.DeleteDirectory(Path.Combine(Root, id));
         string data = Path.Combine(folder, ".local", "plugins-data", id);
         if (Directory.Exists(data))
         {
