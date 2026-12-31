@@ -54,7 +54,11 @@ public sealed class ProcessSidecarLauncher(SidecarLaunchOptions options, ReadOnl
     /// <summary>The metadata key of the session token.</summary>
     public const string TokenMetadata = "x-bitbook-sidecar-token";
 
-    private static readonly TimeSpan SocketTimeout = TimeSpan.FromSeconds(10);
+    /// <summary>
+    /// How long a started sidecar may take to accept connections: long, because one killed for being slow is only started
+    /// again, as slowly (a virus scanner reads the whole program first, TODO 5.31). One that ends is noticed at once.
+    /// </summary>
+    private static readonly TimeSpan SocketTimeout = TimeSpan.FromSeconds(30);
     private bool _disposed;
     private readonly byte[] _key = endpointSecretKey.Length == 32 ? endpointSecretKey.ToArray() : throw new ArgumentException("The endpoint key is 32 bytes.", nameof(endpointSecretKey));
 

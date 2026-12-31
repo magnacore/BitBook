@@ -22,6 +22,18 @@ public sealed record DaemonTimings(TimeSpan FriendRetry, TimeSpan WatchQuiet, Ti
     /// </summary>
     public TimeSpan AfterFailure { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// How long after an unlock the rounds come every few seconds while something is missing: another own device's part of
+    /// the feeds, or the devices of a friend this device recovers through.
+    /// </summary>
+    public TimeSpan CatchUpWindow { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// How often a device that recovers through a friend asks again after <see cref="CatchUpWindow"/>, for up to an hour: the
+    /// friend approves it by hand, and nothing tells it when they did (TODO 5.31).
+    /// </summary>
+    public TimeSpan ApprovalInterval { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How often retention and the disk cap run (SPEC §13; they also run at every unlock).</summary>
     public TimeSpan RetentionInterval { get; init; } = TimeSpan.FromHours(6);
 

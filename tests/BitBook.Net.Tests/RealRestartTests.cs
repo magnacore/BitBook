@@ -2,6 +2,7 @@
 using BitBook.Core.Encodings;
 using BitBook.Core.Records;
 using BitBook.Net.Sidecar;
+using Microsoft.Extensions.Logging;
 
 namespace BitBook.Net.Tests;
 
@@ -45,7 +46,8 @@ public sealed class RealRestartTests : IAsyncLifetime
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         SupervisorOptions quick = SupervisorOptions.Default with { InitialBackoff = TimeSpan.FromMilliseconds(100) };
-        (SidecarTransport alice, string aliceFolder) = await StartAsync("a", quick, ct);
+        Said said = new();
+        (SidecarTransport alice, string aliceFolder) = await StartAsync("a", quick, ct, said);
         (SidecarTransport bob, string bobFolder) = await StartAsync("b", null, ct);
         await BefriendAsync(alice, bob, ct);
 
@@ -60,13 +62,13 @@ public sealed class RealRestartTests : IAsyncLifetime
 
         using EventLog events = new(alice);
         alice.CurrentInstance!.Kill();
-        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
         while (!events.Any<NetworkRestarted>(_ => true) && DateTime.UtcNow < deadline)
         {
             await Task.Delay(50, ct);
         }
 
-        Assert.True(events.Any<NetworkRestarted>(_ => true), "the supervisor restarted the killed sidecar");
+        Assert.True(events.Any<NetworkRestarted>(_ => true), $"the killed sidecar wasn't restarted: {said}");
         Assert.Equal(before, alice.LocalEndpoint);
 
         // Bob needs Alice's new address (a new process binds a new port); her grants and peers came back by replay.
@@ -77,9 +79,27 @@ public sealed class RealRestartTests : IAsyncLifetime
         Assert.Equal([1, 2, 3, 4, 5], await File.ReadAllBytesAsync(target, ct));
     }
 
-    private async Task<(SidecarTransport Transport, string Folder)> StartAsync(string name, SupervisorOptions? supervisor, CancellationToken ct)
+    /// <summary>What the supervisor logged and when, for the message of a failure.</summary>
+    private sealed class Said : ILogger<SidecarTransport>
     {
-        (SidecarTransport transport, string folder, ProcessSidecarLauncher launcher) = await SidecarBinary.StartAsync(_directory, name, ct, supervisor);
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _lines = new();
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            _lines.Enqueue($"{DateTime.UtcNow:HH:mm:ss.f} {formatter(state, exception)}");
+        }
+
+        public override string ToString() => string.Join("; ", _lines);
+    }
+
+    private async Task<(SidecarTransport Transport, string Folder)> StartAsync(string name, SupervisorOptions? supervisor, CancellationToken ct, ILogger<SidecarTransport>? logger = null)
+    {
+        (SidecarTransport transport, string folder, ProcessSidecarLauncher launcher) = await SidecarBinary.StartAsync(_directory, name, ct, supervisor, logger);
         _cleanup.Add(transport);
         _launchers.Add(launcher);
         return (transport, folder);
