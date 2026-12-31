@@ -88,7 +88,9 @@ printf '\nComponents without license files of their own are under the license na
 # Artwork copied into the app (src/BitBook.App/Theme/Icons.axaml): no package carries it, so it's listed by hand. The
 # Apache-2.0 text is the one a bundled crate ships.
 printf '\n== Artwork ==\nMaterial Design Icons (pictogrammers.com), icon shapes: Apache-2.0; Copyright the Pictogrammers contributors (files in icons/)\n' >> "${index}"
-apache="$(find "${TARGET}/cargo" -type f -iname 'LICENSE-APACHE*' | sort | head -n 1)"
+# (Read, not `| head`: head closing the pipe early would stop the script, silently, under pipefail.)
+apache=""
+read -r apache < <(find "${TARGET}/cargo" -type f -iname 'LICENSE-APACHE*' | sort) || true
 [[ -n "${apache}" ]] || { echo "no Apache-2.0 license text found for the icon set" >&2; exit 1; }
 mkdir -p "${TARGET}/icons"
 cp "${apache}" "${TARGET}/icons/LICENSE-APACHE-2.0"
