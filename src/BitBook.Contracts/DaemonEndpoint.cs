@@ -64,4 +64,10 @@ public static class DaemonEndpoint
     {
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "BitBook");
     }
+
+    /// <summary>The default folder of a box (<c>bitbookd --box</c>, TODO 5.10a): <c>~/BitBookBox</c>.</summary>
+    public static string DefaultBoxFolder()
+    {
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "BitBookBox");
+    }
 }

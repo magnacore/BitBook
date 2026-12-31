@@ -54,6 +54,12 @@ public sealed class JoinSession(PairOffer offer, DeviceSecrets secrets, TimeProv
         }
     }
 
+    /// <summary>
+    /// The device that paired this one and where it was seen, set before the pairing is completed: a storage device has
+    /// no other way to find it again (<see cref="Sync.OwnSightings"/>).
+    /// </summary>
+    public (EndpointKey Device, string? SeenAt)? PairedBy { get; private set; }
+
     /// <summary>The 6-digit code to compare, once a device scanned the offer.</summary>
     public string? Code => ClaimedBy is IdentityKey identity ? offer.ConfirmationCodeFor(identity) : null;
 
@@ -92,7 +98,7 @@ public sealed class JoinSession(PairOffer offer, DeviceSecrets secrets, TimeProv
         return type switch
         {
             MessageTypes.DeviceClaimRequest => await ClaimAsync(message, cancellationToken).ConfigureAwait(false),
-            MessageTypes.DevicePair => await PairAsync(request.From, message, cancellationToken).ConfigureAwait(false),
+            MessageTypes.DevicePair => await PairAsync(request.From, request.SeenAt, message, cancellationToken).ConfigureAwait(false),
             _ => null,
         };
     }
@@ -142,7 +148,7 @@ public sealed class JoinSession(PairOffer offer, DeviceSecrets secrets, TimeProv
         return new DeviceClaimReply(DeviceClaim.Create(request.Identity, endpoint, signing, offer.Kem)).ToBytes();
     }
 
-    private async Task<byte[]> PairAsync(EndpointKey from, JsonObject message, CancellationToken cancellationToken)
+    private async Task<byte[]> PairAsync(EndpointKey from, string? seenAt, JsonObject message, CancellationToken cancellationToken)
     {
         if (!DevicePair.TryRead(message, out DevicePair? pair, out string? error))
         {
@@ -195,6 +201,7 @@ public sealed class JoinSession(PairOffer offer, DeviceSecrets secrets, TimeProv
                 _pairing = true;
             }
 
+            PairedBy = (from, seenAt);
             string? failed = await complete(pair, cancellationToken).ConfigureAwait(false);
             if (failed is not null)
             {

@@ -8,7 +8,7 @@ Each computer gets its own keys, so you **pair** it instead of copying your fold
 2. On a computer you already use, open **Me**, **Devices**, and **Scan its code** (or paste the link and choose **Use the pasted code**).
 3. Both screens show a **6-digit code**. If they match, confirm on both.
 
-The new computer then fetches your posts and friends from your other devices. You can also add an always-on **node** (a home server that keeps your posts available) or a **storage device** (a rented server or a friend's box that keeps encrypted copies of your posts, which it can't read).
+The new computer then fetches your posts and friends from your other devices. You can also add an always-on **node** (a home server that keeps your posts available) or a **storage device** (a rented server or a [friend's box](box.md) that keeps encrypted copies of your posts, which it can't read).
 
 ## The primary device
 

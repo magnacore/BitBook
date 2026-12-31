@@ -86,7 +86,10 @@ public sealed class DaemonTests : IAsyncLifetime
         await daemon.Client.InitAsync(new InitRequest { Passphrase = Passphrase }, cancellationToken: ct);
         using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
         AsyncServerStreamingCall<DaemonEvent> events = daemon.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
-        await Task.Delay(100, ct);
+
+        // The first event says where the daemon stands (TODO 5.37); from then on, nothing is missed.
+        Assert.True(await events.ResponseStream.MoveNext(ct));
+        Assert.Equal(DaemonState.Locked, events.ResponseStream.Current.StatusChanged?.State);
 
         RpcException wrong = await Assert.ThrowsAsync<RpcException>(async () => await daemon.Client.UnlockAsync(new UnlockRequest { Passphrase = "wrong" }, cancellationToken: ct));
         Assert.Equal(StatusCode.PermissionDenied, wrong.StatusCode);

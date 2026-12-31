@@ -60,6 +60,8 @@ public sealed partial class DeviceAdder(KeyStore keys, FeedWriter writer, OwnDev
             DeviceList next = DeviceList.Create(identityKey, current.HighestSeq + 1, current.Primary, current.FormerPrimaries, [.. current.Devices, entry]);
             await DeliverAsync(network, new DevicePair(offer.Token, identity, next, role, transferIdentity ? seed : null), offer.Endpoint, hints, cancellationToken).ConfigureAwait(false);
 
+            // Where its code said it is, until its presence arrives: the first question goes there.
+            await network.AddAddressHintsAsync(offer.Endpoint, hints, cancellationToken).ConfigureAwait(false);
             using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
             await writer.PublishAsync(identity, FeedName.Main, signer, [new FileWrite("devices.json", "state", next.StoredBytes)], cancellationToken).ConfigureAwait(false);
             LogAdded(logger, offer.Name, offer.Endpoint, role);

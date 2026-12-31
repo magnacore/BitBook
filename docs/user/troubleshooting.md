@@ -2,7 +2,7 @@
 
 ## A friend's posts don't arrive
 
-- **Is either of you online?** Posts travel between running devices. If your friend's computers are all off, their posts arrive when one is back, or through a mutual friend, or through their storage device if they have one.
+- **Is either of you online?** Posts travel between running devices. If your friend's computers are all off, their posts arrive when one is back, or through a mutual friend, or through their [box](box.md) if they have one.
 - **Sync now:** choose **Sync now** under **Sync status** (or run `bitbook sync`). **Last synced** next to each friend shows when you last heard from them.
 - **Is a relay set?** Without one, friends behind strict networks can't reach you (the app shows **No relay**). See [Relays](relays.md).
 - **Was the audience right?** A post to an audience only reaches its members.

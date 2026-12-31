@@ -178,6 +178,10 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     [ObservableProperty]
     public partial bool AfterRestore { get; set; }
 
+    /// <summary>Whether the new device is one more of your own computers: the usual choice. Exactly one of the three is chosen.</summary>
+    [ObservableProperty]
+    public partial bool AsOwn { get; set; } = true;
+
     /// <summary>
     /// Whether the new device is an always-on node (a home server: it serves and stores, doesn't post, and may unlock by
     /// itself, TODO 4.10), not a full device.
@@ -192,11 +196,19 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     [ObservableProperty]
     public partial bool AsStorage { get; set; }
 
+    partial void OnAsOwnChanged(bool value)
+    {
+        if (value)
+        {
+            AsNode = AsStorage = false;
+        }
+    }
+
     partial void OnAsNodeChanged(bool value)
     {
         if (value)
         {
-            AsStorage = false;
+            AsOwn = AsStorage = false;
         }
     }
 
@@ -204,7 +216,7 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     {
         if (value)
         {
-            AsNode = false;
+            AsOwn = AsNode = false;
         }
     }
 
@@ -244,6 +256,7 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
         {
             Preview = null;
             PairingCode = Passphrase = RecoveryPhrase = string.Empty;
+            AsOwn = true;
             navigator.Notify(Strings.DeviceAdded);
             await LoadAsync(CancellationToken.None);
         }

@@ -31,7 +31,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: try-${{ github.ref }}-${{ inputs.os }}-${{ inputs.project }}
+  group: try-${{ github.ref }}-${{ inputs.os }}-${{ inputs.project }}-${{ inputs.only }}
   cancel-in-progress: true
 
 env:

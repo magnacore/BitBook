@@ -65,9 +65,10 @@ public sealed class StorageNodeTests : IAsyncLifetime
             Directory.EnumerateFiles(Path.Combine(new FolderLayout(alice.Options.Folder, a).FeedDirectory(a, mirror), "c")).Select(Path.GetFileName).Order(),
             Directory.EnumerateFiles(Path.Combine(storedMirror, "c")).Select(Path.GetFileName).Order());
 
-        // Only mirror feeds, and nothing readable anywhere in its folder.
+        // Only mirror feeds and, in main, its own presence; nothing readable anywhere in its folder.
         string feeds = Path.Combine(storage.Options.Folder, "feeds");
-        Assert.All(Directory.EnumerateDirectories(feeds), d => Assert.StartsWith("mirror-", Path.GetFileName(d), StringComparison.Ordinal));
+        Assert.All(Directory.EnumerateDirectories(feeds), d => Assert.True(Path.GetFileName(d) == "main" || Path.GetFileName(d).StartsWith("mirror-", StringComparison.Ordinal), d));
+        Assert.Equal([$"presence/{storageStatus.Endpoint}.json"], FilesOfMain(storage.Options.Folder));
         byte[] needle = Encoding.UTF8.GetBytes("old boathouse");
         foreach (string file in Directory.EnumerateFiles(storage.Options.Folder, "*", SearchOption.AllDirectories).Where(f => !f.Contains(Path.Combine(".local", "logs"), StringComparison.Ordinal) && Path.GetFileName(f) != "daemon.lock"))
         {
@@ -101,6 +102,45 @@ public sealed class StorageNodeTests : IAsyncLifetime
         MirrorSource? source = await MirrorSource.OpenAsync(bob.Core.Network!, a, FeedName.Main, epoch, key, alicesDevices!, [storageEndpoint], ct, refusals);
         Assert.True(source is not null, string.Join("; ", refusals));
         Assert.Equal(Directory.EnumerateFiles(Path.Combine(storedMirror, "index")).Max(f => long.Parse(Path.GetFileName(f), System.Globalization.CultureInfo.InvariantCulture)), source.Index.Seq);
+    }
+
+    [Fact]
+    public async Task AStorageDeviceSaysWhereItIsAndFetchesWhenItsOwnerHasSomethingNew()
+    {
+        // TODO 5.10a. By itself this one would ask only once an hour: everything here comes from being asked.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
+        IdentityKey a = IdentityKey.Parse(aliceStatus.Identity);
+        (RunningDaemon storage, Status storageStatus) = await _world.PairAsync(alice, "alice-store", "Home storage", role: DeviceRole.Storage, timings: World.Fast with { StorageFetchInterval = TimeSpan.FromHours(1) });
+
+        // Its presence, signed by itself in its own chain, reaches Alice's main and through it Bob, who may read through it.
+        EndpointKey endpoint = EndpointKey.Parse(storageStatus.Endpoint);
+        string path = $"presence/{endpoint}.json";
+        string alices = new FolderLayout(alice.Options.Folder, a).FileInFeed(a, FeedName.Main, path);
+        string bobs = new FolderLayout(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity)).FileInFeed(a, FeedName.Main, path);
+        await World.EventuallyAsync(() => Task.FromResult(File.Exists(alices) && File.Exists(bobs)), ct, TimeSpan.FromSeconds(60));
+        Assert.True(Core.State.PresenceDocument.TryParse(await File.ReadAllBytesAsync(bobs, ct), out Core.State.PresenceDocument? presence, out _));
+        Assert.Equal((await storage.Core.Network!.GetAddressesAsync(ct)).Direct, presence.Addresses);
+        Assert.Equal(alice.App.Services.GetRequiredService<OwnDevices>().Current.FindByEndpoint(endpoint)!.Signing, presence.State.Signer);
+
+        // It moves: the new address gets there too, though nobody but Alice ever asks it.
+        ((Net.InMemory.InMemoryTransport)storage.Core.Network!).ChangeAddresses(new Net.NetworkAddresses(["198.51.100.9:41641"], null));
+        await World.EventuallyAsync(
+            () => Task.FromResult(Core.State.PresenceDocument.TryParse(File.ReadAllBytes(bobs), out Core.State.PresenceDocument? moved, out _) && moved.Addresses.SequenceEqual(["198.51.100.9:41641"])),
+            ct,
+            TimeSpan.FromSeconds(60));
+
+        // A post is there once Alice's device has encrypted it, long before the hour is over.
+        long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
+        CreatePostResponse posted = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Kept for later." }, cancellationToken: ct);
+        await World.EventuallyAsync(() => Task.FromResult(MirrorHolds(alice, storage.Options.Folder, a, epoch, posted.Id)), ct, TimeSpan.FromSeconds(60));
+
+        // Its chain of main is its own business and Alice's: a friend who asks it for main gets the mirrors only.
+        byte[] answer = await bob.Core.Network!.RequestAsync(endpoint, new Core.Messages.HeadsQuery(a, null).ToBytes(), null, TimeSpan.FromSeconds(10), ct);
+        Assert.True(Core.Messages.Message.TryParse(answer, out Core.Formats.JsonObject? message, out _, out _));
+        Assert.True(Core.Messages.HeadsReply.TryRead(message, a, out Core.Messages.HeadsReply? reply, out _));
+        Assert.NotEmpty(reply.Feeds);
+        Assert.All(reply.Feeds, f => Assert.Equal(FeedKind.Mirror, f.Name.Kind));
     }
 
     [Fact]
@@ -163,6 +203,53 @@ public sealed class StorageNodeTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task AStorageDeviceLeavesTheDiskRoomAndCatchesUpOnceThereIsSome()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
+        IdentityKey a = IdentityKey.Parse(aliceStatus.Identity);
+        string film = Path.Combine(_world.Root, "lake.bin");
+        await File.WriteAllBytesAsync(film, [.. Enumerable.Range(0, 300_000).Select(i => (byte)(i % 251))], ct);
+        await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "The lake", AttachmentFiles = { film } }, cancellationToken: ct);
+
+        // The storage device's disk has 100 kB more than the 1 GiB every device leaves free (TODO 5.10a).
+        _world.FreeBytes = Daemon.Sync.MediaPolicy.ReserveBytes + 100_000;
+        (RunningDaemon storage, _) = await _world.PairAsync(alice, "alice-store", "Home storage", role: DeviceRole.Storage);
+        long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
+        FeedName mirror = Mirrors.MirrorOf(FeedName.Main, epoch);
+        string Copies(RunningDaemon daemon) => Path.Combine(new FolderLayout(daemon.Options.Folder, a).FeedDirectory(a, mirror), "c");
+        static long Largest(string copies) => Directory.Exists(copies) ? Directory.EnumerateFiles(copies).Select(f => new FileInfo(f).Length).DefaultIfEmpty().Max() : 0;
+        await World.EventuallyAsync(() => Task.FromResult(Largest(Copies(alice)) > 300_000), ct, TimeSpan.FromSeconds(30));
+
+        // It takes what fits and says how much waits; the film isn't fetched.
+        StorageNode node = storage.App.Services.GetRequiredService<StorageNode>();
+        await World.EventuallyAsync(
+            async () =>
+            {
+                await node.FetchNowAsync(ct);
+                return Largest(Copies(storage)) > 0 && (await storage.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).CopiesWaiting == 1;
+            },
+            ct,
+            TimeSpan.FromSeconds(30));
+        Assert.InRange(Largest(Copies(storage)), 1, 100_000);
+
+        // With room again, the next rounds bring the rest.
+        await _world.StopAsync(storage);
+        _world.FreeBytes = null;
+        storage = await _world.StartAgainAsync("alice-store");
+        node = storage.App.Services.GetRequiredService<StorageNode>();
+        await World.EventuallyAsync(
+            async () =>
+            {
+                await node.FetchNowAsync(ct);
+                return Directory.EnumerateFiles(Copies(alice)).Select(Path.GetFileName).Order().SequenceEqual(Directory.EnumerateFiles(Copies(storage)).Select(Path.GetFileName).Order());
+            },
+            ct,
+            TimeSpan.FromSeconds(30));
+        Assert.Equal(0u, (await storage.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).CopiesWaiting);
+    }
+
     /// <summary>What Bob's daemon knows and finds, for a failure's message.</summary>
     private static async Task<string> DescribeAsync(RunningDaemon bob, IdentityKey a, long epoch, EndpointKey storageEndpoint, CancellationToken ct)
     {
@@ -188,6 +275,19 @@ public sealed class StorageNodeTests : IAsyncLifetime
         FriendList friends = await bob.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct);
         return $"Bob: state {bob.Core.GetStatus().State}, friends [{string.Join(", ", friends.Friends.Select(f => f.Identity == a.ToString() ? "alice" : f.Identity))}], storage device in her held main {heldMainNamesIt}, in his contact {contactNamesIt}, "
             + $"holds the key {hasKey}, mirror from his node: {mirror}, timeline {(await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Count} posts.";
+    }
+
+    /// <summary>The files of <c>main</c> in a storage device's folder, its batches and head aside.</summary>
+    private static IReadOnlyList<string> FilesOfMain(string folder)
+    {
+        string main = Path.Combine(folder, "feeds", "main");
+        return [.. Directory.EnumerateFiles(main, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(main, f)).Where(f => !f.StartsWith(".manifest", StringComparison.Ordinal))];
+    }
+
+    /// <summary>Whether <paramref name="storage"/> holds the encrypted copy of <paramref name="postId"/>, a post in Alice's main.</summary>
+    internal static async Task<bool> StorageHoldsAsync(RunningDaemon alice, Status aliceStatus, RunningDaemon storage, string postId, CancellationToken ct)
+    {
+        return MirrorHolds(alice, storage.Options.Folder, IdentityKey.Parse(aliceStatus.Identity), (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch, postId);
     }
 
     /// <summary>Whether the newest mirror index held in <paramref name="holder"/> (opened with Alice's key) lists the record of <paramref name="postId"/>.</summary>

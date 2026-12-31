@@ -30,6 +30,9 @@ public sealed record MediaPolicy(long AutoBytes, long CloseFriendsBytes, Func<Id
     /// <summary>The free bytes on the folder's disk, if known (the daemon's <see cref="Media.IDiskSpace"/>).</summary>
     public Func<long>? FreeBytes { get; init; }
 
+    /// <summary>Takes the space for an encrypted copy of this size, if there's room (a <c>storage</c> device, TODO 5.10a); <see langword="null"/> for no limit.</summary>
+    public Func<long, bool>? TakesCopy { get; init; }
+
     /// <summary>Whether a media file of <paramref name="size"/> from <paramref name="owner"/> downloads on its own.</summary>
     public bool Downloads(IdentityKey owner, long size)
     {
@@ -142,8 +145,10 @@ public sealed partial class FeedSync(
             return new SyncResult(0, 0, 0, ["this device isn't in its own device list"], []);
         }
 
-        IReadOnlyList<EndpointKey> providers = [.. devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint), .. meshProviders ?? []];
-        providers = [.. providers.Where(e => e != here).Distinct()];
+        // For an own feed, whoever just answered comes first (an own storage device, a friend after a recovery): the other
+        // own devices may well be off, and waiting for each of them would hold up every file.
+        IEnumerable<EndpointKey> owners = devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint);
+        IReadOnlyList<EndpointKey> providers = [.. (owner == self ? (meshProviders ?? []).Concat(owners) : owners.Concat(meshProviders ?? [])).Where(e => e != here).Distinct()];
         Key32 feedId = feed.FeedId(owner);
         string directory = layout.FeedDirectory(owner, feed);
 
@@ -266,7 +271,7 @@ public sealed partial class FeedSync(
                 continue;
             }
 
-            if (op.Kind is "media" && !policy.Downloads(owner, op.Size))
+            if ((op.Kind is "media" && !policy.Downloads(owner, op.Size)) || (op.Kind is "cipher" && policy.TakesCopy is { } takes && !takes(op.Size)))
             {
                 waiting++;
                 continue;

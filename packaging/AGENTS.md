@@ -18,7 +18,7 @@ Turn the built programs into what users install: per platform, the desktop app, 
 - `linux/third-party-notices.sh`: gathers the licenses of every bundled .NET package and Rust crate.
 - `media/` (TODO 4.6b, 5.7): libmpv and FFmpeg, built by us for Linux, Windows and macOS. `sources.txt` pins every source to a commit; `build.sh` builds a set into `artifacts/media/<target>/` (`--id` prints what identifies the build: a hash of the script, the sources and the tools' versions); `check.sh` checks a set (nothing missing or extra, no Microsoft runtime, no libraries the system may lack, it runs); `add.sh` puts it into a package beside the programs, with its licenses; `fetch.sh` gets GitHub's build of this checkout's set, since the development machine has no nasm, meson or cmake. `.github/workflows/media.yml` builds the sets (kept in GitHub's cache under their ID) for `packages.yml` and `ci.yml`, whose tests run with them.
 - `icons/`: the app's icon (TODO 5.22). `source.png` is the owner's picture; `make-icons.py` (Pillow) writes every size, `bitbook.ico` (Windows), `bitbook.icns` (macOS) and the app's own `src/BitBook.App/Assets/` from it.
-- `linux/bitbook.desktop`, `linux/bitbookd.service`, `linux/AppRun`, `linux/deb/`: the files the packages carry.
+- `linux/bitbook.desktop`, `linux/bitbookd.service`, `linux/AppRun`, `linux/deb/`: the files the packages carry, with `deploy/node/bitbook-box.service` (off until its user turns it on).
 
 ## Local Contracts
 

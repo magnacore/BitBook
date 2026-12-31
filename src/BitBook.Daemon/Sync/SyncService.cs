@@ -62,6 +62,7 @@ public sealed partial class SyncService : IAsyncDisposable
     private readonly Encryption.EpochKeys? _epochKeys;
     private readonly SeenAddresses? _seen;
     private readonly Introductions? _introductions;
+    private readonly OwnSightings? _sightings;
     private readonly ConcurrentDictionary<IdentityKey, DateTimeOffset> _introduced = new();
 
     /// <summary>The least time between two introductions asked for the same friend.</summary>
@@ -83,8 +84,9 @@ public sealed partial class SyncService : IAsyncDisposable
     public SyncService(
         DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, AccessControl access, Publishing.CommentCopier copier,
         Devices.OwnDevices own, Devices.RecoverySources sources, DaemonTimings timings, ILogger<SyncService> logger, SeedingWindow? seeding = null, Media.IDiskSpace? disk = null,
-        FriendQuotas? quotas = null, TimeProvider? clock = null, Encryption.EpochKeys? epochKeys = null, SeenAddresses? seen = null, Introductions? introductions = null)
+        FriendQuotas? quotas = null, TimeProvider? clock = null, Encryption.EpochKeys? epochKeys = null, SeenAddresses? seen = null, Introductions? introductions = null, OwnSightings? sightings = null)
     {
+        _sightings = sightings;
         _epochKeys = epochKeys;
         _seen = seen;
         _introductions = introductions;
@@ -114,6 +116,7 @@ public sealed partial class SyncService : IAsyncDisposable
                 // A paired device may read friends' feeds through this one, and may hold own chains this one lacks.
                 _ = Task.Run(() => GrantHeldAsync(running, running.Stop.Token), CancellationToken.None);
                 _ = Task.Run(() => QueryOwnAsync(running, running.Stop.Token), CancellationToken.None);
+                _ = Task.Run(() => CallStorageAsync(running, null, running.Stop.Token), CancellationToken.None);
             }
         };
         _copier = copier ?? throw new ArgumentNullException(nameof(copier));
@@ -359,6 +362,7 @@ public sealed partial class SyncService : IAsyncDisposable
         RoundUnreachable.Value = new ConcurrentDictionary<EndpointKey, byte>();
         // Each step on its own: what fails for one friend (a file of theirs another program holds) mustn't cost the others.
         await TryAsync("syncing with own devices", () => QueryOwnAsync(running, cancellationToken)).ConfigureAwait(false);
+        await TryAsync("calling own storage devices", () => CallStorageAsync(running, null, cancellationToken)).ConfigureAwait(false);
         int reached = 0;
         foreach (IdentityKey friend in _friends.AcceptedFriends())
         {
@@ -480,6 +484,13 @@ public sealed partial class SyncService : IAsyncDisposable
             && own.FindByEndpoint(from) is { IsRevoked: false, Role: DeviceRole.Full or DeviceRole.Node };
         if (own?.FindByEndpoint(from) is { IsRevoked: false, Role: DeviceRole.Storage })
         {
+            if (_sightings?.Note(from, seenAt) == true)
+            {
+                // It moved, or it's new: its own chain says where it is now, and friends learn it from this device's main.
+                await running.Network.AddAddressHintsAsync(from, new AddressHints(_sightings.Of(from), null), cancellationToken).ConfigureAwait(false);
+                _ = Task.Run(() => CallStorageAsync(running, from, running.Stop.Token), CancellationToken.None);
+            }
+
             // An own storage device gets this identity's mirror feeds and nothing else: never plaintext (SPEC §11.4, §12.4).
             return query.Owner == running.Identity ? FittingReply(MirrorHeads(running.Layout, running.Identity, query.Feeds), _headsReplyBytes, seenAt) : FittingReply([], _headsReplyBytes, seenAt);
         }
@@ -721,6 +732,35 @@ public sealed partial class SyncService : IAsyncDisposable
         return reached;
     }
 
+    /// <summary>
+    /// Asks the own <c>storage</c> devices (or only <paramref name="only"/>) for their chain in <c>main</c>, which holds
+    /// nothing but their presence (SPEC §3.2, §10.3): that's how this device and, through its <c>main</c>, friends learn
+    /// where they are. Being asked also makes them fetch the mirrors at once (<see cref="Encryption.StorageNode"/>).
+    /// </summary>
+    private async Task CallStorageAsync(Running running, EndpointKey? only, CancellationToken cancellationToken)
+    {
+        byte[] query = new HeadsQuery(running.Identity, [FeedName.Main.FeedId(running.Identity)]).ToBytes();
+        foreach (DeviceEntry storage in OwnDevicesWith(running, DeviceRole.Storage).Where(d => only is null || d.Endpoint == only))
+        {
+            HeadsReply? reply = await RequestHeadsAsync(running, storage.Endpoint, query, running.Identity, running.Identity, null, cancellationToken).ConfigureAwait(false);
+
+            // Its own chain and no other: it's only semi-trusted, and the rest of main comes from the devices that write it.
+            List<Head> heads = [.. reply?.Feeds.Where(f => f.Name.Kind == FeedKind.Main).SelectMany(f => f.Heads).Where(h => h.Signer == storage.Signing) ?? []];
+            if (heads.Count > 0)
+            {
+                await SyncFeedAsync(running, running.Identity, FeedName.Main, heads, cancellationToken, [storage.Endpoint]).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tells the own storage devices that there's something new for them (after mirrors were written), if this device runs.
+    /// </summary>
+    public Task CallStorageAsync()
+    {
+        return _running is { } running ? CallStorageAsync(running, null, running.Stop.Token) : Task.CompletedTask;
+    }
+
     /// <summary>Syncs own feeds from an own device's answer, <c>main</c> first (it carries <c>devices.json</c>).</summary>
     private async Task SyncOwnAsync(Running running, IReadOnlyList<FeedHeads> feeds, CancellationToken cancellationToken)
     {
@@ -817,7 +857,10 @@ public sealed partial class SyncService : IAsyncDisposable
     }
 
     /// <summary>The other own devices that hold and serve feeds (<c>full</c> and <c>node</c>), never this one.</summary>
-    private IReadOnlyList<EndpointKey> OwnEndpoints(Running running)
+    private IReadOnlyList<EndpointKey> OwnEndpoints(Running running) => [.. OwnDevicesWith(running, DeviceRole.Full, DeviceRole.Node).Select(d => d.Endpoint)];
+
+    /// <summary>The other own devices with one of <paramref name="roles"/>, never this one, none revoked.</summary>
+    private List<DeviceEntry> OwnDevicesWith(Running running, params ReadOnlySpan<DeviceRole> roles)
     {
         DeviceList devices;
         try
@@ -829,7 +872,16 @@ public sealed partial class SyncService : IAsyncDisposable
             return []; // locked meanwhile
         }
 
-        return [.. devices.Devices.Where(d => !d.IsRevoked && d.Endpoint != running.Network.LocalEndpoint && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint)];
+        List<DeviceEntry> with = [];
+        foreach (DeviceEntry device in devices.Devices)
+        {
+            if (!device.IsRevoked && device.Endpoint != running.Network.LocalEndpoint && roles.Contains(device.Role))
+            {
+                with.Add(device);
+            }
+        }
+
+        return with;
     }
 
     /// <summary>One <c>HEADS_QUERY</c>: the parsed reply, or <see langword="null"/> if the device couldn't answer.</summary>
@@ -1337,7 +1389,7 @@ public sealed partial class SyncService : IAsyncDisposable
         }, _afterFailure, TimeProvider.System, _logger, cancellationToken).ConfigureAwait(false);
     }
 
-    private static List<Head> ReadHeads(string feedDirectory)
+    internal static List<Head> ReadHeads(string feedDirectory)
     {
         List<Head> heads = [];
         string manifests = Path.Combine(feedDirectory, ".manifest");

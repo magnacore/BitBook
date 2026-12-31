@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// box.proto: the API of a box, one always-on computer that holds devices for several people (TODO 5.10a,
+// docs/design/friend-group-node.md). `bitbookd --box <folder>` serves it; `bitbook box` calls it.
+//
+// Each device on the box is a "place": an ordinary BitBook folder with a daemon of its own, which answers daemon.proto
+// on that folder's socket. This API lists, adds and removes places, and changes the settings they all have in common.
+// Pairing and status of a place go to its own daemon.
+//
+// TRANSPORT
+// - The box folder's own private socket (Unix) or named pipe (Windows), found as a daemon's is, from the box folder's
+//   path. Only the user who runs the box can open it.
+//
+// ERRORS
+// - INVALID_ARGUMENT: a name that can't be a folder's. NOT_FOUND: no such place. FAILED_PRECONDITION: the box's
+//   bitbook.toml can't be used, with the reason.
+
+syntax = "proto3";
+
+package bitbook.box.v1;
+
+import "Protos/daemon.proto";
+
+option csharp_namespace = "BitBook.Contracts.Box.V1";
+
+service Box {
+  // Every place on the box, by name.
+  rpc ListPlaces(ListPlacesRequest) returns (PlaceList);
+
+  // Makes a place and starts its daemon, with the box's settings. A place that's already there is returned as it is.
+  rpc AddPlace(AddPlaceRequest) returns (Place);
+
+  // Stops a place's daemon and moves its folder to `removed/`. Nothing is deleted.
+  rpc RemovePlace(RemovePlaceRequest) returns (RemovePlaceResponse);
+
+  // The box's settings: `network.*` and `storage.disk_cap_gb` (for each place), as in a BitBook folder. The others
+  // belong to the account a device is on. FAILED_PRECONDITION if the box's bitbook.toml can't be used.
+  rpc GetSettings(bitbook.daemon.v1.GetSettingsRequest) returns (bitbook.daemon.v1.SettingsResponse);
+
+  // Changes one of them for new places and for every place there is: their daemons start again. INVALID_ARGUMENT names
+  // the rule a value breaks. FAILED_PRECONDITION names the places it couldn't be changed for; the others have it.
+  rpc SetSetting(bitbook.daemon.v1.SetSettingRequest) returns (bitbook.daemon.v1.SetSettingResponse);
+}
+
+message Place {
+  // Its name on the box, which is its folder's name.
+  string name = 1;
+  // Its BitBook folder (an absolute path): where its daemon answers.
+  string folder = 2;
+  // Whether its daemon runs now.
+  bool running = 3;
+  // How many times its daemon ended and was started again since the box started.
+  uint32 restarts = 4;
+  // What its folder takes on the disk, in bytes.
+  uint64 bytes = 5;
+}
+
+message ListPlacesRequest {}
+
+message PlaceList {
+  repeated Place places = 1;
+}
+
+message AddPlaceRequest {
+  // 1–40 letters, digits, spaces, `-` or `_`; not beginning or ending with a space.
+  string name = 1;
+}
+
+message RemovePlaceRequest {
+  string name = 1;
+}
+
+message RemovePlaceResponse {
+  // Where its folder is now.
+  string moved_to = 1;
+}
