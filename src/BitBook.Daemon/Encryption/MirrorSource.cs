@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Core;
 using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
@@ -187,7 +188,7 @@ public sealed record MirrorSource(MirrorIndex Index, IReadOnlyList<Head> Heads, 
                 // The hash the batch names: BLAKE3, or the hash sequence's for a file over 256 MiB (SPEC §6.8).
                 if (!opened || (await BlobHasher.HashFileAsync(request.Destination, cancellationToken).ConfigureAwait(false)).Hash != request.Hash)
                 {
-                    File.Delete(request.Destination);
+                    PatientFile.Delete(request.Destination);
                     throw new NetworkException(NetworkErrorKind.NotFound, $"The mirror's copy of {request.Hash} doesn't open or doesn't match: {error ?? "another file"}");
                 }
 
@@ -195,7 +196,7 @@ public sealed record MirrorSource(MirrorIndex Index, IReadOnlyList<Head> Heads, 
             }
             finally
             {
-                File.Delete(cipherPath);
+                PatientFile.Delete(cipherPath);
             }
         }
 

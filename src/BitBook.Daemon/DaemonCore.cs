@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
@@ -477,7 +478,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
             string keys = SetAsideKeys();
             LogCopied(_logger, keys);
-            File.Delete(DuplicateMarker);
+            PatientFile.Delete(DuplicateMarker);
             SetState(DaemonState.NoIdentity);
         }
         finally
@@ -629,7 +630,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         {
             if (temporary is not null)
             {
-                File.Delete(temporary);
+                PatientFile.Delete(temporary);
             }
 
             _gate.Release();
@@ -1983,7 +1984,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
         string aside = Path.Combine(_options.Folder, ".local", "quarantine", $"feeds-without-keys-{_clock.GetUtcNow():yyyyMMdd'T'HHmmss'Z'}-{Guid.NewGuid().ToString("N")[..8]}");
         Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
-        Directory.Move(feeds, aside);
+        PatientFile.MoveDirectory(feeds, aside);
         LogSetAside(_logger, aside);
     }
 

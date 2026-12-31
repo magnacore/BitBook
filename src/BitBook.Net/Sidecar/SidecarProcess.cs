@@ -76,6 +76,7 @@ public sealed class ProcessSidecarLauncher(SidecarLaunchOptions options, ReadOnl
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
+            CreateNoWindow = true,
         };
         start.ArgumentList.Add("serve");
         if (OperatingSystem.IsWindows())

@@ -4,6 +4,9 @@
     <Description>gRPC contracts: daemon API, sidecar API and plugin API (.proto).</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="BitBook.Daemon.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Google.Protobuf" />
     <PackageReference Include="Grpc.Net.Client" />
     <PackageReference Include="Grpc.Tools" PrivateAssets="all" />

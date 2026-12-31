@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
 using BitBook.Core.Layout;
@@ -105,6 +106,6 @@ public sealed class PurgeList(string folder)
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         string temporary = _path + ".new";
         File.WriteAllBytes(temporary, Jcs.SerializeUtf8(document));
-        File.Move(temporary, _path, overwrite: true);
+        PatientFile.Move(temporary, _path, overwrite: true);
     }
 }

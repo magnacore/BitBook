@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
 using BitBook.Core.Layout;
@@ -120,7 +121,7 @@ public sealed class FriendQuotas(DaemonOptions options, TimeProvider clock)
                     new("files", new JsonArray(requested.Order(StringComparer.Ordinal).Select(r => (JsonValue)new JsonString(r)))),
                 ]);
                 File.WriteAllBytes(_requestedPath + ".new", Jcs.SerializeUtf8(document));
-                File.Move(_requestedPath + ".new", _requestedPath, overwrite: true);
+                PatientFile.Move(_requestedPath + ".new", _requestedPath, overwrite: true);
             }
         }
     }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
 using BitBook.Core.Invites;
@@ -101,6 +102,6 @@ public sealed class RecoverySources(DaemonOptions options)
         Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
         string temporary = StorePath + ".new";
         File.WriteAllBytes(temporary, Jcs.SerializeUtf8(document));
-        File.Move(temporary, StorePath, overwrite: true);
+        PatientFile.Move(temporary, StorePath, overwrite: true);
     }
 }

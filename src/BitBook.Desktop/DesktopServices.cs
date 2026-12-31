@@ -40,7 +40,7 @@ public sealed class DesktopNotifications : INotifications
             return;
         }
 
-        ProcessStartInfo start = new(_tool) { UseShellExecute = false };
+        ProcessStartInfo start = new(_tool) { UseShellExecute = false, CreateNoWindow = true };
         if (OperatingSystem.IsMacOS())
         {
             start.ArgumentList.Add("-e");
@@ -108,7 +108,7 @@ public sealed class DaemonLauncher(string folder)
             return Task.FromResult(false);
         }
 
-        ProcessStartInfo start = new(daemon) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory };
+        ProcessStartInfo start = new(daemon) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory };
         start.ArgumentList.Add("--folder");
         start.ArgumentList.Add(folder);
         try

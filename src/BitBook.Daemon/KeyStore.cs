@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using System.Security.Cryptography;
 using BitBook.Core.Crypto;
 using BitBook.Core.Encodings;
@@ -341,7 +342,7 @@ public sealed class KeyStore(DaemonOptions options, IKeyring? keyring = null)
     {
         string aside = Path.Combine(options.Folder, ".local", "quarantine", $"copied-keys-{now:yyyyMMdd'T'HHmmss'Z'}-{Guid.NewGuid().ToString("N")[..8]}");
         Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
-        Directory.Move(IdentityDirectory, aside);
+        PatientFile.MoveDirectory(IdentityDirectory, aside);
         return aside;
     }
 
@@ -449,7 +450,7 @@ public sealed class KeyStore(DaemonOptions options, IKeyring? keyring = null)
     private static void Write(string path, byte[] content, bool overwrite)
     {
         string temporary = path + ".new";
-        File.Delete(temporary);
+        PatientFile.Delete(temporary);
         FileStreamOptions create = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows())
         {
@@ -462,7 +463,7 @@ public sealed class KeyStore(DaemonOptions options, IKeyring? keyring = null)
             file.Flush(flushToDisk: true);
         }
 
-        File.Move(temporary, path, overwrite);
+        PatientFile.Move(temporary, path, overwrite);
     }
 }
 

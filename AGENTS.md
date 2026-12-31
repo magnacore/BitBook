@@ -59,7 +59,7 @@ src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .
 plugins/    samples/ (MastodonImporter, Reminders, UiExample), template/MyPlugin, test/Misbehaving, Plugin.targets (packs .bbplugin)
 native/     bitbook-net (Rust sidecar)
 docs/       adr/, research/, design/, validation/ (reports and spikes), test-vectors/ (v1/ vectors, Rust generator), user/ (the user guide)
-packaging/  linux/ (.deb and AppImage builds, smoke test, systemd user unit, desktop entry), macos/ (the test app), icons/ (the app's icon, every size)
+packaging/  linux/ (.deb and AppImage builds, smoke test, systemd user unit, desktop entry), macos/ (the test app), windows/ (the test zip), icons/ (the app's icon, every size)
 tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Integration.Tests, BitBook.Architecture.Tests, BitBook.App.Tests, BitBook.Media.Tests, BitBook.Plugins.Tests
 .claude/    skills/ (project skills, see User Preferences)
 .github/    workflows/ci.yml (CI, TODO P7b)

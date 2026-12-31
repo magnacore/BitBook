@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
@@ -225,7 +226,7 @@ public sealed partial class DeviceRequests(DaemonOptions options, ContactStore c
         Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
         string temporary = StorePath + ".new";
         File.WriteAllBytes(temporary, Jcs.SerializeUtf8(document));
-        File.Move(temporary, StorePath, overwrite: true);
+        PatientFile.Move(temporary, StorePath, overwrite: true);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Identity} announced a new device list (version {Seq}): waiting for approval.")]

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using System.Diagnostics;
 using BitBook.Core;
 
@@ -73,7 +74,7 @@ public sealed partial class FfmpegThumbnails(DaemonOptions options, ILogger<Ffmp
             }
         }
 
-        File.Delete(target);
+        PatientFile.Delete(target);
         return false;
     }
 

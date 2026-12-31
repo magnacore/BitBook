@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using System.Globalization;
 using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
@@ -240,13 +241,13 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 }
 
                 hashes.Add(Hashing.Blake3(File.ReadAllBytes(file)));
-                File.Delete(file);
+                PatientFile.Delete(file);
                 removed++;
                 string manifest = Path.Combine(snapshots, Path.GetFileName(file));
                 if (File.Exists(manifest))
                 {
                     hashes.Add(Hashing.Blake3(File.ReadAllBytes(manifest)));
-                    File.Delete(manifest);
+                    PatientFile.Delete(manifest);
                 }
             }
         }
@@ -280,7 +281,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         {
             foreach (string path in paths)
             {
-                File.Delete(layout.FileInFeed(owner, feed, path));
+                PatientFile.Delete(layout.FileInFeed(owner, feed, path));
             }
         }
         finally
@@ -364,7 +365,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
             {
                 string path = layout.FileInFeed(owner, feed, file.Path);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.Move(file.Source, path, overwrite: true);
+                PatientFile.Move(file.Source, path, overwrite: true);
             }
 
             List<(Key32 Feed, SigningKey Signer, long Seq)> receipts = [];
@@ -420,7 +421,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 }
                 else
                 {
-                    File.Delete(path);
+                    PatientFile.Delete(path);
                 }
             }
         }
@@ -460,7 +461,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temporary = NewTemporaryPath();
         File.WriteAllBytes(temporary, content.ToArray());
-        File.Move(temporary, path, overwrite: true);
+        PatientFile.Move(temporary, path, overwrite: true);
     }
 
     /// <summary>The kept copy of a file with this hash, if any (and if it still hashes right).</summary>
@@ -518,7 +519,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 string path = layout.FileInFeed(owner, feed, file.Path);
                 RefuseExistingContent(path, file.Path, replaceable: false);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.Move(file.Source, path, overwrite: false);
+                PatientFile.Move(file.Source, path, overwrite: false);
                 moved.Add((path, file.Source));
                 ops.Add(new AddOp(file.Path, file.Hashes.Hash, file.Hashes.Size, file.Kind, file.Hashes.PartSize));
                 added.Add(new PublishedFile(file.Path, path, file.Hashes.Hash, file.Hashes.IsSequence));
@@ -552,12 +553,12 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
             // deleted, and files it moved in go back where they came from.
             foreach (string path in created)
             {
-                File.Delete(path);
+                PatientFile.Delete(path);
             }
 
             foreach ((string path, string source) in moved)
             {
-                File.Move(path, source, overwrite: false);
+                PatientFile.Move(path, source, overwrite: false);
             }
         }
     }
@@ -630,7 +631,7 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
 
         string target = Path.Combine(folder, ".local", "trash", now.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture), feed.Name, feedPath.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.Move(path, File.Exists(target) ? target + "." + Guid.NewGuid().ToString("N")[..8] : target);
+        PatientFile.Move(path, File.Exists(target) ? target + "." + Guid.NewGuid().ToString("N")[..8] : target);
     }
 
     /// <summary>
@@ -708,11 +709,11 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 file.Flush(flushToDisk: true);
             }
 
-            File.Move(temporary, path, replace);
+            PatientFile.Move(temporary, path, replace);
         }
         finally
         {
-            File.Delete(temporary);
+            PatientFile.Delete(temporary);
         }
     }
 }

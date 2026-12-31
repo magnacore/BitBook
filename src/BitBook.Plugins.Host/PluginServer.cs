@@ -23,7 +23,7 @@ public static class PluginServer
         ArgumentNullException.ThrowIfNull(session);
         ArgumentException.ThrowIfNullOrEmpty(socket);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(socket))!);
-        File.Delete(socket);
+        PatientFile.Delete(socket);
         // No configuration file is watched (as in the daemon): a watcher holds an inotify instance, a per-user limit of
         // 128 on Linux, and one per running plugin would use them up.
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions

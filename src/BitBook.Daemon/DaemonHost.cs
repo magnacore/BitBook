@@ -116,7 +116,7 @@ public static class DaemonHost
                     _ = app.Services.GetRequiredService<DaemonCore>().UnlockUnattendedAsync(app.Lifetime.ApplicationStopping);
                 }
             });
-            app.Lifetime.ApplicationStopped.Register(() => File.Delete(options.SocketPath));
+            app.Lifetime.ApplicationStopped.Register(() => PatientFile.Delete(options.SocketPath));
             return app;
         }
         catch
@@ -152,6 +152,6 @@ public static class DaemonHost
         }
 
         // File.Delete removes a leftover socket (or a link itself, never its target).
-        File.Delete(options.SocketPath);
+        PatientFile.Delete(options.SocketPath);
     }
 }

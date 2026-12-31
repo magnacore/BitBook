@@ -48,7 +48,7 @@ public sealed class BubblewrapConfinement(string bwrap) : IConfinement
     public ProcessStartInfo StartInfo(PluginLaunch launch)
     {
         ArgumentNullException.ThrowIfNull(launch);
-        ProcessStartInfo start = new(bwrap) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        ProcessStartInfo start = new(bwrap) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
         string dotnetRoot = Path.GetDirectoryName(launch.Dotnet)!;
         List<string> args =
         [
@@ -99,7 +99,7 @@ public sealed class NoConfinement : IConfinement
     public ProcessStartInfo StartInfo(PluginLaunch launch)
     {
         ArgumentNullException.ThrowIfNull(launch);
-        ProcessStartInfo start = new(launch.Dotnet) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = launch.Data };
+        ProcessStartInfo start = new(launch.Dotnet) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = launch.Data };
         foreach (string arg in new[] { "exec", Path.Combine(launch.Code, launch.Entry), "--bitbook-socket", launch.Socket, "--bitbook-data", launch.Data })
         {
             start.ArgumentList.Add(arg);

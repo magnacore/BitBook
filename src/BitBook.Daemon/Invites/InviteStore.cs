@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
 using BitBook.Core.Invites;
@@ -90,7 +91,7 @@ public sealed class InviteStore
             if (File.Exists(_path))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
-                File.Move(_path, aside);
+                PatientFile.Move(_path, aside);
             }
         }
     }
@@ -154,7 +155,7 @@ public sealed class InviteStore
             file.Flush(flushToDisk: true);
         }
 
-        File.Move(temporary, _path, overwrite: true);
+        PatientFile.Move(temporary, _path, overwrite: true);
     }
 
     private static Dictionary<string, OutstandingInvite> Load(string path)
@@ -181,7 +182,7 @@ public sealed class InviteStore
         }
 
         // A damaged cache is kept aside for diagnosis, never silently deleted, and the store starts empty.
-        File.Move(path, path + ".damaged", overwrite: true);
+        PatientFile.Move(path, path + ".damaged", overwrite: true);
         return invites;
     }
 }

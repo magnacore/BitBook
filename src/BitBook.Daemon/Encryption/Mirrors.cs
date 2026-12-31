@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using System.Globalization;
 using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
@@ -236,7 +237,7 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
 
                 foreach ((_, StagedFile abandoned) in added)
                 {
-                    File.Delete(abandoned.Source);
+                    PatientFile.Delete(abandoned.Source);
                 }
 
                 added.Clear();
@@ -279,7 +280,7 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
         {
             foreach ((_, StagedFile file) in added.Where(a => File.Exists(a.Staged.Source)))
             {
-                File.Delete(file.Source);
+                PatientFile.Delete(file.Source);
             }
         }
     }

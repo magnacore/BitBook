@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
@@ -587,7 +588,7 @@ public sealed partial class FolderWatcher : IAsyncDisposable
 
         if (setAside && File.Exists(full))
         {
-            File.Delete(full); // its copy is in quarantine; the original comes back with a fetch (TODO 2.9)
+            PatientFile.Delete(full); // its copy is in quarantine; the original comes back with a fetch (TODO 2.9)
             Raise(target, path, HandChangeKind.SetAside, "No kept original: it returns when it's fetched from another device.");
             return true;
         }
@@ -619,7 +620,7 @@ public sealed partial class FolderWatcher : IAsyncDisposable
             {
                 string aside = QuarantinePath(target, path);
                 Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
-                File.Move(full, aside);
+                PatientFile.Move(full, aside);
                 acted = true;
             }
 

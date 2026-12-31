@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
@@ -105,7 +106,7 @@ public sealed class ContactStore(string folder)
             Directory.CreateDirectory(_directory);
             string temporary = path + ".new";
             File.WriteAllBytes(temporary, Jcs.SerializeUtf8(document));
-            File.Move(temporary, path, overwrite: true);
+            PatientFile.Move(temporary, path, overwrite: true);
             return contact;
         }
     }
@@ -128,7 +129,7 @@ public sealed class ContactStore(string folder)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllBytes(path + ".new", Jcs.SerializeUtf8(document));
-            File.Move(path + ".new", path, overwrite: true);
+            PatientFile.Move(path + ".new", path, overwrite: true);
         }
     }
 
@@ -147,7 +148,7 @@ public sealed class ContactStore(string folder)
                 && o.GetString("type") == "invite-addresses" && o.TryGet("addrs", out JsonValue? a) && a is JsonArray list
                 ? [.. list.Items.OfType<JsonString>().Select(s => s.Value).Where(s => AddressRules.CheckAddress(s) is null).Take(AddressRules.MaxAddresses)]
                 : [];
-            File.Delete(path);
+            PatientFile.Delete(path);
             return addresses;
         }
     }

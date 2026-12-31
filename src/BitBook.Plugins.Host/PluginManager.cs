@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -491,7 +492,7 @@ public sealed partial class PluginManager : IAsyncDisposable
                 await PluginServer.StopAsync(_server).ConfigureAwait(false);
             }
 
-            File.Delete(Socket);
+            PatientFile.Delete(Socket);
             _state = "stopped";
             _stop.Dispose();
         }

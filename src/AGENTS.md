@@ -18,7 +18,7 @@ Every project under `src/`, except where a child AGENTS.md below takes over. Rep
 | `BitBook.Index` | SQLite cache of the folder | Core |
 | `BitBook.Net` | `INetworkTransport`, sidecar transport and supervisor, in-memory transport | Core, Contracts |
 | `BitBook.Sync` | Feed sync engine | Core, Net, Index |
-| `BitBook.Contracts` | `.proto` contracts (daemon, sidecar, plugin APIs) | nothing |
+| `BitBook.Contracts` | `.proto` contracts (daemon, sidecar, plugin APIs), and what the processes share about the platform: `LocalSocket` (Unix socket or Windows pipe), `PatientFile` | nothing |
 | `BitBook.Plugins.Abstractions` | Plugin manifest, permissions, API version | nothing |
 | `BitBook.Plugins.Sdk` | SDK for plugin authors (GPL-3.0-or-later) | Plugins.Abstractions, Contracts |
 | `BitBook.Plugins.Host` | Plugin host inside the daemon (see child doc) | Plugins.Abstractions, Contracts, Core |
@@ -29,6 +29,9 @@ Every project under `src/`, except where a child AGENTS.md below takes over. Rep
 | `BitBook.Desktop` (`BitBook`) | Desktop head: `BitBook [--folder <path>]`. The folder, starting `bitbookd` when none answers (next to the app or on `PATH`), webcam QR through FFmpeg (`WebcamQrScanner`: greyscale frames over a pipe, never on disk), notifications (`notify-send`, `osascript`; none on Windows yet), the tray icon, the libmpv media engine | App, Contracts, Media.Mpv |
 | `BitBook.Media.Mpv` | The libmpv engine behind `IMediaEngine` (ADR-0012, TODO 4.6b): P/Invoke without `unsafe`, commands only with `mpv_command_async`, status from observed properties on an event thread (never a blocking mpv call on the UI or render thread, V13), the picture through the render API into an `OpenGlControlBase`. libmpv comes from `BITBOOK_LIBMPV`, next to the app, or the system; the event loop stops before the handle is destroyed, and the handle only after every render context is freed. Follow the `bitbook-media` skill | App |
 
+- **Files are moved, replaced and deleted only through `PatientFile`** in the daemon and the plugin host (`FileRulesTests`): Windows refuses while anyone has the file open, even for a moment.
+- **Connecting to a local endpoint** goes through `LocalSocket.ConnectAsync`: where nothing listens it's a `SocketException` on every platform, never an endless wait.
+- **Every `ProcessStartInfo` sets `CreateNoWindow = true`** (`FileRulesTests`), or Windows opens a console window for each program BitBook starts.
 - Libraries never reference UI projects, executables or Avalonia.
 - A new project must be added to `BitBook.slnx` (a test checks this), must use central package versions, and must get a row in this table.
 - Packages are declared only in `Directory.Packages.props` (versions) and referenced without versions.

@@ -118,8 +118,9 @@ jobs:
       - name: .NET tests
         continue-on-error: ${{ !matrix.tests-count }}
         timeout-minutes: 40
-        # Where a test may still hang (Windows), each test program runs by itself and names a test that takes over two
-        # minutes, which `dotnet test` doesn't show; elsewhere the solution runs as in build.sh.
+        # Where a test may still hang (Windows), each test program runs by itself, names a test that takes over two minutes
+        # (which `dotnet test` doesn't show), and is stopped after ten, so the others still run; elsewhere the solution
+        # runs as in build.sh.
         run: |
           if [[ "${{ matrix.tests-count }}" == "true" ]]; then
             dotnet test --solution BitBook.slnx --no-build
@@ -128,7 +129,7 @@ jobs:
             for project in tests/*.Tests; do
               name="$(basename "${project}")"
               echo "== ${name}"
-              "${project}/bin/Debug/net10.0/${name}" -longRunning 120 || failed=1
+              timeout 600 "${project}/bin/Debug/net10.0/${name}" -longRunning 120 || { code=$?; failed=1; echo "== ${name}: exit code ${code}"; }
             done
             exit "${failed}"
           fi

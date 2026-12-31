@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Core.Formats;
 using BitBook.Core.Settings;
 
@@ -88,6 +89,6 @@ public sealed class SettingsStore(string folder)
         string temporary = Path.Combine(folder, ".local", "tmp", $"{Guid.NewGuid():N}.toml");
         Directory.CreateDirectory(Path.GetDirectoryName(temporary)!);
         File.WriteAllText(temporary, text);
-        File.Move(temporary, FilePath, overwrite: true);
+        PatientFile.Move(temporary, FilePath, overwrite: true);
     }
 }
