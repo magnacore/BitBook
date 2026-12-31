@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# What packaging/media/build.sh builds BitBook's media libraries from (TODO 4.6b, 5.7), each pinned to one commit: git
+# checks the content against it. "for" names the targets that need it (all, or some of linux-x64, win-x64, osx-arm64).
+# The last column lists the license files that ship with the libraries. Upgrades are deliberate: FFmpeg and mpv read
+# files from friends, so take their security releases soon.
+#
+# name            version   for        license                    commit                                    repository                                              license files
+zlib              1.3.2     all        Zlib                       da607da739fa6047df13e66a2af6b8bec7c2a498  https://github.com/madler/zlib.git                      LICENSE
+x264              stable    all        GPL-2.0-or-later           b35605ace3ddf7c1a5d67a2eb553f034aef41d55  https://code.videolan.org/videolan/x264.git             COPYING
+dav1d             1.6.0     all        BSD-2-Clause               fea5342874fecce9020b0580073962b1e4999b15  https://github.com/videolan/dav1d.git                   COPYING
+libwebp           1.6.0     all        BSD-3-Clause               4fa21912338357f89e4fd51cf2368325b59e9bd9  https://github.com/webmproject/libwebp.git              COPYING,PATENTS
+libdrm            2.4.134   linux-x64  MIT                        e984d448b8b17aab853369e6c203e53719f46de1  https://gitlab.freedesktop.org/mesa/drm.git             README.rst
+libva             2.24.1    linux-x64  MIT                        710eb465c6277ee2cac3e6948767b01eebe7e77a  https://github.com/intel/libva.git                      COPYING
+libdisplay-info   0.3.0     linux-x64  MIT                        47a5590e9c4eb35d67651b8c05a55f1a48259329  https://gitlab.freedesktop.org/emersion/libdisplay-info.git  LICENSE
+freetype          2.14.3    all        FTL-or-GPL-2.0-or-later    0a0221a1347e2f1e07c395263540026e9a0aa7c7  https://github.com/freetype/freetype.git                LICENSE.TXT,docs/FTL.TXT,docs/GPLv2.TXT
+fribidi           1.0.18    all        LGPL-2.1-or-later          15393e4937aa95bcf865d92143735746aeb654fa  https://github.com/fribidi/fribidi.git                  COPYING
+harfbuzz          15.2.0    all        MIT-Modern-Variant         ed51d202cfd0c29372d3ee056eb0dc715688a410  https://github.com/harfbuzz/harfbuzz.git                COPYING
+libass            0.17.5    all        ISC                        4a05d8127f525943ebf45fdc6497c9e665947f0d  https://github.com/libass/libass.git                    COPYING
+ffmpeg            8.1.4     all        GPL-2.0-or-later           b591b1fc0f69af869a2462963b96ef8aeeb456b6  https://github.com/FFmpeg/FFmpeg.git                    LICENSE.md,COPYING.GPLv2,COPYING.LGPLv2.1
+libplacebo        7.387.0   all        LGPL-2.1-or-later          275f7dea27924cdd34ab2e6c20e448b6bc4fab65  https://github.com/haasn/libplacebo.git                 LICENSE
+mpv               0.42.0    all        GPL-2.0-or-later           b0841e8c4d156b8403dc1876c4cbd9011eb583f3  https://github.com/mpv-player/mpv.git                   LICENSE.GPL,Copyright
