@@ -730,6 +730,12 @@ public static class Strings
     /// <summary>"Your friend scans this code with BitBook. It works once, for 15 minutes."</summary>
     public static string YourFriendScansThisCodeWith => Get(nameof(YourFriendScansThisCodeWith));
 
+    /// <summary>"Your BitBook ID"</summary>
+    public static string YourBitBookId => Get(nameof(YourBitBookId));
+
+    /// <summary>"This only says who you are: nobody can add you with it. To become friends with someone, send them an invite."</summary>
+    public static string YourIdIsntAnInvite => Get(nameof(YourIdIsntAnInvite));
+
     /// <summary>"Your name"</summary>
     public static string YourName => Get(nameof(YourName));
 

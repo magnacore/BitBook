@@ -447,6 +447,12 @@
   <data name="YourFriendScansThisCodeWith" xml:space="preserve">
     <value>Your friend scans this code with BitBook. It works once, for 15 minutes.</value>
   </data>
+  <data name="YourBitBookId" xml:space="preserve">
+    <value>Your BitBook ID</value>
+  </data>
+  <data name="YourIdIsntAnInvite" xml:space="preserve">
+    <value>This only says who you are: nobody can add you with it. To become friends with someone, send them an invite.</value>
+  </data>
   <data name="YourName" xml:space="preserve">
     <value>Your name</value>
   </data>
