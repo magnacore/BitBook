@@ -294,4 +294,24 @@ public sealed class DaemonOptionsTests
         Assert.Contains("Unknown option --bogus", Assert.Throws<ArgumentException>(() => DaemonOptions.FromArgs(["--bogus"])).Message, StringComparison.Ordinal);
         Assert.Contains("needs a value", Assert.Throws<ArgumentException>(() => DaemonOptions.FromArgs(["--folder"])).Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void AnFfmpegBesideTheDaemonIsUsedBeforeTheSystems()
+    {
+        // The packages carry BitBook's own FFmpeg (TODO 5.7); without one, `ffmpeg` on PATH is used.
+        string folder = TestHost.NewScratch();
+        Directory.CreateDirectory(folder);
+        try
+        {
+            Assert.Null(DaemonOptions.BundledFfmpeg(folder));
+            string file = Path.Combine(folder, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
+            File.WriteAllText(file, string.Empty);
+            Assert.Equal(file, DaemonOptions.BundledFfmpeg(folder));
+            Assert.Equal(DaemonOptions.BundledFfmpeg(AppContext.BaseDirectory), DaemonOptions.FromArgs([]).Ffmpeg);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }

@@ -11,6 +11,7 @@
 # all of that and is 160 MB.
 #
 # Usage: packaging/media/build.sh <linux-x64|win-x64|osx-arm64> [<work folder>]
+#        packaging/media/build.sh --id      prints what identifies this build: a hash of the script, sources and tools
 # Output: artifacts/media/<target>/: the files that go beside BitBook's programs, and licenses/ with the sources' list.
 #         The folder must be new; the work folder (default artifacts/media/work-<target>) keeps sources and logs.
 # Runs on GitHub (.github/workflows/media.yml), which has the tools the development machine lacks:
@@ -22,10 +23,17 @@ set -euo pipefail
 fail() { printf 'media: %s\n' "$*" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$*"; }
 
-readonly TARGET="${1:-}"
-case "${TARGET}" in linux-x64 | win-x64 | osx-arm64) ;; *) fail "usage: build.sh <linux-x64|win-x64|osx-arm64> [<work folder>]" ;; esac
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly HERE="${REPO_ROOT}/packaging/media"
+# (Without carriage returns, which a checkout on Windows may add; macOS has shasum instead of sha256sum.)
+sha256() { if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi; }
+readonly ID="$(cat "${HERE}/build.sh" "${HERE}/sources.txt" "${HERE}/requirements.txt" | tr -d '\r' | sha256 | cut -c1-16)"
+if [[ "${1:-}" == "--id" ]]; then
+    echo "${ID}"
+    exit 0
+fi
+readonly TARGET="${1:-}"
+case "${TARGET}" in linux-x64 | win-x64 | osx-arm64) ;; *) fail "usage: build.sh <linux-x64|win-x64|osx-arm64> [<work folder>]" ;; esac
 readonly OUT="${REPO_ROOT}/artifacts/media/${TARGET}"
 readonly WORK="${2:-${REPO_ROOT}/artifacts/media/work-${TARGET}}"
 readonly PREFIX="${WORK}/prefix"
@@ -100,6 +108,7 @@ else
 fi
 
 # --- Sources: one commit each, nothing else of their history.
+echo "${ID}" > "${OUT}/licenses/BUILD.txt"
 printf 'The media libraries in this folder were built from these sources by packaging/media/build.sh in BitBook'"'"'s\nrepository (https://github.com/magnacore/BitBook), which has the build options too:\n\n' > "${OUT}/licenses/SOURCES.txt"
 while read -r name version targets license commit repository files; do
     [[ -n "${name}" && "${name}" != \#* ]] || continue
@@ -194,8 +203,18 @@ libplacebo() {
     # It has a little C++, which its .pc file doesn't mention, and mpv is linked as C.
     local cxx="-lstdc++" pc="${PREFIX}/lib/pkgconfig/libplacebo.pc"
     [[ "${TARGET}" != "osx-arm64" ]] || cxx="-lc++"
+    if [[ "${TARGET}" == "win-x64" ]]; then
+        # By their full names: for -lstdc++ meson takes the import library of libstdc++-6.dll, even with -static.
+        local library path
+        cxx=""
+        for library in libstdc++.a libwinpthread.a; do
+            path="$("${CXX}" -print-file-name="${library}")"
+            [[ -f "${path}" ]] || { echo "no ${library}"; return 1; }
+            cxx+=" $(readlink -f "${path}")"
+        done
+    fi
     if grep -q '^Libs.private:' "${pc}"; then
-        sed -i.bak "s/^Libs.private:.*/& ${cxx}/" "${pc}"
+        sed -i.bak "s|^Libs.private:.*|& ${cxx}|" "${pc}"
     else
         echo "Libs.private: ${cxx}" >> "${pc}"
     fi

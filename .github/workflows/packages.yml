@@ -34,8 +34,12 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  media:
+    uses: ./.github/workflows/media.yml
+
   macos:
     name: macOS app (Apple Silicon)
+    needs: media
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -49,6 +53,14 @@ jobs:
           rustup default "${RUST_VERSION}"
       - name: protoc
         run: brew install protobuf
+      - name: Media libraries (built by media.yml)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bitbook-media-osx-arm64-*
+          merge-multiple: true
+          path: artifacts/media
+      - run: tar -xzf bitbook-media-osx-arm64.tar.gz
+        working-directory: artifacts/media
       - name: Build BitBook.app
         env:
           BITBOOK_VERSION: ${{ inputs.version }}
@@ -66,6 +78,7 @@ jobs:
 
   windows:
     name: Windows zip (x64)
+    needs: media
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -82,6 +95,14 @@ jobs:
           rustup default "${RUST_VERSION}"
       - name: protoc
         run: choco install protoc --no-progress -y
+      - name: Media libraries (built by media.yml)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bitbook-media-win-x64-*
+          merge-multiple: true
+          path: artifacts/media
+      - run: tar -xzf bitbook-media-win-x64.tar.gz
+        working-directory: artifacts/media
       - name: Build the zip
         env:
           BITBOOK_VERSION: ${{ inputs.version }}

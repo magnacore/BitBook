@@ -13,6 +13,8 @@ Contract: [packaging/AGENTS.md](../../../packaging/AGENTS.md). Build and check: 
 - A private runtime sits in `/usr/lib/bitbook/dotnet` (host, `fxr`, `Microsoft.NETCore.App`, `Microsoft.AspNetCore.App`, copied from the SDK's runtime). The programs are published with `-p:AppHostRelativeDotNet=dotnet`, so their apphost looks only there. Plugins need the same: `PluginManager.Dotnet()` derives the `dotnet` host from the daemon's runtime folder, which a self-contained publish would break.
 - `/usr/bin` holds relative symlinks; the apphost resolves its real path, so `AppRelative` still works through them.
 
+- libmpv and FFmpeg: `packaging/media/fetch.sh <target>` puts GitHub's build in `artifacts/media/<target>/`, and `add.sh` copies it beside the programs (AppImage, Windows, macOS; never the `.deb`). Editing `media/build.sh`, `sources.txt` or `requirements.txt` changes the set's ID, so the change must be on `develop` and built there before `fetch.sh` finds it; move the old set in `artifacts/media/` away first.
+
 ## Traps already hit
 
 - **Publishing with `-r linux-x64` rewrites the lock files** (they have no RID sections). Publish portable and framework-dependent with `-p:RestoreLockedMode=true`, then copy only `runtimes/linux-x64`, `linux` and `unix` native files.
@@ -30,3 +32,5 @@ Contract: [packaging/AGENTS.md](../../../packaging/AGENTS.md). Build and check: 
 - **`APPIMAGE_RUNTIME` names the file** (`artifacts/appimage-runtime/20251108/runtime-x86_64`), not its folder.
 - **Bash can't pass a `readonly` variable on under its own name** (`readonly ZIP=…; ZIP="${ZIP}" pwsh …` stops with "readonly variable"), and `bash -n` doesn't notice. Give the program's variable another name.
 - **`.cmd`, `.bat` and `.ps1` files already have CRLF in a checkout** (`.gitattributes`): strip `\r` before adding it, or the lines end in two.
+- **`gh run download --dir .` refuses** ("would result in path traversal"): give an absolute folder.
+- **`set -e` does nothing inside a condition**, not even in a subshell: `if ! ( cd x; make ); then` goes on after a failed `cd`. Run the subshell on its own line and look at `$?` with `set +e` around it.

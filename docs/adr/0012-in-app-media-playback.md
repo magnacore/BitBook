@@ -15,7 +15,7 @@ Media must play inside the BitBook interface, audio and video alike, with clean 
 - **Engine candidates:**
   - **libmpv**, via its render API, drawing into our surface
   - **LibVLC**, via LibVLCSharp, with frame callbacks into an Avalonia surface because its Avalonia control targets Avalonia 11.3 and doesn't allow overlays
-- **Engine: libmpv** via its render API into an `OpenGlControlBase` surface, in `BitBook.Media.Mpv`, with our own thin P/Invoke wrapper. V13 showed about half of LibVLC 3's CPU, because LibVLC 3's frame callbacks force software decoding and CPU copies. **BitBook builds and ships libmpv itself** on Windows and macOS (no official binaries), with EGL or ANGLE for zero-copy decoding. LibVLC stays the fallback behind `IMediaEngine`, and can be revisited once LibVLC 4 is released.
+- **Engine: libmpv** via its render API into an `OpenGlControlBase` surface, in `BitBook.Media.Mpv`, with our own thin P/Invoke wrapper. V13 showed about half of LibVLC 3's CPU, because LibVLC 3's frame callbacks force software decoding and CPU copies. **BitBook builds and ships libmpv itself**, with FFmpeg, for its Windows, macOS and AppImage packages (`packaging/media/`, TODO 4.6b). Since mpv 0.42.0 (2026-11-05) the mpv project publishes its own Windows build of libmpv. BitBook still builds its own: theirs is a 160 MB library with network, disc and streaming support that a player of friends' files is safer without, and there is none for macOS. LibVLC stays the fallback behind `IMediaEngine`, and can be revisited once LibVLC 4 is released.
 
 ## Alternatives considered
 

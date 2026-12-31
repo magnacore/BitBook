@@ -111,6 +111,9 @@ chmod +x "${OUT}/tools/python3"
 PATH="$(cygpath -u "${OUT}/tools"):${PATH}" CARGO_PLATFORM="${CARGO_TARGET}" \
     "${REPO_ROOT}/packaging/linux/third-party-notices.sh" "${OUT}/publish" "${ROOT}/doc/third-party"
 
+step "Media libraries"
+"${REPO_ROOT}/packaging/media/add.sh" win-x64 "${APP}" "${ROOT}/doc/third-party"
+
 step "Zip"
 readonly ZIP="${OUT}/${NAME}.zip"
 # (Under names of their own: bash refuses to pass on a readonly variable under its own name.)

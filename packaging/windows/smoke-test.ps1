@@ -6,6 +6,7 @@
 #   - the CLI runs, and says soon that no daemon does (it used to wait for ever on Windows);
 #   - the bundled .NET host finds its own runtimes, and the daemon runs on them, not on a system one;
 #   - the daemon starts the bundled sidecar; an account is created through the CLI, and the daemon runs it;
+#   - the bundled FFmpeg makes a profile photo, and the bundled libmpv loads;
 #   - the sidecar goes when its daemon does;
 #   - the desktop app starts through BitBook.cmd and keeps running, and starts its daemon without a console window.
 # Nothing is deleted: the folder stays for a look.
@@ -101,6 +102,16 @@ try {
     if ($LASTEXITCODE -ne 0) { Fail "bitbook init: $made $(Read-Log $log)" }
     $status = (& $cli --folder $folder status 2>&1 | Out-String)
     if ($status -notmatch 'State: running') { Fail "not running after init: $status" }
+
+    Step 'photos and videos: the bundled FFmpeg and libmpv'
+    $photo = Join-Path $Work 'photo.png'
+    & (Join-Path $app 'ffmpeg.exe') -hide_banner -loglevel error -nostdin -f lavfi -i testsrc=size=1200x900 -frames:v 1 $photo
+    if ($LASTEXITCODE -ne 0) { Fail 'the bundled ffmpeg does not run' }
+    $set = (& $cli --folder $folder profile set --photo $photo 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { Fail "bitbook profile set --photo: $set" }
+    if (-not (Get-ChildItem (Join-Path $folder 'feeds\main') -Recurse -Filter '*.webp')) { Fail 'the profile photo was not made' }
+    $mpv = [Runtime.InteropServices.NativeLibrary]::Load((Join-Path $app 'libmpv-2.dll'))
+    $null = [Runtime.InteropServices.NativeLibrary]::GetExport($mpv, 'mpv_client_api_version')
 
     Step 'the daemon runs the bundled sidecar, which goes when it does'
     $sidecar = Await 30 { Running 'bitbook-net.exe' | Where-Object ParentProcessId -eq $daemon.Id }

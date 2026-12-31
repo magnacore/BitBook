@@ -88,6 +88,9 @@ cp "${REPO_ROOT}/LICENSE" "${REPO_ROOT}/README.md" "${REPO_ROOT}/SECURITY.md" "$
 cp -R "${REPO_ROOT}/docs/user" "${doc}/user-guide"
 CARGO_PLATFORM="${CARGO_TARGET}" "${REPO_ROOT}/packaging/linux/third-party-notices.sh" "${OUT}/publish" "${doc}/third-party"
 
+step "Media libraries"
+"${REPO_ROOT}/packaging/media/add.sh" osx-arm64 "${MACOS}" "${doc}/third-party"
+
 # Apple Silicon runs only signed code: every program and library carries a signature. Most already do (Microsoft's
 # runtime and app hosts, the vendors' native libraries, and the linker's ad-hoc one on the sidecar); any without one
 # gets an ad-hoc signature (no identity, no notarization). The bundle itself isn't sealed: codesign takes the runtime's

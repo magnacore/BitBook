@@ -18,7 +18,11 @@ public sealed record DaemonOptions(string Folder, string RuntimeDirectory, strin
     /// </summary>
     public IReadOnlyList<string> BindAddresses { get; init; } = [];
 
-    /// <summary>The FFmpeg that makes thumbnails (TODO 3.1); <see langword="null"/> for <c>ffmpeg</c> on <c>PATH</c>.</summary>
+    /// <summary>
+    /// The FFmpeg that makes thumbnails and 1080p copies (TODO 3.1, 3.2), with <c>ffprobe</c> beside it: BitBook's own,
+    /// where a package carries it (<see cref="BundledFfmpeg"/>), or <see langword="null"/> for <c>ffmpeg</c> on
+    /// <c>PATH</c>.
+    /// </summary>
     public string? Ffmpeg { get; init; }
 
     /// <summary>
@@ -68,6 +72,14 @@ public sealed record DaemonOptions(string Folder, string RuntimeDirectory, strin
         return new DaemonOptions(Path.GetFullPath(folder), DaemonEndpoint.RuntimeDirectory(), sidecar, MachineBinding.DefaultInstallationIdPath(), KdfSettings.Default)
         {
             Headless = headless,
+            Ffmpeg = BundledFfmpeg(AppContext.BaseDirectory),
         };
+    }
+
+    /// <summary>The FFmpeg in <paramref name="folder"/> (the daemon's own, where packages put it), or <see langword="null"/>.</summary>
+    internal static string? BundledFfmpeg(string folder)
+    {
+        string file = Path.Combine(folder, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
+        return File.Exists(file) ? file : null;
     }
 }

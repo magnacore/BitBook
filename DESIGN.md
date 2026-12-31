@@ -228,7 +228,7 @@ Avalonia has no built-in media playback. V13 ([docs/validation/V13.md](docs/vali
 | Avalonia 12 | Our own thin P/Invoke wrapper (about 40 functions). The community package `HanumanInstitute.LibMpv.Avalonia` (MIT) supports Avalonia 12 and serves as a reference. | `LibVLCSharp.Avalonia` 3.10.1 targets Avalonia **11.3** |
 | License | GPL-2.0-or-later (compatible with GPL-3.0-or-later) | LGPL-2.1+ (compatible) |
 | Android later | ✅ (mpv-android builds) | ✅ (LibVLCSharp supports Android) |
-| Packaging for Windows and macOS | Community or self-built binaries | ✅ Official VideoLAN NuGet packages |
+| Packaging for Windows and macOS | Our own builds (`packaging/media/`, TODO 4.6b) | ✅ Official VideoLAN NuGet packages |
 | On the dev machine | ✅ `libmpv.so.2` (mpv 0.41, conda env `bitbook-tools`) | ✅ system libVLC 3.0.23 (`libvlc.so.5`) |
 
 **Architecture, whichever engine wins:**

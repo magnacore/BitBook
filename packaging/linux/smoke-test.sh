@@ -9,7 +9,8 @@
 #     daemon starts on the package's own .NET runtime, not the system's;
 #   - the daemon starts the package's sidecar;
 #   - an account is created through the CLI, and the daemon runs it;
-#   - the private runtime can run plugins (its dotnet host lists both runtimes).
+#   - the private runtime can run plugins (its dotnet host lists both runtimes);
+#   - an AppImage brings FFmpeg, which makes a profile photo, and a libmpv that loads (the .deb uses the system's).
 # Nothing is deleted: the folder stays for a look (remove it yourself).
 #
 # Usage: smoke-test.sh <package.deb or .AppImage> [<new work folder>]
@@ -56,6 +57,12 @@ if [[ "${PACKAGE}" == *.AppImage ]]; then
     grep -q "invite" "${WORK}/apprun.txt" || fail "BitBook.AppImage bitbook --help doesn't list its commands"
 fi
 
+if [[ "${PACKAGE}" == *.AppImage ]]; then
+    echo "== the media libraries"
+    [[ -x "${LIB}/ffmpeg" && -x "${LIB}/ffprobe" && -f "${LIB}/libmpv.so.2" ]] || fail "the AppImage lacks its media libraries"
+    python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1]).mpv_client_api_version()' "${LIB}/libmpv.so.2" || fail "the AppImage's libmpv doesn't load"
+fi
+
 echo "== the private runtime"
 "${LIB}/dotnet/dotnet" --list-runtimes > "${WORK}/runtimes.txt" || fail "the bundled dotnet host doesn't run"
 grep -q "^Microsoft.NETCore.App 10\..* \[${LIB}/dotnet/shared/Microsoft.NETCore.App\]" "${WORK}/runtimes.txt" || fail "the bundled host doesn't find its own runtime"
@@ -94,6 +101,13 @@ for _ in $(seq 1 30); do
     sleep 1
 done
 [[ -n "${sidecar}" ]] || fail "no bitbook-net from the package runs under the daemon"
+
+if [[ -x "${LIB}/ffmpeg" ]]; then
+    echo "== photos: the package's own FFmpeg"
+    "${LIB}/ffmpeg" -hide_banner -loglevel error -nostdin -f lavfi -i testsrc=size=1200x900 -frames:v 1 "${WORK}/photo.png" || fail "the package's ffmpeg doesn't run"
+    "${BIN}/bitbook" --folder "${FOLDER}" profile set --photo "${WORK}/photo.png" > "${WORK}/photo.txt" 2>&1 || fail "bitbook profile set --photo: $(cat "${WORK}/photo.txt")"
+    [[ -n "$(find "${FOLDER}/feeds/main" -name '*.webp')" ]] || fail "the profile photo wasn't made"
+fi
 
 echo "== the daemon stops"
 kill -TERM "${daemon}"
