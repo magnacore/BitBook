@@ -25,6 +25,7 @@ Everything in `src/BitBook.App/`. Platform implementations live in the heads, no
   - file picking
   - notifications
   - background sync
+  - starting at sign-in (`IStartAtSignIn`, optional: Settings shows its switch only where the head has it)
   - folder location
   - launching files or URLs
   - clipboard

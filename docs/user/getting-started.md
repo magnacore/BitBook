@@ -34,6 +34,10 @@ Open **Timeline** and write a post. It goes to **Friends (everyone)** unless you
 
 Until you have friends, nobody receives anything. That's how BitBook works: you only ever share with people you've met. See [Friends](friends.md).
 
+## Start with your computer
+
+BitBook's background service keeps sharing after you close the window, until you turn the computer off. To have it start again by itself, open **Me**, **Settings**, and turn on **Start when I sign in to this computer**. It then waits for your passphrase as usual; if you set **Unlock · Mode** to "keyring" as well, it unlocks by itself with the password store of your system, and posts come and go before you open the app.
+
 ## The command line
 
 Everything in the app is also available in a terminal, through the `bitbook` command, for example:
