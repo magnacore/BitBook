@@ -5,7 +5,8 @@
 // The sidecar is thin: it moves bytes and enforces the access lists the daemon gives it. Every social and
 // sync decision is the daemon's. Versioning: this package is v1 and only grows by adding fields, RPCs and
 // enum values; GetVersion's api_version says which revision a sidecar speaks.
-// Revisions: 1 (TODO 2.1); 2 (TODO 5.15): IncomingRequest.seen_at, RequestReply.seen_at, SetExternalAddresses.
+// Revisions: 1 (TODO 2.1); 2 (TODO 5.15): IncomingRequest.seen_at, RequestReply.seen_at, SetExternalAddresses;
+// 3 (TODO 5.34): StartRequest.preferred_port, Addresses.port.
 //
 // LAUNCH AND AUTHENTICATION (SPEC §11.5, THREAT_MODEL A10)
 // - The daemon starts the sidecar as a child process: `bitbook-net serve --socket <path>` (a Unix domain
@@ -196,6 +197,9 @@ message StartRequest {
   repeated string mdns_trusted = 7;
   // Bind only to these "ip:port" addresses (tests, restricted setups). Empty uses iroh's defaults.
   repeated string bind_addrs = 8;
+  // The UDP port to listen on if it's free (0: any), for every address bound without a port of its own. If it's taken,
+  // another free one: the device's address then changes, as it did at every start before revision 3.
+  uint32 preferred_port = 9;
 }
 
 message StartResponse {
@@ -214,6 +218,8 @@ message Addresses {
   // The DHT node's UDP port on this device's IPv4 addresses, or 0 when no DHT runs (SPEC §10.3 `dht`, E10). Shared
   // only with friends, like `direct`.
   uint32 dht_port = 3;
+  // The UDP port this device listens on (IPv4, or IPv6 without one): the next start's preferred_port.
+  uint32 port = 4;
 }
 
 message SetExternalAddressesRequest {

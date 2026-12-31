@@ -91,6 +91,8 @@ public sealed class StorageAdversaryTests : IAsyncLifetime
         EndpointKey storageEndpoint = EndpointKey.Parse(storageStatus.Endpoint);
         EndpointKey aliceEndpoint = EndpointKey.Parse(aliceStatus.Endpoint);
         await _world.StopAsync(alice);
+        string ownChain = Path.GetFileName(Assert.Single(Directory.EnumerateDirectories(Path.Combine(storage.Options.Folder, "feeds", "main", ".manifest"))));
+        Assert.Contains(ReadHeads(new FolderLayout(alice.Options.Folder, a).FeedDirectory(a, FeedName.Main)), h => h.Signer.ToString() != ownChain);
 
         // A compromised laptop with Alice's endpoint offers her plaintext main next to the mirror, every blob of both
         // served to the storage device.
@@ -112,9 +114,16 @@ public sealed class StorageAdversaryTests : IAsyncLifetime
         laptop.SetRequestHandler((_, _) => Task.FromResult<byte[]?>(SyncService.FittingReply(offered)));
         await storage.App.Services.GetRequiredService<StorageNode>().FetchNowAsync(ct);
 
-        // It took nothing but mirror feeds, and nothing in its folder is readable.
+        // It took nothing but mirror feeds, and nothing in its folder is readable. Its own `main` says where it is (SPEC 1.5
+        // §12.4), in one chain, its own: nothing of what the laptop offered.
         string feeds = Path.Combine(storage.Options.Folder, "feeds");
-        Assert.All(Directory.EnumerateDirectories(feeds), d => Assert.StartsWith("mirror-", Path.GetFileName(d), StringComparison.Ordinal));
+        Assert.All(Directory.EnumerateDirectories(feeds).Where(d => Path.GetFileName(d) != "main"), d => Assert.StartsWith("mirror-", Path.GetFileName(d), StringComparison.Ordinal));
+        string main = Path.Combine(feeds, "main");
+        Assert.True(Directory.Exists(main));
+        Assert.Equal(
+            [$"presence/{storageEndpoint}.json"],
+            Directory.EnumerateFiles(main, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(main, f).Replace('\\', '/')).Where(f => !f.StartsWith(".manifest/", StringComparison.Ordinal)));
+        Assert.Equal(ownChain, Path.GetFileName(Assert.Single(Directory.EnumerateDirectories(Path.Combine(main, ".manifest")))));
         byte[] needle = Encoding.UTF8.GetBytes("old boathouse");
         foreach (string file in Directory.EnumerateFiles(storage.Options.Folder, "*", SearchOption.AllDirectories)
             .Where(f => !f.Contains(Path.Combine(".local", "logs"), StringComparison.Ordinal) && Path.GetFileName(f) != "daemon.lock"))

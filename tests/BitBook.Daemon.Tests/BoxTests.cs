@@ -122,7 +122,7 @@ public sealed class BoxTests : IDisposable
         Assert.Equal((DaemonRefusal.InvalidArgument, true), (refused.Kind, refused.Message.Contains(why, StringComparison.Ordinal)));
         Assert.Equal(before, await File.ReadAllTextAsync(Path.Combine(_root, "bitbook.toml"), ct));
         Assert.Equal(1, _launcher.Starts("Asha"));
-        Assert.DoesNotContain(await box.Supervisor.SettingsAsync(ct), s => s.Key == key);
+        Assert.All(await box.Supervisor.SettingsAsync(ct), s => Assert.True(BoxFolder.HasSetting(s.Key), s.Key));
     }
 
     [Fact]

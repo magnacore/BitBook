@@ -77,11 +77,7 @@ public sealed class SyncQuarantine(DaemonOptions options, TimeProvider clock)
 
             // Written aside first and moved in place at once, so a crash never leaves a half-kept alarm that would hide it.
             string temporary = directory + ".new";
-            if (Directory.Exists(temporary))
-            {
-                Directory.Delete(temporary, recursive: true);
-            }
-
+            PatientFile.DeleteDirectory(temporary);
             Directory.CreateDirectory(temporary);
             foreach ((string name, ReadOnlyMemory<byte>? bytes, string? copyFrom) in evidence)
             {

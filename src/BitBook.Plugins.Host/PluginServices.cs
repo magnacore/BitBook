@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
+using BitBook.Contracts;
 using BitBook.Contracts.Plugin.V1;
 using BitBook.Plugins.Abstractions;
 using Grpc.Core;
@@ -319,7 +320,7 @@ public sealed partial class PublishingService(PluginSession session) : Publishin
     {
         foreach (string directory in handles.Where(h => Handle().IsMatch(h)).Select(h => Path.Combine(session.StagingDirectory, h)).Where(Directory.Exists))
         {
-            Directory.Delete(directory, recursive: true);
+            PatientFile.DeleteDirectory(directory);
         }
     }
 

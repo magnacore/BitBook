@@ -218,6 +218,42 @@ async fn the_dht_nodes_port_is_reported_for_friends_only_when_it_runs() -> TestR
 }
 
 #[tokio::test]
+async fn a_restarted_node_listens_where_it_did_unless_someone_else_does() -> TestResult {
+    // TODO 5.34: friends know this device by its address, so it keeps its port while it can.
+    let dir = scratch("kept-port");
+    let at = |port: u32| v1::StartRequest {
+        bind_addrs: vec!["127.0.0.1:0".into()],
+        mdns: v1::MdnsMode::Off.into(),
+        preferred_port: port,
+        ..Default::default()
+    };
+    let taken = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let port = u32::from(taken.local_addr()?.port());
+
+    // Someone else has the port: a free one instead of an error.
+    let mut elsewhere = Sidecar::spawn_with(&dir, "elsewhere", at(port)).await?;
+    let addresses = elsewhere
+        .client
+        .get_addresses(v1::GetAddressesRequest {})
+        .await?
+        .into_inner();
+    assert_ne!(addresses.port, 0);
+    assert_ne!(addresses.port, port);
+    assert_eq!(addresses.direct, vec![format!("127.0.0.1:{}", addresses.port)]);
+
+    drop(taken);
+    let mut back = Sidecar::spawn_with(&dir, "back", at(port)).await?;
+    let addresses = back
+        .client
+        .get_addresses(v1::GetAddressesRequest {})
+        .await?
+        .into_inner();
+    assert_eq!(addresses.port, port, "the same port once it's free");
+    assert_eq!(addresses.direct, vec![format!("127.0.0.1:{port}")]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn calls_without_the_session_token_are_refused() -> TestResult {
     let dir = scratch("token");
     let node = Sidecar::spawn(&dir, "a").await?;

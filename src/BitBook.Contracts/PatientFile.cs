@@ -14,6 +14,9 @@ public static class PatientFile
     private const int SharingViolation = unchecked((int)0x80070020);
     private const int LockViolation = unchecked((int)0x80070021);
 
+    // "The directory is not empty": a file inside was deleted, but someone still has it open.
+    private const int NotEmpty = unchecked((int)0x80070091);
+
     private const int Attempts = 16;
     private static readonly TimeSpan LongestWait = TimeSpan.FromMilliseconds(160);
 
@@ -41,8 +44,25 @@ public static class PatientFile
         Do(() => Directory.Move(source, destination));
     }
 
+    /// <summary>
+    /// <see cref="Directory.Delete(string, bool)"/> with everything inside, patiently: a folder that isn't there is fine. A
+    /// program's files stay in use on Windows for a moment after it ended, so a removed plugin's folder needs this too.
+    /// </summary>
+    /// <param name="path">The folder to delete.</param>
+    public static void DeleteDirectory(string path)
+    {
+        Do(() =>
+        {
+            // Each try deletes what it can, so a later one finds less, or nothing.
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        });
+    }
+
     /// <summary>Does <paramref name="action"/>, trying again after longer and longer waits while a file is in use.</summary>
-    /// <param name="action">One file system call, which did nothing if it failed.</param>
+    /// <param name="action">One file system call, which can be made again if it failed.</param>
     /// <param name="wait">Waits this long.</param>
     internal static void Patiently(Action action, Action<TimeSpan> wait)
     {
@@ -77,6 +97,6 @@ public static class PatientFile
 
     private static bool IsInUse(Exception e)
     {
-        return e is IOException or UnauthorizedAccessException && e.HResult is AccessDenied or SharingViolation or LockViolation;
+        return e is IOException or UnauthorizedAccessException && e.HResult is AccessDenied or SharingViolation or LockViolation or NotEmpty;
     }
 }

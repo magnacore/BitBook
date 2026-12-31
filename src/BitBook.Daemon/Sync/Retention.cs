@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Globalization;
+using BitBook.Contracts;
 using BitBook.Core.Encodings;
 using BitBook.Core.Layout;
 using BitBook.Core.Records;
@@ -169,7 +170,7 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
                 && DateTimeOffset.TryParseExact(name[^TrashTime.Length..], TrashTimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset at)
                 && (months == 0 || at < cutoff))
             {
-                Directory.Delete(directory, recursive: true);
+                PatientFile.DeleteDirectory(directory);
                 emptied++;
             }
         }

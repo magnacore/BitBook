@@ -410,6 +410,8 @@ public sealed partial class SidecarTransport : INetworkTransport
                 throw new IncompatibleSidecarException("the restarted sidecar has another endpoint key");
             }
 
+            // A sidecar that crashed comes back at the same port, so nobody has to look for this device.
+            _options = options with { PreferredPort = (int)(started.Addresses?.Port ?? 0) };
             live = new Live(instance);
             live.Pumps.Add(Task.Run(() => PumpEventsAsync(live), CancellationToken.None));
             live.Pumps.Add(Task.Run(() => PumpRequestsAsync(live), CancellationToken.None));

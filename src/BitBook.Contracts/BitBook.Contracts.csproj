@@ -13,12 +13,12 @@
   </ItemGroup>
   <ItemGroup>
     <!-- The daemon is the sidecar's client (sidecar.proto, ADR-0014). -->
-    <Protobuf Include="Protos/sidecar.proto" GrpcServices="Client" />
+    <Protobuf Include="Protos/sidecar.proto" ProtoRoot="Protos" GrpcServices="Client" />
     <!-- The daemon serves it; the CLI, GUI and tests call it. -->
-    <Protobuf Include="Protos/daemon.proto" GrpcServices="Both" />
+    <Protobuf Include="Protos/daemon.proto" ProtoRoot="Protos" GrpcServices="Both" />
     <!-- A box, one computer with devices of several people: bitbookd serves it, the CLI calls it (TODO 5.10a). -->
-    <Protobuf Include="Protos/box.proto" GrpcServices="Both" />
+    <Protobuf Include="Protos/box.proto" ProtoRoot="Protos" GrpcServices="Both" />
     <!-- The plugin API: the SDK uses the clients, the host (in the daemon) the servers (TODO 4.13). -->
-    <Protobuf Include="Protos/plugin.proto" GrpcServices="Both" />
+    <Protobuf Include="Protos/plugin.proto" ProtoRoot="Protos" GrpcServices="Both" />
   </ItemGroup>
 </Project>

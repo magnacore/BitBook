@@ -1526,7 +1526,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         CancellationToken stopped = _networkEvents.Token;
         IAsyncEnumerable<NetworkEvent> events = _network.SubscribeAsync(stopped);
         _ = Task.Run(() => ForwardNetworkEventsAsync(events, stopped), CancellationToken.None);
-        NetworkOptions options = NetworkOptions.From(_settings!.Network);
+        NetworkOptions options = NetworkOptions.From(_settings!.Network) with { PreferredPort = Networking.KeptPort.Read(_options.Folder) };
         if (_options.BindAddresses.Count > 0)
         {
             options = options with { BindAddresses = _options.BindAddresses };
@@ -1540,6 +1540,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
 
         await _network.StartAsync(options, cancellationToken).ConfigureAwait(false);
+        Networking.KeptPort.Write(_options.Folder, (await _network.GetAddressesAsync(cancellationToken).ConfigureAwait(false)).Port);
         using Ed25519KeyPair endpoint = Ed25519KeyPair.FromSeed(secrets.EndpointSeed);
         if (_network.LocalEndpoint != new EndpointKey(endpoint.PublicKey))
         {

@@ -52,6 +52,27 @@ public sealed class RealNetworkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TwoFriendsWhoBothRestartedFindEachOtherAgain()
+    {
+        // TODO 5.34: with no relay, DHT or mDNS, each knows only where the other was before. They were both off at the
+        // same time, so neither could tell the other anything: it works because both listen where they did.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using World world = new(realNetwork: true) { KeepPorts = true };
+        await world.InitializeAsync();
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await world.BefriendAsync(ct);
+        CreatePostResponse before = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Before the night" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => await HasAsync(bob, ct, before.Id), ct, Patience);
+        await world.StopAsync(alice);
+        await world.StopAsync(bob);
+        alice = await world.StartAgainAsync("alice");
+        bob = await world.StartAgainAsync("bob");
+        CreatePostResponse after = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "In the morning" }, cancellationToken: ct);
+        await bob.Client.SendChatAsync(new SendChatRequest { Friend = aliceStatus.Identity, Body = "Morning!" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => await HasAsync(bob, ct, after.Id), ct, Patience);
+        await World.EventuallyAsync(async () => (await ChatAsync(alice, bobStatus, ct)).Contains("Morning!"), ct, Patience);
+    }
+
+    [Fact]
     public async Task ALargeFileTravelsAsAHashSequenceBetweenRealSidecars()
     {
         // TODO 3.3, SPEC §6.8: over 256 MiB, the daemon adds the file as 32 MiB parts, the friend's sidecar fetches them
