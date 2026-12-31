@@ -550,6 +550,15 @@ public static class Strings
     /// <summary>"{0} free"</summary>
     public static string SpaceFree => Get(nameof(SpaceFree));
 
+    /// <summary>"Start when I sign in to this computer"</summary>
+    public static string StartAtSignIn => Get(nameof(StartAtSignIn));
+
+    /// <summary>"This couldn't be changed: {0}"</summary>
+    public static string StartAtSignInFailed => Get(nameof(StartAtSignInFailed));
+
+    /// <summary>"Posts then come and go before you open the app, once BitBook is unlocked…"</summary>
+    public static string StartAtSignInHint => Get(nameof(StartAtSignInHint));
+
     /// <summary>"Sync now"</summary>
     public static string SyncNow => Get(nameof(SyncNow));
 
@@ -567,6 +576,9 @@ public static class Strings
 
     /// <summary>"The passphrase again"</summary>
     public static string ThePassphraseAgain => Get(nameof(ThePassphraseAgain));
+
+    /// <summary>"This computer"</summary>
+    public static string ThisComputer => Get(nameof(ThisComputer));
 
     /// <summary>"This device"</summary>
     public static string ThisDevice => Get(nameof(ThisDevice));

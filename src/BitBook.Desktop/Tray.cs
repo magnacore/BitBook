@@ -9,7 +9,7 @@ namespace BitBook.Desktop;
 
 /// <summary>
 /// The tray icon (TODO 4.3c): open the window again, or quit the app. Quitting closes only the window: the daemon keeps
-/// syncing (stop it with <c>bitbook stop</c>).
+/// syncing (stop it with <c>bitbook shutdown</c>).
 /// </summary>
 internal static class Tray
 {

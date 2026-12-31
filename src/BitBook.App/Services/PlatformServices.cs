@@ -38,6 +38,21 @@ public interface IBackgroundSync
     public void Enable();
 }
 
+/// <summary>
+/// Starts BitBook's background service when the user signs in to this computer (TODO 5.7e): off until they turn it on, and
+/// this computer's own, not one of the account's shared settings.
+/// </summary>
+public interface IStartAtSignIn
+{
+    /// <summary>Whether it's on.</summary>
+    public bool IsOn { get; }
+
+    /// <summary>Turns it on or off.</summary>
+    /// <exception cref="IOException">It can't be changed here; the message says why.</exception>
+    /// <exception cref="UnauthorizedAccessException">The user may not change it.</exception>
+    public void Change(bool wanted);
+}
+
 /// <summary>Where the BitBook folder is.</summary>
 public interface IFolderLocation
 {
@@ -76,6 +91,9 @@ public sealed record PlatformServices(
 {
     /// <summary>The in-app media engine (TODO 4.6b), if the head has one; without it, media opens in the system's player.</summary>
     public IMediaEngine? Media { get; init; }
+
+    /// <summary>Starting at sign-in, where the platform has it (a desktop).</summary>
+    public IStartAtSignIn? SignIn { get; init; }
 
     /// <summary>What plays now, and requests to show a picture or go fullscreen (one per app, DESIGN.md §7).</summary>
     public ViewModels.MediaHub MediaHub { get; } = new();
