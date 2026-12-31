@@ -236,7 +236,18 @@ public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationL
         ArgumentNullException.ThrowIfNull(context);
         return Refusals(async () => new CommentResponse
         {
-            Id = (await core.ReactAsync(Post(request.PostAuthor, request.PostId), request.Reaction, context.CancellationToken).ConfigureAwait(false)).Id.ToString(),
+            Id = (await core.ReactAsync(Post(request.PostAuthor, request.PostId), request.Reaction, context.CancellationToken).ConfigureAwait(false)).ToString(),
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<UnreactResponse> Unreact(ReactRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return Refusals(async () => new UnreactResponse
+        {
+            Removed = (uint)await core.UnreactAsync(Post(request.PostAuthor, request.PostId), request.Reaction, context.CancellationToken).ConfigureAwait(false),
         });
     }
 

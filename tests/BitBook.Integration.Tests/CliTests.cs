@@ -58,6 +58,9 @@ public sealed partial class CliTests : IAsyncLifetime
         Assert.Equal(ExitCodes.Ok, (await RunAsync(a, ["react", $"{carol}/{postId}", "👍"], ct)).Code);
         await World.EventuallyAsync(async () => (await RunAsync(a, ["show", $"{carol}/{postId}"], ct)).Out is string shown
             && shown.Contains("Welcome!", StringComparison.Ordinal) && shown.Contains("👍 1", StringComparison.Ordinal), ct);
+        Assert.Contains("Taken back.", (await RunAsync(a, ["unreact", $"{carol}/{postId}", "👍"], ct)).Out, StringComparison.Ordinal);
+        await World.EventuallyAsync(async () => !(await RunAsync(a, ["show", $"{carol}/{postId}"], ct)).Out.Contains("👍", StringComparison.Ordinal), ct);
+        Assert.Equal(ExitCodes.Refused, (await RunAsync(a, ["unreact", $"{carol}/{postId}", "👍"], ct)).Code);
         Assert.Contains("Hello from the terminal", (await RunAsync(a, ["search", "terminal"], ct)).Out, StringComparison.Ordinal);
         Assert.Contains($"1  {carol} main", (await RunAsync(a, ["unread"], ct)).Out, StringComparison.Ordinal);
         Assert.Contains("Marked read.", (await RunAsync(a, ["read", carol, "main", postId], ct)).Out, StringComparison.Ordinal);

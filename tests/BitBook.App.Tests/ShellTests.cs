@@ -161,26 +161,60 @@ public sealed class ShellTests
     }
 
     [Fact]
-    public async Task TheHeartReactsOnceAndComesBackWhenTheDaemonRefuses()
+    public async Task TheHeartReactsTakesItBackAndStaysAsItWasWhenTheDaemonRefuses()
     {
         TestRig rig = LayoutTests.Populated();
         TimelinePost post = new() { Author = "bb1anna", AuthorName = "Anna", Id = "01JC0000000000000000000000", Reactions = 2 };
         bool refuse = true;
-        rig.Daemon.On<ReactRequest>("React", _ => refuse ? throw new RpcException(new Grpc.Core.Status(StatusCode.Unavailable, "not now")) : new CommentResponse());
+        RpcException notNow = new(new Grpc.Core.Status(StatusCode.Unavailable, "not now"));
+        rig.Daemon.On<ReactRequest>("React", _ => refuse ? throw notNow : new CommentResponse());
+        rig.Daemon.On<ReactRequest>("Unreact", _ => refuse ? throw notNow : new UnreactResponse { Removed = 1 });
         PostViewModel card = new(rig.Services, new InlineUiThread(), post, "bb1me");
 
         await card.ReactCommand.ExecuteAsync(null);
         Assert.Equal((false, 2u), (card.Reacted, card.ReactionCount));
-        Assert.True(card.ReactCommand.CanExecute(null));
 
         refuse = false;
         await card.ReactCommand.ExecuteAsync(null);
-        Assert.Equal((true, 3u), (card.Reacted, card.ReactionCount));
-        Assert.False(card.ReactCommand.CanExecute(null));
+        Assert.Equal((true, 3u, Localization.Strings.TakeBackYourHeart), (card.Reacted, card.ReactionCount, card.ReactLabel));
         Assert.Equal(("bb1anna", post.Id, "❤"), rig.Daemon.RequestsTo<ReactRequest>("React").Select(r => (r.PostAuthor, r.PostId, r.Reaction)).Last());
 
-        // The list reloads with a new card for the same post: the heart stays filled.
-        Assert.True(new PostViewModel(rig.Services, new InlineUiThread(), post, "bb1me").Reacted);
+        refuse = true;
+        await card.ReactCommand.ExecuteAsync(null);
+        Assert.Equal((true, 3u), (card.Reacted, card.ReactionCount));
+
+        refuse = false;
+        await card.ReactCommand.ExecuteAsync(null);
+        Assert.Equal((false, 2u), (card.Reacted, card.ReactionCount));
+        Assert.Equal(("bb1anna", post.Id, "❤"), rig.Daemon.RequestsTo<ReactRequest>("Unreact").Select(r => (r.PostAuthor, r.PostId, r.Reaction)).Last());
+
+        // The daemon remembers: after a restart, or on another device, the heart is as you left it.
+        Assert.True(new PostViewModel(rig.Services, new InlineUiThread(), new TimelinePost(post) { OwnReactions = { "👍", "❤" } }, "bb1me").Reacted);
+        Assert.False(new PostViewModel(rig.Services, new InlineUiThread(), new TimelinePost(post) { OwnReactions = { "👍" } }, "bb1me").Reacted);
+    }
+
+    [Fact]
+    public async Task ThePostPagesReactionsAreSwitchesToo()
+    {
+        TestRig rig = LayoutTests.Populated();
+        bool liked = true;
+        rig.Daemon.On<CommentsRequest>("Comments", _ => new CommentsResponse { Reactions = { new PostReaction { Reaction = "👍", Count = liked ? 2u : 1u, Own = liked } } });
+        rig.Daemon.On<ReactRequest>("React", _ => new CommentResponse());
+        rig.Daemon.On<ReactRequest>("Unreact", _ =>
+        {
+            liked = false;
+            return new UnreactResponse { Removed = 1 };
+        });
+        ShellViewModel shell = new(rig.Services, new InlineUiThread());
+        PostDetailViewModel page = new(rig.Services, new InlineUiThread(), shell, "bb1anna", "01JC0000000000000000000000");
+        await page.LoadAsync(TestContext.Current.CancellationToken);
+        Assert.Equal((true, false), (page.Liked, page.Laughed));
+
+        await page.ReactAsync("👍");
+        Assert.Equal((false, "👍 1"), (page.Liked, page.Reactions));
+        Assert.Empty(rig.Daemon.RequestsTo<ReactRequest>("React"));
+        await page.ReactAsync("😂");
+        Assert.Equal("😂", Assert.Single(rig.Daemon.RequestsTo<ReactRequest>("React")).Reaction);
     }
 
     [Fact]

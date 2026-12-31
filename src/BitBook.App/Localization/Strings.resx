@@ -954,8 +954,8 @@
   <data name="ReactWithLove" xml:space="preserve">
     <value>React with ❤</value>
   </data>
-  <data name="YouReacted" xml:space="preserve">
-    <value>You reacted with ❤</value>
+  <data name="TakeBackYourHeart" xml:space="preserve">
+    <value>Take back your ❤</value>
   </data>
   <data name="CommentsCount" xml:space="preserve">
     <value>Comments: {0}</value>

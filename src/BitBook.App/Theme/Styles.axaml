@@ -140,14 +140,14 @@
     <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
   </Style>
   <Style Selector="Button.Action.On"><Setter Property="Foreground" Value="{DynamicResource Error}" /></Style>
-  <Style Selector="Button.Action.On:disabled /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Foreground" Value="{DynamicResource Error}" />
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Opacity" Value="1" />
-  </Style>
   <Style Selector="Button.Reaction">
     <Setter Property="Padding" Value="16,0" />
     <Setter Property="FontSize" Value="{StaticResource TitleMediumSize}" />
+  </Style>
+  <Style Selector="Button.Reaction.On">
+    <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="Padding" Value="14,0" />
   </Style>
   <Style Selector="PathIcon.Act">
     <Setter Property="Width" Value="20" />

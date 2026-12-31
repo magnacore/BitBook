@@ -164,7 +164,7 @@ BitBook uses **one component set**. Screens and plugin UI (§11) compose these, 
 
 | Component | Material 3 basis | Notes |
 |---|---|---|
-| **Post card** | Elevated card (`Large` radius) | Avatar, author (`TitleMedium`), then one quiet line under the author: relative time · the **audience** (a people icon and its name; tapping or hovering says who can see it), then a row with a **heart** (reacts with ❤ once; filled when you did) and the **comments** (count), body (`BodyLarge`, Markdown), media block (§7), actions (react, comment, more). Edited posts show "edited". |
+| **Post card** | Elevated card (`Large` radius) | Avatar, author (`TitleMedium`), then one quiet line under the author: relative time · the **audience** (a people icon and its name; tapping or hovering says who can see it), then a row with a **heart** (gives your ❤; filled when it's there, and the next tap takes it back) and the **comments** (count), body (`BodyLarge`, Markdown), media block (§7), actions (react, comment, more). Edited posts show "edited". |
 | **Media block** | Card content | 1 item: full width. 2–4 items: grid. More than 4: grid with a "+N" overlay. Aspect ratio preserved. |
 | **Composer** | Full-screen dialog (compact) or side sheet (expanded) | Text field, attachments row, **audience selector** (required, defaults to the last used), post button |
 | **Audience selector** | Chips (single select) | "Friends", "Close friends", …, with the member count, which opens the member list |
@@ -259,7 +259,7 @@ Avalonia has no built-in media playback. V13 ([docs/validation/V13.md](docs/vali
 |---|---|---|
 | **Onboarding** | Three paths: **Create identity** · **Add this device** (show pairing QR + 6-digit code) · **Restore** (24-word phrase) → passphrase (with one line under it: the passphrase protects the keys, not the files, so turn on the system's disk encryption, THREAT_MODEL A9) → **relay setup** (one line says most people can skip it, as a friend's relay is picked up when they become friends; "Continue" with an `https://` address, or "Not now": then the shell's "No relay" warning stays until one is added in Settings) → "**Are you at home?** Trust this network so your devices and visiting friends can find each other" (optional, SPEC §10.1) → first invite | Show the recovery phrase once, then confirm three random words |
 | **Timeline** | Chronological post cards, "new posts" pill, pull or refresh | No algorithmic ordering, and no "suggested" content |
-| **Post detail** | Post, all media, comments and reactions | Detail pane on expanded layouts |
+| **Post detail** | Post, all media, comments and reactions; 👍 and 😂 are switches like the heart, outlined when yours is there | Detail pane on expanded layouts |
 | **Compose** | §6 Composer | Draft autosave (local) |
 | **Chats** | Conversation list, then the conversation | List and detail on expanded layouts |
 | **Friends** | Friends list, pending requests (approve or reject), **Add friend** (show my QR, or scan with the webcam / paste a link / open a QR image), audiences | Face to face first, and the copy says so |

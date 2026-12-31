@@ -146,6 +146,34 @@ public sealed class SqliteIndexTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task APersonCountsOncePerReactionAndTheirOwnAreKnownPerPost()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Record post = Post(0, "the lake");
+        Record other = Post(1, "the hills");
+        Record heart = Reaction(10, post, "❤");
+        Record again = Reaction(20, post, "❤"); // Older builds wrote one with every tap after a restart.
+        Record laugh = Reaction(30, post, "😂");
+        Record elsewhere = Reaction(40, other, "👍");
+        await _index.ReplaceFeedAsync(Snapshot(Alice, FeedName.Main, post, other, heart, again), ct);
+        await _index.ReplaceFeedAsync(Snapshot(Bob, FeedName.ChatTo(Alice), heart, again, laugh, elsewhere), ct);
+
+        Assert.Equal([1, 2], (await _index.TimelineAsync(10, null, ct)).Select(p => p.ReactionCount));
+        Assert.Equal([("❤", 1), ("😂", 1)], (await _index.ReactionsAsync(Key(post), ct)).Select(r => (r.Reaction, r.Count)).OrderBy(r => r.Reaction, StringComparer.Ordinal));
+
+        IReadOnlyList<PersonReaction> own = await _index.ReactionsByAsync(Bob, [Key(post), Key(other)], ct);
+        Assert.Equal([(post.Id, heart.Id, "❤"), (post.Id, again.Id, "❤"), (post.Id, laugh.Id, "😂"), (other.Id, elsewhere.Id, "👍")], own.Select(r => (r.Target.Id, r.Id, r.Reaction)));
+        Assert.Equal([elsewhere.Id], (await _index.ReactionsByAsync(Bob, [Key(other)], ct)).Select(r => r.Id));
+        Assert.Empty(await _index.ReactionsByAsync(Alice, [Key(post), Key(other)], ct));
+        Assert.Empty(await _index.ReactionsByAsync(Bob, [], ct));
+
+        // Taken back: his delete hides them here at once, whatever Alice's copy still carries.
+        await _index.ReplaceFeedAsync(Snapshot(Bob, FeedName.ChatTo(Alice), laugh, elsewhere,
+            Read(RecordWriter.Delete(Header(Bob, 50), Key(heart), _bob)), Read(RecordWriter.Delete(Header(Bob, 51), Key(again), _bob))), ct);
+        Assert.Equal(["😂"], (await _index.ReactionsByAsync(Bob, [Key(post)], ct)).Select(r => r.Reaction));
+    }
+
+    [Fact]
     public async Task SearchIsPlainWordsOverPostsChatsAndComments()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

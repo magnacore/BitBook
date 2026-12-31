@@ -84,7 +84,4 @@ public sealed record PlatformServices(
     public ViewModels.Avatars Avatars => _avatars ??= new ViewModels.Avatars(this);
 
     private ViewModels.Avatars? _avatars;
-
-    /// <summary>Posts reacted to from their cards since the app started, so a heart stays filled when a list is loaded again.</summary>
-    public HashSet<string> ReactedPosts { get; } = new(StringComparer.Ordinal);
 }

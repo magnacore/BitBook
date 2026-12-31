@@ -30,6 +30,7 @@
 // - 5 (TODO 5.2): `recovery_phrase` on AddDevice, MakePrimary, RevokeDevice, MergeDevices and RecoverWithFriend (a
 //   device without the identity key signs with the 24 words instead), `Status.holds_identity_key`.
 // - 6 (TODO 5.18): profile photos, `SetProfileRequest.avatar_file` and `remove_avatar`.
+// - 7 (TODO 5.24): the user's own reactions, `TimelinePost.own_reactions` and `PostReaction.own`; Unreact.
 //
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
@@ -179,8 +180,11 @@ service Daemon {
   // everyone who sees the post once their device has copied it into their feed.
   rpc Comment(CommentRequest) returns (CommentResponse);
 
-  // Reacts to an own or a friend's post, delivered like a comment.
+  // Reacts to an own or a friend's post, delivered like a comment. The same reaction again gives back the one there is.
   rpc React(ReactRequest) returns (CommentResponse);
+
+  // Takes back the user's own reaction (every copy of it, should there be more than one), as DeleteRecord would.
+  rpc Unreact(ReactRequest) returns (UnreactResponse);
 
   // A post's live comments, oldest first, and its reactions, from the index.
   rpc Comments(CommentsRequest) returns (CommentsResponse);
@@ -914,6 +918,7 @@ message TimelinePost {
   uint32 attachments = 8;
   uint32 attachments_here = 9;
   uint32 comments = 10;
+  // Each person counts once per reaction.
   uint32 reactions = 11;
   // Each attachment, with whether it's here (TODO 3.5: one left for the user is fetched with FetchMedia).
   repeated AttachmentInfo attachment_list = 12;
@@ -921,6 +926,8 @@ message TimelinePost {
   string kind = 13;
   // The plugin that wrote it (`<id>/<version>`, SPEC §6.1), shown as "via <plugin>"; empty if the user did.
   string generator = 14;
+  // The user's own reactions to it, each once.
+  repeated string own_reactions = 15;
 }
 
 message GetRecordRequest {
@@ -1089,9 +1096,17 @@ message PostComment {
   bool edited = 5;
 }
 
+message UnreactResponse {
+  // How many reaction records were deleted; 0 if the user had none like it on that post.
+  uint32 removed = 1;
+}
+
 message PostReaction {
   string reaction = 1;
+  // How many people, each once.
   uint32 count = 2;
+  // Whether the user is one of them.
+  bool own = 3;
 }
 
 message CommentsResponse {

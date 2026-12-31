@@ -241,6 +241,9 @@ public sealed record CommentRow(PostComment Comment, AvatarViewModel Avatar)
 /// <summary>A post card (DESIGN.md §6): author, time, audience badge, body, media, counts, and what you can do.</summary>
 public sealed partial class PostViewModel : ObservableObject
 {
+    /// <summary>The card's reaction; the post page offers more.</summary>
+    private const string Heart = "❤";
+
     private readonly PlatformServices _services;
 
     /// <summary>Creates a card from the daemon's post.</summary>
@@ -252,7 +255,7 @@ public sealed partial class PostViewModel : ObservableObject
         _services = services;
         Post = post;
         ReactionCount = post.Reactions;
-        Reacted = services.ReactedPosts.Contains(post.Id);
+        Reacted = post.OwnReactions.Contains(Heart);
         IsOwn = post.Author == self;
         Attachments = [.. post.AttachmentList.Select(a => new AttachmentViewModel(services, ui, post.FeedOwner, post.Feed, a))];
         string folder = services.Folder.Folder;
@@ -309,14 +312,13 @@ public sealed partial class PostViewModel : ObservableObject
     /// <summary>Whether it has any reaction (no zero is shown).</summary>
     public bool HasReactions => ReactionCount > 0;
 
-    /// <summary>Whether you reacted from here: the heart is filled, and doesn't react twice (every reaction is counted).</summary>
+    /// <summary>Whether your heart is on it, from any of your devices: it's filled, and the next tap takes it back.</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ReactCommand))]
     [NotifyPropertyChangedFor(nameof(ReactLabel))]
     public partial bool Reacted { get; set; }
 
     /// <summary>What the heart does, for screen readers and its tip.</summary>
-    public string ReactLabel => Reacted ? Strings.YouReacted : Strings.ReactWithLove;
+    public string ReactLabel => Reacted ? Strings.TakeBackYourHeart : Strings.ReactWithLove;
 
     /// <summary>How many comments it has.</summary>
     public uint CommentCount => Post.Comments;
@@ -327,24 +329,36 @@ public sealed partial class PostViewModel : ObservableObject
     /// <summary>"Comments: 3", for screen readers.</summary>
     public string CommentsLabel => Loc.Format(Strings.CommentsCount, Post.Comments);
 
-    private bool CanReact => !Reacted;
-
-    /// <summary>Reacts with a heart, once. A daemon that can't take it now leaves the heart empty, to try again.</summary>
-    [RelayCommand(CanExecute = nameof(CanReact))]
+    /// <summary>
+    /// Gives a heart or takes yours back. It shows at once; a daemon that can't take it now puts it back as it was, to
+    /// try again. (The command can't run twice at a time.)
+    /// </summary>
+    [RelayCommand]
     public async Task ReactAsync()
     {
-        Reacted = true;
-        ReactionCount++;
-        _services.ReactedPosts.Add(Post.Id); // Before the call: the page may reload on the reaction's event before the answer.
+        bool give = !Reacted;
+        Show(give);
+        ReactRequest request = new() { PostAuthor = Post.Author, PostId = Post.Id, Reaction = Heart };
         try
         {
-            await _services.Daemon.Client.ReactAsync(new ReactRequest { PostAuthor = Post.Author, PostId = Post.Id, Reaction = "❤" });
+            if (give)
+            {
+                await _services.Daemon.Client.ReactAsync(request);
+            }
+            else
+            {
+                await _services.Daemon.Client.UnreactAsync(request);
+            }
         }
         catch (Grpc.Core.RpcException)
         {
-            _services.ReactedPosts.Remove(Post.Id);
-            Reacted = false;
-            ReactionCount--;
+            Show(!give);
+        }
+
+        void Show(bool reacted)
+        {
+            Reacted = reacted;
+            ReactionCount = reacted ? ReactionCount + 1 : ReactionCount > 0 ? ReactionCount - 1 : 0;
         }
     }
 
@@ -516,6 +530,14 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
     [ObservableProperty]
     public partial string Reactions { get; set; } = string.Empty;
 
+    /// <summary>Whether your 👍 is on it: the button is on, and the next tap takes it back.</summary>
+    [ObservableProperty]
+    public partial bool Liked { get; set; }
+
+    /// <summary>Whether your 😂 is on it.</summary>
+    [ObservableProperty]
+    public partial bool Laughed { get; set; }
+
     /// <summary>A comment being written.</summary>
     [ObservableProperty]
     public partial string NewComment { get; set; } = string.Empty;
@@ -592,6 +614,9 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
             }
 
             Reactions = string.Join("   ", comments.Reactions.Select(r => $"{r.Reaction} {r.Count}"));
+            _own = [.. comments.Reactions.Where(r => r.Own).Select(r => r.Reaction)];
+            Liked = _own.Contains("👍");
+            Laughed = _own.Contains("😂");
             await LoadPluginActionsAsync(cancellationToken);
         }
     }
@@ -611,11 +636,24 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
         }
     }
 
-    /// <summary>Reacts.</summary>
+    private HashSet<string> _own = [];
+
+    /// <summary>Reacts, or takes that reaction of yours back.</summary>
     [RelayCommand]
     public async Task ReactAsync(string reaction)
     {
-        if (await RunAsync(() => Daemon.ReactAsync(new ReactRequest { PostAuthor = author, PostId = id, Reaction = reaction }).ResponseAsync))
+        ReactRequest request = new() { PostAuthor = author, PostId = id, Reaction = reaction };
+        if (await RunAsync(async () =>
+        {
+            if (_own.Contains(reaction))
+            {
+                await Daemon.UnreactAsync(request);
+            }
+            else
+            {
+                await Daemon.ReactAsync(request);
+            }
+        }))
         {
             await LoadAsync(CancellationToken.None);
         }
@@ -657,9 +695,10 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
     public void OnEvent(DaemonEvent item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        if (item.FeedUpdated is { } updated && updated.Owner == author && !updated.Feed.StartsWith("chat-", StringComparison.Ordinal))
+        if (item.FeedUpdated is { } updated
+            && ((updated.Owner == author && !updated.Feed.StartsWith("chat-", StringComparison.Ordinal)) || updated.Feed == $"chat-{author}"))
         {
-            // New comments, reactions or an edit under this post.
+            // New comments, reactions or an edit under this post; or your own to a friend's, which start in your outbox.
             _ = LoadAsync(CancellationToken.None);
         }
 
