@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Core.Formats;
+using BitBook.Core.Settings;
+
 namespace BitBook.Daemon.Box;
 
 /// <summary>A place, as the box sees it.</summary>
@@ -138,6 +141,83 @@ internal sealed class BoxSupervisor(BoxFolder folder, IPlaceLauncher launcher, B
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>The box's settings.</summary>
+    /// <exception cref="DaemonRefusedException">Its settings file can't be used.</exception>
+    public async Task<IReadOnlyList<SettingValue>> SettingsAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return folder.Settings();
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, e.Message);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Changes one setting for new places and for every place there is, whose daemons start again with it; the setting as it is now.</summary>
+    /// <exception cref="DaemonRefusedException">It isn't a box's setting, the value isn't valid, or a place's own file couldn't be changed (the others have it).</exception>
+    public async Task<SettingValue> SetSettingAsync(string key, JsonValue value, CancellationToken cancellationToken)
+    {
+        if (!BoxFolder.HasSetting(key))
+        {
+            throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, $"{key} isn't a setting of a box.");
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (folder.Set(key, value) is { } refused)
+            {
+                throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, refused);
+            }
+
+            // Each folder has one writer: a place's daemon stops before its file changes.
+            string[] names = [.. _places.Keys];
+            await Task.WhenAll(_places.Values.Select(p => p.DisposeAsync().AsTask())).ConfigureAwait(false);
+            _places.Clear();
+            List<string> left = [];
+            foreach (string name in names)
+            {
+                if (SetIn(name, key, value) is { } problem)
+                {
+                    left.Add($"{name} ({problem})");
+                }
+
+                Keep(name);
+            }
+
+            return left.Count == 0
+                ? folder.Settings().Single(s => s.Key == key)
+                : throw new DaemonRefusedException(DaemonRefusal.WrongState, $"It's changed, but not for {string.Join(", ", left)}.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new DaemonRefusedException(DaemonRefusal.WrongState, $"The box's settings couldn't be changed: {e.Message}");
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private string? SetIn(string name, string key, JsonValue value)
+    {
+        try
+        {
+            return new SettingsStore(folder.FolderOf(name)).Set(key, value);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return e.Message;
         }
     }
 

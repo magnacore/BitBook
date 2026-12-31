@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Collections.Concurrent;
+using BitBook.Core.Formats;
 using BitBook.Core.Settings;
 using BitBook.Daemon.Box;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -74,6 +75,71 @@ public sealed class BoxTests : IDisposable
         Assert.Contains("disk_cap_gb", refused.Message, StringComparison.Ordinal);
         Assert.Empty(Directory.EnumerateDirectories(Path.Combine(_root, "places")));
         Assert.Empty(await box.Supervisor.ListAsync(ct));
+    }
+
+    [Fact]
+    public async Task ASettingChangesForEveryPlaceAndForThoseToCome()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using Supervised box = await StartAsync(ct);
+        PlaceInfo asha = await box.Supervisor.AddAsync("Asha", ct);
+        await box.Supervisor.AddAsync("Ravi", ct);
+        await EventuallyAsync(() => _launcher.Starts("Asha") == 1 && _launcher.Starts("Ravi") == 1, ct);
+        string own = Path.Combine(asha.Folder, "bitbook.toml");
+        await File.WriteAllTextAsync(own, (await File.ReadAllTextAsync(own, ct)).Replace("trash_months = 6", "trash_months = 2", StringComparison.Ordinal), ct);
+
+        SettingValue now = await box.Supervisor.SetSettingAsync("network.relays", new JsonArray([new JsonString("https://relay.example.org")]), ct);
+
+        Assert.Equal("network.relays", now.Key);
+        await EventuallyAsync(() => _launcher.Starts("Asha") == 2 && _launcher.Starts("Ravi") == 2, ct);
+        Assert.True(_launcher.Oldest("Asha").WasStoppedWith(folderThere: true));
+        await box.Supervisor.AddAsync("Mira", ct);
+        foreach (string name in (string[])["Asha", "Ravi", "Mira"])
+        {
+            Assert.Equal(["https://relay.example.org"], (await ReadAsync(name, ct)).Network.Relays);
+        }
+
+        // Only that one changed.
+        Assert.Equal((2, UnlockMode.Plaintext), ((await ReadAsync("Asha", ct)).Storage.TrashMonths, (await ReadAsync("Asha", ct)).Unlock.Mode));
+        Assert.Contains((await box.Supervisor.SettingsAsync(ct)), s => s.Key == "storage.disk_cap_gb");
+    }
+
+    [Theory]
+    [InlineData("unlock.mode", "passphrase", "isn't a setting of a box")]
+    [InlineData("media.max_attachment_mb", "1", "isn't a setting of a box")]
+    [InlineData("network.nonsense", "1", "unknown setting")]
+    [InlineData("network.mdns", "sometimes", "network.mdns")]
+    public async Task ASettingThatIsntTheBoxsOrIsntValidChangesNothing(string key, string value, string why)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using Supervised box = await StartAsync(ct);
+        await box.Supervisor.AddAsync("Asha", ct);
+        await EventuallyAsync(() => _launcher.Starts("Asha") == 1, ct);
+        string before = await File.ReadAllTextAsync(Path.Combine(_root, "bitbook.toml"), ct);
+
+        DaemonRefusedException refused = await Assert.ThrowsAsync<DaemonRefusedException>(() => box.Supervisor.SetSettingAsync(key, new JsonString(value), ct));
+
+        Assert.Equal((DaemonRefusal.InvalidArgument, true), (refused.Kind, refused.Message.Contains(why, StringComparison.Ordinal)));
+        Assert.Equal(before, await File.ReadAllTextAsync(Path.Combine(_root, "bitbook.toml"), ct));
+        Assert.Equal(1, _launcher.Starts("Asha"));
+        Assert.DoesNotContain(await box.Supervisor.SettingsAsync(ct), s => s.Key == key);
+    }
+
+    [Fact]
+    public async Task APlaceWithBrokenSettingsOfItsOwnIsNamedAndTheOthersStillChange()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using Supervised box = await StartAsync(ct);
+        PlaceInfo asha = await box.Supervisor.AddAsync("Asha", ct);
+        await box.Supervisor.AddAsync("Ravi", ct);
+        await EventuallyAsync(() => _launcher.Starts("Asha") == 1 && _launcher.Starts("Ravi") == 1, ct);
+        await File.WriteAllTextAsync(Path.Combine(asha.Folder, "bitbook.toml"), "[storage\n", ct);
+
+        DaemonRefusedException refused = await Assert.ThrowsAsync<DaemonRefusedException>(() => box.Supervisor.SetSettingAsync("storage.disk_cap_gb", new JsonInt(9), ct));
+
+        Assert.Equal((DaemonRefusal.WrongState, true, false), (refused.Kind, refused.Message.Contains("Asha", StringComparison.Ordinal), refused.Message.Contains("Ravi", StringComparison.Ordinal)));
+        Assert.Equal(9, (await ReadAsync("Ravi", ct)).Storage.DiskCapGb);
+        await EventuallyAsync(() => _launcher.Starts("Asha") == 2 && _launcher.Starts("Ravi") == 2, ct);
     }
 
     [Fact]
@@ -152,6 +218,12 @@ public sealed class BoxTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(folder, "places")));
     }
 
+    private async Task<BitBookSettings> ReadAsync(string place, CancellationToken ct)
+    {
+        Assert.True(SettingsFile.TryParse(await File.ReadAllTextAsync(Path.Combine(_root, "places", place, "bitbook.toml"), ct), out BitBookSettings? settings, out _, out _));
+        return settings;
+    }
+
     private async Task<Supervised> StartAsync(CancellationToken ct)
     {
         BoxSupervisor supervisor = new(Folder, _launcher, Quick, TimeProvider.System, NullLogger<BoxSupervisor>.Instance);
@@ -192,6 +264,8 @@ public sealed class BoxTests : IDisposable
         public int Starts(string name) => _started.TryGetValue(name, out ConcurrentQueue<FakeProcess>? all) ? all.Count : 0;
 
         public FakeProcess Newest(string name) => _started[name].Last();
+
+        public FakeProcess Oldest(string name) => _started[name].First();
 
         public IPlaceProcess Start(string folder, Action<string> log)
         {

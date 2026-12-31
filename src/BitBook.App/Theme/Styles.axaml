@@ -408,8 +408,8 @@
     <Setter Property="Background" Value="#000000" />
   </Style>
 
-  <!-- A checkbox's label starts level with its box (Fluent draws the box in the top 32 px), however many lines it has -->
-  <Style Selector="CheckBox">
+  <!-- A checkbox's or radio button's label starts level with its mark (Fluent draws it in the top 32 px), however many lines it has -->
+  <Style Selector="CheckBox, RadioButton">
     <Setter Property="Padding" Value="8,6,0,6" />
     <Setter Property="VerticalContentAlignment" Value="Top" />
   </Style>

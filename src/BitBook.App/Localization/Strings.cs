@@ -766,8 +766,20 @@ public static class Strings
     /// <summary>"Your recovery phrase. Write it on paper and keep it safe: it's the only way back if you lose every device. It's shown once."</summary>
     public static string YourRecoveryPhraseWriteItOn => Get(nameof(YourRecoveryPhraseWriteItOn));
 
-    /// <summary>"It's an always-on node (a home server: it keeps and serves your posts, and can unlock by itself)"</summary>
+    /// <summary>"What are you adding?"</summary>
+    public static string WhatAreYouAdding => Get(nameof(WhatAreYouAdding));
+
+    /// <summary>"One of your computers"</summary>
+    public static string AddAsOwn => Get(nameof(AddAsOwn));
+
+    /// <summary>"You post and read on it, as on this one."</summary>
+    public static string AddAsOwnMore => Get(nameof(AddAsOwnMore));
+
+    /// <summary>"An always-on computer of your own"</summary>
     public static string AddAsNode => Get(nameof(AddAsNode));
+
+    /// <summary>"A home server. It keeps and serves your posts, and can unlock by itself, so anyone who has it can read them."</summary>
+    public static string AddAsNodeMore => Get(nameof(AddAsNodeMore));
 
     /// <summary>"{0}%"</summary>
     public static string ZoomPercent => Get(nameof(ZoomPercent));
@@ -934,8 +946,11 @@ public static class Strings
     /// <summary>"From {0}"</summary>
     public static string FromPlugin => Get(nameof(FromPlugin));
 
-    /// <summary>"It's a storage device: it keeps encrypted copies of your posts, which it can't read, reachable while your devices are off"</summary>
+    /// <summary>"A storage device: a friend's box, or a rented server"</summary>
     public static string AddAsStorage => Get(nameof(AddAsStorage));
+
+    /// <summary>"It keeps encrypted copies of your posts and photos, and passes them to your friends while your computers are off. It can't read them. Whoever looks after it can see how much you post, and when. Private messages don't go there."</summary>
+    public static string AddAsStorageMore => Get(nameof(AddAsStorageMore));
 
     /// <summary>"Most people can skip this. If a friend runs a relay, BitBook picks it up when you become friends."</summary>
     public static string MostPeopleCanSkipThis => Get(nameof(MostPeopleCanSkipThis));

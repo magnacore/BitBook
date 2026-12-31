@@ -92,6 +92,7 @@ for size in 16 24 32 48 64 128 256 512; do
     install -D -m 0644 "${REPO_ROOT}/packaging/icons/bitbook-${size}.png" "${STAGE}/usr/share/icons/hicolor/${size}x${size}/apps/bitbook.png"
 done
 install -D -m 0644 "${HERE}/bitbookd.service" "${STAGE}/usr/lib/systemd/user/bitbookd.service"
+install -m 0644 "${REPO_ROOT}/deploy/node/bitbook-box.service" "${STAGE}/usr/lib/systemd/user/bitbook-box.service"
 doc="${STAGE}/usr/share/doc/bitbook"
 install -D -m 0644 "${REPO_ROOT}/LICENSE" "${doc}/LICENSE"
 install -m 0644 "${REPO_ROOT}/README.md" "${REPO_ROOT}/SECURITY.md" "${doc}/"

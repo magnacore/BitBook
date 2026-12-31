@@ -2282,7 +2282,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         return new SetSettingResponse { Setting = setting, AppliesNow = running && IsLive(key!) };
     }
 
-    private static Setting ToSetting(Core.Settings.SettingValue setting)
+    internal static Setting ToSetting(Core.Settings.SettingValue setting)
     {
         return new Setting { Key = setting.Key, Shared = setting.Shared, Value = ToProto(setting.Value), Rule = setting.Rule, Live = IsLive(setting.Key) };
     }

@@ -4,8 +4,8 @@
 // docs/design/friend-group-node.md). `bitbookd --box <folder>` serves it; `bitbook box` calls it.
 //
 // Each device on the box is a "place": an ordinary BitBook folder with a daemon of its own, which answers daemon.proto
-// on that folder's socket. This API only lists, adds and removes places. Pairing, status and settings of a place go to
-// its own daemon.
+// on that folder's socket. This API lists, adds and removes places, and changes the settings they all have in common.
+// Pairing and status of a place go to its own daemon.
 //
 // TRANSPORT
 // - The box folder's own private socket (Unix) or named pipe (Windows), found as a daemon's is, from the box folder's
@@ -19,6 +19,8 @@ syntax = "proto3";
 
 package bitbook.box.v1;
 
+import "daemon.proto";
+
 option csharp_namespace = "BitBook.Contracts.Box.V1";
 
 service Box {
@@ -30,6 +32,14 @@ service Box {
 
   // Stops a place's daemon and moves its folder to `removed/`. Nothing is deleted.
   rpc RemovePlace(RemovePlaceRequest) returns (RemovePlaceResponse);
+
+  // The box's settings: `network.*` and `storage.disk_cap_gb` (for each place), as in a BitBook folder. The others
+  // belong to the account a device is on. FAILED_PRECONDITION if the box's bitbook.toml can't be used.
+  rpc GetSettings(bitbook.daemon.v1.GetSettingsRequest) returns (bitbook.daemon.v1.SettingsResponse);
+
+  // Changes one of them for new places and for every place there is: their daemons start again. INVALID_ARGUMENT names
+  // the rule a value breaks. FAILED_PRECONDITION names the places it couldn't be changed for; the others have it.
+  rpc SetSetting(bitbook.daemon.v1.SetSettingRequest) returns (bitbook.daemon.v1.SetSettingResponse);
 }
 
 message Place {

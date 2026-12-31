@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using BitBook.Contracts.Box.V1;
+using BitBook.Contracts.Daemon.V1;
 using Grpc.Core;
 
 namespace BitBook.Daemon.Box;
@@ -29,6 +30,35 @@ internal sealed class BoxGrpcService(BoxSupervisor supervisor) : Contracts.Box.V
     public override Task<RemovePlaceResponse> RemovePlace(RemovePlaceRequest request, ServerCallContext context)
     {
         return DaemonGrpcService.Refusals(async () => new RemovePlaceResponse { MovedTo = await supervisor.RemoveAsync(request.Name, context.CancellationToken).ConfigureAwait(false) });
+    }
+
+    /// <inheritdoc />
+    public override Task<SettingsResponse> GetSettings(GetSettingsRequest request, ServerCallContext context)
+    {
+        return DaemonGrpcService.Refusals(async () =>
+        {
+            SettingsResponse response = new();
+            response.Settings.AddRange((await supervisor.SettingsAsync(context.CancellationToken).ConfigureAwait(false)).Select(ToMessage));
+            return response;
+        });
+    }
+
+    /// <inheritdoc />
+    public override Task<SetSettingResponse> SetSetting(SetSettingRequest request, ServerCallContext context)
+    {
+        return DaemonGrpcService.Refusals(async () => new SetSettingResponse
+        {
+            Setting = ToMessage(await supervisor.SetSettingAsync(request.Key, DaemonGrpcService.ToValue(request.Value), context.CancellationToken).ConfigureAwait(false)),
+            AppliesNow = true,
+        });
+    }
+
+    /// <summary>A box's setting is its own: nothing carries it to other devices, and the places start again with it.</summary>
+    private static Setting ToMessage(Core.Settings.SettingValue setting)
+    {
+        Setting message = DaemonCore.ToSetting(setting);
+        (message.Shared, message.Live) = (false, true);
+        return message;
     }
 
     private static Place ToMessage(PlaceInfo place)

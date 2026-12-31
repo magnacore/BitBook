@@ -31,7 +31,7 @@ A **place** is one device on the box: an ordinary `bitbookd --headless` with a f
 - **The folder is the truth:** the places are the folders in `places/`. There is no second list to keep in step.
 - **Invariant 4 holds by construction:** no two devices share keys, a folder or a process. Hosting several in one process would need every service to stop assuming one folder, to save memory the box usually has.
 - **The supervisor** (`bitbookd --box <folder>`) starts one daemon per place, starts one again when it ends (after 1 s, then longer, at most a minute), and stops them with itself. It's the only writer of the box folder outside the places, holds no keys and opens no network connection. A daemon started by it also stops when the supervisor is gone (its standard input ends, as for the sidecar).
-- **Its API** (`box.proto`, on the box folder's own private socket) lists, adds and removes places. `bitbook box` is its client, like every other part of BitBook.
+- **Its API** (`box.proto`, on the box folder's own private socket) lists, adds and removes places, and changes the settings they have in common. `bitbook box` is its client, like every other part of BitBook.
 - **Memory** (2026-12-31, real programs just after pairing, proportional share): about 71 MB per guest (daemon 57 MB, sidecar 14 MB) and 45 MB for the supervisor. To measure again after days of use, and on a Raspberry Pi, before promising a number of guests.
 
 ## 3. Confirming a pairing without a screen
@@ -53,8 +53,10 @@ A place whose pairing isn't finished is empty and can be removed or paired again
 - **No new account type and no central list of boxes** (invariant 7).
 - **Unlocking:** nobody types a passphrase after a power cut, so places use `unlock.mode = "plaintext"` (a 0600 key file), applied as soon as the pairing gives the device its keys. A stolen box therefore gives away the host's node, but no guest's posts. The guide says how to take a lost box off the account (**Revoke**). A device that holds the identity key refuses this mode (SPEC §3.4), so a place can't add devices.
 - **Space:** a storage device honours `storage.disk_cap_gb` and, like every device, leaves 1 GiB of the disk free. What doesn't fit waits; nothing held is damaged or deleted. (Until 2026-12-31 a storage device checked neither.)
-- **Relays:** a storage device never sees its owner's settings, so its relays come from the box's `bitbook.toml`.
+- **Settings:** a storage device never sees its owner's settings, so its relays, its network choices and its space limit are the box's. `bitbook box config set` changes one for every place, there and to come: each daemon stops, its file is changed, and it starts again. How a box unlocks isn't a choice, and everything else belongs to the account a device is on.
 - **Finding each other without a relay (SPEC 1.5 §12.4):** the box publishes each place's address in the guest's own feed, so the guest and the guest's friends know where it is; it notes where the guest's computer called from, and fetches as soon as it's called. The first try with real programs got no copies at all, because neither side did this. If both restart at once and both get new addresses, only a relay, the DHT or a trusted home network brings them together again.
+- **Private messages stay off the box** (SPEC §12.4: chats aren't mirrored), so two friends who are never on at the same time still can't write to each other through it.
+- **Two ways to run it** (`deploy/node/`): Docker, built from the source, for anything that runs Linux (a Raspberry Pi and most NAS included), and a systemd service of the host's own user, which the Linux package brings. Both run the same programs with the same commands.
 - **Leaving:** the guest revokes the device in their app; the host removes the place (`bitbook box remove Asha`), which moves its folder to `removed/` and never deletes it.
 
 ## 5. Open, for the owner

@@ -80,6 +80,15 @@ public sealed partial class CliTests
             Run again = await BoxAsync(["add", "asha"], ct);
             Assert.Equal((ExitCodes.Refused, true), (again.Code, again.Err.Contains("already has a device on this box", StringComparison.Ordinal)));
             await World.EventuallyAsync(() => Task.FromResult(Directory.EnumerateDirectories(place, "mirror-*", SearchOption.AllDirectories).Any()), ct, TimeSpan.FromSeconds(60));
+
+            // The host gives everyone on the box more room: her device starts again with it.
+            Assert.Contains("storage.disk_cap_gb = 50", (await BoxAsync(["config"], ct)).Out, StringComparison.Ordinal);
+            Run more = await BoxAsync(["config", "set", "storage.disk_cap_gb", "200"], ct);
+            Assert.True(more.Code == ExitCodes.Ok, more.Err);
+            Assert.Equal("storage.disk_cap_gb = 200", more.Out.Trim());
+            Assert.Contains("disk_cap_gb = 200", await File.ReadAllTextAsync(Path.Combine(place, "bitbook.toml"), ct), StringComparison.Ordinal);
+            await World.EventuallyAsync(async () => Regex.IsMatch((await BoxAsync(["list"], ct)).Out, "Asha +running, encrypted copies, "), ct, TimeSpan.FromSeconds(30));
+            Assert.Equal(ExitCodes.Usage, (await BoxAsync(["config", "set", "unlock.mode", "passphrase"], ct)).Code);
             await box.StopAsync(ct);
         }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Globalization;
+using BitBook.Contracts;
 using BitBook.Core.Formats;
 using BitBook.Core.Settings;
 
@@ -54,6 +55,36 @@ internal sealed class BoxFolder(string path, TimeProvider clock)
             : "A place's name has only letters, digits, spaces, - and _.";
     }
 
+    /// <summary>Whether a setting is the box's: what every device on it uses. The others belong to the account a device is on, and how a box unlocks isn't a choice.</summary>
+    public static bool HasSetting(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return key == "storage.disk_cap_gb" || key.StartsWith("network.", StringComparison.Ordinal);
+    }
+
+    /// <summary>The box's settings.</summary>
+    /// <exception cref="InvalidOperationException">The file can't be used.</exception>
+    public IReadOnlyList<SettingValue> Settings()
+    {
+        return SettingsFile.TryParse(File.ReadAllText(SettingsPath), out BitBookSettings? settings, out IReadOnlyList<SettingsProblem> errors, out _)
+            ? [.. SettingsFile.Describe(settings).Where(s => HasSetting(s.Key))]
+            : throw Unusable(errors);
+    }
+
+    /// <summary>Changes a setting for the places that are still to come. Returns why it can't be, or <see langword="null"/>.</summary>
+    public string? Set(string key, JsonValue value)
+    {
+        string? refused = SettingsFile.TrySet(File.ReadAllText(SettingsPath), key, value, out string updated);
+        if (refused is null)
+        {
+            string making = Path.Combine(path, $".settings-{Guid.NewGuid():N}");
+            File.WriteAllText(making, updated);
+            PatientFile.Move(making, SettingsPath, overwrite: true);
+        }
+
+        return refused;
+    }
+
     /// <summary>Makes a place with the box's settings.</summary>
     /// <exception cref="InvalidOperationException">The box's settings can't be used.</exception>
     public void Add(string name)
@@ -61,7 +92,7 @@ internal sealed class BoxFolder(string path, TimeProvider clock)
         string settings = File.ReadAllText(SettingsPath);
         if (!SettingsFile.TryParse(settings, out _, out IReadOnlyList<SettingsProblem> errors, out _))
         {
-            throw new InvalidOperationException($"{SettingsPath} can't be used: {string.Join("; ", errors)}");
+            throw Unusable(errors);
         }
 
         // The settings are there before the folder has its name: a place never starts with others.
@@ -104,6 +135,8 @@ internal sealed class BoxFolder(string path, TimeProvider clock)
 
         return total;
     }
+
+    private InvalidOperationException Unusable(IReadOnlyList<SettingsProblem> errors) => new($"{SettingsPath} can't be used: {string.Join("; ", errors)}");
 
     private static void MakePrivate(string directory)
     {

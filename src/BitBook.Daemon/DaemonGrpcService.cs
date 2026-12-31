@@ -528,18 +528,21 @@ public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationL
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return Refusals(() =>
+        return Refusals(() => core.SetSettingAsync(request.Key, ToValue(request.Value), context.CancellationToken));
+    }
+
+    /// <summary>A setting's value as the settings file takes it.</summary>
+    /// <exception cref="DaemonRefusedException">There's none.</exception>
+    internal static Core.Formats.JsonValue ToValue(SettingValue? value)
+    {
+        return value?.ValueCase switch
         {
-            Core.Formats.JsonValue value = request.Value?.ValueCase switch
-            {
-                SettingValue.ValueOneofCase.Integer => new Core.Formats.JsonInt(request.Value.Integer),
-                SettingValue.ValueOneofCase.Flag => new Core.Formats.JsonBool(request.Value.Flag),
-                SettingValue.ValueOneofCase.Text => new Core.Formats.JsonString(request.Value.Text),
-                SettingValue.ValueOneofCase.List => new Core.Formats.JsonArray([.. request.Value.List.Items.Select(i => (Core.Formats.JsonValue)new Core.Formats.JsonString(i))]),
-                _ => throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Give the setting a value."),
-            };
-            return core.SetSettingAsync(request.Key, value, context.CancellationToken);
-        });
+            SettingValue.ValueOneofCase.Integer => new Core.Formats.JsonInt(value.Integer),
+            SettingValue.ValueOneofCase.Flag => new Core.Formats.JsonBool(value.Flag),
+            SettingValue.ValueOneofCase.Text => new Core.Formats.JsonString(value.Text),
+            SettingValue.ValueOneofCase.List => new Core.Formats.JsonArray([.. value.List.Items.Select(i => (Core.Formats.JsonValue)new Core.Formats.JsonString(i))]),
+            _ => throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "Give the setting a value."),
+        };
     }
 
     /// <inheritdoc />

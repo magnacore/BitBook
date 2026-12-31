@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The box for a circle of friends (deploy/node, TODO 5.10b): built with Docker and used as its host uses it, on Intel/AMD
+# and on ARM (what a Raspberry Pi is). It runs when the recipe or the box's own code changes, or by hand:
+#
+#   gh workflow run node.yml --ref <branch>
+#
+# Same rules as ci.yml: only GitHub's own actions, pinned by commit; a read-only token; no secrets; no telemetry. The base
+# images come from Docker Hub (rust) and Microsoft (dotnet), as for anyone who builds the box.
+name: Box
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "deploy/node/**"
+      - "src/BitBook.Daemon/Box/**"
+      - ".github/workflows/node.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: box-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  box:
+    name: Box on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build it and use it
+        run: ./deploy/node/check.sh

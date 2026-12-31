@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# A BitBook box as a service of your own user, without Docker (TODO 5.10b): one always-on computer that keeps encrypted
+# copies for a circle of friends, in ~/BitBookBox. The BitBook package brings it; turn it on with:
+#   systemctl --user enable --now bitbook-box
+#   sudo loginctl enable-linger "$USER"      # so it also runs while you're not logged in
+[Unit]
+Description=BitBook box (keeps encrypted copies for a circle of friends)
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bitbookd --box %h/BitBookBox
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=40
+NoNewPrivileges=yes
+Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+
+[Install]
+WantedBy=default.target

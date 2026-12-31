@@ -13,7 +13,7 @@ namespace BitBook.Cli;
 
 /// <summary>
 /// A box, one always-on computer that holds devices for several people (TODO 5.10a, docs/design/friend-group-node.md):
-/// <c>box list</c>, <c>add</c> and <c>remove</c>, run on the box itself.
+/// <c>box list</c>, <c>add</c>, <c>remove</c> and <c>config</c>, run on the box itself.
 /// </summary>
 internal static class BoxCommands
 {
@@ -29,6 +29,13 @@ internal static class BoxCommands
         box.Subcommands.Add(List(s, folder));
         box.Subcommands.Add(Add(s, folder));
         box.Subcommands.Add(Remove(s, folder));
+        box.Subcommands.Add(AccountCommands.Config(
+            s,
+            "Show the box's settings, or one of them; change one with: bitbook box config set <key> <value>.",
+            "Change one setting for every device on the box, now and later. They start again with it.",
+            (parse, call) => OnBoxAsync(s, parse, folder, client => call(new SettingsCalls(
+                async ct => await client.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: ct),
+                async (request, ct) => await client.SetSettingAsync(request, cancellationToken: ct))))));
         yield return box;
     }
 
