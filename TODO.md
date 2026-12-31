@@ -28,7 +28,7 @@ Agents don't install software (AGENTS.md, Working agreements). Use **conda where
 | – | Rust gRPC codegen | `protoc` | – | ✅ `/opt/anaconda3/bin/protoc` |
 | – | 3.1–3.2 thumbnails and downscaling | `ffmpeg` | – | ✅ `/usr/bin/ffmpeg` |
 | – | 5.9 relay Docker recipe (later) | Docker or Podman | Debian 13: `sudo apt install podman` | later |
-| – | 5.7 installers (later) | WiX (Windows), Xcode (Mac), `flatpak-builder` (Linux) | per platform | later |
+| – | 5.7 installers (later) | `flatpak-builder` (Linux); Windows (Inno Setup) and the Mac are built on GitHub | per platform | later |
 
 **Not installs, but also needed from the owner:** only infrastructure now, deferred to the end (see below): a VPS with a domain name, a 64-bit Raspberry Pi, and ideally Windows and macOS machines. All approvals (D3, D5, D6, D7) were given on 2026-09-25.
 
@@ -555,9 +555,10 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 - [ ] 5.6 **External security review** (crypto, protocol, sidecar and **plugin API and host**). Fix every finding.
   - [x] 5.6a Adversarial storage tests (the 5.1d follow-up), ahead of the review — done 2026-11-28: `StorageAdversaryTests` show each of the three layers holds alone (the owner's devices answer a storage device's keys with mirrors only; the storage node takes only mirrors from a compromised own device; a friend refuses a mirror batch signed by the storage device), each pinned by removing its check (the test then fails).
 - [ ] 5.7 Installers and background service:
-  - MSI (WiX) with a Windows service or login item
+  - a Windows installer (Inno Setup, the owner's choice 2026-12-31; it was to be an MSI with WiX) with a login item
   - a signed and notarized macOS DMG with a launchd agent
   - Flatpak, AppImage and .deb with a systemd user service
+    - [x] 5.7f Windows installer and Mac disk image, unsigned until 5.8 — done 2026-12-31: the setup program is per user, needs no administrator, closes a running BitBook, replaces an older one and never touches the BitBook folder; the DMG holds the app and a link to Applications. Both are built and checked by `packages.yml` (installed, installed again over a running BitBook, uninstalled) and are what testers get.
     - [x] 5.7a Linux `.deb` with the systemd user service — done 2026-11-28 (`packaging/`, `./build.sh package`): the four programs in `/usr/lib/bitbook` on a private .NET 10 runtime (`AppHostRelativeDotNet`; plugins run on it too), the sidecar, the desktop entry and icon, `bitbookd.service`, the user guide, and every bundled package's and crate's license (`third-party/`). Dependencies from `dpkg-shlibdeps` plus ICU, OpenSSL and X11 by hand; libmpv2, FFmpeg, bubblewrap and secret-tool recommended. Checked by `smoke-test.sh` without installing: the CLI, the desktop app's start, the daemon on the private runtime with its sidecar, an account made through the CLI. 49 MB.
     - [x] 5.7b AppImage — done 2026-11-28: built from the same folder as the `.deb` with the AppImage runtime pinned by hash (release `20251108`, downloaded once with the owner's approval), 63 MB; `AppRun` starts the daemon, runs the app and waits for the daemon, so the mount outlives the window, and hands `bitbook`/`bitbookd` on. `smoke-test.sh` checks it unpacked and through `AppRun`; a real FUSE mount was checked by hand. Like the `.deb`, it uses the system's libmpv and FFmpeg when present (bundling them is the media bullet below, with 5.3's CI).
     - [ ] 5.7c Flatpak: needs `flatpak-builder` (not installed), the Freedesktop runtime download, and an application ID (reverse DNS) chosen by the owner.
@@ -730,11 +731,13 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-12-31 | **Order of the remaining engineering work** (owner): Windows faults and test build, own reactions, bundled media libraries, Windows plugin sandbox, Windows and macOS installers, friend-group node; then the small jobs; then the relay. | Current focus |
 | 2026-12-31 | **Media libraries of our own (4.6b, 5.7):** one shared FFmpeg for libmpv, thumbnails, 1080p copies and the webcam, with an allowlist of formats and no network protocols. The mpv project now publishes a libmpv for Windows, but it's 160 MB with network and disc support, and there's none for macOS. The AppImage, the Windows zip and the macOS app carry ours; the `.deb` keeps the distribution's, which get security updates with the system. | `packaging/AGENTS.md`, ADR-0012 |
 | 2026-12-31 | **Hardware decoding on Linux keeps copying up to 1080p, and is off for 4K** (measured: copying gets 10–48 of 60 frames a second there, the processor 60). Drawing with EGL would avoid the copy, but changes how every window is drawn; not before it's tried on real screens. | V13 |
+| 2026-12-31 | The Windows installer is made with **Inno Setup**, on GitHub's machines only (owner). Per user, without an administrator. TODO had named an MSI made with WiX. | `packaging/windows/BitBook.iss` |
 
 ## Progress log
 
 | Date | Entry |
 |---|---|
+| 2026-12-31 | 5.7f ✅ A normal installer for Windows (no administrator needed; uninstalling keeps your BitBook folder) and a disk image for the Mac, both built and tried out on GitHub's machines. |
 | 2026-12-31 | 5.3a ✅ Plugins are sandboxed on Windows as on Linux: they can't read your files or use the internet. |
 | 2026-12-31 | 5.7e ✅ BitBook's background service can start when you sign in to the computer: a switch in Settings, on Linux, macOS and Windows. |
 | 2026-12-31 | 4.6b, 5.7: videos, photos and thumbnails work out of the box: our own libmpv and FFmpeg are in the AppImage, the Windows zip and the macOS app, and all three pass their smoke tests on GitHub (Packages run 52937524457). |

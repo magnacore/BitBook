@@ -8,7 +8,7 @@
 #   4. only then, the older builds and guides in artifacts/ are deleted, and the new build's working folders, so only
 #      the newest is left (artifacts/appimage-runtime/ always stays);
 #   5. with --publish: the tag `testN` on this commit, pushed, and a GitHub *pre-release* `testN` with the AppImage, the
-#      macOS app and the Windows zip (built and smoke-tested on GitHub's machines by .github/workflows/packages.yml,
+#      Mac's disk image and the Windows installer (built and smoke-tested on GitHub's machines by .github/workflows/packages.yml,
 #      started at step 2 with this version, TODO 5.7d), their checksums and the guide; then the older `testK`
 #      pre-releases and their tags are deleted. BITBOOK_SKIP_MACOS=1 and BITBOOK_SKIP_WINDOWS=1 publish without that
 #      build. Nothing goes into the repository's files: the builds live on the release page only;
@@ -69,21 +69,21 @@ say "Test build ${NUMBER} (BitBook ${VERSION}) from ${COMMIT:0:7}"
 
 # --- 2. Build and smoke-test the packages: the Mac's and Windows's on GitHub (publishing only) while Linux's build here.
 readonly MAC_DIR="${ARTIFACTS}/macos/${VERSION}"
-readonly MAC_ZIP="${MAC_DIR}/BitBook-0.0.0-${TAG}-macOS-arm64.zip"
+readonly MAC_FILE="${MAC_DIR}/BitBook-0.0.0-${TAG}-macOS-arm64.dmg"
 readonly WIN_DIR="${ARTIFACTS}/windows/${VERSION}"
-readonly WIN_ZIP="${WIN_DIR}/BitBook-0.0.0-${TAG}-Windows-x64.zip"
-# Puts the zip that one job of the finished GitHub run made at <zip>, with its .sha256 file.
-fetch_build() {      # <job name in packages.yml> <artifact> <zip>
-    local job="$1" artifact="$2" zip="$3" dir conclusion
-    dir="$(dirname "${zip}")"
+readonly WIN_FILE="${WIN_DIR}/BitBook-0.0.0-${TAG}-Windows-x64-Setup.exe"
+# Puts the file that one job of the finished GitHub run made at <file>, with its .sha256 file.
+fetch_build() {      # <job name in packages.yml> <artifact> <file>
+    local job="$1" artifact="$2" file="$3" dir conclusion
+    dir="$(dirname "${file}")"
     conclusion="$(gh run view "${run}" --repo "${REPOSITORY}" --json jobs --jq ".jobs[] | select(.name == \"${job}\") | .conclusion")"
     [[ "${conclusion}" == "success" ]] || fail "\"${job}\" on GitHub ended with '${conclusion:-no such job}': see https://github.com/${REPOSITORY}/actions/runs/${run}"
     mkdir -p "${dir}"
     gh run download "${run}" --repo "${REPOSITORY}" --name "${artifact}" --dir "${dir}/download"
-    find "${dir}/download" -name "$(basename "${zip}")" -exec mv {} "${zip}" \;
+    find "${dir}/download" -name "$(basename "${file}")" -exec mv {} "${file}" \;
     rm -rf -- "${dir:?}/download"
-    [[ -f "${zip}" ]] || fail "\"${job}\" didn't give $(basename "${zip}")"
-    (cd "${dir}" && sha256sum "$(basename "${zip}")" > "$(basename "${zip}").sha256")
+    [[ -f "${file}" ]] || fail "\"${job}\" didn't give $(basename "${file}")"
+    (cd "${dir}" && sha256sum "$(basename "${file}")" > "$(basename "${file}").sha256")
 }
 run=""
 if ${publish} && [[ "${BITBOOK_SKIP_MACOS:-}" != "1" || "${BITBOOK_SKIP_WINDOWS:-}" != "1" ]]; then
@@ -103,16 +103,16 @@ BITBOOK_VERSION="${VERSION}" "${REPO_ROOT}/build.sh" package
 if [[ -n "${run}" ]]; then
     say "Waiting for the macOS and Windows builds (https://github.com/${REPOSITORY}/actions/runs/${run})"
     gh run watch "${run}" --repo "${REPOSITORY}" --interval 30 > /dev/null
-    [[ "${BITBOOK_SKIP_MACOS:-}" == "1" ]] || fetch_build "macOS app (Apple Silicon)" bitbook-macos "${MAC_ZIP}"
-    [[ "${BITBOOK_SKIP_WINDOWS:-}" == "1" ]] || fetch_build "Windows zip (x64)" bitbook-windows "${WIN_ZIP}"
+    [[ "${BITBOOK_SKIP_MACOS:-}" == "1" ]] || fetch_build "macOS app (Apple Silicon)" bitbook-macos "${MAC_FILE}"
+    [[ "${BITBOOK_SKIP_WINDOWS:-}" == "1" ]] || fetch_build "Windows zip and installer (x64)" bitbook-windows "${WIN_FILE}"
 fi
 
 # --- 3. The guide (naming the download page when published) and the checksum file.
 say "The testers' guide"
 if ${publish}; then
     # With the Mac and Windows builds, the guide has their sections too.
-    BITBOOK_MAC_ZIP="$([[ -f "${MAC_ZIP}" ]] && echo "${MAC_ZIP}" || true)" \
-        BITBOOK_WINDOWS_ZIP="$([[ -f "${WIN_ZIP}" ]] && echo "${WIN_ZIP}" || true)" \
+    BITBOOK_MAC_FILE="$([[ -f "${MAC_FILE}" ]] && echo "${MAC_FILE}" || true)" \
+        BITBOOK_WINDOWS_FILE="$([[ -f "${WIN_FILE}" ]] && echo "${WIN_FILE}" || true)" \
         "${REPO_ROOT}/docs/testers/build-guide.sh" "${APPIMAGE}" "${PAGE}"
 else
     "${REPO_ROOT}/docs/testers/build-guide.sh" "${APPIMAGE}"
@@ -145,22 +145,22 @@ if ${publish}; then
         printf 'A **test build** of BitBook for friends who help test it: not a release, and not for everyday use yet.\n\n'
         printf '**Linux** (64-bit Intel or AMD): download **%s**. Check it: `sha256sum %s` must print\n`%s`\n\n' \
             "$(basename "${APPIMAGE}")" "$(basename "${APPIMAGE}")" "$(cut -d' ' -f1 "${APPIMAGE}.sha256")"
-        if [[ -f "${MAC_ZIP}" ]]; then
+        if [[ -f "${MAC_FILE}" ]]; then
             printf '**Mac** (Apple Silicon: M1 or later): download **%s**. Check it: `shasum -a 256 %s` must print\n`%s`\n' \
-                "$(basename "${MAC_ZIP}")" "$(basename "${MAC_ZIP}")" "$(cut -d' ' -f1 "${MAC_ZIP}.sha256")"
-            printf 'It isn'"'"'t signed by Apple yet, so the first time, macOS asks you to allow it (the guide shows how).\n\n'
+                "$(basename "${MAC_FILE}")" "$(basename "${MAC_FILE}")" "$(cut -d' ' -f1 "${MAC_FILE}.sha256")"
+            printf 'Open it and drag BitBook to Applications. It isn'"'"'t signed by Apple yet, so the first time, macOS asks you to allow it (the guide shows how).\n\n'
         fi
-        if [[ -f "${WIN_ZIP}" ]]; then
+        if [[ -f "${WIN_FILE}" ]]; then
             printf '**Windows** (10 or 11, 64-bit Intel or AMD): download **%s**. Check it: `certutil -hashfile %s SHA256` must print\n`%s`\n' \
-                "$(basename "${WIN_ZIP}")" "$(basename "${WIN_ZIP}")" "$(cut -d' ' -f1 "${WIN_ZIP}.sha256")"
-            printf 'Unpack it ("Extract All..."), then start **BitBook.cmd** in the new folder. It isn'"'"'t signed yet, so Windows asks you to allow it the first time (the guide shows how).\n\n'
+                "$(basename "${WIN_FILE}")" "$(basename "${WIN_FILE}")" "$(cut -d' ' -f1 "${WIN_FILE}.sha256")"
+            printf 'Open it to install BitBook (no administrator needed), then start it from the Start menu. It isn'"'"'t signed yet, so Windows asks you to allow it the first time (the guide shows how).\n\n'
         fi
         printf 'Then follow the guide (**%s**): it takes about 20 minutes, with the person who invited you.\n\n' "$(basename "${GUIDE}")"
         printf 'Built from %s on `develop`. Older test builds are removed when a new one comes out.\n' "${COMMIT:0:7}"
     } > "${notes}"
     assets=("${APPIMAGE}" "${APPIMAGE}.sha256" "${GUIDE}")
-    [[ -f "${MAC_ZIP}" ]] && assets+=("${MAC_ZIP}" "${MAC_ZIP}.sha256")
-    [[ -f "${WIN_ZIP}" ]] && assets+=("${WIN_ZIP}" "${WIN_ZIP}.sha256")
+    [[ -f "${MAC_FILE}" ]] && assets+=("${MAC_FILE}" "${MAC_FILE}.sha256")
+    [[ -f "${WIN_FILE}" ]] && assets+=("${WIN_FILE}" "${WIN_FILE}.sha256")
     gh release create "${TAG}" --repo "${REPOSITORY}" --verify-tag --prerelease --title "BitBook test build ${NUMBER}" --notes-file "${notes}" "${assets[@]}"
     while read -r old; do
         [[ "${old}" =~ ^test[0-9]+$ && "${old}" != "${TAG}" ]] || continue

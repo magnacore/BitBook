@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Packages that can't be built on the Linux development machine (TODO 5.7d), checked like the Linux ones:
-#   - macOS (Apple Silicon): BitBook.app, ad-hoc signed, zipped, smoke-tested on the runner;
-#   - Windows (64-bit Intel or AMD): a folder to unpack and run, unsigned, zipped, smoke-tested on the runner.
+#   - macOS (Apple Silicon): BitBook.app, ad-hoc signed, in a disk image, smoke-tested on the runner;
+#   - Windows (64-bit Intel or AMD): a folder to unpack and run, zipped, and an installer of it (Inno Setup, which the
+#     runner has), both unsigned and smoke-tested on the runner.
 # Runs on every push to develop (so packaging stays checked), and by hand or from packaging/tester-release.sh with the
-# test build's version, which then downloads the zip and attaches it to the GitHub pre-release.
+# test build's version, which then downloads them and attaches them to the GitHub pre-release.
 #
 # Same rules as ci.yml: only GitHub's own actions, pinned by commit; a read-only token; no secrets; no telemetry.
 name: Packages
@@ -68,16 +69,16 @@ jobs:
           [[ -n "${BITBOOK_VERSION}" ]] || unset BITBOOK_VERSION
           packaging/macos/build-app.sh
       - name: Smoke test
-        run: packaging/macos/smoke-test.sh artifacts/macos/*/BitBook-*-macOS-arm64.zip
+        run: packaging/macos/smoke-test.sh artifacts/macos/*/BitBook-*-macOS-arm64.dmg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bitbook-macos
-          path: artifacts/macos/*/BitBook-*-macOS-arm64.zip
+          path: artifacts/macos/*/BitBook-*-macOS-arm64.dmg
           if-no-files-found: error
           retention-days: 30
 
   windows:
-    name: Windows zip (x64)
+    name: Windows zip and installer (x64)
     needs: media
     runs-on: windows-2025
     timeout-minutes: 60
@@ -109,9 +110,20 @@ jobs:
         run: |
           [[ -n "${BITBOOK_VERSION}" ]] || unset BITBOOK_VERSION
           packaging/windows/build-zip.sh
-      - name: Smoke test
+      - name: Build the installer
+        run: packaging/windows/build-setup.sh artifacts/windows/*/
+      - name: Smoke test of the zip
         shell: pwsh
         run: packaging/windows/smoke-test.ps1 (Get-ChildItem artifacts/windows/*/BitBook-*-Windows-x64.zip).FullName
+      - name: Smoke test of the installer
+        shell: pwsh
+        run: packaging/windows/smoke-test.ps1 (Get-ChildItem artifacts/windows/*/BitBook-*-Windows-x64-Setup.exe).FullName
+      - name: Both smoke tests got to their end
+        shell: pwsh
+        run: |
+          $passed = @(Get-ChildItem artifacts/windows/*/smoke-*/PASSED)
+          $passed | ForEach-Object { Get-Content $_ }
+          if ($passed.Count -ne 2) { throw "$($passed.Count) of 2 smoke tests got to their end" }
       - name: The smoke test's logs, if it failed
         if: failure()
         shell: pwsh
@@ -119,6 +131,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bitbook-windows
-          path: artifacts/windows/*/BitBook-*-Windows-x64.zip
+          path: |
+            artifacts/windows/*/BitBook-*-Windows-x64.zip
+            artifacts/windows/*/BitBook-*-Windows-x64-Setup.exe
           if-no-files-found: error
           retention-days: 30

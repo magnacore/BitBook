@@ -2,7 +2,7 @@
 
 BitBook is a private social network between friends who met face to face. Your posts, photos and chats live in a folder on your own devices and travel straight to your friends' devices. There's no company in the middle, no ads and no tracking.
 
-> **BitBook is pre-release.** There's no installer yet, and these pages describe the desktop app (and the `bitbook` command line) as they work today. They'll grow with the first release.
+> **BitBook is pre-release.** There are only [test builds](https://github.com/magnacore/BitBook/releases) so far, and these pages describe the desktop app (and the `bitbook` command line) as they work today. They'll grow with the first release.
 
 ## Start here
 
