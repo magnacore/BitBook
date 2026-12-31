@@ -16,8 +16,8 @@
       </ContentControl>
       <!-- More reactions (the heart is on the card) -->
       <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
-        <Button Classes="Tonal Reaction" Content="👍" Command="{Binding ReactCommand}" CommandParameter="👍" AutomationProperties.Name="{x:Static l:Strings.Like}" />
-        <Button Classes="Tonal Reaction" Content="😂" Command="{Binding ReactCommand}" CommandParameter="😂" AutomationProperties.Name="{x:Static l:Strings.Laugh}" />
+        <Button Classes="Tonal Reaction" Classes.On="{Binding Liked}" Content="👍" Command="{Binding ReactCommand}" CommandParameter="👍" AutomationProperties.Name="{x:Static l:Strings.Like}" />
+        <Button Classes="Tonal Reaction" Classes.On="{Binding Laughed}" Content="😂" Command="{Binding ReactCommand}" CommandParameter="😂" AutomationProperties.Name="{x:Static l:Strings.Laugh}" />
         <TextBlock Classes="BodyMedium Variant" Text="{Binding Reactions}" VerticalAlignment="Center" />
       </StackPanel>
       <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}" IsVisible="{Binding Post.IsOwn, FallbackValue=False}">

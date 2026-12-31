@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
 using BitBook.Core.Layout;
@@ -47,7 +48,7 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
                 (SELECT COUNT(DISTINCT c.author || ' ' || c.id) FROM records c WHERE c.kind = 'comment' AND c.target_author = r.author AND c.target_id = r.id
                     AND NOT EXISTS (SELECT 1 FROM deletions d WHERE d.author = c.author AND d.id = c.id)
                     AND NOT EXISTS (SELECT 1 FROM removals x WHERE x.feed_key = r.feed_key AND x.kind = 'comment' AND x.id = c.id)) AS comments,
-                (SELECT COUNT(DISTINCT c.author || ' ' || c.id) FROM records c WHERE c.kind = 'reaction' AND c.target_author = r.author AND c.target_id = r.id
+                (SELECT COUNT(DISTINCT c.author || ' ' || c.reaction) FROM records c WHERE c.kind = 'reaction' AND c.target_author = r.author AND c.target_id = r.id
                     AND NOT EXISTS (SELECT 1 FROM deletions d WHERE d.author = c.author AND d.id = c.id)
                     AND NOT EXISTS (SELECT 1 FROM removals x WHERE x.feed_key = r.feed_key AND x.kind = 'reaction' AND x.id = c.id)) AS reactions,
                 ROW_NUMBER() OVER (PARTITION BY r.author, r.id ORDER BY COALESCE(r.edit_id, '') DESC, r.feed_key) AS copy
@@ -334,6 +335,34 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
         return [.. rows.GroupBy(r => r.Reaction, StringComparer.Ordinal)
             .Select(g => new ReactionCount(g.Key, g.Select(r => r.Author).Distinct(StringComparer.Ordinal).Count(), [.. g.Select(r => r.Author).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(IdentityKey.Parse)]))
             .OrderByDescending(r => r.Count).ThenBy(r => r.Reaction, StringComparer.Ordinal)];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PersonReaction>> ReactionsByAsync(IdentityKey person, IReadOnlyCollection<RecordTarget> targets, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        if (targets.Count == 0)
+        {
+            return [];
+        }
+
+        // One query for a whole page: the targets as a JSON array of [author, id] pairs, looked up in records_by_target.
+        string pairs = JsonSerializer.Serialize(targets.Select(t => new[] { t.Author.ToString(), t.Id.ToString() }));
+        List<PersonReaction> reactions = [];
+        await using SqliteConnection connection = await OpenReaderAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteCommand command = Command(connection, $"""
+            SELECT DISTINCT r.target_author, r.target_id, r.id, r.reaction FROM json_each($targets) t
+            JOIN records r ON r.target_author = json_extract(t.value, '$[0]') AND r.target_id = json_extract(t.value, '$[1]') AND r.kind = 'reaction'
+            WHERE r.author = $person AND {LiveFilter}
+            ORDER BY r.id
+            """, ("$targets", pairs), ("$person", person.ToString()));
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            reactions.Add(new PersonReaction(new RecordTarget(IdentityKey.Parse(reader.GetString(0)), Ulid.Parse(reader.GetString(1))), Ulid.Parse(reader.GetString(2)), reader.GetString(3)));
+        }
+
+        return reactions;
     }
 
     /// <inheritdoc />

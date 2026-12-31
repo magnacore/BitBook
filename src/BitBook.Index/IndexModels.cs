@@ -64,7 +64,7 @@ public sealed record IndexedAttachment(Attachment Attachment, MediaState State);
 /// <param name="AuthorName">The author's profile name, if known.</param>
 /// <param name="Attachments">Its attachments.</param>
 /// <param name="CommentCount">Live comments on it (posts).</param>
-/// <param name="ReactionCount">Live reactions to it.</param>
+/// <param name="ReactionCount">Live reactions to it; a person counts once per reaction.</param>
 public sealed record IndexedRecord(
     IdentityKey FeedOwner, FeedName Feed, RecordKind Kind, RecordTarget Key, string Body, bool Edited, string? AuthorName,
     IReadOnlyList<IndexedAttachment> Attachments, int CommentCount, int ReactionCount)
@@ -88,6 +88,12 @@ public sealed record IndexedProfile(IdentityKey Owner, string Name, string Bio, 
 /// <param name="Count">How many.</param>
 /// <param name="Authors">Who, sorted.</param>
 public sealed record ReactionCount(string Reaction, int Count, IReadOnlyList<IdentityKey> Authors);
+
+/// <summary>One reaction record of a person's.</summary>
+/// <param name="Target">What it reacts to.</param>
+/// <param name="Id">The reaction's own ULID.</param>
+/// <param name="Reaction">The emoji or short string.</param>
+public sealed record PersonReaction(RecordTarget Target, Ulid Id, string Reaction);
 
 /// <summary>What changed in one feed's folder since it was indexed.</summary>
 /// <param name="Added">Files on disk that aren't indexed.</param>
@@ -138,6 +144,9 @@ public interface IIndexReader
 
     /// <summary>The live reactions to a record, grouped.</summary>
     public Task<IReadOnlyList<ReactionCount>> ReactionsAsync(RecordTarget target, CancellationToken cancellationToken);
+
+    /// <summary>One person's live reactions to these records, oldest first, one per reaction record even when two feeds carry it.</summary>
+    public Task<IReadOnlyList<PersonReaction>> ReactionsByAsync(IdentityKey person, IReadOnlyCollection<RecordTarget> targets, CancellationToken cancellationToken);
 
     /// <summary>A chat with a friend, both directions, newest first.</summary>
     public Task<IReadOnlyList<IndexedRecord>> ChatAsync(IdentityKey self, IdentityKey peer, int limit, Ulid? before, CancellationToken cancellationToken);

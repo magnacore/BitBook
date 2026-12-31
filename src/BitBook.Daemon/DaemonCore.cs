@@ -65,7 +65,7 @@ public enum DaemonRefusal
 public sealed partial class DaemonCore : IAsyncDisposable
 {
     /// <summary>The API revision the daemon speaks (<c>daemon.proto</c>).</summary>
-    public const uint ApiVersion = 6;
+    public const uint ApiVersion = 7;
 
     private static readonly TimeSpan FailedUnlockDelay = TimeSpan.FromSeconds(1);
 
@@ -689,23 +689,25 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
 
         TimelineResponse response = new();
-        response.Posts.AddRange((await reader.TimelineAsync(limit is < 1 or > 500 ? 50 : limit, cursor, cancellationToken).ConfigureAwait(false)).Select(ToPost));
+        response.Posts.AddRange(await ToPostsAsync(reader, await reader.TimelineAsync(limit is < 1 or > 500 ? 50 : limit, cursor, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false));
         return response;
     }
 
     /// <summary>One post, chat message or comment by its key (<c>daemon.proto</c> GetRecord).</summary>
     public async Task<TimelinePost> GetRecordAsync(RecordTarget key, CancellationToken cancellationToken)
     {
-        return await RunningReader().RecordAsync(key, cancellationToken).ConfigureAwait(false) is { } record
-            ? ToPost(record)
+        Index.IIndexReader reader = RunningReader();
+        return await reader.RecordAsync(key, cancellationToken).ConfigureAwait(false) is { } record
+            ? (await ToPostsAsync(reader, [record], cancellationToken).ConfigureAwait(false))[0]
             : throw new DaemonRefusedException(DaemonRefusal.NotFound, "That record isn't held here.");
     }
 
     /// <summary>Full-text search over held posts, chat messages and comments (<c>daemon.proto</c> Search).</summary>
     public async Task<SearchResponse> SearchAsync(string words, int limit, CancellationToken cancellationToken)
     {
+        Index.IIndexReader reader = RunningReader();
         SearchResponse response = new();
-        response.Results.AddRange((await RunningReader().SearchAsync(words ?? string.Empty, limit is < 1 or > 500 ? 50 : limit, cancellationToken).ConfigureAwait(false)).Select(ToPost));
+        response.Results.AddRange(await ToPostsAsync(reader, await reader.SearchAsync(words ?? string.Empty, limit is < 1 or > 500 ? 50 : limit, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false));
         return response;
     }
 
@@ -783,6 +785,24 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private Index.IIndexReader RunningReader()
     {
         return _state == DaemonState.Running && _indexer.Reader is { } reader ? reader : throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+    }
+
+    /// <summary>Records as clients see them, each with the user's own reactions to it (TODO 5.24).</summary>
+    private async Task<IReadOnlyList<TimelinePost>> ToPostsAsync(Index.IIndexReader reader, IReadOnlyList<Index.IndexedRecord> records, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<Index.PersonReaction> own = _keys.ReadIdentity() is { } self
+            ? await reader.ReactionsByAsync(self, [.. records.Select(r => r.Key)], cancellationToken).ConfigureAwait(false)
+            : [];
+        ILookup<RecordTarget, string> byPost = own.ToLookup(r => r.Target, r => r.Reaction);
+        List<TimelinePost> posts = [];
+        foreach (Index.IndexedRecord record in records)
+        {
+            TimelinePost post = ToPost(record);
+            post.OwnReactions.AddRange(byPost[record.Key].Distinct(StringComparer.Ordinal));
+            posts.Add(post);
+        }
+
+        return posts;
     }
 
     private static TimelinePost ToPost(Index.IndexedRecord record)
@@ -867,11 +887,27 @@ public sealed partial class DaemonCore : IAsyncDisposable
         return _publisher.CommentAsync(post, body, cancellationToken);
     }
 
-    /// <summary>Reacts to an own or a friend's post (<c>daemon.proto</c> React).</summary>
-    public Task<PublishedPost> ReactAsync(RecordTarget post, string reaction, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reacts to an own or a friend's post (<c>daemon.proto</c> React). Returns the reaction's ULID: the one there is, if
+    /// the user reacted like that already.
+    /// </summary>
+    public async Task<Ulid> ReactAsync(RecordTarget post, string reaction, CancellationToken cancellationToken)
     {
         RequireOwnOrFriend(post);
-        return _publisher.ReactAsync(post, reaction, cancellationToken);
+        if (_indexer.Reader is { } reader && _keys.ReadIdentity() is { } self
+            && (await reader.ReactionsByAsync(self, [post], cancellationToken).ConfigureAwait(false)).FirstOrDefault(r => r.Reaction == reaction) is { } same)
+        {
+            return same.Id;
+        }
+
+        return (await _publisher.ReactAsync(post, reaction, cancellationToken).ConfigureAwait(false)).Id;
+    }
+
+    /// <summary>Takes back the user's own reaction (<c>daemon.proto</c> Unreact): how many records of it there were.</summary>
+    public Task<int> UnreactAsync(RecordTarget post, string reaction, CancellationToken cancellationToken)
+    {
+        RequireOwnOrFriend(post);
+        return _publisher.UnreactAsync(post, reaction, cancellationToken);
     }
 
     /// <summary>The live comments on a post, oldest first, from the index (<c>daemon.proto</c> Comments).</summary>
@@ -891,9 +927,10 @@ public sealed partial class DaemonCore : IAsyncDisposable
             });
         }
 
+        IdentityKey? self = _keys.ReadIdentity();
         foreach (Index.ReactionCount reaction in await reader.ReactionsAsync(post, cancellationToken).ConfigureAwait(false))
         {
-            response.Reactions.Add(new PostReaction { Reaction = reaction.Reaction, Count = (uint)reaction.Count });
+            response.Reactions.Add(new PostReaction { Reaction = reaction.Reaction, Count = (uint)reaction.Count, Own = self is { } me && reaction.Authors.Contains(me) });
         }
 
         return response;

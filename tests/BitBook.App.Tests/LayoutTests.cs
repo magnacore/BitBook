@@ -260,7 +260,7 @@ public sealed class LayoutTests
             .On<CommentsRequest>("Comments", _ => new CommentsResponse
             {
                 Comments = { new PostComment { Author = "bb1ben", AuthorName = "Ben", Id = "01JC0000000000000000000009", Body = "Brr! Next time I'm coming." } },
-                Reactions = { new PostReaction { Reaction = "❤", Count = 2 } },
+                Reactions = { new PostReaction { Reaction = "❤", Count = 2 }, new PostReaction { Reaction = "👍", Count = 1, Own = true } },
             })
             .On<ChatRequest>("Chat", _ => new ChatResponse
             {

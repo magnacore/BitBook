@@ -215,6 +215,42 @@ public sealed partial class Publisher : IAsyncDisposable
     }
 
     /// <summary>
+    /// Takes back an own reaction (SPEC §6.4: un-reacting is a <c>delete</c> of it): every live copy of
+    /// <paramref name="reaction"/> on <paramref name="post"/>, in one batch. The feed is read rather than the index, which
+    /// follows a moment later, so a reaction just made is found too. Returns how many there were.
+    /// </summary>
+    public async Task<int> UnreactAsync(RecordTarget post, string reaction, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        (FeedName feed, IReadOnlyList<FileWrite> missing) = Destination(running, post);
+        if (missing.Count > 0)
+        {
+            return 0; // No outbox to them yet: nothing was ever written there.
+        }
+
+        LoadedFeed loaded = await FeedLoader.LoadAsync(running.Layout, running.Identity, feed, _own.Current, null, cancellationToken).ConfigureAwait(false);
+        List<Ulid> mine = [.. loaded.Records.ReactionsOn(post).Where(r => r.Author == running.Identity && r.Reaction == reaction).Select(r => r.Id)];
+        if (mine.Count == 0)
+        {
+            return 0;
+        }
+
+        DateTimeOffset now = _clock.GetUtcNow();
+        List<FileWrite> deletes = [];
+        foreach (Ulid id in mine)
+        {
+            Ulid deleteId = Ulid.New(now);
+            byte[] delete = RecordWriter.Delete(new RecordHeader(deleteId, running.Identity, now, null), new RecordTarget(running.Identity, id), running.Signer);
+            deletes.Add(new FileWrite(RecordValidator.ExpectedPath(RecordKind.Delete, deleteId)!, "delete", delete));
+        }
+
+        await _writer.PublishAsync(running.Identity, feed, running.Signer, deletes, cancellationToken, removals: [.. mine.Select(id => RecordValidator.ExpectedPath(RecordKind.Reaction, id)!)])
+            .ConfigureAwait(false);
+        return mine.Count;
+    }
+
+    /// <summary>
     /// Edits an own post, chat message or comment (SPEC §6.6): a new <c>edit</c> record in the feed that holds it, whose
     /// body replaces the record's, and whose attachments are its complete list after the edit (E5): the kept ones (by
     /// path) and new files. Attachments no longer listed leave the feed (to <c>.local/trash/</c>). An edit of a comment on

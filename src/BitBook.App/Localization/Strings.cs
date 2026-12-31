@@ -955,8 +955,8 @@ public static class Strings
     /// <summary>"React with ❤"</summary>
     public static string ReactWithLove => Get(nameof(ReactWithLove));
 
-    /// <summary>"You reacted with ❤"</summary>
-    public static string YouReacted => Get(nameof(YouReacted));
+    /// <summary>"Take back your ❤"</summary>
+    public static string TakeBackYourHeart => Get(nameof(TakeBackYourHeart));
 
     /// <summary>"Comments: {0}"</summary>
     public static string CommentsCount => Get(nameof(CommentsCount));

@@ -103,6 +103,43 @@ public sealed class EditDeleteFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task YourOwnReactionsAreRememberedCountedOnceAndTakenBack()
+    {
+        // TODO 5.24: the daemon knows which reactions are yours, so a client shows them after a restart too.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, _) = await _world.BefriendAsync(ct);
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "The lake" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => await PostAtAsync(bob, post.Id, ct) is not null, ct);
+        ReactRequest heart = new() { PostAuthor = aliceStatus.Identity, PostId = post.Id, Reaction = "❤" };
+
+        // Two at once can both be written (as older builds did); they count as one person.
+        await Task.WhenAll(bob.Client.ReactAsync(heart, cancellationToken: ct).ResponseAsync, bob.Client.ReactAsync(heart, cancellationToken: ct).ResponseAsync);
+        await World.EventuallyAsync(async () => await PostAtAsync(bob, post.Id, ct) is { Reactions: 1, OwnReactions: ["❤"] }, ct);
+        await World.EventuallyAsync(async () => await PostAtAsync(alice, post.Id, ct) is { Reactions: 1, OwnReactions.Count: 0 }, ct);
+        PostReaction shown = Assert.Single((await CommentsAtAsync(bob, aliceStatus, post, ct)).Reactions);
+        Assert.Equal(("❤", 1u, true), (shown.Reaction, shown.Count, shown.Own));
+        Assert.False(Assert.Single((await CommentsAtAsync(alice, aliceStatus, post, ct)).Reactions).Own);
+
+        // Once it's known, the same reaction again is the one there is; another is another.
+        CommentResponse same = await bob.Client.ReactAsync(heart, cancellationToken: ct);
+        Assert.Equal(same.Id, (await bob.Client.ReactAsync(heart, cancellationToken: ct)).Id);
+        await bob.Client.ReactAsync(new ReactRequest(heart) { Reaction = "👍" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => await PostAtAsync(alice, post.Id, ct) is { Reactions: 2 }, ct);
+
+        // Taking it back removes every copy of that reaction, and only that one, at both ends.
+        Assert.InRange((await bob.Client.UnreactAsync(heart, cancellationToken: ct)).Removed, 1u, 2u);
+        await World.EventuallyAsync(async () => await PostAtAsync(bob, post.Id, ct) is { Reactions: 1, OwnReactions: ["👍"] }, ct);
+        await World.EventuallyAsync(async () => await PostAtAsync(alice, post.Id, ct) is { Reactions: 1 }, ct);
+        Assert.Equal(0u, (await bob.Client.UnreactAsync(heart, cancellationToken: ct)).Removed);
+
+        // On one's own post too, straight away and with nothing to take back at first.
+        Assert.Equal(0u, (await alice.Client.UnreactAsync(heart, cancellationToken: ct)).Removed);
+        await alice.Client.ReactAsync(heart, cancellationToken: ct);
+        Assert.Equal(1u, (await alice.Client.UnreactAsync(heart, cancellationToken: ct)).Removed);
+        await World.EventuallyAsync(async () => await PostAtAsync(alice, post.Id, ct) is { Reactions: 1, OwnReactions.Count: 0 }, ct);
+    }
+
+    [Fact]
     public async Task OnlyOwnLiveRecordsCanBeChanged()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

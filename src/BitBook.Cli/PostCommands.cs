@@ -6,7 +6,7 @@ namespace BitBook.Cli;
 
 /// <summary>
 /// Posts and what hangs on them: <c>post</c>, <c>edit</c>, <c>delete</c>, <c>timeline</c>, <c>show</c>, <c>comment</c>,
-/// <c>react</c>, <c>search</c>, <c>unread</c>, <c>read</c>; and <c>chat</c> and <c>audience</c>.
+/// <c>react</c>, <c>unreact</c>, <c>search</c>, <c>unread</c>, <c>read</c>; and <c>chat</c> and <c>audience</c>.
 /// </summary>
 internal static class PostCommands
 {
@@ -19,6 +19,7 @@ internal static class PostCommands
         yield return Show(s);
         yield return Comment(s);
         yield return React(s);
+        yield return Unreact(s);
         yield return Search(s);
         yield return Unread(s);
         yield return Read(s);
@@ -215,13 +216,28 @@ internal static class PostCommands
     {
         Argument<string> post = new("post") { Description = "The post, as author/id." };
         Argument<string> reaction = new("reaction") { Description = "An emoji or a short word." };
-        Command command = new("react", "React to a post (delete the reaction to take it back).") { post, reaction };
+        Command command = new("react", "React to a post (`unreact` takes it back).") { post, reaction };
         command.SetAction((parse, ct) => s.CallAsync(parse, async client =>
         {
             (string author, string id) = Split(parse.GetValue(post)!);
             CommentResponse made = await client.ReactAsync(new ReactRequest { PostAuthor = author, PostId = id, Reaction = parse.GetValue(reaction)! }, cancellationToken: ct);
             s.Print(parse, made, o => o.WriteLine($"Reacted ({made.Id})."));
             return ExitCodes.Ok;
+        }));
+        return command;
+    }
+
+    private static Command Unreact(CliSession s)
+    {
+        Argument<string> post = new("post") { Description = "The post, as author/id." };
+        Argument<string> reaction = new("reaction") { Description = "The reaction to take back, as you gave it." };
+        Command command = new("unreact", "Take back your reaction to a post (friends remove it too).") { post, reaction };
+        command.SetAction((parse, ct) => s.CallAsync(parse, async client =>
+        {
+            (string author, string id) = Split(parse.GetValue(post)!);
+            UnreactResponse taken = await client.UnreactAsync(new ReactRequest { PostAuthor = author, PostId = id, Reaction = parse.GetValue(reaction)! }, cancellationToken: ct);
+            s.Print(parse, taken, o => o.WriteLine(taken.Removed > 0 ? "Taken back." : "You have no such reaction on that post."));
+            return taken.Removed > 0 ? ExitCodes.Ok : ExitCodes.Refused;
         }));
         return command;
     }
