@@ -8,7 +8,7 @@
 //! the configured mode.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use iroh::address_lookup::memory::MemoryLookup;
-use iroh::endpoint::presets;
+use iroh::endpoint::{BindOpts, Builder, presets};
 use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMode, RelayUrl, SecretKey};
 use iroh_blobs::api::blobs::{
@@ -92,6 +92,8 @@ pub struct StartConfig {
     pub mdns_trusted: HashSet<String>,
     /// Bind addresses (empty: iroh's defaults).
     pub bind_addrs: Vec<SocketAddr>,
+    /// The port to listen on if it's free (0: any).
+    pub preferred_port: u16,
 }
 
 impl StartConfig {
@@ -110,6 +112,8 @@ impl StartConfig {
             mdns: v1::MdnsMode::try_from(request.mdns).unwrap_or(v1::MdnsMode::Trusted),
             mdns_trusted: parse_fingerprints(&request.mdns_trusted)?,
             bind_addrs: parse_addrs(&request.bind_addrs)?,
+            preferred_port: u16::try_from(request.preferred_port)
+                .map_err(|_| Status::invalid_argument("preferred_port isn't a port"))?,
         })
     }
 }
@@ -177,6 +181,55 @@ pub struct Node {
     monitor: Mutex<Option<JoinHandle<()>>>,
 }
 
+/// Binds the endpoint: at the preferred port if it's free, so friends find this device where it was before it restarted
+/// (TODO 5.34), else at any.
+async fn bind(builder: impl Fn() -> Builder, config: &StartConfig) -> Result<Endpoint, Status> {
+    let mut last = None;
+    let ports: &[u16] = if config.preferred_port == 0 {
+        &[0]
+    } else {
+        &[config.preferred_port, 0]
+    };
+    for port in ports {
+        let mut builder = builder().clear_ip_transports();
+        for (addr, required) in listen_on(&config.bind_addrs, *port) {
+            builder = builder
+                .bind_addr_with_opts(addr, BindOpts::default().set_is_required(required))
+                .map_err(|e| Status::invalid_argument(format!("bind address: {e}")))?;
+        }
+        match builder.bind().await {
+            Ok(endpoint) => return Ok(endpoint),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(Status::internal(format!(
+        "binding the endpoint failed: {}",
+        last.map(|e| e.to_string()).unwrap_or_default()
+    )))
+}
+
+/// The addresses to listen on and whether each one must work: those configured, else every interface as iroh does by
+/// itself (IPv6 only where the system has it). `port` goes to those without a port of their own.
+fn listen_on(configured: &[SocketAddr], port: u16) -> Vec<(SocketAddr, bool)> {
+    let addrs = if configured.is_empty() {
+        vec![
+            (SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)), true),
+            (SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)), false),
+        ]
+    } else {
+        configured.iter().map(|addr| (*addr, true)).collect()
+    };
+    addrs
+        .into_iter()
+        .map(|(mut addr, required)| {
+            if addr.port() == 0 {
+                addr.set_port(port);
+            }
+            (addr, required)
+        })
+        .collect()
+}
+
 impl Node {
     /// Binds the endpoint and starts every protocol.
     ///
@@ -194,23 +247,14 @@ impl Node {
         let acl = BlobAcl::new(own.clone());
         let tracker = ConnectionTracker::new(events.clone());
 
-        let mut builder = Endpoint::builder(presets::Minimal)
-            .secret_key(launch.secret_key.clone())
-            .alpns(alpns())
-            .relay_mode(RelayMode::custom(config.relays.iter().cloned()))
-            .hooks(FriendsOnlyHooks::new(peers.clone()).with_tracker(tracker.clone()));
-        if !config.bind_addrs.is_empty() {
-            builder = builder.clear_ip_transports();
-            for addr in &config.bind_addrs {
-                builder = builder
-                    .bind_addr(*addr)
-                    .map_err(|e| Status::invalid_argument(format!("bind address: {e}")))?;
-            }
-        }
-        let endpoint = builder
-            .bind()
-            .await
-            .map_err(|e| Status::internal(format!("binding the endpoint failed: {e}")))?;
+        let builder = || {
+            Endpoint::builder(presets::Minimal)
+                .secret_key(launch.secret_key.clone())
+                .alpns(alpns())
+                .relay_mode(RelayMode::custom(config.relays.iter().cloned()))
+                .hooks(FriendsOnlyHooks::new(peers.clone()).with_tracker(tracker.clone()))
+        };
+        let endpoint = bind(builder, &config).await?;
 
         let (dht, dht_port) = if config.dht {
             let (lookup, port) = build_dht(&launch.secret_key, &config)
@@ -303,7 +347,15 @@ impl Node {
     /// Current addresses.
     #[must_use]
     pub fn addresses(&self) -> v1::Addresses {
-        addresses_of(&self.endpoint.addr(), self.dht_port)
+        let mut addresses = addresses_of(&self.endpoint.addr(), self.dht_port);
+        let sockets = self.endpoint.bound_sockets();
+        addresses.port = sockets
+            .iter()
+            .find(|s| s.is_ipv4())
+            .or_else(|| sockets.first())
+            .map(|s| u32::from(s.port()))
+            .unwrap_or_default();
+        addresses
     }
 
     /// Stops everything: topics, the monitor, then the router (which also shuts the store down, V5).
@@ -1097,6 +1149,7 @@ fn addresses_of(addr: &EndpointAddr, dht_port: Option<u16>) -> v1::Addresses {
             .map(ToString::to_string)
             .unwrap_or_default(),
         dht_port: dht_port.map(u32::from).unwrap_or_default(),
+        ..Default::default()
     }
 }
 
@@ -1220,7 +1273,7 @@ fn parse_fingerprints(values: &[String]) -> Result<HashSet<String>, Status> {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{MdnsState, StartConfig, parse_fingerprints, parse_relays};
+    use super::{MdnsState, StartConfig, listen_on, parse_fingerprints, parse_relays};
     use crate::api::v1;
 
     fn mdns(mode: v1::MdnsMode, fingerprint: Option<&str>) -> MdnsState {
@@ -1275,5 +1328,34 @@ mod tests {
             ..Default::default()
         };
         assert!(StartConfig::parse(&bad).is_err());
+        let bad = v1::StartRequest {
+            preferred_port: 65_536,
+            ..Default::default()
+        };
+        assert!(StartConfig::parse(&bad).is_err());
+    }
+
+    #[test]
+    fn the_preferred_port_goes_to_every_address_without_one() {
+        let everywhere = listen_on(&[], 41_641);
+        assert_eq!(
+            everywhere,
+            vec![
+                ("0.0.0.0:41641".parse().expect("valid"), true),
+                ("[::]:41641".parse().expect("valid"), false),
+            ],
+            "IPv6 only where there is any"
+        );
+        let configured = [
+            "127.0.0.1:0".parse().expect("valid"),
+            "192.0.2.1:7000".parse().expect("valid"),
+        ];
+        assert_eq!(
+            listen_on(&configured, 41_641),
+            vec![
+                ("127.0.0.1:41641".parse().expect("valid"), true),
+                ("192.0.2.1:7000".parse().expect("valid"), true),
+            ]
+        );
     }
 }
