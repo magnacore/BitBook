@@ -124,13 +124,13 @@ public sealed class MirrorFeedTests : IAsyncLifetime
         CreatePostResponse regretted = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Bob could read this." }, cancellationToken: ct);
         CreatePostResponse kept = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "And this." }, cancellationToken: ct);
         (HashValue gone, HashValue stays) = (await HashOfPostAsync(layout, regretted.Id, ct), await HashOfPostAsync(layout, kept.Id, ct));
-        long first = (await World.MainAudienceAsync(alice, status, ct)).Epoch;
+        long first = World.MainEpoch(alice, status);
         MirrorIndex before = await MirrorAsync(alice, layout, first, ct);
         Assert.Superset(new HashSet<HashValue> { gone, stays }, before.Entries.Select(e => e.Plain).ToHashSet());
 
         // Without Bob a new epoch begins: its mirror holds only what's new, the earlier one the posts.
         await alice.Client.RemoveFriendAsync(new FriendActionRequest { Identity = bobStatus.Identity }, cancellationToken: ct);
-        await World.EventuallyAsync(async () => (await World.MainAudienceAsync(alice, status, ct)).Epoch == first + 1, ct, TimeSpan.FromSeconds(30));
+        await World.EventuallyAsync(() => Task.FromResult(World.MainEpoch(alice, status) == first + 1), ct, TimeSpan.FromSeconds(30));
         Assert.DoesNotContain(stays, (await MirrorAsync(alice, layout, first + 1, ct)).Entries.Select(e => e.Plain));
         await alice.Client.DeleteRecordAsync(new DeleteRecordRequest { Id = regretted.Id }, cancellationToken: ct);
         await MirrorAsync(alice, layout, first + 1, ct);
@@ -152,7 +152,7 @@ public sealed class MirrorFeedTests : IAsyncLifetime
         (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice", timings: World.Fast with { WatchQuiet = TimeSpan.FromHours(1), FullCheck = TimeSpan.FromHours(1) });
         FolderLayout layout = new(alice.Options.Folder, IdentityKey.Parse(status.Identity));
         CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "As I wrote it." }, cancellationToken: ct);
-        long epoch = (await World.MainAudienceAsync(alice, status, ct)).Epoch;
+        long epoch = World.MainEpoch(alice, status);
         HashValue signed = await HashOfPostAsync(layout, post.Id, ct);
         string file = PostFile(layout, post.Id);
         byte[] original = await File.ReadAllBytesAsync(file, ct);

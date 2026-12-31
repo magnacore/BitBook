@@ -152,7 +152,7 @@ public sealed class StorageNodeTests : IAsyncLifetime
         IdentityKey a = IdentityKey.Parse(aliceStatus.Identity);
         (RunningDaemon storage, Status storageStatus) = await _world.PairAsync(alice, "alice-store", "Home storage", role: DeviceRole.Storage);
         StorageNode node = storage.App.Services.GetRequiredService<StorageNode>();
-        long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
+        long epoch = World.MainEpoch(alice, aliceStatus);
         FeedName mirror = Mirrors.MirrorOf(FeedName.Main, epoch);
         string own = new FolderLayout(alice.Options.Folder, a).FeedDirectory(a, mirror);
         string stored = new FolderLayout(storage.Options.Folder, a).FeedDirectory(a, mirror);
@@ -222,6 +222,76 @@ public sealed class StorageNodeTests : IAsyncLifetime
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// A friend who was away while someone else was removed still reads the epoch they hold: what leaves its mirror is what
+    /// was deleted, never the heads and documents that go with it (TODO 5.32).
+    /// </summary>
+    [Fact]
+    public async Task AFriendWhoMissedANewEpochStillGetsWhatCameBeforeIt()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, _) = await _world.BefriendAsync(ct);
+        IdentityKey a = IdentityKey.Parse(aliceStatus.Identity);
+        (RunningDaemon carol, Status carolStatus) = await _world.PersonAsync("carol", "Carol");
+        await World.MakeFriendsAsync(alice, carol, carolStatus, ct);
+        (RunningDaemon storage, _) = await _world.PairAsync(alice, "alice-store", "Home storage", role: DeviceRole.Storage);
+        StorageNode node = storage.App.Services.GetRequiredService<StorageNode>();
+        long epoch = World.MainEpoch(alice, aliceStatus);
+        FolderLayout bobs = new(bob.Options.Folder, IdentityKey.Parse(bob.Core.GetStatus().Identity));
+        EndpointKey storageEndpoint = EndpointKey.Parse(storage.Core.GetStatus().Endpoint);
+        await World.EventuallyAsync(
+            () => Task.FromResult(File.Exists(bobs.FileInFeed(a, FeedName.Main, EpochKeys.PathOf(epoch)))
+                && Core.Feeds.FeedLoader.TryLoadDevices(bobs, a, out Core.Devices.DeviceList? alicesDevices, out _) && alicesDevices.FindByEndpoint(storageEndpoint) is not null),
+            ct,
+            TimeSpan.FromSeconds(60));
+        await _world.StopAsync(bob);
+
+        // While Bob is away: a post, another she regrets, then Carol is removed (a new epoch) and Alice posts again.
+        CreatePostResponse before = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Before Carol left." }, cancellationToken: ct);
+        CreatePostResponse regretted = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "I'll regret this." }, cancellationToken: ct);
+        async Task StorageHasAsync(long of, HashValue record, bool held)
+        {
+            await World.EventuallyAsync(
+                async () =>
+                {
+                    await node.FetchNowAsync(ct);
+                    return MirrorHolds(alice, storage.Options.Folder, a, of, record) == held;
+                },
+                ct,
+                TimeSpan.FromSeconds(60));
+        }
+
+        HashValue regrettedRecord = RecordHash(alice, a, regretted.Id)!.Value;
+        await StorageHasAsync(epoch, RecordHash(alice, a, before.Id)!.Value, held: true);
+        await StorageHasAsync(epoch, regrettedRecord, held: true);
+        await alice.Client.RemoveFriendAsync(new FriendActionRequest { Identity = carolStatus.Identity }, cancellationToken: ct);
+        await World.EventuallyAsync(() => Task.FromResult(World.MainEpoch(alice, aliceStatus) == epoch + 1), ct, TimeSpan.FromSeconds(30));
+        CreatePostResponse after = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "After Carol left." }, cancellationToken: ct);
+        await StorageHasAsync(epoch + 1, RecordHash(alice, a, after.Id)!.Value, held: true);
+        await alice.Client.DeleteRecordAsync(new DeleteRecordRequest { Id = regretted.Id }, cancellationToken: ct);
+        await StorageHasAsync(epoch, regrettedRecord, held: false);
+        await _world.StopAsync(alice);
+
+        RunningDaemon back = await _world.StartAgainAsync("bob");
+        try
+        {
+            await World.EventuallyAsync(
+                async () =>
+                {
+                    await back.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+                    return (await back.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == before.Id && p.Body == "Before Carol left.");
+                },
+                ct,
+                TimeSpan.FromSeconds(60));
+        }
+        catch (Xunit.Sdk.XunitException)
+        {
+            Assert.Fail(await DescribeAsync(back, a, epoch, storageEndpoint, ct));
+        }
+
+        Assert.DoesNotContain((await back.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts, p => p.Id == regretted.Id && p.Body.Length > 0);
     }
 
     [Fact]
@@ -372,16 +442,18 @@ public sealed class StorageNodeTests : IAsyncLifetime
     }
 
     /// <summary>Whether the newest mirror index held in <paramref name="holder"/> (opened with Alice's key) lists the record of <paramref name="postId"/>.</summary>
-    private static bool MirrorHolds(RunningDaemon alice, string holder, IdentityKey a, long epoch, string postId)
-    {
-        FolderLayout aliceLayout = new(alice.Options.Folder, a);
-        if (!alice.App.Services.GetRequiredService<EpochKeys>().TryGet(aliceLayout, a, FeedName.Main, epoch, out Key32 key)
-            || Mirrors.LatestIndex(new FolderLayout(holder, a), a, FeedName.Main, epoch, key) is not { } index)
-        {
-            return false;
-        }
+    private static bool MirrorHolds(RunningDaemon alice, string holder, IdentityKey a, long epoch, string postId) =>
+        RecordHash(alice, a, postId) is HashValue record && MirrorHolds(alice, holder, a, epoch, record);
 
-        string? record = Directory.EnumerateFiles(aliceLayout.FeedDirectory(a, FeedName.Main), postId + ".md", SearchOption.AllDirectories).FirstOrDefault();
-        return record is not null && index.Entries.Any(e => e.Plain == Core.Crypto.Hashing.Blake3(File.ReadAllBytes(record)));
-    }
+    /// <summary>The same for the file with these bytes, which Alice may have deleted since.</summary>
+    private static bool MirrorHolds(RunningDaemon alice, string holder, IdentityKey a, long epoch, HashValue plain) =>
+        alice.App.Services.GetRequiredService<EpochKeys>().TryGet(new FolderLayout(alice.Options.Folder, a), a, FeedName.Main, epoch, out Key32 key)
+            && Mirrors.LatestIndex(new FolderLayout(holder, a), a, FeedName.Main, epoch, key) is { } index
+            && index.Entries.Any(e => e.Plain == plain);
+
+    /// <summary>The hash of a post's record in Alice's main, or null if it isn't there.</summary>
+    private static HashValue? RecordHash(RunningDaemon alice, IdentityKey a, string postId) =>
+        Directory.EnumerateFiles(new FolderLayout(alice.Options.Folder, a).FeedDirectory(a, FeedName.Main), postId + ".md", SearchOption.AllDirectories).FirstOrDefault() is { } record
+            ? Core.Crypto.Hashing.Blake3(File.ReadAllBytes(record))
+            : null;
 }

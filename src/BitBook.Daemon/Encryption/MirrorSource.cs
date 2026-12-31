@@ -173,26 +173,36 @@ public sealed record MirrorSource(MirrorIndex Index, IReadOnlyList<Head> Heads, 
         {
             ArgumentNullException.ThrowIfNull(request);
             MirrorEntry entry = Entry(request.Hash);
-            string cipherPath = request.Destination + ".cipher";
+            long cipherLength = EncryptedBlob.CiphertextLength(entry.Size);
+
+            // A ciphertext over 256 MiB is a hash sequence like any other file of that size (SPEC §6.8), and so arrives in staging.
+            FetchRequest cipher = cipherLength > Limits.RawBlobMaxBytes
+                ? new FetchRequest(entry.Cipher, Core.Records.BlobKind.HashSeq, source.Storage, Guid.NewGuid().ToString("N"), cipherLength, Split: true)
+                : new FetchRequest(entry.Cipher, Core.Records.BlobKind.Raw, source.Storage, request.Destination + ".cipher", cipherLength);
+            string cipherPath = (await inner.FetchAsync(cipher, progress, cancellationToken).ConfigureAwait(false)).Path;
+
+            // What was asked for as a hash sequence goes to staging too, beside its (always longer) ciphertext.
+            string destination = request.Format == Core.Records.BlobKind.HashSeq
+                ? Path.Combine(Path.GetDirectoryName(cipherPath)!, Path.GetFileName(request.Destination))
+                : request.Destination;
             try
             {
-                await inner.FetchAsync(new FetchRequest(entry.Cipher, Core.Records.BlobKind.Raw, source.Storage, cipherPath, EncryptedBlob.CiphertextLength(entry.Size)), progress, cancellationToken).ConfigureAwait(false);
                 bool opened;
                 string? error;
                 await using (FileStream input = File.OpenRead(cipherPath))
-                await using (FileStream output = new(request.Destination, FileMode.Create, FileAccess.Write))
+                await using (FileStream output = new(destination, FileMode.Create, FileAccess.Write))
                 {
                     opened = EncryptedBlob.TryDecrypt(input, output, EncryptedBlob.BlobKey(source.EpochKey, request.Hash), out _, out _, out error);
                 }
 
                 // The hash the batch names: BLAKE3, or the hash sequence's for a file over 256 MiB (SPEC §6.8).
-                if (!opened || (await BlobHasher.HashFileAsync(request.Destination, cancellationToken).ConfigureAwait(false)).Hash != request.Hash)
+                if (!opened || (await BlobHasher.HashFileAsync(destination, cancellationToken).ConfigureAwait(false)).Hash != request.Hash)
                 {
-                    PatientFile.Delete(request.Destination);
+                    PatientFile.Delete(destination);
                     throw new NetworkException(NetworkErrorKind.NotFound, $"The mirror's copy of {request.Hash} doesn't open or doesn't match: {error ?? "another file"}");
                 }
 
-                return new FetchResult(request.Destination, entry.Size);
+                return new FetchResult(destination, entry.Size);
             }
             finally
             {

@@ -8,6 +8,7 @@ using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
 using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
+using BitBook.Core.Mirrors;
 using BitBook.Core.Records;
 using BitBook.Core.SelfFeed;
 using BitBook.Core.State;
@@ -874,11 +875,17 @@ public sealed partial class FeedSync(
 
     /// <summary>
     /// Whether a reassembled file is the attachment its record lists: as a hash sequence, with that sequence hash, whole-file
-    /// hash and size. The record is the one named by the media folder's ULID (a post, a chat or an edit), arriving in this
+    /// hash and size. In a mirror feed it's a ciphertext, which only its readers can check further (SPEC §12.4): it has to be
+    /// the file its own path names. The record is the one named by the media folder's ULID (a post, a chat or an edit), arriving in this
     /// sync or held already; a file no record lists isn't written (it's fetched again once its record is here).
     /// </summary>
     private static string? CheckAttachment(StagedFile file, IReadOnlyList<FileWrite> small, FolderLayout layout, IdentityKey owner, FeedName feed)
     {
+        if (feed.Kind == FeedKind.Mirror)
+        {
+            return file.Path == MirrorIndex.CipherPath(file.Hashes.Hash) ? null : "not the ciphertext its path names";
+        }
+
         string[] parts = file.Path.Split('/');
         if (parts.Length < 5 || parts[0] != "media" || !Ulid.TryParse(parts[3], out Ulid id))
         {

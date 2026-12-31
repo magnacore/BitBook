@@ -40,18 +40,18 @@ public sealed class MirrorContentTests : IDisposable
     public async Task ADeletedFileMayGoOnceNoPathHasItsBytes()
     {
         await PublishAsync([Photo(One, "lake"), Photo(Two, "lake")]);
-        Assert.Empty(Read().Gone);
+        Assert.Empty(Read().Deleted);
 
         // The same photo in another post keeps the copy.
         await PublishAsync([], One);
-        Assert.Equal((false, true), (Read().Gone.Contains(Hash("lake")), Read().Files.ContainsKey(Hash("lake"))));
+        Assert.Equal((false, true), (Read().Deleted.Contains(Hash("lake")), Read().Files.ContainsKey(Hash("lake"))));
 
         await PublishAsync([], Two);
-        Assert.Equal((true, false), (Read().Gone.Contains(Hash("lake")), Read().Files.ContainsKey(Hash("lake"))));
+        Assert.Equal((true, false), (Read().Deleted.Contains(Hash("lake")), Read().Files.ContainsKey(Hash("lake"))));
 
         // Posted again, it's wanted again.
         await PublishAsync([Photo("media/2026/12/01MB60T4V2NDSCK9DZCPP2D855/lake.jpg", "lake")]);
-        Assert.Equal((false, true), (Read().Gone.Contains(Hash("lake")), Read().Files.ContainsKey(Hash("lake"))));
+        Assert.Equal((false, true), (Read().Deleted.Contains(Hash("lake")), Read().Files.ContainsKey(Hash("lake"))));
     }
 
     [Fact]
@@ -61,22 +61,23 @@ public sealed class MirrorContentTests : IDisposable
         string audience = _layout.FileInFeed(_layout.Owner, FeedName.Main, "audience.json");
         HashValue first = Hashing.Blake3(await File.ReadAllBytesAsync(audience, Ct));
         await PublishAsync([Audience(2)]);
-        Assert.Contains(first, Read().Gone);
+        Assert.Equal((true, false), (Read().Superseded.Contains(first), Read().Deleted.Contains(first)));
 
         // A folder that was just recovered: the chain is there, the files aren't yet.
         File.Delete(_layout.FileInFeed(_layout.Owner, FeedName.Main, One));
         File.Delete(audience);
         MirrorContent content = Read();
-        Assert.Empty(content.Gone);
+        Assert.Empty(content.Deleted);
+        Assert.Empty(content.Superseded);
         Assert.DoesNotContain(Hash("lake"), content.Files.Keys);
 
         // Nor does a file changed by hand prove anything about the version before it.
         await File.WriteAllTextAsync(audience, "{}", Ct);
-        Assert.Empty(Read().Gone);
+        Assert.Empty(Read().Superseded);
 
         // Not even the chain: an empty folder gives up nothing.
         Directory.Delete(Path.Combine(_layout.FeedDirectory(_layout.Owner, FeedName.Main), ".manifest"), recursive: true);
-        Assert.Equal((0, 0, 0), (Read().Gone.Count, Read().Files.Count, Read().Heads.Count));
+        Assert.Equal((0, 0, 0, 0), (Read().Deleted.Count, Read().Superseded.Count, Read().Files.Count, Read().Heads.Count));
     }
 
     [Fact]

@@ -9,9 +9,11 @@ using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
 using BitBook.Core.Layout;
 using BitBook.Core.Records;
+using BitBook.Daemon.Encryption;
 using BitBook.Daemon.Tests;
 using BitBook.Net.Sidecar;
 using Grpc.Core;
+using Microsoft.Extensions.DependencyInjection;
 using Status = BitBook.Contracts.Daemon.V1.Status;
 
 namespace BitBook.Integration.Tests;
@@ -160,6 +162,69 @@ public sealed class SoakTests : IAsyncLifetime
     private static string Name(string endpoint, Status bob, Status carol, Status alice)
     {
         return endpoint == bob.Endpoint ? "Bob" : endpoint == carol.Endpoint ? "Carol" : endpoint == alice.Endpoint ? "Alice" : endpoint;
+    }
+
+    /// <summary>
+    /// A film over 256 MiB, whose encrypted copy is a hash sequence too (SPEC §6.8, §12.4), reaches a friend through the
+    /// owner's storage device: after that device restarted, and with the owner offline (TODO 5.32).
+    /// </summary>
+    [Fact]
+    public async Task ALargeFileReachesAFriendThroughAStorageDevice()
+    {
+        const int Mb = 300;
+        Assert.SkipUnless(
+            int.TryParse(Environment.GetEnvironmentVariable("BITBOOK_SOAK_MB"), NumberStyles.None, CultureInfo.InvariantCulture, out int mb) && mb >= Mb,
+            "The soak runs with BITBOOK_SOAK_MB set to at least 300 (./build.sh soak).");
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        TimeSpan within = TimeSpan.FromSeconds(180);
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
+        IdentityKey a = IdentityKey.Parse(aliceStatus.Identity);
+        (RunningDaemon storage, _) = await _world.PairAsync(alice, "alice-store", "Home storage", role: Contracts.Daemon.V1.DeviceRole.Storage);
+        EndpointKey storageEndpoint = EndpointKey.Parse(storage.Core.GetStatus().Endpoint);
+        long epoch = World.MainEpoch(alice, aliceStatus);
+        FolderLayout bobs = new(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity));
+
+        // Bob can read through it once he knows it: from Alice's device list, and where it is from its presence in her main.
+        await World.EventuallyAsync(
+            () => Task.FromResult(File.Exists(bobs.FileInFeed(a, FeedName.Main, EpochKeys.PathOf(epoch))) && File.Exists(bobs.FileInFeed(a, FeedName.Main, $"presence/{storageEndpoint}.json"))
+                && FeedLoader.TryLoadDevices(bobs, a, out DeviceList? devices, out _) && devices.FindByEndpoint(storageEndpoint) is not null),
+            ct,
+            within);
+        await _world.StopAsync(bob);
+
+        string film = Path.Combine(_world.Root, "film.bin");
+        await WriteFileAsync(film, Mb, ct);
+        CreatePostResponse posted = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "The whole film.", AttachmentFiles = { film } }, cancellationToken: ct);
+        string copies = Path.Combine(new FolderLayout(storage.Options.Folder, a).FeedDirectory(a, Mirrors.MirrorOf(FeedName.Main, epoch)), "c");
+        StorageNode node = storage.App.Services.GetRequiredService<StorageNode>();
+        await World.EventuallyAsync(
+            async () =>
+            {
+                await node.FetchNowAsync(ct);
+                return StorageNodeTests.StorageHolds(alice, aliceStatus, storage, posted.Id) && Directory.EnumerateFiles(copies).Any(f => new FileInfo(f).Length > Limits.RawBlobMaxBytes);
+            },
+            ct,
+            within);
+        await _world.StopAsync(alice);
+        await _world.StopAsync(storage);
+
+        // Only the storage device comes back, and Bob: he reads the post, then asks for the film.
+        await _world.StartAgainAsync("alice-store");
+        RunningDaemon back = await _world.StartAgainAsync("bob");
+        string path = string.Empty;
+        await World.EventuallyAsync(
+            async () =>
+            {
+                await back.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+                path = (await back.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Where(p => p.Id == posted.Id).SelectMany(p => p.AttachmentList).Select(x => x.Path).FirstOrDefault() ?? string.Empty;
+                return path.Length > 0;
+            },
+            ct,
+            within);
+        await back.Client.FetchMediaAsync(new FetchMediaRequest { FeedOwner = a.ToString(), Feed = "main", Path = path }, cancellationToken: ct);
+        string received = bobs.FileInFeed(a, FeedName.Main, path);
+        await World.EventuallyAsync(() => Task.FromResult(File.Exists(received)), ct, within);
+        Assert.Equal(await Hashing.Blake3FileAsync(film, ct), await Hashing.Blake3FileAsync(received, ct));
     }
 
     private async Task<(RunningDaemon Daemon, Status Status)> PersonAsync(string who, string setting, string value, CancellationToken ct)

@@ -15,11 +15,18 @@ namespace BitBook.Daemon.Encryption;
 /// <b>A file leaves a mirror only on proof, never because it's missing here.</b> An account that was just recovered holds
 /// few of its files for a while, and its box may have the only other copies. Proof is a <c>remove</c> op that left no path
 /// with those bytes, or a newer version held here.
+/// <para>
+/// <b>What was deleted leaves every epoch's mirror; what was replaced leaves only the current one's</b>, which holds the
+/// newer version. An earlier epoch's mirror keeps the last head and state documents it got: a member who was away since
+/// can read nothing in it without them.
+/// </para>
 /// </remarks>
 /// <param name="Files">The files held here, by the hash the feed names them with: where each is.</param>
-/// <param name="Gone">Hashes the feed named once and has given up.</param>
+/// <param name="Deleted">Hashes the feed named once and has removed.</param>
+/// <param name="Superseded">Versions of state documents (and <c>profile.md</c>) that the one held here replaced.</param>
 /// <param name="Heads">Each chain's head held here: its <c>seq</c>.</param>
-internal sealed record MirrorContent(IReadOnlyDictionary<HashValue, string> Files, IReadOnlySet<HashValue> Gone, IReadOnlyDictionary<SigningKey, long> Heads)
+internal sealed record MirrorContent(
+    IReadOnlyDictionary<HashValue, string> Files, IReadOnlySet<HashValue> Deleted, IReadOnlySet<HashValue> Superseded, IReadOnlyDictionary<SigningKey, long> Heads)
 {
     /// <summary>Reads an own feed's chains and small files.</summary>
     /// <param name="layout">The folder.</param>
@@ -44,22 +51,23 @@ internal sealed record MirrorContent(IReadOnlyDictionary<HashValue, string> File
 
         // State documents and the profile: the version on disk is the current one (small files, so they're hashed). One that
         // isn't there, or was changed by hand, proves nothing about the others.
-        foreach ((string name, IReadOnlyList<MergedFile> versions) in merged.StateCandidates.Where(s => !IsKeys(s.Key)))
+        foreach ((string name, IReadOnlyList<MergedFile> candidates) in merged.StateCandidates.Where(s => !IsKeys(s.Key)))
         {
             string path = layout.FileInFeed(layout.Owner, feed, name);
             HashValue? held = File.Exists(path) ? Hashing.Blake3(File.ReadAllBytes(path)) : null;
-            if (held is HashValue current && versions.Any(v => v.Version.Hash == current))
+            if (held is HashValue current && candidates.Any(v => v.Version.Hash == current))
             {
                 kept.Add(current);
                 files.TryAdd(current, path);
             }
             else
             {
-                kept.UnionWith(versions.Select(v => v.Version.Hash));
+                kept.UnionWith(candidates.Select(v => v.Version.Hash));
             }
         }
 
         HashSet<HashValue> gone = [];
+        HashSet<HashValue> versions = [.. merged.StateCandidates.Values.SelectMany(v => v).Select(v => v.Version.Hash)];
         Dictionary<SigningKey, long> heads = [];
         foreach ((SigningKey signer, List<HeldBatch> batches) in chains)
         {
@@ -85,7 +93,7 @@ internal sealed record MirrorContent(IReadOnlyDictionary<HashValue, string> File
 
         gone.ExceptWith(kept);
         gone.ExceptWith(files.Keys);
-        return new MirrorContent(files, gone, heads);
+        return new MirrorContent(files, gone.Where(h => !versions.Contains(h)).ToHashSet(), gone.Where(versions.Contains).ToHashSet(), heads);
     }
 
     /// <summary>Whether a stored head of this feed is an earlier one than the head held here, which replaced it.</summary>

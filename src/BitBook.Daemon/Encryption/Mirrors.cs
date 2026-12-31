@@ -21,8 +21,8 @@ namespace BitBook.Daemon.Encryption;
 /// the feed (records, media, state documents, batches and heads; never <c>keys/</c>) encrypted once with its blob key
 /// (<c>c/&lt;hex&gt;</c>), an encrypted index of them (<c>index/&lt;seq&gt;</c>), the endpoints that may fetch it
 /// (<c>readers.json</c>) and a copy of the owner's <c>devices.json</c>. A file already in an earlier epoch's mirror isn't
-/// mirrored again: removed members had it anyway (§12.1). What the feed has given up leaves its mirrors too, in every
-/// epoch (<see cref="MirrorContent"/>, TODO 5.32). Without a storage device nothing is mirrored, so no disk is spent on it.
+/// mirrored again: removed members had it anyway (§12.1). What the feed has deleted leaves its mirrors too, in every
+/// epoch, and what it has replaced leaves the current one (<see cref="MirrorContent"/>, TODO 5.32). Without a storage device nothing is mirrored, so no disk is spent on it.
 /// Work runs in the background, one pass at a time, whenever something asks.
 /// </summary>
 /// <param name="options">The folder.</param>
@@ -264,10 +264,10 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
 
             foreach ((MirrorIndex old, Key32 oldKey) in before)
             {
-                await WriteAsync(layout, owner, feed, old.Epoch, oldKey, old, content, [], [], signer, cancellationToken).ConfigureAwait(false);
+                await WriteAsync(layout, owner, feed, old.Epoch, false, oldKey, old, content, [], [], signer, cancellationToken).ConfigureAwait(false);
             }
 
-            if (!await WriteAsync(layout, owner, feed, audience.Epoch, epochKey, current, content, state, added, signer, cancellationToken).ConfigureAwait(false))
+            if (!await WriteAsync(layout, owner, feed, audience.Epoch, true, epochKey, current, content, state, added, signer, cancellationToken).ConfigureAwait(false))
             {
                 return null;
             }
@@ -285,18 +285,18 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
     }
 
     /// <summary>
-    /// Brings one epoch's mirror up to date: new ciphertexts in batches, then a new index without what the feed has given up,
+    /// Brings one epoch's mirror up to date: new ciphertexts in batches, then a new index without what has left (<see cref="HasLeft"/>),
     /// with the removal of everything the new index doesn't name (those ciphertexts, and the indexes before it). A reader
     /// that was using an earlier index finds a file gone at worst, and reads the new one in its next round. Whether anything
     /// was written.
     /// </summary>
     private async Task<bool> WriteAsync(
-        FolderLayout layout, IdentityKey owner, FeedName feed, long epoch, Key32 epochKey, MirrorIndex? held, MirrorContent content,
+        FolderLayout layout, IdentityKey owner, FeedName feed, long epoch, bool current, Key32 epochKey, MirrorIndex? held, MirrorContent content,
         List<FileWrite> state, List<(MirrorEntry Entry, StagedFile Staged)> added, Ed25519KeyPair signer, CancellationToken cancellationToken)
     {
         FeedName mirror = MirrorOf(feed, epoch);
         string directory = layout.FeedDirectory(owner, mirror);
-        List<MirrorEntry> left = [.. (held?.Entries ?? []).Where(e => !HasLeft(e, content, directory, epochKey, feed.FeedId(owner)))];
+        List<MirrorEntry> left = [.. (held?.Entries ?? []).Where(e => !HasLeft(e, content, directory, current, epochKey, feed.FeedId(owner)))];
         MirrorIndex? index = added.Count > 0 || left.Count < (held?.Entries.Count ?? 0)
             ? MirrorIndex.Create(feed.FeedId(owner), epoch, (held?.Seq ?? 0) + 1, [.. left, .. added.Select(a => a.Entry)])
             : held;
@@ -330,12 +330,18 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
     }
 
     /// <summary>
-    /// Whether the feed gave up what an entry holds: a deleted file or a replaced version its chains name, or a head that
-    /// a newer one replaced (heads aren't in any batch, so the small unknown ones are opened to see).
+    /// Whether an entry's file may leave its mirror: a deleted file leaves every epoch's, a replaced version only the
+    /// <paramref name="current"/> one's, because an earlier epoch's mirror never gets the newer version and can't be read
+    /// without its own last head. (Heads aren't in any batch, so the small unknown ones are opened to see.)
     /// </summary>
-    private static bool HasLeft(MirrorEntry entry, MirrorContent content, string mirrorDirectory, Key32 epochKey, Key32 feedId)
+    private static bool HasLeft(MirrorEntry entry, MirrorContent content, string mirrorDirectory, bool current, Key32 epochKey, Key32 feedId)
     {
-        if (content.Gone.Contains(entry.Plain))
+        if (content.Deleted.Contains(entry.Plain) || !current)
+        {
+            return content.Deleted.Contains(entry.Plain);
+        }
+
+        if (content.Superseded.Contains(entry.Plain))
         {
             return true;
         }
