@@ -13,7 +13,7 @@ ADR-0010 fixed the plugin contract: a per-plugin local socket, a one-time token 
 - **One server per plugin.** Each running plugin gets its own Kestrel gRPC server on its own Unix socket (`p-<hash of id>.sock`, 0600) in the daemon's private directory, serving only `plugin.proto`. Its session (grants, limits, contributions, token) is the only state the services see, so one plugin can never act as another.
 - **The token goes on the plugin's stdin** (an inherited descriptor, the sidecar's way, SPEC §11.5): 32 random bytes, never in an argument or the environment. The plugin sends it back in `bitbook-plugin-token` on every call; it's compared in constant time, and every call but `Hello` waits for `Hello`.
 - **A plugin runs once it has connected.** Until its channel is open it's "starting", and its commands and contributions aren't offered.
-- **Confinement:** bubblewrap where it's installed (Linux, outside Flatpak): no network, no user files, its code read-only at `/plugin`, its data at `/data`, its socket at `/run/bitbook.sock`. Elsewhere (macOS by ADR-0010; Windows until AppContainer is verified with the 5.3 matrix; Linux without bubblewrap) it runs unconfined, and installing it needs an extra confirmation.
+- **Confinement:** bubblewrap where it's installed (Linux, outside Flatpak): no network, no user files, its code read-only at `/plugin`, its data at `/data`, its socket at `/run/bitbook.sock`. On Windows, since 2026-12-31 (TODO 5.3), an AppContainer with no capabilities: the same limits, under an identity of the plugin's own, registered with Windows while it runs. Elsewhere (macOS by ADR-0010; Linux without bubblewrap) it runs unconfined, and installing it needs an extra confirmation.
 - **Removing a plugin keeps its data:** its code is deleted, its data directory moves to `.local/trash/plugin-<id>-<time>/`.
 - **Records keep the plugin's `generator`; clients see it only when well formed** (`<id>/<version>`), because in a friend's record it's free text.
 
@@ -27,8 +27,7 @@ ADR-0010 fixed the plugin contract: a per-plugin local socket, a one-time token 
 ## Consequences
 
 - Each running plugin costs one small Kestrel server in the daemon (a few MB), acceptable for a handful of plugins.
-- A plugin can't reach the network or the folder on Linux; tests prove it with a plugin that tries.
-- Windows plugins are unconfined until the AppContainer launcher is built and verified (5.3); the consent dialog says so.
+- A plugin can't reach the network or the folder on Linux and Windows; tests prove it with a plugin that tries.
 - The trash grows with removed plugins' data until the user empties it.
 
 ## References

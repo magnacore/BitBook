@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.IO.Pipes;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using BitBook.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -17,8 +21,12 @@ public static class PluginServer
     /// <summary>The largest message a plugin may send (a media chunk, a UI tree).</summary>
     public const int MaxMessageBytes = 4 * 1024 * 1024;
 
-    /// <summary>Starts serving <paramref name="session"/> on <paramref name="socket"/> (replacing a leftover socket file).</summary>
-    public static async Task<WebApplication> StartAsync(PluginSession session, string socket, CancellationToken cancellationToken)
+    /// <summary>
+    /// Starts serving <paramref name="session"/> on <paramref name="socket"/> (replacing a leftover socket file).
+    /// <paramref name="identity"/> is who the plugin is to the OS, where that isn't the user
+    /// (<see cref="IConfinement.Identity"/>): its pipe admits that identity too.
+    /// </summary>
+    public static async Task<WebApplication> StartAsync(PluginSession session, string socket, string? identity, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentException.ThrowIfNullOrEmpty(socket);
@@ -32,10 +40,16 @@ public static class PluginServer
             Args = ["--hostBuilder:reloadConfigOnChange=false"],
         });
         builder.Logging.ClearProviders();
-        // The plugin's own endpoint (SPEC §11.5): a Unix socket, or on Windows a named pipe only this user can open.
+        // The plugin's own endpoint (SPEC §11.5): a Unix socket, or on Windows a named pipe only this user, and the
+        // plugin's own identity if it has one, can open.
         if (OperatingSystem.IsWindows())
         {
-            builder.WebHost.UseNamedPipes(pipes => pipes.CurrentUserOnly = true);
+            PipeSecurity? access = identity is null ? null : Access(identity);
+            builder.WebHost.UseNamedPipes(pipes =>
+            {
+                pipes.CurrentUserOnly = access is null;
+                pipes.PipeSecurity = access;
+            });
             builder.WebHost.ConfigureKestrel(k => k.ListenNamedPipe(LocalSocket.PipeName(socket), o => o.Protocols = HttpProtocols.Http2));
         }
         else
@@ -74,6 +88,23 @@ public static class PluginServer
             await app.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>
+    /// The pipe of a plugin in an AppContainer: this user as with <c>CurrentUserOnly</c>, and the plugin, which may use the
+    /// pipe but not make another of the same name, and so never pose as BitBook.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static PipeSecurity Access(string identity)
+    {
+        using WindowsIdentity current = WindowsIdentity.GetCurrent();
+        SecurityIdentifier user = current.Owner ?? throw new InvalidOperationException("This Windows account has no identity.");
+        PipeSecurity security = new();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.SetOwner(user);
+        security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(identity), PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        return security;
     }
 
     /// <summary>The longest a stop waits for open calls before it cuts them.</summary>
