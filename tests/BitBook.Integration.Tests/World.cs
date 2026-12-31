@@ -212,7 +212,7 @@ internal sealed class World : IAsyncDisposable
     public async Task<RunningDaemon> StartAsync(string who, string? machine = null, bool headless = false)
     {
         string folder = Path.Combine(Root, who);
-        DaemonOptions options = new(folder, Path.Combine(Root, "r"), SidecarBinary(), Path.Combine(Root, $"{machine ?? who}.id"), FastKdf)
+        DaemonOptions options = new(folder, Path.Combine(Root, "r"), RealNetwork ? TestHost.SidecarBinary() : "bitbook-net", Path.Combine(Root, $"{machine ?? who}.id"), FastKdf)
         {
             BindAddresses = RealNetwork ? ["127.0.0.1:0"] : [],
             Headless = headless,
@@ -258,13 +258,6 @@ internal sealed class World : IAsyncDisposable
         RunningDaemon daemon = new(app);
         _daemons.Add(daemon);
         return daemon;
-    }
-
-    /// <summary>The sidecar <c>./build.sh</c> builds before the .NET tests.</summary>
-    private static string SidecarBinary()
-    {
-        string binary = Path.Combine(TestHost.RepoRoot(), "native", "bitbook-net", "target", "debug", "bitbook-net");
-        return File.Exists(binary) ? binary : "bitbook-net";
     }
 
     public static async Task<AudienceDocument> MainAudienceAsync(RunningDaemon daemon, Status status, CancellationToken ct)

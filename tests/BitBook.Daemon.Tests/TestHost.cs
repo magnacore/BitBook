@@ -32,6 +32,18 @@ internal static class TestHost
 
         return repo!.FullName;
     }
+
+    /// <summary>
+    /// The sidecar <c>./build.sh</c> builds before the .NET tests. A missing one stops the test here, with the reason:
+    /// a daemon without its sidecar only says "Failed" (as on Windows, where the file ends in <c>.exe</c>).
+    /// </summary>
+    public static string SidecarBinary()
+    {
+        string binary = Path.Combine(RepoRoot(), "native", "bitbook-net", "target", "debug", OperatingSystem.IsWindows() ? "bitbook-net.exe" : "bitbook-net");
+        return File.Exists(binary)
+            ? binary
+            : throw new InvalidOperationException($"The sidecar binary is missing at {binary}: run `cargo build --manifest-path native/bitbook-net/Cargo.toml --locked` (./build.sh dotnet does).");
+    }
 }
 
 /// <summary>The in-memory network, with the endpoint the device key derives (as the sidecar would).</summary>

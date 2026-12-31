@@ -4,7 +4,8 @@
 # Builds the testers' guide (tester-guide.tex) as a PDF for one AppImage: its version, file name and SHA-256 are written
 # into the guide, so testers can check the file they got. XeLaTeX (TeX Live) with the Inter font.
 #
-# Usage: [BITBOOK_MAC_ZIP=<BitBook-…-macOS-arm64.zip>] docs/testers/build-guide.sh <BitBook-…-x86_64.AppImage> [<download page URL>]
+# Usage: docs/testers/build-guide.sh <BitBook-…-x86_64.AppImage> [<download page URL>]
+# Environment: BITBOOK_MAC_ZIP=<BitBook-…-macOS-arm64.zip>, BITBOOK_WINDOWS_ZIP=<BitBook-…-Windows-x64.zip> (a section each).
 # Output: artifacts/docs/BitBook-tester-guide-<version>.pdf (a new file; an existing one is never overwritten).
 set -euo pipefail
 
@@ -31,16 +32,20 @@ if [[ $# -eq 2 ]]; then
     [[ "$2" =~ ^https://[A-Za-z0-9./_-]+$ ]] || fail "the download page must be a plain https:// URL"
     extra+="$(printf '\\newcommand{\\BBGetIt}{which you can download from \\url{%s}, with this guide}' "$2")"
 fi
-# A test build with a Mac app (BITBOOK_MAC_ZIP, TODO 5.7d) gets the guide's Mac section, with that file's name and SHA-256.
-mac=""
-if [[ -n "${BITBOOK_MAC_ZIP:-}" ]]; then
-    [[ -f "${BITBOOK_MAC_ZIP}" ]] || fail "no Mac zip at ${BITBOOK_MAC_ZIP}"
-    mac_file="$(basename "${BITBOOK_MAC_ZIP}")"
-    [[ "${mac_file}" =~ ^[A-Za-z0-9.~-]+\.zip$ ]] || fail "${mac_file}: unexpected characters for the guide"
-    mac="$(printf '\\newcommand{\\BBMacFile}{%s}\\newcommand{\\BBMacHash}{%s}' "${mac_file}" "$(sha256sum "${BITBOOK_MAC_ZIP}" | cut -d' ' -f1)")"
-fi
-printf '\\newcommand{\\BBVersion}{%s}\n\\newcommand{\\BBFile}{%s}\n\\newcommand{\\BBHash}{%s}\n%s\n%s\n\\input{%s}\n' \
-    "${VERSION}" "${FILE//_/\\_}" "${HASH}" "${extra}" "${mac}" "${REPO_ROOT}/docs/testers/tester-guide.tex" > "${work}/guide.tex"
+# A test build with a Mac app or a Windows zip (TODO 5.7d) gets the guide's section for it, with that file's name and
+# SHA-256: \BBMacFile and \BBMacHash, \BBWinFile and \BBWinHash.
+platform() {      # <Mac|Win> <zip, or empty>
+    [[ -n "$2" ]] || return 0
+    [[ -f "$2" ]] || fail "no zip at $2"
+    local name
+    name="$(basename "$2")"
+    [[ "${name}" =~ ^[A-Za-z0-9.~-]+\.zip$ ]] || fail "${name}: unexpected characters for the guide"
+    printf '\\newcommand{\\BB%sFile}{%s}\\newcommand{\\BB%sHash}{%s}' "$1" "${name}" "$1" "$(sha256sum "$2" | cut -d' ' -f1)"
+}
+mac="$(platform Mac "${BITBOOK_MAC_ZIP:-}")"
+windows="$(platform Win "${BITBOOK_WINDOWS_ZIP:-}")"
+printf '\\newcommand{\\BBVersion}{%s}\n\\newcommand{\\BBFile}{%s}\n\\newcommand{\\BBHash}{%s}\n%s\n%s\n%s\n\\input{%s}\n' \
+    "${VERSION}" "${FILE//_/\\_}" "${HASH}" "${extra}" "${mac}" "${windows}" "${REPO_ROOT}/docs/testers/tester-guide.tex" > "${work}/guide.tex"
 for _ in 1 2; do
     (cd "${work}" && xelatex -interaction=nonstopmode -halt-on-error guide.tex > guide.build.log) || fail "xelatex failed (see ${work}/guide.build.log)"
 done

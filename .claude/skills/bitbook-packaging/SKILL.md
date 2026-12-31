@@ -28,3 +28,5 @@ Contract: [packaging/AGENTS.md](../../../packaging/AGENTS.md). Build and check: 
 - **`… | head -n 1` can stop a script without a message** under `set -o pipefail`: `head` closes the pipe, the writer gets SIGPIPE, and the exit code is 141. Use `read -r first < <(…)`.
 - **On macOS, check and sign the bundle's programs as copies outside it**: inside `Contents/MacOS`, `codesign` judges the main program (`CFBundleExecutable`) as the whole bundle and fails on the unsigned `.dll` files beside it.
 - **`APPIMAGE_RUNTIME` names the file** (`artifacts/appimage-runtime/20251108/runtime-x86_64`), not its folder.
+- **Bash can't pass a `readonly` variable on under its own name** (`readonly ZIP=…; ZIP="${ZIP}" pwsh …` stops with "readonly variable"), and `bash -n` doesn't notice. Give the program's variable another name.
+- **`.cmd`, `.bat` and `.ps1` files already have CRLF in a checkout** (`.gitattributes`): strip `\r` before adding it, or the lines end in two.

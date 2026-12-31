@@ -227,14 +227,7 @@ public sealed class DaemonTests : IAsyncLifetime
     public async Task WithTheRealSidecarUnlockRunsItAndLockStopsIt()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        DirectoryInfo repo = new(_root);
-        while (!File.Exists(Path.Combine(repo.FullName, "BitBook.slnx")))
-        {
-            repo = repo.Parent!;
-        }
-
-        string binary = Path.Combine(repo.FullName, "native", "bitbook-net", "target", "debug", "bitbook-net");
-        DaemonOptions options = new(Folder, Path.Combine(_root, "r"), binary, Path.Combine(_root, "here.id"), FastKdf);
+        DaemonOptions options = new(Folder, Path.Combine(_root, "r"), TestHost.SidecarBinary(), Path.Combine(_root, "here.id"), FastKdf);
         WebApplication app = DaemonHost.Build(options, services => services.AddSingleton<INetworkFactory>(sp =>
             new SidecarNetworkFactory(options, sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>())));
         await app.StartAsync(ct);

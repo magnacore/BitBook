@@ -99,7 +99,8 @@ done <<< "${needy}"
 
 step "Start file, documents, licenses"
 for file in BitBook.cmd "READ ME FIRST.txt"; do
-    sed -e "s|@VERSION@|${VERSION}|g" -e 's/$/\r/' "${HERE}/${file}" > "${ROOT}/${file}"      # Windows line endings
+    # Windows line endings, once: git already checks a .cmd out with them.
+    sed -e 's/\r$//' -e "s|@VERSION@|${VERSION}|g" -e 's/$/\r/' "${HERE}/${file}" > "${ROOT}/${file}"
 done
 cp "${REPO_ROOT}/LICENSE" "${REPO_ROOT}/README.md" "${REPO_ROOT}/SECURITY.md" "${ROOT}/doc/"
 cp -R "${REPO_ROOT}/docs/user" "${ROOT}/doc/user-guide"
@@ -112,8 +113,9 @@ PATH="$(cygpath -u "${OUT}/tools"):${PATH}" CARGO_PLATFORM="${CARGO_TARGET}" \
 
 step "Zip"
 readonly ZIP="${OUT}/${NAME}.zip"
-ROOT="${ROOT}" ZIP="${ZIP}" pwsh -NoProfile -Command \
-    '$ErrorActionPreference = "Stop"; [IO.Compression.ZipFile]::CreateFromDirectory($env:ROOT, $env:ZIP, [IO.Compression.CompressionLevel]::Optimal, $true)'
+# (Under names of their own: bash refuses to pass on a readonly variable under its own name.)
+ZIP_FROM="${ROOT}" ZIP_TO="${ZIP}" pwsh -NoProfile -Command \
+    '$ErrorActionPreference = "Stop"; [IO.Compression.ZipFile]::CreateFromDirectory($env:ZIP_FROM, $env:ZIP_TO, [IO.Compression.CompressionLevel]::Optimal, $true)'
 [[ -f "${ZIP}" ]] || fail "no zip was made"
 step "Done: ${ZIP}"
 ls -lh "${ZIP}"
