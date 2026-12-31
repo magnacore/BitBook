@@ -358,26 +358,15 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
                 return;
             }
 
-            try
+            // After a failure the next change asks again; nothing half-written stays (the writer's batches are whole).
+            await LongRunning.TryAsync("mirrors", async () =>
             {
                 IReadOnlyList<string> written = await MaintainAllAsync(identity, signer, cancellationToken).ConfigureAwait(false);
                 Mirrored?.Invoke(this, written);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-            catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
-            {
-                // The next change asks again; nothing half-written stays (the writer's batches are whole).
-                LogFailed(logger, e);
-            }
+            }, logger, cancellationToken).ConfigureAwait(false);
         }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Mirrored {Count} files into {Mirror}.")]
     private static partial void LogMirrored(ILogger logger, string mirror, int count);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A mirror pass failed; the next change retries.")]
-    private static partial void LogFailed(ILogger logger, Exception exception);
 }

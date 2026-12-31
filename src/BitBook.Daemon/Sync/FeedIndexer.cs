@@ -196,12 +196,12 @@ public sealed partial class FeedIndexer : IAsyncDisposable
                 // Single writes first, in order, then each feed once: an indexing after a media state keeps it (or finds the file).
                 foreach (IndexJob write in jobs.Where(j => j.Write is not null))
                 {
-                    await WriteAsync(running, write, cancellationToken).ConfigureAwait(false);
+                    await LongRunning.TryAsync("a write to the index", () => WriteAsync(running, write, cancellationToken), _logger, cancellationToken).ConfigureAwait(false);
                 }
 
                 foreach ((IdentityKey owner, FeedName feed) in jobs.Where(j => j.Write is null).Select(j => (j.Owner, j.Feed)).Distinct())
                 {
-                    await IndexAsync(running, owner, feed, cancellationToken).ConfigureAwait(false);
+                    await LongRunning.TryAsync("indexing a feed", () => IndexAsync(running, owner, feed, cancellationToken), _logger, cancellationToken).ConfigureAwait(false);
                 }
             }
         }

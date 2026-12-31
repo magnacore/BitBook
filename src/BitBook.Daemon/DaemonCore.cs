@@ -1505,8 +1505,9 @@ public sealed partial class DaemonCore : IAsyncDisposable
         _secrets = secrets;
         _network = _networks.Create(secrets.EndpointSeed);
         _networkEvents = new CancellationTokenSource();
-        IAsyncEnumerable<NetworkEvent> events = _network.SubscribeAsync(_networkEvents.Token);
-        _ = Task.Run(() => ForwardNetworkEventsAsync(events), CancellationToken.None);
+        CancellationToken stopped = _networkEvents.Token;
+        IAsyncEnumerable<NetworkEvent> events = _network.SubscribeAsync(stopped);
+        _ = Task.Run(() => ForwardNetworkEventsAsync(events, stopped), CancellationToken.None);
         NetworkOptions options = NetworkOptions.From(_settings!.Network);
         if (_options.BindAddresses.Count > 0)
         {
@@ -1834,31 +1835,26 @@ public sealed partial class DaemonCore : IAsyncDisposable
         };
     }
 
-    private async Task ForwardNetworkEventsAsync(IAsyncEnumerable<NetworkEvent> events)
+    private Task ForwardNetworkEventsAsync(IAsyncEnumerable<NetworkEvent> events, CancellationToken cancellationToken)
     {
-        try
+        return LongRunning.FollowAsync("forwarding network events", events, item =>
         {
-            await foreach (NetworkEvent item in events.ConfigureAwait(false))
+            _transfers?.Observe(item);
+            DaemonEvent? forwarded = item switch
             {
-                _transfers?.Observe(item);
-                DaemonEvent? forwarded = item switch
-                {
-                    PeerConnected p => new DaemonEvent { Peer = new PeerChange { Endpoint = p.Endpoint.ToString(), Connected = true } },
-                    PeerDisconnected p => new DaemonEvent { Peer = new PeerChange { Endpoint = p.Endpoint.ToString(), Connected = false } },
-                    NetworkRestarted r => Restarted(r),
-                    NetworkFailed f => Failed(f),
-                    _ => null,
-                };
-                if (forwarded is not null)
-                {
-                    Publish(forwarded);
-                }
+                PeerConnected p => new DaemonEvent { Peer = new PeerChange { Endpoint = p.Endpoint.ToString(), Connected = true } },
+                PeerDisconnected p => new DaemonEvent { Peer = new PeerChange { Endpoint = p.Endpoint.ToString(), Connected = false } },
+                NetworkRestarted r => Restarted(r),
+                NetworkFailed f => Failed(f),
+                _ => null,
+            };
+            if (forwarded is not null)
+            {
+                Publish(forwarded);
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // Locked or stopping.
-        }
+
+            return Task.CompletedTask;
+        }, _logger, cancellationToken);
     }
 
     private DaemonEvent Restarted(NetworkRestarted restarted)

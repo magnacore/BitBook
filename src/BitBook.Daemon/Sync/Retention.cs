@@ -88,28 +88,12 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
 
     private async Task LoopAsync(IdentityKey self, int months, long capBytes, TimeSpan interval, Task ready, int? trashMonths, CancellationToken cancellationToken)
     {
-        try
+        await ready.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await LongRunning.RepeatAsync("retention", async ct =>
         {
-            await ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-            while (!cancellationToken.IsCancellationRequested)
-            {
-                try
-                {
-                    await RunAsync(self, months, capBytes, cancellationToken, trashMonths).ConfigureAwait(false);
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
-                    // A file in use or moved meanwhile: the next run catches up.
-                    LogRunFailed(logger, e);
-                }
-
-                await Task.Delay(interval, clock, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Stopping.
-        }
+            await RunAsync(self, months, capBytes, ct, trashMonths).ConfigureAwait(false);
+            return interval;
+        }, interval, clock, logger, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Runs once: expires old records and media, then evicts media over the cap.</summary>
@@ -280,9 +264,6 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Retention removed {Expired} files older than {Months} months, and {Evicted} media files over the {Cap} GB cap.")]
     private static partial void LogPruned(ILogger logger, int expired, int months, int evicted, long cap);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A retention run stopped early; the next one catches up.")]
-    private static partial void LogRunFailed(ILogger logger, Exception exception);
 
     private sealed record Held(IdentityKey Owner, FeedName Feed, string Path, DateTimeOffset Time, bool IsMedia, long Size);
 }

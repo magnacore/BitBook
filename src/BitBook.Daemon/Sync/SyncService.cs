@@ -50,6 +50,7 @@ public sealed partial class SyncService : IAsyncDisposable
     private readonly FriendQuotas _quotas;
     private readonly long _quotaBytes;
     private readonly int _quotaBatches;
+    private readonly TimeSpan _afterFailure;
 
     /// <summary>The round interval while catching up.</summary>
     private static readonly TimeSpan CatchUpInterval = TimeSpan.FromSeconds(3);
@@ -117,6 +118,7 @@ public sealed partial class SyncService : IAsyncDisposable
         _access = access ?? throw new ArgumentNullException(nameof(access));
         ArgumentNullException.ThrowIfNull(timings);
         AntiEntropyInterval = timings.AntiEntropy;
+        _afterFailure = timings.AfterFailure;
         _headsReplyBytes = timings.HeadsReplyBytes;
         AntiEntropyJitter = timings.AntiEntropyJitter;
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -351,24 +353,32 @@ public sealed partial class SyncService : IAsyncDisposable
         // One round: a device that doesn't answer (offline: a QUIC connection waits out its timeout) is asked once, not by
         // every step of the round that would ask it (own feeds from friends, the friend's own feeds, mesh).
         RoundUnreachable.Value = new ConcurrentDictionary<EndpointKey, byte>();
-        await QueryOwnAsync(running, cancellationToken).ConfigureAwait(false);
+        // Each step on its own: what fails for one friend (a file of theirs another program holds) mustn't cost the others.
+        await TryAsync("syncing with own devices", () => QueryOwnAsync(running, cancellationToken)).ConfigureAwait(false);
         int reached = 0;
         foreach (IdentityKey friend in _friends.AcceptedFriends())
         {
-            // A device list held in their main but not yet taken (stopped in between): their devices are known before asking,
-            // their storage devices too, however unreachable they themselves are.
-            await TakeDevicesAsync(running, friend, cancellationToken).ConfigureAwait(false);
-            reached += await QueryFriendAsync(running, friend, cancellationToken).ConfigureAwait(false) ? 1 : 0;
+            await TryAsync("syncing with a friend", async () =>
+            {
+                // A device list held in their main but not yet taken (stopped in between): their devices are known before
+                // asking, their storage devices too, however unreachable they themselves are.
+                await TakeDevicesAsync(running, friend, cancellationToken).ConfigureAwait(false);
+                reached += await QueryFriendAsync(running, friend, cancellationToken).ConfigureAwait(false) ? 1 : 0;
+            }).ConfigureAwait(false);
         }
 
-        await FindUnreachedFriendsAsync(running, cancellationToken).ConfigureAwait(false);
-        if (_seen?.Expire() is { } advertise)
+        await TryAsync("finding friends after a recovery", () => FindUnreachedFriendsAsync(running, cancellationToken)).ConfigureAwait(false);
+        await TryAsync("the addresses friends see", async () =>
         {
-            await AdvertiseAsync(running, advertise, cancellationToken).ConfigureAwait(false);
-        }
-
-        await DropExpiredPartsAsync(running, cancellationToken).ConfigureAwait(false);
+            if (_seen?.Expire() is { } advertise)
+            {
+                await AdvertiseAsync(running, advertise, cancellationToken).ConfigureAwait(false);
+            }
+        }).ConfigureAwait(false);
+        await TryAsync("dropping old parts", () => DropExpiredPartsAsync(running, cancellationToken)).ConfigureAwait(false);
         return reached;
+
+        Task TryAsync(string what, Func<Task> step) => LongRunning.TryAsync(what, step, _logger, cancellationToken);
     }
 
     /// <summary>
@@ -1228,34 +1238,29 @@ public sealed partial class SyncService : IAsyncDisposable
         await running.Network.JoinTopicAsync(topic, [.. (_contacts.Get(owner)?.Endpoints ?? []).Concat(mesh).Distinct()], cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task WatchNetworkAsync(Running running, IAsyncEnumerable<NetworkEvent> events)
+    private Task WatchNetworkAsync(Running running, IAsyncEnumerable<NetworkEvent> events)
     {
-        try
+        return LongRunning.FollowAsync("network events", events, item =>
         {
-            await foreach (NetworkEvent item in events.ConfigureAwait(false))
+            switch (item)
             {
-                switch (item)
-                {
-                    case GossipReceived gossip:
-                        OnGossip(running, gossip);
-                        break;
-                    case PeerConnected connected when _friends.FriendOf(connected.Endpoint) is IdentityKey friend:
-                        _ = Task.Run(() => QueryFriendAsync(running, friend, running.Stop.Token), CancellationToken.None);
-                        break;
-                    case PeerConnected connected when OwnEndpoints(running).Contains(connected.Endpoint):
-                        _ = Task.Run(() => QueryOwnAsync(running, running.Stop.Token), CancellationToken.None);
-                        break;
-                    case NetworkRestarted:
-                        // Events may have been missed: ask everyone again (SPEC §9.4).
-                        _ = Task.Run(() => SyncAllAsync(running, running.Stop.Token), CancellationToken.None);
-                        break;
-                }
+                case GossipReceived gossip:
+                    OnGossip(running, gossip);
+                    break;
+                case PeerConnected connected when _friends.FriendOf(connected.Endpoint) is IdentityKey friend:
+                    _ = Task.Run(() => QueryFriendAsync(running, friend, running.Stop.Token), CancellationToken.None);
+                    break;
+                case PeerConnected connected when OwnEndpoints(running).Contains(connected.Endpoint):
+                    _ = Task.Run(() => QueryOwnAsync(running, running.Stop.Token), CancellationToken.None);
+                    break;
+                case NetworkRestarted:
+                    // Events may have been missed: ask everyone again (SPEC §9.4).
+                    _ = Task.Run(() => SyncAllAsync(running, running.Stop.Token), CancellationToken.None);
+                    break;
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // Stopping.
-        }
+
+            return Task.CompletedTask;
+        }, _logger, running.Stop.Token);
     }
 
     /// <summary>A verified <c>HEAD_ANNOUNCE</c> on a followed topic, for that topic's feed only, starts a sync.</summary>
@@ -1294,30 +1299,23 @@ public sealed partial class SyncService : IAsyncDisposable
 
     private async Task AntiEntropyAsync(Running running, Task ready, CancellationToken cancellationToken)
     {
-        try
+        await ready.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        DateTimeOffset started = DateTimeOffset.UtcNow;
+        await LongRunning.RepeatAsync("a sync round", async ct =>
         {
-            await ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-            DateTimeOffset started = DateTimeOffset.UtcNow;
-            while (!cancellationToken.IsCancellationRequested)
+            await SyncAllAsync(running, ct).ConfigureAwait(false);
+            double jitter = (Random.Shared.NextDouble() * 2) - 1;
+            TimeSpan wait = AntiEntropyInterval + (AntiEntropyJitter * jitter);
+
+            // A device paired a moment ago may have asked before the other device published the list naming it: while
+            // own chains are missing, it asks again soon, for a while (then the usual rounds and announcements).
+            if (MissesOwnChains(running) && DateTimeOffset.UtcNow - started < CatchUpWindow)
             {
-                await SyncAllAsync(running, cancellationToken).ConfigureAwait(false);
-                double jitter = (Random.Shared.NextDouble() * 2) - 1;
-                TimeSpan wait = AntiEntropyInterval + (AntiEntropyJitter * jitter);
-
-                // A device paired a moment ago may have asked before the other device published the list naming it: while
-                // own chains are missing, it asks again soon, for a while (then the usual rounds and announcements).
-                if (MissesOwnChains(running) && DateTimeOffset.UtcNow - started < CatchUpWindow)
-                {
-                    wait = wait < CatchUpInterval ? wait : CatchUpInterval;
-                }
-
-                await Task.Delay(wait > TimeSpan.Zero ? wait : AntiEntropyInterval, cancellationToken).ConfigureAwait(false);
+                wait = wait < CatchUpInterval ? wait : CatchUpInterval;
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // Stopping.
-        }
+
+            return wait > TimeSpan.Zero ? wait : AntiEntropyInterval;
+        }, _afterFailure, TimeProvider.System, _logger, cancellationToken).ConfigureAwait(false);
     }
 
     private static List<Head> ReadHeads(string feedDirectory)

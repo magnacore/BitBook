@@ -107,8 +107,8 @@ try {
     $photo = Join-Path $Work 'photo.png'
     & (Join-Path $app 'ffmpeg.exe') -hide_banner -loglevel error -nostdin -f lavfi -i testsrc=size=1200x900 -frames:v 1 $photo
     if ($LASTEXITCODE -ne 0) { Fail 'the bundled ffmpeg does not run' }
-    $set = (& $cli --folder $folder profile set --photo $photo 2>&1 | Out-String)
-    if ($LASTEXITCODE -ne 0) { Fail "bitbook profile set --photo: $set" }
+    $set = (& $cli --folder $folder profile set --name Smoke --photo $photo 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { Fail "bitbook profile set --name Smoke --photo: $set" }
     if (-not (Get-ChildItem (Join-Path $folder 'feeds\main') -Recurse -Filter '*.webp')) { Fail 'the profile photo was not made' }
     $mpv = [Runtime.InteropServices.NativeLibrary]::Load((Join-Path $app 'libmpv-2.dll'))
     $null = [Runtime.InteropServices.NativeLibrary]::GetExport($mpv, 'mpv_client_api_version')

@@ -16,6 +16,12 @@ public sealed record DaemonTimings(TimeSpan FriendRetry, TimeSpan WatchQuiet, Ti
     /// </summary>
     public int HeadsReplyBytes { get; init; } = Core.Limits.MessageBytes;
 
+    /// <summary>
+    /// How long the daemon's rounds and publications wait after one failed before they try again (<c>LongRunning</c>),
+    /// where the next one isn't due sooner.
+    /// </summary>
+    public TimeSpan AfterFailure { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How often retention and the disk cap run (SPEC §13; they also run at every unlock).</summary>
     public TimeSpan RetentionInterval { get; init; } = TimeSpan.FromHours(6);
 

@@ -970,36 +970,24 @@ public sealed partial class FriendService : IAsyncDisposable
     private async Task RetryLoopAsync(CancellationToken cancellationToken)
     {
         DateTimeOffset maintained = _clock.GetUtcNow();
-        try
+        await LongRunning.RepeatAsync("friends", async ct =>
         {
-            while (!cancellationToken.IsCancellationRequested)
+            if (_running is { } running)
             {
-                Running? running = _running;
-                if (running is not null)
+                foreach (Contact contact in _contacts.List().Where(c => c.Deliver != PendingDelivery.None))
                 {
-                    foreach (Contact contact in _contacts.List().Where(c => c.Deliver != PendingDelivery.None))
-                    {
-                        await DeliverAsync(running, contact.Identity, cancellationToken).ConfigureAwait(false);
-                    }
-
-                    if (_clock.GetUtcNow() - maintained >= _timings.SelfMaintenanceInterval)
-                    {
-                        maintained = _clock.GetUtcNow();
-                        await MaintainSelfFeedAsync(cancellationToken).ConfigureAwait(false);
-                    }
+                    await LongRunning.TryAsync("delivering an answer to a friend request", () => DeliverAsync(running, contact.Identity, ct), _logger, ct).ConfigureAwait(false);
                 }
 
-                await Task.Delay(_timings.FriendRetry, _clock, cancellationToken).ConfigureAwait(false);
+                if (_clock.GetUtcNow() - maintained >= _timings.SelfMaintenanceInterval)
+                {
+                    maintained = _clock.GetUtcNow();
+                    await MaintainSelfFeedAsync(ct).ConfigureAwait(false);
+                }
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // Stopping.
-        }
-        catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException)
-        {
-            LogRetryFailed(_logger, e);
-        }
+
+            return _timings.FriendRetry;
+        }, _timings.FriendRetry, _clock, _logger, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task AppendAcceptedAsync(Running running, IdentityKey identity, string name, Uri? relay, IReadOnlyList<string> audiences, CancellationToken cancellationToken)
@@ -1412,9 +1400,6 @@ public sealed partial class FriendService : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Handling {Type} failed.")]
     private static partial void LogHandlerFailed(ILogger logger, string type, Exception exception);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Retrying friend replies failed.")]
-    private static partial void LogRetryFailed(ILogger logger, Exception exception);
 
     /// <summary>Everything that exists only while the device is unlocked.</summary>
     [LoggerMessage(Level = LogLevel.Information, Message = "Rebuilt the friend list from main's audience: {Count} friends.")]
