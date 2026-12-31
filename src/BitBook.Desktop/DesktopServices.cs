@@ -100,12 +100,15 @@ public static class Executables
 public sealed class DaemonLauncher(string folder)
 {
     /// <summary>Starts it; whether a daemon program was found and started.</summary>
-    public Task<bool> StartAsync(CancellationToken cancellationToken)
+    public Task<bool> StartAsync(CancellationToken cancellationToken) => Task.FromResult(Start());
+
+    /// <summary>Starts it; whether a daemon program was found and started.</summary>
+    public bool Start()
     {
         string? daemon = Executables.Find("bitbookd", AppContext.BaseDirectory);
         if (daemon is null)
         {
-            return Task.FromResult(false);
+            return false;
         }
 
         ProcessStartInfo start = new(daemon) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory };
@@ -114,11 +117,11 @@ public sealed class DaemonLauncher(string folder)
         try
         {
             using Process? process = Process.Start(start);
-            return Task.FromResult(process is not null);
+            return process is not null;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            return Task.FromResult(false);
+            return false;
         }
     }
 }

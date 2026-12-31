@@ -11,6 +11,16 @@
   <ScrollViewer>
     <StackPanel Classes="Column" Spacing="{StaticResource Space3}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
+      <Border Classes="Card" IsVisible="{Binding CanStartAtSignIn}"><StackPanel Spacing="{StaticResource Space3}">
+      <TextBlock Classes="TitleMedium" Text="{x:Static l:Strings.ThisComputer}" />
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Space4}">
+        <ToggleSwitch Grid.Column="1" IsChecked="{Binding StartsAtSignIn}" OnContent="{x:Null}" OffContent="{x:Null}" VerticalAlignment="Center" AutomationProperties.Name="{x:Static l:Strings.StartAtSignIn}" />
+        <StackPanel Spacing="{StaticResource Space1}" VerticalAlignment="Center">
+          <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.StartAtSignIn}" TextWrapping="Wrap" />
+          <TextBlock Classes="BodySmall Variant" Text="{x:Static l:Strings.StartAtSignInHint}" TextWrapping="Wrap" />
+        </StackPanel>
+      </Grid>
+      </StackPanel></Border>
       <Border Classes="Card">
       <ItemsControl ItemsSource="{Binding Settings}">
         <ItemsControl.ItemTemplate>

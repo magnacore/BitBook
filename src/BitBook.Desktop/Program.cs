@@ -6,7 +6,10 @@ using BitBook.Contracts;
 
 namespace BitBook.Desktop;
 
-/// <summary>Entry point of the BitBook desktop app: <c>BitBook [--folder &lt;path&gt;]</c>.</summary>
+/// <summary>
+/// Entry point of the BitBook desktop app: <c>BitBook [--folder &lt;path&gt;]</c>. With <c>--background</c> it only starts the
+/// folder's daemon and ends: what Windows runs at sign-in (<see cref="StartAtSignIn"/>).
+/// </summary>
 internal static class Program
 {
     /// <summary>Starts the desktop app. Nothing may touch Avalonia before this runs.</summary>
@@ -16,6 +19,11 @@ internal static class Program
     public static int Main(string[] args)
     {
         string folder = FolderFrom(args) ?? DaemonEndpoint.DefaultFolder();
+        if (args.Contains(StartAtSignIn.BackgroundArgument))
+        {
+            return new DaemonLauncher(folder).Start() ? 0 : 1;
+        }
+
         BitBookApplication.CreateServices = () => Services(folder);
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, lifetime => lifetime.Startup += (_, _) => Tray.Show(lifetime));
     }
@@ -44,6 +52,8 @@ internal static class Program
     private static PlatformServices Services(string folder)
     {
         DaemonLauncher launcher = new(folder);
+        StartAtSignIn? atSignIn = StartAtSignIn.ForThisComputer(folder);
+        atSignIn?.Refresh();
         Func<Avalonia.Controls.TopLevel?> top = AppTopLevel.Current;
         return new PlatformServices(
             new DaemonConnection(DaemonChannel.ForFolder(folder), launcher.StartAsync),
@@ -57,6 +67,7 @@ internal static class Program
         {
             // In-app audio and video when libmpv is there (next to the app, or BITBOOK_LIBMPV); otherwise the system's player.
             Media = new Media.Mpv.MpvEngine(),
+            SignIn = atSignIn,
         };
     }
 }

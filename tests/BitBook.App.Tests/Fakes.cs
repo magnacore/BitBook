@@ -209,14 +209,30 @@ public sealed class FakePlatform : IQrScanner, IFilePicker, INotifications, IBac
     public Task<string?> GetTextAsync(CancellationToken cancellationToken) => Task.FromResult(Clip);
 }
 
+/// <summary>Starting at sign-in, kept in memory.</summary>
+public sealed class FakeSignIn : IStartAtSignIn
+{
+    /// <inheritdoc />
+    public bool IsOn { get; set; }
+
+    /// <summary>What a change fails with, if set.</summary>
+    public Exception? Refuses { get; set; }
+
+    /// <inheritdoc />
+    public void Change(bool wanted) => IsOn = Refuses is null ? wanted : throw Refuses;
+}
+
 /// <summary>A fake daemon, its connection, the platform, and the services the app gets.</summary>
 public sealed class TestRig
 {
-    /// <summary>Creates a rig whose daemon is still connecting, with <paramref name="media"/> as its media engine.</summary>
-    public TestRig(IMediaEngine? media = null)
+    /// <summary>
+    /// Creates a rig whose daemon is still connecting, with <paramref name="media"/> as its media engine, on a computer that
+    /// starts BitBook at sign-in through <paramref name="signIn"/>.
+    /// </summary>
+    public TestRig(IMediaEngine? media = null, IStartAtSignIn? signIn = null)
     {
         Connection = new FakeConnection(Daemon);
-        Services = new PlatformServices(Connection, Platform, Platform, Platform, Platform, Platform, Platform, Platform) { Media = media };
+        Services = new PlatformServices(Connection, Platform, Platform, Platform, Platform, Platform, Platform, Platform) { Media = media, SignIn = signIn };
     }
 
     /// <summary>The daemon.</summary>

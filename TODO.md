@@ -564,6 +564,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - [x] the sidecar bundled for each platform — 2026-12-31
   - [x] the media engine's native libraries bundled for each platform (D4) — 2026-12-31, with 4.6b: AppImage, Windows zip and macOS app, each smoke-tested
   - [x] FFmpeg and `ffprobe` for thumbnails and downscaling (3.1, 3.2), found by the daemon through `DaemonOptions.Ffmpeg`: a GPL build with libx264, which BitBook's own GPL allows — 2026-12-31, in the same set
+  - [x] 5.7e Starting at sign-in — 2026-12-31: a switch in Settings ("Start when I sign in to this computer", off by default, this computer's own) starts the folder's daemon when the user signs in, with an entry of the user's own and no administrator: `~/.config/autostart` on Linux (the AppImage itself, so its mount lasts), a launch agent on macOS, the `Run` key on Windows (through `BitBook.Desktop --background`, or Windows would open a console window). The entry follows the BitBook that was opened last. The `.deb`'s `bitbookd.service` stays for those who prefer systemd.
 - [ ] 5.8 Code-signing certificates (Windows, macOS).
 - [ ] 5.9 `deploy/relay/`: a one-command relay (Docker Compose, plus the Pi binary with a systemd unit, dynamic DNS and Let's Encrypt), **tested by a non-developer**.
   - [x] 5.9a The recipe, from iroh-relay 1.2.0's source — done 2026-11-28 (`deploy/relay/`): a commented `relay.toml` (Let's Encrypt, QUIC address discovery, per-device rate limits, metrics off, `access = "everyone"`), a `Dockerfile` building the pinned relay from source with `docker-compose.yml`, a hardened systemd unit for a Pi or VPS, and a README for the person running it. Checked for syntax, and the configuration against the real iroh-relay 1.2.0 server built here (`check-locally.sh`, 2026-11-28, owner-approved crate download): it starts, serves HTTPS, opens the QUIC port, runs no metrics. BitBook through a local relay isn't possible (iroh trusts only its built-in roots). Left: the run on a real server with Let's Encrypt, by a non-developer; dynamic DNS is the router's or DNS provider's.
@@ -734,6 +735,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 | Date | Entry |
 |---|---|
+| 2026-12-31 | 5.7e ✅ BitBook's background service can start when you sign in to the computer: a switch in Settings, on Linux, macOS and Windows. |
 | 2026-12-31 | 4.6b, 5.7: videos, photos and thumbnails work out of the box: our own libmpv and FFmpeg are in the AppImage, the Windows zip and the macOS app, and all three pass their smoke tests on GitHub (Packages run 52937524457). |
 | 2026-12-31 | 5.31 ✅ after a recovery everything comes back within half a minute of a friend's approval, however late it is; waiting for a pipe on Windows holds no thread, and a slow machine gets 30 s to start the sidecar. In test6 and earlier. |
 | 2026-12-31 | 5.30 ✅ the sidecar counts as ready only once it accepts connections: on a busy machine an unlock could fail. In test6 and earlier. |
