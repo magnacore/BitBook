@@ -194,6 +194,23 @@ public sealed class ShellTests
     }
 
     [Fact]
+    public void MeOffersAnInviteBesideTheIdWhichIsntOne()
+    {
+        TestRig rig = LayoutTests.Populated();
+        ShellViewModel shell = new(rig.Services, new InlineUiThread());
+        rig.Connection.Set(DaemonState.Running);
+        shell.Navigate(Destination.Me);
+        MeViewModel me = Assert.IsType<MeViewModel>(shell.Page);
+        Assert.Equal("bb1me", me.Identity);
+        Assert.Empty(rig.Daemon.RequestsTo<CreateInviteRequest>("CreateInvite")); // Nothing is made until it's asked for.
+
+        me.InviteFriendCommand.Execute(null);
+        InviteViewModel invite = Assert.IsType<InviteViewModel>(shell.Detail);
+        Assert.Single(rig.Daemon.RequestsTo<CreateInviteRequest>("CreateInvite"));
+        Assert.StartsWith("bitbook:invite", invite.Uri, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheWhatsNewBarOpensTheComposer()
     {
         TestRig rig = LayoutTests.Populated();

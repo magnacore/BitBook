@@ -6,10 +6,12 @@ In BitBook you can only be friends with people you've met: you exchange codes wh
 
 You and your friend, side by side:
 
-1. One of you opens **Friends** and chooses **Show my code** (the invite). It works **once**, for **15 minutes**.
+1. One of you opens **Friends** and chooses **Show my code**, or opens **Me** and chooses **Invite a friend**: both make an invite. It works **once**, for **15 minutes**.
 2. The other chooses **Add a friend**, then **Scan their code** (with the camera, or a picture of the code, or the invite link), and **Send friend request**.
 3. Both screens now show the same **6-digit code**. Check that they match.
 4. The one who showed the invite sees the request ("Wants to be friends. Check their screen shows …") and chooses **Approve**.
+
+**Your BitBook ID** (the letters starting with `bb1` on the **Me** page) isn't an invite: it only says who you are, and nobody can add you with it. Send an invite instead.
 
 **Always compare the codes before approving.** Someone who took a photo of your invite could send a request with your friend's name; the code is how you know it's really them.
 

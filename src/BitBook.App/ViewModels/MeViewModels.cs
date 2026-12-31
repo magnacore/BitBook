@@ -87,6 +87,10 @@ public sealed partial class MeViewModel(PlatformServices services, IUiThread ui,
         }
     }
 
+    /// <summary>Makes an invite and shows it (TODO 5.25): what a friend needs, which the ID on this page isn't.</summary>
+    [RelayCommand]
+    public void InviteFriend() => navigator.ShowDetail(new InviteViewModel(Services, Ui));
+
     /// <summary>Opens your devices.</summary>
     [RelayCommand]
     public void ShowDevices() => navigator.ShowDetail(new DevicesViewModel(Services, Ui, navigator));
