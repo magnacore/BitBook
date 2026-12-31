@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Collections.Concurrent;
 using System.Threading.Channels;
+using BitBook.Core;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
@@ -264,7 +265,6 @@ public sealed partial class StorageNode(
         string directory = layout.FeedDirectory(identity, feed);
         try
         {
-            HashSet<string>? large = null;
             foreach (string file in Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories) : [])
             {
                 string path = Path.GetRelativePath(directory, file).Replace(Path.DirectorySeparatorChar, '/');
@@ -275,8 +275,7 @@ public sealed partial class StorageNode(
                 }
 
                 // Over 256 MiB, readers ask for its hash sequence (SPEC §6.8).
-                large ??= [.. FeedChains.MergeOwn(layout, feed).Files.Values.Where(f => f.Version.PartSize is not null).Select(f => f.Path)];
-                _ = large.Contains(path)
+                _ = new FileInfo(file).Length > Limits.RawBlobMaxBytes
                     ? await network.AddChunkedAsync(file, feedId, cancellationToken).ConfigureAwait(false)
                     : await network.AddFileAsync(file, feedId, cancellationToken).ConfigureAwait(false);
                 if (fixedContent)
