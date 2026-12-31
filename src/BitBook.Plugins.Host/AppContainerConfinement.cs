@@ -14,7 +14,8 @@ namespace BitBook.Plugins.Host;
 /// process runs as the user but under an identity of its own, derived from its data folder, and with no capabilities:
 /// Windows refuses it the network, and every file and pipe that doesn't name that identity. It's named on the plugin's
 /// code (read), its data (change), its API pipe (use), and BitBook's .NET runtime (read), nothing else of the user's.
-/// Nothing is registered on the computer. A job object ends the plugin, and whatever it started, with the daemon.
+/// Windows starts nothing in a container it doesn't know, so the identity is registered for the user while the plugin runs
+/// (<see cref="WindowsProcess.Registration"/>). A job object ends the plugin, and whatever it started, with the daemon.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class AppContainerConfinement : IConfinement
@@ -41,7 +42,8 @@ public sealed class AppContainerConfinement : IConfinement
             throw new InvalidOperationException("The .NET host to run the plugin with wasn't found.");
         }
 
-        SecurityIdentifier sid = Sid(launch);
+        string name = Name(launch);
+        SecurityIdentifier sid = WindowsProcess.AppContainerSid(name);
         try
         {
             Grant(Path.GetDirectoryName(launch.Dotnet)!, sid, FileSystemRights.ReadAndExecute, orAllPackages: true);
@@ -57,9 +59,11 @@ public sealed class AppContainerConfinement : IConfinement
         AnonymousPipeServerStream input = new(PipeDirection.Out, HandleInheritability.Inheritable);
         AnonymousPipeServerStream output = new(PipeDirection.In, HandleInheritability.Inheritable);
         AnonymousPipeServerStream error = new(PipeDirection.In, HandleInheritability.Inheritable);
+        WindowsProcess.Registration? registration = null;
         WindowsProcess.Job? job = null;
         try
         {
+            registration = new WindowsProcess.Registration(name);
             job = new WindowsProcess.Job();
             Process process = WindowsProcess.Start(new WindowsProcess.Launch(
                 launch.Dotnet,
@@ -75,11 +79,12 @@ public sealed class AppContainerConfinement : IConfinement
             output.DisposeLocalCopyOfClientHandle();
             error.DisposeLocalCopyOfClientHandle();
             UTF8Encoding utf8 = new(encoderShouldEmitUTF8Identifier: false);
-            return new PluginProcess(process, new StreamWriter(input, utf8) { AutoFlush = true }, new StreamReader(output, utf8), new StreamReader(error, utf8), job);
+            return new PluginProcess(process, new StreamWriter(input, utf8) { AutoFlush = true }, new StreamReader(output, utf8), new StreamReader(error, utf8), new Guard(job, registration));
         }
         catch
         {
             job?.Dispose();
+            registration?.Dispose();
             input.Dispose();
             output.Dispose();
             error.Dispose();
@@ -91,10 +96,12 @@ public sealed class AppContainerConfinement : IConfinement
     /// The plugin's own identity: an AppContainer SID from its data folder's path, so two BitBook folders with the same
     /// plugin give it two, and the same plugin keeps its own.
     /// </summary>
-    private static SecurityIdentifier Sid(PluginLaunch launch)
+    private static SecurityIdentifier Sid(PluginLaunch launch) => WindowsProcess.AppContainerSid(Name(launch));
+
+    private static string Name(PluginLaunch launch)
     {
         string data = Path.TrimEndingDirectorySeparator(Path.GetFullPath(launch.Data)).ToUpperInvariant();
-        return WindowsProcess.AppContainerSid("BitBook.Plugin." + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(data)))[..32]);
+        return "BitBook.Plugin." + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(data)))[..32];
     }
 
     /// <summary>What .NET needs and nothing of the user's: no paths, names or secrets from the daemon's environment.</summary>
@@ -103,6 +110,7 @@ public sealed class AppContainerConfinement : IConfinement
         return new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["SystemRoot"] = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Windows),
+            ["LOCALAPPDATA"] = data, // Windows starts nothing in a container without one
             ["TEMP"] = data,
             ["TMP"] = data,
             ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
@@ -124,6 +132,16 @@ public sealed class AppContainerConfinement : IConfinement
         {
             security.AddAccessRule(new FileSystemAccessRule(sid, rights, Everything, PropagationFlags.None, AccessControlType.Allow));
             folder.SetAccessControl(security);
+        }
+    }
+
+    /// <summary>Ends what still runs, then forgets the container.</summary>
+    private sealed class Guard(WindowsProcess.Job job, WindowsProcess.Registration registration) : IDisposable
+    {
+        public void Dispose()
+        {
+            job.Dispose();
+            registration.Dispose();
         }
     }
 }

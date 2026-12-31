@@ -39,7 +39,7 @@ internal static class WindowsProcess
         string Program, IReadOnlyList<string> Arguments, IReadOnlyDictionary<string, string> Environment, string WorkingDirectory, SecurityIdentifier Container, Job Job,
         SafePipeHandle Input, SafePipeHandle Output, SafePipeHandle Error);
 
-    /// <summary>The AppContainer identity that belongs to <paramref name="name"/>. Nothing is registered.</summary>
+    /// <summary>The AppContainer identity that belongs to <paramref name="name"/>, registered or not.</summary>
     public static SecurityIdentifier AppContainerSid(string name)
     {
         Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName(name, out IntPtr sid));
@@ -111,6 +111,12 @@ internal static class WindowsProcess
     [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
     private static extern int DeriveAppContainerSidFromAppContainerName(string name, out IntPtr sid);
 
+    [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
+    private static extern int CreateAppContainerProfile(string name, string displayName, string description, IntPtr capabilities, int count, out IntPtr sid);
+
+    [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
+    private static extern int DeleteAppContainerProfile(string name);
+
     [DllImport("advapi32.dll")]
     private static extern IntPtr FreeSid(IntPtr sid);
 
@@ -171,6 +177,36 @@ internal static class WindowsProcess
 
         /// <inheritdoc />
         protected override bool ReleaseHandle() => CloseHandle(handle);
+    }
+
+    /// <summary>
+    /// A container Windows knows: without this, starting a program in it fails with "file not found". It's the user's own (no
+    /// administrator), with a folder under <c>%LOCALAPPDATA%\Packages</c>; both go when it's disposed. One left by a daemon
+    /// that was killed is used again, and goes then.
+    /// </summary>
+    public sealed class Registration : IDisposable
+    {
+        private const int AlreadyExists = unchecked((int)0x800700B7);
+        private readonly string _name;
+
+        /// <summary>Registers it.</summary>
+        /// <exception cref="InvalidOperationException">Windows refused.</exception>
+        public Registration(string name)
+        {
+            _name = name;
+            int result = CreateAppContainerProfile(name, "BitBook plugin", "Keeps a BitBook plugin from your files and the internet", IntPtr.Zero, 0, out IntPtr sid);
+            if (result == 0)
+            {
+                _ = FreeSid(sid);
+            }
+            else if (result != AlreadyExists)
+            {
+                throw new InvalidOperationException($"The plugin's sandbox can't be set up here: {Marshal.GetExceptionForHR(result)?.Message}");
+            }
+        }
+
+        /// <inheritdoc />
+        public void Dispose() => _ = DeleteAppContainerProfile(_name); // a failure leaves it for the next start
     }
 
     /// <summary>Unmanaged memory for one call, freed together.</summary>
