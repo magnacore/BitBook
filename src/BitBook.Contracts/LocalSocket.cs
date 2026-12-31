@@ -14,6 +14,12 @@ namespace BitBook.Contracts;
 /// </summary>
 public static class LocalSocket
 {
+    /// <summary>
+    /// How long a connection waits for a pipe on Windows: long enough for a busy server to offer its next one, and short
+    /// enough to say soon that nothing listens.
+    /// </summary>
+    private static readonly TimeSpan PipePatience = TimeSpan.FromSeconds(2);
+
     /// <summary>The named pipe that stands for <paramref name="socketPath"/> on Windows: <c>bitbook-&lt;hash&gt;</c>.</summary>
     /// <remarks>A hash of the full path: the same path always gives the same pipe, and different folders different ones.</remarks>
     public static string PipeName(string socketPath)
@@ -53,22 +59,13 @@ public static class LocalSocket
     /// Connects to the endpoint at <paramref name="socketPath"/>: its Unix socket, or on Windows its named pipe, which
     /// must belong to the current user (so another user's program can't pose as BitBook's).
     /// </summary>
+    /// <exception cref="SocketException">Nothing listens there (on Windows too, after <see cref="PipePatience"/>).</exception>
     public static async ValueTask<Stream> ConnectAsync(string socketPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(socketPath);
         if (OperatingSystem.IsWindows())
         {
-            NamedPipeClientStream pipe = new(".", PipeName(socketPath), PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            try
-            {
-                await pipe.ConnectAsync(cancellationToken).ConfigureAwait(false);
-                return pipe;
-            }
-            catch
-            {
-                await pipe.DisposeAsync().ConfigureAwait(false);
-                throw;
-            }
+            return await ConnectPipeAsync(PipeName(socketPath), PipePatience, cancellationToken).ConfigureAwait(false);
         }
 
         Socket unix = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
@@ -80,6 +77,30 @@ public static class LocalSocket
         catch
         {
             unix.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Connects to the named pipe <paramref name="name"/>. One that isn't there within <paramref name="patience"/> is
+    /// refused as a missing Unix socket is, so callers needn't know the platform: .NET alone would wait for ever.
+    /// </summary>
+    internal static async ValueTask<Stream> ConnectPipeAsync(string name, TimeSpan patience, CancellationToken cancellationToken)
+    {
+        NamedPipeClientStream pipe = new(".", name, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        try
+        {
+            await pipe.ConnectAsync(patience, cancellationToken).ConfigureAwait(false);
+            return pipe;
+        }
+        catch (TimeoutException)
+        {
+            await pipe.DisposeAsync().ConfigureAwait(false);
+            throw new SocketException((int)SocketError.ConnectionRefused);
+        }
+        catch
+        {
+            await pipe.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }

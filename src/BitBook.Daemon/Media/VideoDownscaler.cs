@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using System.Diagnostics;
 using System.Globalization;
 
@@ -56,7 +57,7 @@ public sealed partial class FfmpegDownscaler(DaemonOptions options, ILogger<Ffmp
 
         string file = Path.GetFileName(source);
         LogFailed(logger, file, errors);
-        File.Delete(target);
+        PatientFile.Delete(target);
         return false;
     }
 

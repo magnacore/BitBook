@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Core.Crypto;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
@@ -104,7 +105,7 @@ public sealed class SyncQuarantine(DaemonOptions options, TimeProvider clock)
                 new("detail", new JsonString(alarm.Detail)),
                 new("time", new JsonString(Rfc3339.Format(time))),
             ])));
-            Directory.Move(temporary, directory);
+            PatientFile.MoveDirectory(temporary, directory);
         }
 
         Raised?.Invoke(this, alarm with { Evidence = relative.Replace(Path.DirectorySeparatorChar, '/'), Time = time });

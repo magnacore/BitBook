@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
@@ -113,7 +114,7 @@ public sealed class OwnDevices
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temporary = path + ".tmp";
         File.WriteAllBytes(temporary, devices.StoredBytes.ToArray());
-        File.Move(temporary, path, overwrite: true);
+        PatientFile.Move(temporary, path, overwrite: true);
         Reload();
     }
 

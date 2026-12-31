@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using System.Globalization;
 using BitBook.Core;
 using BitBook.Core.Crypto;
@@ -382,7 +383,7 @@ public sealed partial class FeedSync(
             string? refused = CheckAttachment(file, small, layout, owner, feed);
             if (refused is not null)
             {
-                File.Delete(file.Source);
+                PatientFile.Delete(file.Source);
                 staged.Remove(file);
                 problems.Add($"{file.Path}: {refused}");
             }
@@ -646,7 +647,7 @@ public sealed partial class FeedSync(
                 }
                 finally
                 {
-                    File.Delete(temporary);
+                    PatientFile.Delete(temporary);
                 }
             }
         }
@@ -668,7 +669,7 @@ public sealed partial class FeedSync(
         BlobHashes hashes = await BlobHasher.HashFileAsync(fetched.Path, cancellationToken).ConfigureAwait(false);
         if (hashes.Hash != op.Hash || hashes.Size != op.Size)
         {
-            File.Delete(fetched.Path);
+            PatientFile.Delete(fetched.Path);
             const string Mismatch = "the reassembled file doesn't match its hash sequence";
             transfer?.Fail(Mismatch);
             throw new NetworkException(NetworkErrorKind.Internal, Mismatch);
@@ -858,7 +859,7 @@ public sealed partial class FeedSync(
         StagedFile staged = await FetchSequenceAsync(network, providers, owner, feed, op, cancellationToken).ConfigureAwait(false);
         if (CheckAttachment(staged, [], layout, owner, feed) is string refused)
         {
-            File.Delete(staged.Source);
+            PatientFile.Delete(staged.Source);
             throw new NetworkException(NetworkErrorKind.Internal, refused);
         }
 

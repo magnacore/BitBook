@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using System.Security.Cryptography;
 using System.Text;
 using BitBook.Contracts.Daemon.V1;
@@ -273,7 +274,7 @@ public sealed partial class Publisher : IAsyncDisposable
         {
             foreach (string temporary in temporaries)
             {
-                File.Delete(temporary);
+                PatientFile.Delete(temporary);
             }
         }
     }
@@ -418,7 +419,7 @@ public sealed partial class Publisher : IAsyncDisposable
             // Copies that never made it into a batch are removed; the user's own files were never touched.
             foreach (string temporary in temporaries)
             {
-                File.Delete(temporary);
+                PatientFile.Delete(temporary);
             }
         }
     }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -99,7 +100,7 @@ public sealed class PluginStore(string folder)
             Directory.Delete(target, recursive: true);
         }
 
-        Directory.Move(staging, target);
+        PatientFile.MoveDirectory(staging, target);
     }
 
     /// <summary>
@@ -119,7 +120,7 @@ public sealed class PluginStore(string folder)
         {
             string trash = Path.Combine(folder, ".local", "trash", $"plugin-{id}-{now:yyyyMMdd'T'HHmmss'Z'}");
             Directory.CreateDirectory(Path.GetDirectoryName(trash)!);
-            Directory.Move(data, trash);
+            PatientFile.MoveDirectory(data, trash);
         }
     }
 
@@ -128,6 +129,6 @@ public sealed class PluginStore(string folder)
         Directory.CreateDirectory(Root);
         string temporary = RegistryFile + ".new";
         File.WriteAllText(temporary, JsonSerializer.Serialize(all.OrderBy(p => p.Id, StringComparer.Ordinal), Json));
-        File.Move(temporary, RegistryFile, overwrite: true);
+        PatientFile.Move(temporary, RegistryFile, overwrite: true);
     }
 }

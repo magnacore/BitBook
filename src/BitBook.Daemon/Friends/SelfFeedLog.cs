@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using System.Security.Cryptography;
 using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
@@ -305,7 +306,7 @@ public sealed class SelfFeedLog(string folder, IdentityKey owner, FeedWriter wri
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temporary = path + ".new";
         await File.WriteAllBytesAsync(temporary, FriendsView.ToBytes(State), cancellationToken).ConfigureAwait(false);
-        File.Move(temporary, path, overwrite: true);
+        PatientFile.Move(temporary, path, overwrite: true);
         Folded?.Invoke(this, State);
     }
 }

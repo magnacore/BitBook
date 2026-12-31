@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
 
@@ -98,7 +99,7 @@ public sealed class SeedingWindow(DaemonOptions options, TimeProvider clock)
         ]);
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         File.WriteAllBytes(_path + ".new", Jcs.SerializeUtf8(document));
-        File.Move(_path + ".new", _path, overwrite: true);
+        PatientFile.Move(_path + ".new", _path, overwrite: true);
     }
 
     private sealed record Entry(HashValue Hash, DateTimeOffset Received, bool Dropped);

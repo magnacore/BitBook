@@ -182,17 +182,18 @@ public sealed class SyncFlowTests : IAsyncLifetime
     [Fact]
     public async Task AFriendPastTheHourlyQuotaIsPausedAndTheUserTold()
     {
-        // SPEC §16: Bob takes at most 3 new batches an hour from Alice here (600 normally). Her first four posts arrive in
-        // one sync; after that, fetching from her pauses, and Bob's client hears of it once.
+        // SPEC §16: Bob takes at most 8 new batches an hour from Alice here (600 normally). Becoming friends brings a few
+        // (how many by the time he locks depends on timing), her next eight posts arrive in one sync; after that, fetching
+        // from her pauses, and Bob's client hears of it once.
         CancellationToken ct = TestContext.Current.CancellationToken;
         (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
-        (RunningDaemon bob, Status bobStatus) = await _world.PersonAsync("bob", "Bob", timings: World.Fast with { QuotaBatchesPerHour = 3 });
+        (RunningDaemon bob, Status bobStatus) = await _world.PersonAsync("bob", "Bob", timings: World.Fast with { QuotaBatchesPerHour = 8 });
         await World.MakeFriendsAsync(alice, bob, bobStatus, ct);
         using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
         AsyncServerStreamingCall<DaemonEvent> events = bob.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
         await bob.Client.LockAsync(new LockRequest(), cancellationToken: ct);
         List<string> ids = [];
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 8; i++)
         {
             ids.Add((await alice.Client.CreatePostAsync(new CreatePostRequest { Body = $"Post {i}" }, cancellationToken: ct)).Id);
         }
@@ -203,10 +204,10 @@ public sealed class SyncFlowTests : IAsyncLifetime
             await PostAsync(bob, id, _ => true, ct);
         }
 
-        CreatePostResponse fifth = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "One too many" }, cancellationToken: ct);
+        CreatePostResponse ninth = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "One too many" }, cancellationToken: ct);
         await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
         await bob.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
-        Assert.DoesNotContain(fifth.Id, (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Select(p => p.Id));
+        Assert.DoesNotContain(ninth.Id, (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Select(p => p.Id));
 
         SyncWarning? warning = null;
         while (warning is null && await events.ResponseStream.MoveNext(ct))
