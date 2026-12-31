@@ -280,12 +280,22 @@ internal sealed class World : IAsyncDisposable
         return daemon;
     }
 
+    /// <summary>
+    /// The audience of <c>main</c>, once the whole feed verifies: while the daemon writes, a file can be in place a moment
+    /// before its batch.
+    /// </summary>
     public static async Task<AudienceDocument> MainAudienceAsync(RunningDaemon daemon, Status status, CancellationToken ct)
     {
         IdentityKey identity = IdentityKey.Parse(status.Identity);
         FolderLayout layout = new(daemon.Options.Folder, identity);
         Assert.True(FeedLoader.TryLoadDevices(layout, identity, out DeviceList? devices, out string? error), error);
         LoadedFeed main = await FeedLoader.LoadAsync(layout, identity, FeedName.Main, devices, null, ct);
+        for (int tries = 1; main.Problems.Count > 0 && tries < 50; tries++)
+        {
+            await Task.Delay(100, ct);
+            main = await FeedLoader.LoadAsync(layout, identity, FeedName.Main, devices, null, ct);
+        }
+
         Assert.Empty(main.Problems.Select(p => $"{p.Path}: {p.Reason}"));
         Assert.True(AudienceDocument.TryParse(await File.ReadAllBytesAsync(layout.FileInFeed(identity, FeedName.Main, "audience.json"), ct), out AudienceDocument? audience, out error), error);
         return audience;
@@ -293,8 +303,7 @@ internal sealed class World : IAsyncDisposable
 
     /// <summary>
     /// The epoch of <c>main</c>, from its <c>audience.json</c> alone (replaced atomically, so always whole). Unlike
-    /// <see cref="MainAudienceAsync"/> it doesn't verify the feed, so it can be asked while the daemon writes: a file put in
-    /// place just before its batch isn't a fault.
+    /// <see cref="MainAudienceAsync"/> it doesn't verify the feed, so it's quick to ask again and again.
     /// </summary>
     public static long MainEpoch(RunningDaemon daemon, Status status)
     {
