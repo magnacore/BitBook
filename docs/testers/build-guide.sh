@@ -26,10 +26,10 @@ work="${OUT}/build-${VERSION}-$(date +%H%M%S)"
 mkdir -p "${work}"
 # LaTeX needs underscores escaped in the file name; the rest is plain.
 # A published build says where to download it (TODO 5.20); otherwise the guide says the file came from whoever invited them.
-get_it=""
+extra="$(printf '\\newcommand{\\BBIcon}{%s}' "${REPO_ROOT}/packaging/icons/bitbook-512.png")"
 if [[ $# -eq 2 ]]; then
     [[ "$2" =~ ^https://[A-Za-z0-9./_-]+$ ]] || fail "the download page must be a plain https:// URL"
-    get_it="$(printf '\\newcommand{\\BBGetIt}{which you can download from \\url{%s}, with this guide}' "$2")"
+    extra+="$(printf '\\newcommand{\\BBGetIt}{which you can download from \\url{%s}, with this guide}' "$2")"
 fi
 # A test build with a Mac app (BITBOOK_MAC_ZIP, TODO 5.7d) gets the guide's Mac section, with that file's name and SHA-256.
 mac=""
@@ -40,7 +40,7 @@ if [[ -n "${BITBOOK_MAC_ZIP:-}" ]]; then
     mac="$(printf '\\newcommand{\\BBMacFile}{%s}\\newcommand{\\BBMacHash}{%s}' "${mac_file}" "$(sha256sum "${BITBOOK_MAC_ZIP}" | cut -d' ' -f1)")"
 fi
 printf '\\newcommand{\\BBVersion}{%s}\n\\newcommand{\\BBFile}{%s}\n\\newcommand{\\BBHash}{%s}\n%s\n%s\n\\input{%s}\n' \
-    "${VERSION}" "${FILE//_/\\_}" "${HASH}" "${get_it}" "${mac}" "${REPO_ROOT}/docs/testers/tester-guide.tex" > "${work}/guide.tex"
+    "${VERSION}" "${FILE//_/\\_}" "${HASH}" "${extra}" "${mac}" "${REPO_ROOT}/docs/testers/tester-guide.tex" > "${work}/guide.tex"
 for _ in 1 2; do
     (cd "${work}" && xelatex -interaction=nonstopmode -halt-on-error guide.tex > guide.build.log) || fail "xelatex failed (see ${work}/guide.build.log)"
 done

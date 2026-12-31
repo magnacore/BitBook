@@ -6,8 +6,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
   <!-- Surfaces -->
-  <Style Selector="Window, UserControl.Screen">
-    <Setter Property="Background" Value="{DynamicResource Surface}" />
+  <Style Selector="Window, :is(UserControl).Screen">
+    <Setter Property="Background" Value="{DynamicResource Page}" />
     <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
   </Style>
 
@@ -20,7 +20,7 @@
   <Style Selector=":is(TextBlock).DisplaySmall"><Setter Property="FontSize" Value="{StaticResource DisplaySmallSize}" /><Setter Property="LineHeight" Value="{StaticResource DisplaySmallLine}" /></Style>
   <Style Selector=":is(TextBlock).HeadlineMedium"><Setter Property="FontSize" Value="{StaticResource HeadlineMediumSize}" /><Setter Property="LineHeight" Value="{StaticResource HeadlineMediumLine}" /></Style>
   <Style Selector=":is(TextBlock).HeadlineSmall"><Setter Property="FontSize" Value="{StaticResource HeadlineSmallSize}" /><Setter Property="LineHeight" Value="{StaticResource HeadlineSmallLine}" /></Style>
-  <Style Selector=":is(TextBlock).TitleLarge"><Setter Property="FontSize" Value="{StaticResource TitleLargeSize}" /><Setter Property="LineHeight" Value="{StaticResource TitleLargeLine}" /></Style>
+  <Style Selector=":is(TextBlock).TitleLarge"><Setter Property="FontSize" Value="{StaticResource TitleLargeSize}" /><Setter Property="LineHeight" Value="{StaticResource TitleLargeLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
   <Style Selector=":is(TextBlock).TitleMedium"><Setter Property="FontSize" Value="{StaticResource TitleMediumSize}" /><Setter Property="LineHeight" Value="{StaticResource TitleMediumLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
   <Style Selector=":is(TextBlock).TitleSmall"><Setter Property="FontSize" Value="{StaticResource TitleSmallSize}" /><Setter Property="LineHeight" Value="{StaticResource TitleSmallLine}" /><Setter Property="FontWeight" Value="Medium" /></Style>
   <Style Selector=":is(TextBlock).BodyLarge"><Setter Property="FontSize" Value="{StaticResource BodyLargeSize}" /><Setter Property="LineHeight" Value="{StaticResource BodyLargeLine}" /></Style>
@@ -32,6 +32,22 @@
   <Style Selector=":is(TextBlock).Variant"><Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" /></Style>
   <Style Selector=":is(TextBlock).Error"><Setter Property="Foreground" Value="{DynamicResource Error}" /></Style>
   <Style Selector=":is(TextBlock).Primary"><Setter Property="Foreground" Value="{DynamicResource Primary}" /></Style>
+
+  <!-- Templated controls clip to their bounds, which would cut a card's or a floating button's shadow off square -->
+  <Style Selector="Button.Fab, Button.Raised"><Setter Property="ClipToBounds" Value="False" /></Style>
+  <Style Selector="ItemsControl"><Setter Property="ClipToBounds" Value="False" /></Style>
+  <Style Selector="ContentControl"><Setter Property="ClipToBounds" Value="False" /></Style>
+  <Style Selector=":is(UserControl)"><Setter Property="ClipToBounds" Value="False" /></Style>
+
+  <!-- State layers fade in and out (DESIGN.md §3.3, Short) -->
+  <Style Selector="Button /template/ ContentPresenter#PART_ContentPresenter, ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="{StaticResource MotionShort}" />
+        <DoubleTransition Property="Opacity" Duration="{StaticResource MotionShort}" />
+      </Transitions>
+    </Setter>
+  </Style>
 
   <!-- Buttons: filled, tonal, outlined, text, icon, and the floating compose button -->
   <Style Selector="Button">
@@ -95,6 +111,70 @@
     <Setter Property="Height" Value="56" />
     <Setter Property="Padding" Value="16,0" />
   </Style>
+  <Style Selector="Button.Fab /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BoxShadow" Value="{StaticResource Elevation3}" />
+  </Style>
+  <!-- A round filled button with an icon (send) -->
+  <Style Selector="Button.IconFilled">
+    <Setter Property="Background" Value="{DynamicResource Primary}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimary}" />
+    <Setter Property="Width" Value="{StaticResource TouchTarget}" />
+    <Setter Property="Height" Value="{StaticResource TouchTarget}" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="Button.IconFilled:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Primary}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimary}" />
+    <Setter Property="Opacity" Value="0.92" />
+  </Style>
+  <!-- An action on a card: an icon and its count, quiet until used -->
+  <Style Selector="Button.Action">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="MinWidth" Value="{StaticResource TouchTarget}" />
+    <Setter Property="Padding" Value="12,0" />
+  </Style>
+  <Style Selector="Button.Action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainerHigh}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+  </Style>
+  <Style Selector="Button.Action.On"><Setter Property="Foreground" Value="{DynamicResource Error}" /></Style>
+  <Style Selector="Button.Action.On:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource Error}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button.Reaction">
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="FontSize" Value="{StaticResource TitleMediumSize}" />
+  </Style>
+  <Style Selector="PathIcon.Act">
+    <Setter Property="Width" Value="20" />
+    <Setter Property="Height" Value="20" />
+  </Style>
+  <Style Selector="StackPanel.Act">
+    <Setter Property="Margin" Value="12,0" />
+  </Style>
+  <Style Selector="StackPanel.Act TextBlock"><Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" /></Style>
+  <Style Selector="StackPanel.Act PathIcon"><Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" /></Style>
+  <!-- The "What's new?" bar: a rounded prompt that opens the composer -->
+  <Style Selector="Button.Prompt">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainerHigh}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+    <Setter Property="MinHeight" Value="{StaticResource TouchTarget}" />
+    <Setter Property="Padding" Value="20,0" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+  </Style>
+  <Style Selector="Button.Prompt:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainerHighest}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+  </Style>
+  <Style Selector="Button.Raised /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BoxShadow" Value="{StaticResource Elevation2}" />
+  </Style>
   <Style Selector="Button.Fab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
     <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
@@ -105,26 +185,61 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
     <Setter Property="Padding" Value="0" />
-    <Setter Property="CornerRadius" Value="{StaticResource ShapeMedium}" />
+    <Setter Property="CornerRadius" Value="{StaticResource ShapeLarge}" />
+    <Setter Property="ClipToBounds" Value="False" />
+    <Setter Property="FontWeight" Value="Normal" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
   </Style>
+  <Style Selector="Button.Item:pointerover Border.Card">
+    <Setter Property="BoxShadow" Value="{StaticResource Elevation2}" />
+  </Style>
   <Style Selector="Button.Item:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource SurfaceContainerHigh}" />
+    <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
   </Style>
   <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Opacity" Value="0.38" />
   </Style>
 
-  <!-- Cards (tonal elevation, no shadows) -->
+  <!-- Cards: a tone on the page and a soft shadow (Material 3's elevated card) -->
   <Style Selector="Border.Card">
-    <Setter Property="Background" Value="{DynamicResource SurfaceContainerLow}" />
-    <Setter Property="CornerRadius" Value="{StaticResource ShapeMedium}" />
+    <Setter Property="Background" Value="{DynamicResource Card}" />
+    <Setter Property="CornerRadius" Value="{StaticResource ShapeLarge}" />
     <Setter Property="Padding" Value="{StaticResource Pad4}" />
+    <Setter Property="BoxShadow" Value="{StaticResource Elevation1}" />
+    <Setter Property="Transitions">
+      <Transitions><BoxShadowsTransition Property="BoxShadow" Duration="{StaticResource MotionShort}" /></Transitions>
+    </Setter>
+  </Style>
+  <!-- A gate's card (welcome, unlock): raised in the middle of the window; on compact it is the window -->
+  <Style Selector="Border.GateCard">
+    <Setter Property="Background" Value="{DynamicResource Card}" />
+    <Setter Property="CornerRadius" Value="{StaticResource ShapeExtraLarge}" />
+    <Setter Property="Padding" Value="{StaticResource Pad8}" />
+    <Setter Property="BoxShadow" Value="{StaticResource Elevation2}" />
+  </Style>
+  <Style Selector=":is(UserControl).Compact Border.GateCard">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="BoxShadow" Value="{StaticResource Elevation0}" />
+  </Style>
+  <!-- The round tonal ground behind an empty state's icon -->
+  <Style Selector="Border.EmptyIcon">
+    <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
+    <Setter Property="CornerRadius" Value="{StaticResource ShapeFull}" />
+    <Setter Property="Width" Value="{StaticResource AppMarkSize}" />
+    <Setter Property="Height" Value="{StaticResource AppMarkSize}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.EmptyIcon PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
+    <Setter Property="Width" Value="{StaticResource Space12}" />
+    <Setter Property="Height" Value="{StaticResource Space12}" />
   </Style>
   <Style Selector="Border.CardHigh">
     <Setter Property="Background" Value="{DynamicResource SurfaceContainerHigh}" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="{StaticResource ShapeMedium}" />
     <Setter Property="Padding" Value="{StaticResource Pad4}" />
   </Style>
@@ -153,7 +268,8 @@
   <Style Selector="Border.InfoBanner TextBlock"><Setter Property="Foreground" Value="{DynamicResource OnSecondaryContainer}" /></Style>
   <Style Selector="Border.Snackbar">
     <Setter Property="Background" Value="{DynamicResource InverseSurface}" />
-    <Setter Property="CornerRadius" Value="{StaticResource ShapeExtraSmall}" />
+    <Setter Property="CornerRadius" Value="{StaticResource ShapeSmall}" />
+    <Setter Property="BoxShadow" Value="{StaticResource Elevation3}" />
     <Setter Property="Padding" Value="16,14" />
   </Style>
   <Style Selector="Border.Snackbar TextBlock"><Setter Property="Foreground" Value="{DynamicResource InverseOnSurface}" /></Style>
@@ -182,6 +298,14 @@
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="TextWrapping" Value="NoWrap" />
   </Style>
+  <Style Selector=":is(UserControl).AvatarSmall Border.Avatar">
+    <Setter Property="Width" Value="{StaticResource Space8}" />
+    <Setter Property="Height" Value="{StaticResource Space8}" />
+  </Style>
+  <Style Selector=":is(UserControl).AvatarSmall Border.Avatar TextBlock">
+    <Setter Property="FontSize" Value="{StaticResource LabelMediumSize}" />
+    <Setter Property="LineHeight" Value="{StaticResource LabelMediumLine}" />
+  </Style>
   <Style Selector=":is(UserControl).AvatarLarge Border.Avatar">
     <Setter Property="Width" Value="{StaticResource AvatarSizeLarge}" />
     <Setter Property="Height" Value="{StaticResource AvatarSizeLarge}" />
@@ -199,18 +323,29 @@
     <Setter Property="LineHeight" Value="{StaticResource TitleLargeLine}" />
   </Style>
 
+  <!-- Each person's colour behind their initials (AvatarViewModel.Tone) -->
+  <Style Selector="Border.Avatar.Tone1"><Setter Property="Background" Value="{DynamicResource Person1}" /></Style>
+  <Style Selector="Border.Avatar.Tone1 TextBlock"><Setter Property="Foreground" Value="{DynamicResource OnPerson1}" /></Style>
+  <Style Selector="Border.Avatar.Tone2"><Setter Property="Background" Value="{DynamicResource Person2}" /></Style>
+  <Style Selector="Border.Avatar.Tone2 TextBlock"><Setter Property="Foreground" Value="{DynamicResource OnPerson2}" /></Style>
+  <Style Selector="Border.Avatar.Tone3"><Setter Property="Background" Value="{DynamicResource Person3}" /></Style>
+  <Style Selector="Border.Avatar.Tone3 TextBlock"><Setter Property="Foreground" Value="{DynamicResource OnPerson3}" /></Style>
+  <Style Selector="Border.Avatar.Tone4"><Setter Property="Background" Value="{DynamicResource Person4}" /></Style>
+  <Style Selector="Border.Avatar.Tone4 TextBlock"><Setter Property="Foreground" Value="{DynamicResource OnPerson4}" /></Style>
+  <Style Selector="Border.Avatar.Tone5"><Setter Property="Background" Value="{DynamicResource Person5}" /></Style>
+  <Style Selector="Border.Avatar.Tone5 TextBlock"><Setter Property="Foreground" Value="{DynamicResource OnPerson5}" /></Style>
+  <Style Selector="Border.Avatar.Tone6"><Setter Property="Background" Value="{DynamicResource Person6}" /></Style>
+  <Style Selector="Border.Avatar.Tone6 TextBlock"><Setter Property="Foreground" Value="{DynamicResource OnPerson6}" /></Style>
+
   <!-- The app's mark (the welcome screen) -->
-  <Style Selector="Border.AppMark">
-    <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
-    <Setter Property="CornerRadius" Value="{StaticResource ShapeLarge}" />
-    <Setter Property="Width" Value="{StaticResource AvatarSizeLarge}" />
-    <Setter Property="Height" Value="{StaticResource AvatarSizeLarge}" />
-    <Setter Property="HorizontalAlignment" Value="Left" />
+  <Style Selector="Image.Logo">
+    <Setter Property="Width" Value="{StaticResource AvatarSize}" />
+    <Setter Property="Height" Value="{StaticResource AvatarSize}" />
   </Style>
-  <Style Selector="Border.AppMark PathIcon">
-    <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
-    <Setter Property="Width" Value="40" />
-    <Setter Property="Height" Value="40" />
+  <Style Selector="Image.AppMark">
+    <Setter Property="Width" Value="{StaticResource AppMarkSize}" />
+    <Setter Property="Height" Value="{StaticResource AppMarkSize}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
   </Style>
 
   <!-- Badges and chat bubbles -->
@@ -232,7 +367,7 @@
   </Style>
   <Style Selector="Border.BubbleOwn TextBlock"><Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" /></Style>
   <Style Selector="Border.BubbleTheirs">
-    <Setter Property="Background" Value="{DynamicResource SurfaceContainerHigh}" />
+    <Setter Property="Background" Value="{DynamicResource Card}" />
     <Setter Property="CornerRadius" Value="{StaticResource ShapeLarge}" />
     <Setter Property="Padding" Value="12,8" />
     <Setter Property="HorizontalAlignment" Value="Left" />
@@ -273,16 +408,40 @@
     <Setter Property="Background" Value="#000000" />
   </Style>
 
-  <!-- Text fields: outlined -->
+  <!-- A checkbox's label starts level with its box (Fluent draws the box in the top 32 px), however many lines it has -->
+  <Style Selector="CheckBox">
+    <Setter Property="Padding" Value="8,6,0,6" />
+    <Setter Property="VerticalContentAlignment" Value="Top" />
+  </Style>
+
+  <!-- Text fields: outlined; a rounded filled one (Pill) for writing a line -->
   <Style Selector="TextBox">
     <Setter Property="MinHeight" Value="{StaticResource TouchTarget}" />
     <Setter Property="CornerRadius" Value="{StaticResource ShapeExtraSmall}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Outline}" />
-    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Background" Value="{DynamicResource Card}" />
     <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
     <Setter Property="FontSize" Value="{StaticResource BodyLargeSize}" />
     <Setter Property="Padding" Value="16,12" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+
+  <!-- The hint: Fluent fades it below a readable contrast -->
+  <Style Selector="TextBox">
+    <Style.Resources>
+      <x:Double x:Key="TextControlPlaceholderOpacity">1</x:Double>
+      <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="{DynamicResource OnSurfaceVariantColor}" />
+    </Style.Resources>
+    <Setter Property="PlaceholderForeground" Value="{DynamicResource OnSurfaceVariant}" />
+  </Style>
+  <Style Selector="TextBox.Pill">
+    <Setter Property="CornerRadius" Value="{StaticResource ShapePill}" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainerHigh}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Padding" Value="20,12" />
+  </Style>
+  <Style Selector="TextBox.Pill:pointerover /template/ Border#PART_BorderElement, TextBox.Pill:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainerHighest}" />
   </Style>
 
   <!-- Chips (single select, the audience selector): a ListBox.Chips whose items are outlined, filled when selected -->
@@ -317,7 +476,7 @@
   <!-- Navigation: the bar (compact) and the rail (medium and up), DESIGN.md §5.1. Each destination is a StackPanel.NavItem:
        a Border.NavIndicator around the icon, then the label. The selected one gets the pill behind its icon only. -->
   <Style Selector="ListBox.Navigation">
-    <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
+    <Setter Property="Background" Value="Transparent" />
     <Setter Property="Padding" Value="0,4" />
   </Style>
   <Style Selector="ListBox.Navigation ListBoxItem">
@@ -327,6 +486,9 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="ListBox.Navigation.Bar">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
   </Style>
   <Style Selector="ListBox.Navigation.Bar ListBoxItem">
     <Setter Property="Margin" Value="0" />
@@ -373,6 +535,66 @@
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
 
+  <!-- The chosen destination's icon is the filled shape, the others the outline -->
+  <Style Selector="ListBox.Navigation PathIcon.On"><Setter Property="IsVisible" Value="False" /></Style>
+  <Style Selector="ListBox.Navigation ListBoxItem:selected PathIcon.On"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector="ListBox.Navigation ListBoxItem:selected PathIcon.Off"><Setter Property="IsVisible" Value="False" /></Style>
+
+  <!-- The sidebar (large): the same destinations as rows, icon and label, in a full pill when chosen -->
+  <Style Selector="DockPanel.Sidebar">
+    <Setter Property="Width" Value="{StaticResource RailWidth}" />
+  </Style>
+  <Style Selector="DockPanel.Sidebar.Wide">
+    <Setter Property="Width" Value="{StaticResource SidebarWidth}" />
+  </Style>
+  <Style Selector="DockPanel.Sidebar StackPanel.Brand"><Setter Property="IsVisible" Value="False" /></Style>
+  <Style Selector="DockPanel.Sidebar.Wide StackPanel.Brand">
+    <Setter Property="IsVisible" Value="True" />
+    <Setter Property="Height" Value="{StaticResource TopBarHeight}" />
+    <Setter Property="Margin" Value="20,0" />
+  </Style>
+  <Style Selector="DockPanel.Sidebar Button.Fab">
+    <Setter Property="Margin" Value="0,8,0,20" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="DockPanel.Sidebar Button.Fab TextBlock"><Setter Property="IsVisible" Value="False" /></Style>
+  <Style Selector="DockPanel.Sidebar.Wide Button.Fab">
+    <Setter Property="Margin" Value="16,4,16,24" />
+    <Setter Property="Padding" Value="20,0,24,0" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+  </Style>
+  <Style Selector="DockPanel.Sidebar.Wide Button.Fab TextBlock"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector="DockPanel.Sidebar.Wide ListBox.Navigation ListBoxItem">
+    <Setter Property="Margin" Value="12,0,12,4" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="MinHeight" Value="52" />
+    <Setter Property="CornerRadius" Value="{StaticResource ShapeFull}" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+  </Style>
+  <Style Selector="DockPanel.Sidebar.Wide ListBox.Navigation ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainerHighest}" />
+  </Style>
+  <Style Selector="DockPanel.Sidebar.Wide ListBox.Navigation ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SecondaryContainer}" />
+  </Style>
+  <Style Selector="DockPanel.Sidebar.Wide ListBox.Navigation StackPanel.NavItem">
+    <Setter Property="Orientation" Value="Horizontal" />
+    <Setter Property="Spacing" Value="{StaticResource Space4}" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+  </Style>
+  <Style Selector="DockPanel.Sidebar.Wide ListBox.Navigation Border.NavIndicator, DockPanel.Sidebar.Wide ListBox.Navigation ListBoxItem:selected Border.NavIndicator, DockPanel.Sidebar.Wide ListBox.Navigation ListBoxItem:pointerover Border.NavIndicator">
+    <Setter Property="Width" Value="{StaticResource IconSize}" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="DockPanel.Sidebar.Wide ListBox.Navigation TextBlock">
+    <Setter Property="FontSize" Value="{StaticResource LabelLargeSize}" />
+    <Setter Property="LineHeight" Value="{StaticResource LabelLargeLine}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="DockPanel.Sidebar.Wide ListBox.Navigation ListBoxItem:selected TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource OnSecondaryContainer}" />
+  </Style>
+
   <!-- The content column and the top bars (DESIGN.md §5.1): the title and the content share one left edge. The shell marks
        itself Compact below 600 px. -->
   <Style Selector=":is(Control).Column">
@@ -388,13 +610,13 @@
     <Setter Property="MaxWidth" Value="{StaticResource ContentMaxWidth}" />
     <Setter Property="Margin" Value="{StaticResource PadColumnBar}" />
   </Style>
-  <Style Selector="UserControl.Compact :is(Control).ColumnInset">
+  <Style Selector=":is(UserControl).Compact :is(Control).ColumnInset">
     <Setter Property="Margin" Value="{StaticResource PadColumnBarCompact}" />
   </Style>
-  <Style Selector="UserControl.Compact :is(Control).Column">
+  <Style Selector=":is(UserControl).Compact :is(Control).Column">
     <Setter Property="Margin" Value="{StaticResource PadColumnCompact}" />
   </Style>
-  <Style Selector="UserControl.Compact :is(Control).ColumnBar">
+  <Style Selector=":is(UserControl).Compact :is(Control).ColumnBar">
     <Setter Property="Margin" Value="{StaticResource PadColumnBarCompact}" />
   </Style>
   <Style Selector=":is(TextBlock).PageTitle">
@@ -405,7 +627,7 @@
     <Setter Property="TextWrapping" Value="NoWrap" />
     <Setter Property="TextTrimming" Value="CharacterEllipsis" />
   </Style>
-  <Style Selector="UserControl.Compact :is(TextBlock).PageTitle">
+  <Style Selector=":is(UserControl).Compact :is(TextBlock).PageTitle">
     <Setter Property="FontSize" Value="{StaticResource HeadlineSmallSize}" />
     <Setter Property="LineHeight" Value="{StaticResource HeadlineSmallLine}" />
   </Style>
@@ -454,7 +676,7 @@
 
   <!-- Menus (a row's More menu): a tonal surface, rounded, with roomy rows -->
   <Style Selector="MenuFlyoutPresenter">
-    <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
+    <Setter Property="Background" Value="{DynamicResource Card}" />
     <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariant}" />
     <Setter Property="CornerRadius" Value="{StaticResource ShapeMedium}" />
     <Setter Property="Padding" Value="0,6" />
@@ -469,10 +691,10 @@
 
   <!-- Grouped lists (DESIGN.md §5.1): rows on one rounded surface; a row that opens something ends with a chevron -->
   <Style Selector="Border.Group">
-    <Setter Property="Background" Value="{DynamicResource SurfaceContainerLow}" />
+    <Setter Property="Background" Value="{DynamicResource Card}" />
     <Setter Property="CornerRadius" Value="{StaticResource ShapeLarge}" />
-    <Setter Property="Padding" Value="0,4" />
-    <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="Padding" Value="0,8" />
+    <Setter Property="BoxShadow" Value="{StaticResource Elevation1}" />
   </Style>
   <Style Selector="Button.Row">
     <Setter Property="Background" Value="Transparent" />

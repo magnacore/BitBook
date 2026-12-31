@@ -87,7 +87,9 @@ ln -s ../lib/bitbook/bitbook "${STAGE}/usr/bin/bitbook"
 ln -s ../lib/bitbook/bitbookd "${STAGE}/usr/bin/bitbookd"
 ln -s ../lib/bitbook/BitBook.Desktop "${STAGE}/usr/bin/bitbook-desktop"
 install -D -m 0644 "${HERE}/bitbook.desktop" "${STAGE}/usr/share/applications/bitbook.desktop"
-install -D -m 0644 "${HERE}/bitbook.svg" "${STAGE}/usr/share/icons/hicolor/scalable/apps/bitbook.svg"
+for size in 16 24 32 48 64 128 256 512; do
+    install -D -m 0644 "${REPO_ROOT}/packaging/icons/bitbook-${size}.png" "${STAGE}/usr/share/icons/hicolor/${size}x${size}/apps/bitbook.png"
+done
 install -D -m 0644 "${HERE}/bitbookd.service" "${STAGE}/usr/lib/systemd/user/bitbookd.service"
 doc="${STAGE}/usr/share/doc/bitbook"
 install -D -m 0644 "${REPO_ROOT}/LICENSE" "${doc}/LICENSE"
@@ -124,8 +126,9 @@ if [[ -n "${APPIMAGE_RUNTIME:-}" ]]; then
     mkdir -p "${appdir}"
     cp -rp "${STAGE}/usr" "${appdir}/usr"
     install -m 0755 "${HERE}/AppRun" "${appdir}/AppRun"
-    install -m 0644 "${HERE}/bitbook.desktop" "${HERE}/bitbook.svg" "${appdir}/"
-    ln -s bitbook.svg "${appdir}/.DirIcon"
+    install -m 0644 "${HERE}/bitbook.desktop" "${appdir}/"
+    install -m 0644 "${REPO_ROOT}/packaging/icons/bitbook-256.png" "${appdir}/bitbook.png"
+    ln -s bitbook.png "${appdir}/.DirIcon"
     ARCH=x86_64 appimagetool --no-appstream --runtime-file "${APPIMAGE_RUNTIME}" "${appdir}" "${OUT}/BitBook-${VERSION//\~/-}-x86_64.AppImage"
 else
     step "AppImage skipped: set APPIMAGE_RUNTIME to an AppImage type-2 runtime file"

@@ -56,7 +56,7 @@ public sealed class ReadmePictures
             {
                 Posts =
                 {
-                    new TimelinePost { FeedOwner = "bb1cara", Feed = "main", Author = "bb1cara", AuthorName = "Cara Lindqvist", Id = Id(TimeSpan.FromMinutes(12), 0), Body = "First loaf from the new oven. Slightly lopsided, entirely delicious.", Reactions = 4 },
+                    new TimelinePost { FeedOwner = "bb1carla", Feed = "main", Author = "bb1carla", AuthorName = "Cara Lindqvist", Id = Id(TimeSpan.FromMinutes(12), 0), Body = "First loaf from the new oven. Slightly lopsided, entirely delicious.", Reactions = 4 },
                     new TimelinePost { FeedOwner = "bb1anna", Feed = "main", Author = "bb1anna", AuthorName = "Anna Example", Id = Id(TimeSpan.FromHours(2), 1), Body = Lake, Comments = 2, Reactions = 3 },
                     new TimelinePost { FeedOwner = "bb1ben", Feed = "main", Author = "bb1ben", AuthorName = "Ben Okafor", Id = Id(TimeSpan.FromHours(5), 2), Body = "Anyone up for a walk along the river on Saturday morning? I'll bring coffee.", Comments = 1 },
                 },
@@ -67,7 +67,7 @@ public sealed class ReadmePictures
                 Comments =
                 {
                     new PostComment { Author = "bb1ben", AuthorName = "Ben Okafor", Id = Id(TimeSpan.FromHours(1), 3), Body = "Brr! Next time I'm coming." },
-                    new PostComment { Author = "bb1cara", AuthorName = "Cara Lindqvist", Id = Id(TimeSpan.FromMinutes(40), 4), Body = "That sunset is unreal." },
+                    new PostComment { Author = "bb1carla", AuthorName = "Cara Lindqvist", Id = Id(TimeSpan.FromMinutes(40), 4), Body = "That sunset is unreal." },
                 },
                 Reactions = { new PostReaction { Reaction = "❤", Count = 3 } },
             })
@@ -77,7 +77,7 @@ public sealed class ReadmePictures
                 {
                     new Friend { Identity = "bb1anna", Name = "Anna Example", LastSynced = Now.AddMinutes(-2).ToString("O") },
                     new Friend { Identity = "bb1ben", Name = "Ben Okafor", LastSynced = Now.AddHours(-1).ToString("O") },
-                    new Friend { Identity = "bb1cara", Name = "Cara Lindqvist", LastSynced = Now.AddMinutes(-12).ToString("O") },
+                    new Friend { Identity = "bb1carla", Name = "Cara Lindqvist", LastSynced = Now.AddMinutes(-12).ToString("O") },
                 },
                 PendingIn = { new ReceivedFriendRequest { Identity = "bb1dana", Name = "Dana", Code = "482 913" } },
             })

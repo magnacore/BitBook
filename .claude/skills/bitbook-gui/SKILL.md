@@ -25,6 +25,13 @@ Texts: add each to `Localization/Strings.resx` **and** a property line to `Local
 
 ## Avalonia 12 traps
 
+- **`UserControl.X` selectors don't match a view** (`ShellView` is its own type): write `:is(UserControl).X`. The phone layout's insets were silently off for two weeks because of it; a style that doesn't match gives no error, so check the picture.
+- **Templated controls clip to their bounds** (`Button`, `UserControl`, `ItemsControl`, `ContentControl`), which cuts a `BoxShadow` off square: `Styles.axaml` turns `ClipToBounds` off for them.
+- **`PathIcon` stretches a small glyph** to its full size: give every geometry the 24×24 invisible frame (`Theme/Icons.axaml`).
+- Fluent's own values (a field's hint colour and opacity) are resources: override them in `Style.Resources`, as setters on the template part lose. `<StaticResource x:Key>` aliases there fail at load; use a brush with a `DynamicResource` colour.
+- Attached `RenderOptions` can't be set in a style, only on the element. `x:Int32` can't be a `ConverterParameter`: use an enum and `x:Static`.
+- A `Setter` in a comma selector needs a property every matched type shares: split the style.
+
 - **Styles beat the Fluent `ControlTheme`'s state selectors**, whatever their specificity: one `ListBox.Navigation ListBoxItem /template/ ContentPresenter#PART_ContentPresenter` setter clears every selected/pointer-over background Fluent draws.
 - **A `MenuFlyout`'s items can bind `$parent[UserControl]`** from a row's `DataTemplate` (checked by opening the menu headless and running the item's command, `LayoutTests.ARowsSecondaryActionsWaitInItsMoreMenuAndWork`): open it with `flyout.ShowAt(button)` and `HeadlessUi.Settle()`.
 

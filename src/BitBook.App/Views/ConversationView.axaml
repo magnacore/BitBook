@@ -11,8 +11,8 @@
   <DockPanel>
     <DockPanel DockPanel.Dock="Bottom" Classes="Column">
       <Button DockPanel.Dock="Left" Classes="Icon" Margin="-12,0,4,0" VerticalAlignment="Bottom" Command="{Binding AttachCommand}" AutomationProperties.Name="{x:Static l:Strings.Attach}"><PathIcon Data="{StaticResource IconAttach}" /></Button>
-      <Button DockPanel.Dock="Right" Classes="Icon" Margin="4,0,-12,0" VerticalAlignment="Bottom" Command="{Binding SendCommand}" AutomationProperties.Name="{x:Static l:Strings.Send}"><PathIcon Data="{StaticResource IconSend}" /></Button>
-      <TextBox Text="{Binding Draft}" PlaceholderText="{x:Static l:Strings.Message}" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{x:Static l:Strings.Message}" />
+      <Button DockPanel.Dock="Right" Classes="IconFilled" Margin="8,0,0,0" VerticalAlignment="Bottom" Command="{Binding SendCommand}" AutomationProperties.Name="{x:Static l:Strings.Send}"><PathIcon Data="{StaticResource IconSend}" /></Button>
+      <TextBox Classes="Pill" Text="{Binding Draft}" PlaceholderText="{x:Static l:Strings.Message}" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{x:Static l:Strings.Message}" />
     </DockPanel>
     <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding Files}" Classes="ColumnInset">
       <ItemsControl.ItemTemplate>

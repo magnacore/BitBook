@@ -7,7 +7,13 @@
              xmlns:views="using:BitBook.App.Views"
              x:Class="BitBook.App.Views.AvatarView"
              x:DataType="vm:AvatarViewModel">
-  <Border Classes="Avatar">
+  <Border Classes="Avatar"
+          Classes.Tone1="{Binding Tone, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:PersonTone.One}}"
+          Classes.Tone2="{Binding Tone, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:PersonTone.Two}}"
+          Classes.Tone3="{Binding Tone, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:PersonTone.Three}}"
+          Classes.Tone4="{Binding Tone, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:PersonTone.Four}}"
+          Classes.Tone5="{Binding Tone, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:PersonTone.Five}}"
+          Classes.Tone6="{Binding Tone, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:PersonTone.Six}}">
     <Panel>
       <TextBlock Text="{Binding Initials}" IsVisible="{Binding !HasPicture}" />
       <Ellipse IsVisible="{Binding HasPicture}">

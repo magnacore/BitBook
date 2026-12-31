@@ -15,7 +15,7 @@
 \setmonofont{DejaVu Sans Mono}[Scale=0.82]
 \usepackage[margin=2.2cm,top=2.4cm,bottom=2.4cm]{geometry}
 \usepackage{xcolor}
-\definecolor{bbprimary}{HTML}{00696B}
+\definecolor{bbprimary}{HTML}{0061A3}
 \definecolor{bbcontainer}{HTML}{E2FFFF}
 \definecolor{bbwarn}{HTML}{FFF3E0}
 \definecolor{bbwarnline}{HTML}{B26A00}
@@ -48,23 +48,13 @@
 \newcommand{\cmd}[1]{\texttt{#1}}                 % something to type
 \newcommand{\checkbox}{$\square$}
 \newcommand{\cmdline}[1]{\par\smallskip\hspace*{1.2em}\cmd{#1}\par\smallskip}   % a command on a line of its own
-% BitBook's icon: the people glyph on the primary disc, as the app draws it.
-\newcommand{\bbicon}[1]{\pgfmathsetmacro{\bbiconscale}{(#1)/64}\begin{tikzpicture}[scale=\bbiconscale,x=1pt,y=1pt]
-  % As Tray.cs draws it: the people glyph (Theme/Icons.axaml IconPeople, a 24 x 24 box, y down) at 1.75x and offset
-  % 11 on a 64 x 64 Primary disc. The glyph is rebuilt from circles and arcs, with y flipped.
-  \fill[bbprimary] (32,32) circle (32);
-  \begin{scope}[shift={(11,53)},xscale=1.75,yscale=-1.75,white]
-    \fill (9,7) circle (4);
-    \fill (2,21) -- (2,19) arc[start angle=180,end angle=270,radius=5] -- (11,14) arc[start angle=270,end angle=360,radius=5] -- (16,21) -- cycle;
-    \fill (17,8) circle (3);
-    \fill (18,14) arc[start angle=270,end angle=360,radius=4] -- (22,21) -- (18,21) -- cycle;
-  \end{scope}
-\end{tikzpicture}}
+% BitBook's icon (build-guide.sh defines \BBIcon, its full path).
+\providecommand{\BBIcon}{../../packaging/icons/bitbook-512.png}
 
 \begin{document}
 
 \begin{center}
-\bbicon{1.6cm}\par\medskip
+\includegraphics[width=2.4cm]{\BBIcon}\par\medskip
 {\fontsize{26}{30}\selectfont\bfseries BitBook}\par\smallskip
 {\large A guide for friends who help test it}\par\medskip
 {\color{bbgrey}Version \BBVersion\ \textbullet\ pre-release \textbullet\ \href{https://github.com/magnacore/BitBook}{github.com/magnacore/BitBook}}

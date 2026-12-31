@@ -18,7 +18,7 @@
       <ItemsControl ItemsSource="{Binding Audiences}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:AudienceItem">
-            <Border Classes="CardHigh" Margin="0,0,0,8">
+            <Border Classes="Card" Margin="0,0,0,12">
               <StackPanel Spacing="{StaticResource Space2}">
                 <DockPanel>
                   <Button DockPanel.Dock="Right" Classes="Text" Content="{x:Static l:Strings.Delete}" IsVisible="{Binding CanEdit}"
@@ -33,7 +33,7 @@
                 <ItemsControl ItemsSource="{Binding Members}" IsVisible="{Binding CanEdit}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:MemberChoice">
-                      <CheckBox IsChecked="{Binding IsMember}" Content="{Binding Name}" AutomationProperties.Name="{Binding Name}" MinHeight="{StaticResource TouchTarget}" VerticalContentAlignment="Center" />
+                      <CheckBox IsChecked="{Binding IsMember}" Content="{Binding Name}" AutomationProperties.Name="{Binding Name}" MinHeight="{StaticResource TouchTarget}" />
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>

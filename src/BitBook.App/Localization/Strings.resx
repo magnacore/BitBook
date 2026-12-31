@@ -195,9 +195,6 @@
   <data name="Like" xml:space="preserve">
     <value>Like</value>
   </data>
-  <data name="Love" xml:space="preserve">
-    <value>Love</value>
-  </data>
   <data name="MakePrimary" xml:space="preserve">
     <value>Make primary</value>
   </data>
@@ -624,18 +621,6 @@
   <data name="AudienceMessage" xml:space="preserve">
     <value>Message</value>
   </data>
-  <data name="OneComment" xml:space="preserve">
-    <value>1 comment</value>
-  </data>
-  <data name="NComments" xml:space="preserve">
-    <value>{0} comments</value>
-  </data>
-  <data name="OneReaction" xml:space="preserve">
-    <value>1 reaction</value>
-  </data>
-  <data name="NReactions" xml:space="preserve">
-    <value>{0} reactions</value>
-  </data>
   <data name="TitleTimeline" xml:space="preserve">
     <value>Timeline</value>
   </data>
@@ -956,5 +941,17 @@
   </data>
   <data name="PhotoRemoved" xml:space="preserve">
     <value>Photo removed</value>
+  </data>
+  <data name="WhatsNewWithYou" xml:space="preserve">
+    <value>What's new? Share it with your friends</value>
+  </data>
+  <data name="ReactWithLove" xml:space="preserve">
+    <value>React with ❤</value>
+  </data>
+  <data name="YouReacted" xml:space="preserve">
+    <value>You reacted with ❤</value>
+  </data>
+  <data name="CommentsCount" xml:space="preserve">
+    <value>Comments: {0}</value>
   </data>
 </root>

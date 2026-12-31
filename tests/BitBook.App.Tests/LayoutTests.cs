@@ -254,7 +254,7 @@ public sealed class LayoutTests
                 Friends = { new Friend { Identity = "bb1anna", Name = "Anna Example", LastSynced = "2026-11-05T10:00:00Z" }, new Friend { Identity = "bb1ben", Name = "Ben", LastSynced = string.Empty } },
                 PendingIn = { new ReceivedFriendRequest { Identity = "bb1cara", Name = "Cara", Code = "123 456" } },
             })
-            .On<GetProfileRequest>("GetProfile", r => new Profile { Identity = r.Identity, Name = "Me Myself", Bio = "Hello." })
+            .On<GetProfileRequest>("GetProfile", r => new Profile { Identity = r.Identity, Name = r.Identity == "bb1me" ? "Me Myself" : string.Empty, Bio = "Hello." })
             .On<ListAudiencesRequest>("ListAudiences", _ => new AudienceList { Audiences = { new AudienceInfo { Name = "main" }, new AudienceInfo { Name = "aud-close", Members = { "bb1anna" } } } })
             .On<GetRecordRequest>("GetRecord", r => new TimelinePost { FeedOwner = r.Author, Feed = "main", Author = r.Author, AuthorName = "Anna Example", Id = r.Id, Body = "Back from the lake. The water was freezing!", Comments = 1, Reactions = 2 })
             .On<CommentsRequest>("Comments", _ => new CommentsResponse

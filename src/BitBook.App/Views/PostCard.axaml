@@ -35,7 +35,20 @@
           <DataTemplate x:DataType="vm:AttachmentViewModel"><views:AttachmentBlock /></DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <TextBlock Classes="BodySmall Variant" Text="{Binding Counts}" IsVisible="{Binding Counts, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <!-- What friends did, and a heart of your own. The comments' count isn't a button: the whole card opens the post. -->
+      <StackPanel Orientation="Horizontal" Margin="-12,-4,0,-8">
+        <Button Classes="Action" Classes.On="{Binding Reacted}" Command="{Binding ReactCommand}" ToolTip.Tip="{Binding ReactLabel}" AutomationProperties.Name="{Binding ReactLabel}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <PathIcon Classes="Act" Data="{StaticResource IconReaction}" IsVisible="{Binding !Reacted}" />
+            <PathIcon Classes="Act" Data="{StaticResource IconReacted}" IsVisible="{Binding Reacted}" />
+            <TextBlock Classes="LabelLarge" Text="{Binding ReactionCount}" IsVisible="{Binding HasReactions}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <StackPanel Classes="Act" Orientation="Horizontal" Spacing="6" Background="Transparent" ToolTip.Tip="{Binding CommentsLabel}" AutomationProperties.Name="{Binding CommentsLabel}">
+          <PathIcon Classes="Act" Data="{StaticResource IconComment}" />
+          <TextBlock Classes="LabelLarge" Text="{Binding CommentCount}" IsVisible="{Binding HasComments}" VerticalAlignment="Center" />
+        </StackPanel>
+      </StackPanel>
     </StackPanel>
   </Border>
 </UserControl>

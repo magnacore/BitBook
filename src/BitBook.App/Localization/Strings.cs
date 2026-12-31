@@ -274,9 +274,6 @@ public static class Strings
     /// <summary>"Looking for a source…"</summary>
     public static string LookingForSource => Get(nameof(LookingForSource));
 
-    /// <summary>"Love"</summary>
-    public static string Love => Get(nameof(Love));
-
     /// <summary>"Make primary"</summary>
     public static string MakePrimary => Get(nameof(MakePrimary));
 
@@ -301,14 +298,8 @@ public static class Strings
     /// <summary>"{0} of your phrase, separated by spaces:"</summary>
     public static string N0OfYourPhraseSeparatedBy => Get(nameof(N0OfYourPhraseSeparatedBy));
 
-    /// <summary>"{0} comments"</summary>
-    public static string NComments => Get(nameof(NComments));
-
     /// <summary>"{0} friends"</summary>
     public static string NFriends => Get(nameof(NFriends));
-
-    /// <summary>"{0} reactions"</summary>
-    public static string NReactions => Get(nameof(NReactions));
 
     /// <summary>"never"</summary>
     public static string Never => Get(nameof(Never));
@@ -367,14 +358,8 @@ public static class Strings
     /// <summary>"On your other device, open Me, Devices, and scan this code (or paste the link)."</summary>
     public static string OnYourOtherDeviceOpenMe => Get(nameof(OnYourOtherDeviceOpenMe));
 
-    /// <summary>"1 comment"</summary>
-    public static string OneComment => Get(nameof(OneComment));
-
     /// <summary>"1 friend"</summary>
     public static string OneFriend => Get(nameof(OneFriend));
-
-    /// <summary>"1 reaction"</summary>
-    public static string OneReaction => Get(nameof(OneReaction));
 
     /// <summary>"Only you serve its posts"</summary>
     public static string OnlyYouServeItsPosts => Get(nameof(OnlyYouServeItsPosts));
@@ -957,6 +942,18 @@ public static class Strings
 
     /// <summary>"Photo removed"</summary>
     public static string PhotoRemoved => Get(nameof(PhotoRemoved));
+
+    /// <summary>"What's new? Share it with your friends"</summary>
+    public static string WhatsNewWithYou => Get(nameof(WhatsNewWithYou));
+
+    /// <summary>"React with ❤"</summary>
+    public static string ReactWithLove => Get(nameof(ReactWithLove));
+
+    /// <summary>"You reacted with ❤"</summary>
+    public static string YouReacted => Get(nameof(YouReacted));
+
+    /// <summary>"Comments: {0}"</summary>
+    public static string CommentsCount => Get(nameof(CommentsCount));
 
     /// <summary>The text named <paramref name="name"/>.</summary>
     public static string Get(string name)

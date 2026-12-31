@@ -1,3 +1,5 @@
+<p align="center"><img src="packaging/icons/bitbook-256.png" alt="BitBook's icon: an open book with a B, its pages made of glowing circuits" width="128"></p>
+
 # BitBook
 
 **A private, friend-to-friend social network where your data lives in one folder you own.**

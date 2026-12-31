@@ -7,6 +7,8 @@
     <!-- Not "BitBook": the CLI is "bitbook", and macOS and Windows don't tell the two apart in one folder. -->
     <AssemblyName>BitBook.Desktop</AssemblyName>
     <RootNamespace>BitBook.Desktop</RootNamespace>
+    <!-- The program's icon on Windows (packaging/icons/make-icons.py) -->
+    <ApplicationIcon>../../packaging/icons/bitbook.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" />

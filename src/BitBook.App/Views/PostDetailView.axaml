@@ -14,10 +14,10 @@
       <ContentControl Content="{Binding Post}">
         <ContentControl.ContentTemplate><DataTemplate x:DataType="vm:PostViewModel"><views:PostCard /></DataTemplate></ContentControl.ContentTemplate>
       </ContentControl>
+      <!-- More reactions (the heart is on the card) -->
       <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
-        <Button Classes="Tonal" Content="👍" Command="{Binding ReactCommand}" CommandParameter="👍" AutomationProperties.Name="{x:Static l:Strings.Like}" />
-        <Button Classes="Tonal" Content="❤" Command="{Binding ReactCommand}" CommandParameter="❤" AutomationProperties.Name="{x:Static l:Strings.Love}" />
-        <Button Classes="Tonal" Content="😂" Command="{Binding ReactCommand}" CommandParameter="😂" AutomationProperties.Name="{x:Static l:Strings.Laugh}" />
+        <Button Classes="Tonal Reaction" Content="👍" Command="{Binding ReactCommand}" CommandParameter="👍" AutomationProperties.Name="{x:Static l:Strings.Like}" />
+        <Button Classes="Tonal Reaction" Content="😂" Command="{Binding ReactCommand}" CommandParameter="😂" AutomationProperties.Name="{x:Static l:Strings.Laugh}" />
         <TextBlock Classes="BodyMedium Variant" Text="{Binding Reactions}" VerticalAlignment="Center" />
       </StackPanel>
       <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}" IsVisible="{Binding Post.IsOwn, FallbackValue=False}">
@@ -43,19 +43,25 @@
       <Border Classes="Divider" />
       <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.Comments}" />
       <ItemsControl ItemsSource="{Binding Comments}">
-        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space2}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space4}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="pb:PostComment">
-            <StackPanel>
-              <TextBlock Classes="TitleSmall" Text="{Binding AuthorName}" />
-              <TextBlock Classes="BodyMedium" Text="{Binding Body}" TextWrapping="Wrap" />
-            </StackPanel>
+          <DataTemplate x:DataType="vm:CommentRow">
+            <DockPanel>
+              <views:AvatarView DockPanel.Dock="Left" Classes="AvatarSmall" DataContext="{Binding Avatar}" Margin="0,2,12,0" VerticalAlignment="Top" />
+              <StackPanel>
+                <WrapPanel ItemSpacing="{StaticResource Space2}">
+                  <TextBlock Classes="TitleSmall" Text="{Binding Author}" />
+                  <TextBlock Classes="BodySmall Variant" Text="{Binding When}" VerticalAlignment="Center" />
+                </WrapPanel>
+                <TextBlock Classes="BodyMedium" Text="{Binding Body}" TextWrapping="Wrap" />
+              </StackPanel>
+            </DockPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
       <DockPanel>
-        <Button DockPanel.Dock="Right" Classes="Icon" Command="{Binding CommentCommand}" AutomationProperties.Name="{x:Static l:Strings.SendComment}"><PathIcon Data="{StaticResource IconSend}" /></Button>
-        <TextBox Text="{Binding NewComment}" PlaceholderText="{x:Static l:Strings.WriteAComment}" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{x:Static l:Strings.Comment}" />
+        <Button DockPanel.Dock="Right" Classes="IconFilled" Margin="8,0,0,0" VerticalAlignment="Bottom" Command="{Binding CommentCommand}" AutomationProperties.Name="{x:Static l:Strings.SendComment}"><PathIcon Data="{StaticResource IconSend}" /></Button>
+        <TextBox Classes="Pill" Text="{Binding NewComment}" PlaceholderText="{x:Static l:Strings.WriteAComment}" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="{x:Static l:Strings.Comment}" />
       </DockPanel>
     </StackPanel>
   </ScrollViewer>

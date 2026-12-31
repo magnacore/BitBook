@@ -24,6 +24,7 @@
         </StackPanel>
       </StackPanel>
       <!-- The profile, with labelled fields -->
+      <Border Classes="Card">
       <StackPanel Spacing="{StaticResource Space4}">
         <StackPanel Spacing="{StaticResource Space2}">
           <TextBlock Classes="FieldLabel" Text="{x:Static l:Strings.YourName}" />
@@ -35,6 +36,7 @@
         </StackPanel>
         <Button Classes="Filled" HorizontalAlignment="Right" Command="{Binding SaveProfileCommand}" Content="{x:Static l:Strings.SaveProfile}" />
       </StackPanel>
+      </Border>
       <!-- Everything else about this account, one grouped list -->
       <Border Classes="Group">
         <StackPanel>

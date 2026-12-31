@@ -3,6 +3,7 @@ using Avalonia.Platform;
 using BitBook.App.Theme;
 using BitBook.App.ViewModels;
 using BitBook.Contracts.Daemon.V1;
+using Grpc.Core;
 
 namespace BitBook.App.Tests;
 
@@ -141,6 +142,65 @@ public sealed class ShellTests
         Assert.True(shell.ShowDetailOverlay);
         shell.CloseDetail();
         Assert.True(shell.ShowFab);
+        shell.Navigate(Destination.Me);
+        Assert.False(shell.ShowFab); // It would cover the page's rows.
+        shell.Navigate(Destination.Timeline);
+        Assert.True(shell.ShowFab);
+    }
+
+    [Theory]
+    [InlineData(400, false, false)]
+    [InlineData(720, true, false)]
+    [InlineData(1000, true, false)]
+    [InlineData(1280, true, true)]
+    public void TheRailBecomesASidebarOnlyWhenThereIsRoom(double width, bool rail, bool sidebar)
+    {
+        ShellViewModel shell = new(LayoutTests.Populated().Services, new InlineUiThread());
+        shell.UpdateWidth(width);
+        Assert.Equal((rail, sidebar), (shell.ShowRail, shell.IsLarge));
+    }
+
+    [Fact]
+    public async Task TheHeartReactsOnceAndComesBackWhenTheDaemonRefuses()
+    {
+        TestRig rig = LayoutTests.Populated();
+        TimelinePost post = new() { Author = "bb1anna", AuthorName = "Anna", Id = "01JC0000000000000000000000", Reactions = 2 };
+        bool refuse = true;
+        rig.Daemon.On<ReactRequest>("React", _ => refuse ? throw new RpcException(new Grpc.Core.Status(StatusCode.Unavailable, "not now")) : new CommentResponse());
+        PostViewModel card = new(rig.Services, new InlineUiThread(), post, "bb1me");
+
+        await card.ReactCommand.ExecuteAsync(null);
+        Assert.Equal((false, 2u), (card.Reacted, card.ReactionCount));
+        Assert.True(card.ReactCommand.CanExecute(null));
+
+        refuse = false;
+        await card.ReactCommand.ExecuteAsync(null);
+        Assert.Equal((true, 3u), (card.Reacted, card.ReactionCount));
+        Assert.False(card.ReactCommand.CanExecute(null));
+        Assert.Equal(("bb1anna", post.Id, "❤"), rig.Daemon.RequestsTo<ReactRequest>("React").Select(r => (r.PostAuthor, r.PostId, r.Reaction)).Last());
+
+        // The list reloads with a new card for the same post: the heart stays filled.
+        Assert.True(new PostViewModel(rig.Services, new InlineUiThread(), post, "bb1me").Reacted);
+    }
+
+    [Fact]
+    public void APersonKeepsTheirColour()
+    {
+        // A fixed value: the colour must not change between runs, versions or devices.
+        Assert.Equal(PersonTone.Four, new AvatarViewModel("bb1anna", "Anna").Tone);
+        Assert.Equal(new AvatarViewModel("bb1anna", "Anna").Tone, new AvatarViewModel("bb1anna", "Another name").Tone);
+        HashSet<PersonTone> tones = [.. Enumerable.Range(0, 200).Select(i => new AvatarViewModel($"bb1friend{i}", "F").Tone)];
+        Assert.Equal(Enum.GetValues<PersonTone>().Length, tones.Count);
+    }
+
+    [Fact]
+    public void TheWhatsNewBarOpensTheComposer()
+    {
+        TestRig rig = LayoutTests.Populated();
+        ShellViewModel shell = new(rig.Services, new InlineUiThread());
+        rig.Connection.Set(DaemonState.Running);
+        Assert.IsType<TimelineViewModel>(shell.Page).ComposeCommand.Execute(null);
+        Assert.IsType<ComposeViewModel>(shell.Detail);
     }
 
     [Theory]
