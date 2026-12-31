@@ -39,7 +39,7 @@ public sealed partial class WebcamQrScanner : IQrScanner
             return null;
         }
 
-        ProcessStartInfo start = new(_ffmpeg!) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        ProcessStartInfo start = new(_ffmpeg!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (string arg in Arguments(input))
         {
             start.ArgumentList.Add(arg);
@@ -115,7 +115,7 @@ public sealed partial class WebcamQrScanner : IQrScanner
 
         if (OperatingSystem.IsWindows())
         {
-            ProcessStartInfo list = new(_ffmpeg!) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+            ProcessStartInfo list = new(_ffmpeg!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
             foreach (string arg in new[] { "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy" })
             {
                 list.ArgumentList.Add(arg);

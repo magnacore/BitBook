@@ -75,7 +75,7 @@ public sealed class SecretToolKeyring : IKeyring
 
     private (int Exit, string Output) Run(IReadOnlyList<string> args, string? input)
     {
-        ProcessStartInfo start = new(_tool!) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
+        ProcessStartInfo start = new(_tool!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
         foreach (string arg in args)
         {
             start.ArgumentList.Add(arg);

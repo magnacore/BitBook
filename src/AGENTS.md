@@ -31,6 +31,7 @@ Every project under `src/`, except where a child AGENTS.md below takes over. Rep
 
 - **Files are moved, replaced and deleted only through `PatientFile`** in the daemon and the plugin host (`FileRulesTests`): Windows refuses while anyone has the file open, even for a moment.
 - **Connecting to a local endpoint** goes through `LocalSocket.ConnectAsync`: where nothing listens it's a `SocketException` on every platform, never an endless wait.
+- **Every `ProcessStartInfo` sets `CreateNoWindow = true`** (`FileRulesTests`), or Windows opens a console window for each program BitBook starts.
 - Libraries never reference UI projects, executables or Avalonia.
 - A new project must be added to `BitBook.slnx` (a test checks this), must use central package versions, and must get a row in this table.
 - Packages are declared only in `Directory.Packages.props` (versions) and referenced without versions.

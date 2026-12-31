@@ -118,6 +118,7 @@ public static class MachineBinding
         {
             RedirectStandardOutput = true,
             UseShellExecute = false,
+            CreateNoWindow = true,
         };
         using Process? process = Process.Start(start);
         if (process is null)
