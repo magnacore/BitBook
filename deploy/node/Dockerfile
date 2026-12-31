@@ -26,9 +26,12 @@ RUN for project in BitBook.Daemon BitBook.Cli; do \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 COPY --from=programs /programs /opt/bitbook
 COPY --from=sidecar /src/native/bitbook-net/target/release/bitbook-net /opt/bitbook/bitbook-net
-RUN ln -s /opt/bitbook/bitbook /opt/bitbook/bitbookd /usr/local/bin/ && install -d -m 0700 -o app -g app /box
+RUN ln -s /opt/bitbook/bitbook /opt/bitbook/bitbookd /usr/local/bin/ \
+    && install -d -m 0700 -o app -g app /box /home/app/.config /home/app/.config/bitbook
 # `docker compose exec box bitbook box …` finds the running box through these.
 ENV BITBOOK_BOX=/box XDG_RUNTIME_DIR=/run/bitbook DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_EnableDiagnostics=0
 USER app
-VOLUME /box
+# The second holds only the mark that says which computer this is (SPEC §3.4): apart from the box, so a copy of the box
+# started elsewhere is noticed (SPEC §3.7), and kept, so an updated container is still the same computer.
+VOLUME ["/box", "/home/app/.config/bitbook"]
 ENTRYPOINT ["bitbookd", "--box", "/box"]

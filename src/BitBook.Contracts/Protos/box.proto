@@ -19,7 +19,7 @@ syntax = "proto3";
 
 package bitbook.box.v1;
 
-import "daemon.proto";
+import "Protos/daemon.proto";
 
 option csharp_namespace = "BitBook.Contracts.Box.V1";
 

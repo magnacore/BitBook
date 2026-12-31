@@ -21,5 +21,8 @@ services:
       - /run/bitbook:uid=1654,gid=1654,mode=0700
     volumes:
       - box:/box
+      - computer:/home/app/.config/bitbook
 volumes:
-  box:                                 # the friends' encrypted copies and the box's keys: `docker compose down -v` deletes them
+  # Both stay when the box is updated or taken down. `docker compose down -v` deletes them.
+  box:                                 # the friends' encrypted copies and the box's keys
+  computer:                            # which computer this is: a copy of the box started elsewhere stops by itself

@@ -16,6 +16,7 @@ What friends run for their circle, outside the BitBook app: `relay/` (a friend c
 - **The box is BitBook's own programs** (`bitbookd --box`, design: [friend-group-node.md](../docs/design/friend-group-node.md)): the recipe adds no script or setting of its own, so both ways of running it behave alike. The host's commands are `bitbook box add`, `list`, `remove` and `config`.
 - **It runs as an ordinary user** with nothing of the computer but the network and its own folder: in Docker read-only, without capabilities, on the host's network (behind Docker's own, devices can't connect directly).
 - **`docker compose exec box bitbook box …` must find the box**: the image sets `BITBOOK_BOX` and `XDG_RUNTIME_DIR` for both.
+- **Two volumes:** the box, and the installation ID (SPEC §3.4). The ID must outlive the container, or an updated box takes itself for a copy and asks "moved or copied?"; and it stays out of the box's volume, or a real copy isn't noticed.
 - **The sidecar's base image has an older C library than the last stage** (Debian 12 under Ubuntu 24.04), or it doesn't start there.
 - **The relay is iroh-relay at BitBook's pinned iroh version** (1.2.0, invariant 9), built from its published source. Moving it is part of the deliberate iroh upgrade, never on its own.
 - **Configuration follows the pinned version's source** (`iroh-relay-<version>/src/main.rs`, `Config`): no guessed fields. Check a changed `relay.toml` against it.

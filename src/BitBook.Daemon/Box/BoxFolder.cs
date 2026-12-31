@@ -99,7 +99,7 @@ internal sealed class BoxFolder(string path, TimeProvider clock)
         string making = Path.Combine(path, $".adding-{Guid.NewGuid():N}");
         MakePrivate(making);
         File.WriteAllText(Path.Combine(making, "bitbook.toml"), settings);
-        Directory.Move(making, FolderOf(name));
+        PatientFile.MoveDirectory(making, FolderOf(name));
     }
 
     /// <summary>Moves a stopped place to <c>removed/</c>; where it is now.</summary>
@@ -113,7 +113,7 @@ internal sealed class BoxFolder(string path, TimeProvider clock)
             target = Path.Combine(removed, $"{name}-{clock.GetUtcNow().ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture)}-{i}");
         }
 
-        Directory.Move(FolderOf(name), target);
+        PatientFile.MoveDirectory(FolderOf(name), target);
         return target;
     }
 
