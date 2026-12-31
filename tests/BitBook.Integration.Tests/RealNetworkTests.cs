@@ -277,12 +277,12 @@ public sealed class RealNetworkTests : IAsyncLifetime
         (RunningDaemon storage, Status storageStatus) = await _world.PairAsync(alice, "alice-store", "Home storage", role: DeviceRole.Storage);
         Core.Encodings.IdentityKey a = Core.Encodings.IdentityKey.Parse(aliceStatus.Identity);
         CreatePostResponse first = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Before anything restarts" }, cancellationToken: ct);
-        await World.EventuallyAsync(() => StorageNodeTests.StorageHoldsAsync(alice, aliceStatus, storage, first.Id, ct), ct, Patience);
+        await World.EventuallyAsync(() => Task.FromResult(StorageNodeTests.StorageHolds(alice, aliceStatus, storage, first.Id)), ct, Patience);
 
         // Restarted, it's at another port: it asks Alice where it last saw her, and she learns where it is now.
         storage = await _world.RestartAsync(storage, "alice-store");
         CreatePostResponse second = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "After the box restarted" }, cancellationToken: ct);
-        await World.EventuallyAsync(() => StorageNodeTests.StorageHoldsAsync(alice, aliceStatus, storage, second.Id, ct), ct, Patience);
+        await World.EventuallyAsync(() => Task.FromResult(StorageNodeTests.StorageHolds(alice, aliceStatus, storage, second.Id)), ct, Patience);
 
         // Alice restarted, she's at another port: she knows where the box is, and calls it.
         alice = await _world.RestartAsync(alice, "alice");
@@ -293,7 +293,7 @@ public sealed class RealNetworkTests : IAsyncLifetime
             () => Task.FromResult(File.Exists(bobs.FileInFeed(a, Core.Layout.FeedName.Main, where)) && File.ReadAllBytes(bobs.FileInFeed(a, Core.Layout.FeedName.Main, where)).AsSpan().SequenceEqual(File.ReadAllBytes(known))), ct, Patience);
         await _world.StopAsync(bob);
         CreatePostResponse third = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "While Bob was away" }, cancellationToken: ct);
-        await World.EventuallyAsync(() => StorageNodeTests.StorageHoldsAsync(alice, aliceStatus, storage, third.Id, ct), ct, Patience);
+        await World.EventuallyAsync(() => Task.FromResult(StorageNodeTests.StorageHolds(alice, aliceStatus, storage, third.Id)), ct, Patience);
 
         // And now she's away: Bob comes back, and reads it through her box.
         await _world.StopAsync(alice);
