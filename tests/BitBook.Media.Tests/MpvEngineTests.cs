@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using BitBook.App.Services;
 using BitBook.Media.Mpv;
 
@@ -80,6 +83,57 @@ public sealed class MpvEngineTests : IDisposable
         Assert.False(failed.Playing);
     }
 
+    /// <summary>
+    /// A friend's "video" may really be a playlist naming a web address: opening it must not contact anyone (invariants
+    /// 7 and 8, TODO 5.26). mpv recognizes such files by what's in them, whatever they're called.
+    /// </summary>
+    [Theory]
+    [InlineData("playlist.mp4", "#EXTM3U\n#EXTINF:1,x\n{0}\n")]
+    [InlineData("stream.mp4", "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:4,\n{0}\n#EXT-X-ENDLIST\n")]
+    [InlineData("stream.m3u8", "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:4,\n{0}\n#EXT-X-ENDLIST\n")]
+    [InlineData("edit-list.mp4", "# mpv EDL v0\n{0},0,5\n")]
+    [InlineData("list.mp3", "[playlist]\nFile1={0}\nNumberOfEntries=1\n")]
+    [InlineData("concat.mkv", "ffconcat version 1.0\nfile {0}\n")]
+    public async Task AFileNamingAWebAddressContactsNobody(string name, string content)
+    {
+        MpvEngine engine = new(headless: true);
+        Assert.SkipUnless(engine.IsAvailable, "libmpv isn't available (set BITBOOK_LIBMPV).");
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TcpListener web = new(IPAddress.Loopback, 0);
+        web.Start();
+        Task<TcpClient> contacted = web.AcceptTcpClientAsync(ct).AsTask();
+        Directory.CreateDirectory(_folder);
+        string file = Path.Combine(_folder, name);
+        await File.WriteAllTextAsync(file, content.Replace("{0}", $"http://127.0.0.1:{((IPEndPoint)web.LocalEndpoint).Port}/clip.ts", StringComparison.Ordinal), ct);
+
+        await using IMediaPlayer player = engine.CreatePlayer();
+        ConcurrentQueue<MediaStatus> seen = new();
+        player.StatusChanged += (_, s) => seen.Enqueue(s);
+        player.Open(file);
+        player.Play();
+
+        Task refused = UntilAsync(seen, s => s.Error is not null);
+        Assert.True(await Task.WhenAny(contacted, refused) == refused, $"{name} made the player contact a web address.");
+        await refused;
+        Assert.False(web.Pending());
+    }
+
+    /// <summary>Files beside the one played stay closed: a friend chooses the names of what they post.</summary>
+    [Fact]
+    public async Task ASubtitleFileBesideTheClipIsntOpened()
+    {
+        MpvEngine engine = new(headless: true);
+        Assert.SkipUnless(engine.IsAvailable && Environment.GetEnvironmentVariable("BITBOOK_LIBMPV") is { Length: > 0 }, "libmpv isn't available (set BITBOOK_LIBMPV).");
+        string clip = await ClipAsync();
+        await File.WriteAllTextAsync(Path.ChangeExtension(clip, ".srt"), "1\n00:00:00,000 --> 00:00:01,000\nhello\n", TestContext.Current.CancellationToken);
+        await using MpvPlayer player = (MpvPlayer)engine.CreatePlayer();
+        ConcurrentQueue<MediaStatus> seen = new();
+        player.StatusChanged += (_, s) => seen.Enqueue(s);
+        player.Open(clip);
+        await UntilAsync(seen, s => s.Duration > TimeSpan.Zero);
+        Assert.Equal("2", await Task.Run(() => Read(player, "track-list/count"), TestContext.Current.CancellationToken));      // the picture and the sound
+    }
+
     [Theory]
     [InlineData(2160, 24, true)]
     [InlineData(1440, 60, true)]
@@ -97,6 +151,25 @@ public sealed class MpvEngineTests : IDisposable
         MpvEngine engine = new(headless: true);
         Assert.Equal("mpv", engine.Name);
         Assert.Throws<ArgumentException>(() => engine.CreateVideoSurface(new NotMpv()));
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate IntPtr GetPropertyString(IntPtr context, IntPtr name);
+
+    /// <summary>One mpv property, read synchronously (which only tests may do: it waits for mpv's core thread).</summary>
+    private static string? Read(MpvPlayer player, string property)
+    {
+        IntPtr library = NativeLibrary.Load(Environment.GetEnvironmentVariable("BITBOOK_LIBMPV")!);
+        IntPtr name = Marshal.StringToCoTaskMemUTF8(property);
+        try
+        {
+            GetPropertyString get = Marshal.GetDelegateForFunctionPointer<GetPropertyString>(NativeLibrary.GetExport(library, "mpv_get_property_string"));
+            return Marshal.PtrToStringUTF8(get(player.Handle, name));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(name);
+        }
     }
 
     private async Task<string> ClipAsync()

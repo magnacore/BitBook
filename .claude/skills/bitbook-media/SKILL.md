@@ -23,6 +23,7 @@ Evidence and numbers: [docs/validation/V13.md](../../../docs/validation/V13.md).
 - Commands go through `mpv_command_async` only; state comes from `mpv_observe_property` (time-pos, duration, pause, eof-reached, height, container-fps) on the event thread.
 - The analyzers refuse `[MarshalAs(LPUTF8Str)] string` in `DllImport` (CA2101): pass `IntPtr` and marshal UTF-8 by hand (`MpvNative.SetOption`, `Observe`, `CommandAsync`). No `unsafe`, no `LibraryImport` generator.
 - Load paused (`pause=yes`), `keep-open=yes`, `idle=yes`, `config=no`, `input-default-bindings=no`. Tests use `vo=null`, `ao=null` (`new MpvEngine(headless: true)`) with a clip made by FFmpeg (`testsrc` + `sine`), and conda's libmpv through `BITBOOK_LIBMPV`: fine in a test process without Skia, not in the GUI (the fontconfig clash below).
+- **mpv decides what a file is by its content, not its name**: `#EXTM3U`, `# mpv EDL v0` or `[playlist]` in a "video.mp4" makes it open whatever address is inside. `MpvPlayer.OnlyTheFile` prevents that (`demuxer=lavf`, `demuxer-lavf-o=protocol_whitelist=file`, `access-references=no`, no autoloaded files); every new way of opening media needs the same, and `AFileNamingAWebAddressContactsNobody` checks it. When trying mpv options by hand, include a control that must connect: an unknown option makes mpv exit before it opens anything, which looks like "no contact".
 - `profile=fast` is applied with the `apply-profile` command once the video turns out 4K, or 1440p above 30 fps.
 
 ## LibVLC 3 (fallback)
