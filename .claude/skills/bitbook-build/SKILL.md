@@ -84,3 +84,4 @@ To check that an analyzer or architecture rule really fires:
 1. Add a temporary probe file that violates it.
 2. Build or test, and confirm it fails.
 3. Delete the probe and confirm `git status` is clean.
+- **"The condition never became true" in one stress run of many is often a real gap, not a slow test** (TODO 5.36, 5.37): with a check every 5 seconds or a wait of 30, slowness alone doesn't explain it. Name the two steps that could swap or lie apart, put a `Task.Delay` of seconds between them, and run that test: if it now fails every time, that's the bug. Keep a test that forces the order (a file saved in two steps, a `DelegatingHandler` that holds one call back).

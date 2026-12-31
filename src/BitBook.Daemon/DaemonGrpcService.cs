@@ -58,7 +58,7 @@ public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationL
         CancellationToken ends = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, lifetime.ApplicationStopping).Token;
         try
         {
-            await foreach (DaemonEvent item in core.WatchAsync(ends).ConfigureAwait(false))
+            await foreach (DaemonEvent item in core.WatchAsync(ends, statusFirst: true).ConfigureAwait(false))
             {
                 await responseStream.WriteAsync(item, ends).ConfigureAwait(false);
             }

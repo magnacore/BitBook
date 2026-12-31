@@ -51,6 +51,10 @@ public interface IDaemonConnection : IAsyncDisposable
 public sealed class DaemonConnection(GrpcChannel channel, Func<CancellationToken, Task<bool>>? startDaemon) : IDaemonConnection
 {
     private static readonly TimeSpan[] Pauses = [TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5)];
+
+    /// <summary>The daemon API version since which its events begin with the current status.</summary>
+    private const uint StatusFirst = 8;
+
     private readonly CancellationTokenSource _stop = new();
     private Task? _loop;
 
@@ -97,15 +101,25 @@ public sealed class DaemonConnection(GrpcChannel channel, Func<CancellationToken
             try
             {
                 using AsyncServerStreamingCall<DaemonEvent> events = Client.WatchEvents(new WatchEventsRequest(), cancellationToken: cancellationToken);
-                Set(ConnectionState.Connected, await Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: cancellationToken));
+                Status status = await Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: cancellationToken);
+                bool follows = true;
+                if (status.ApiVersion >= StatusFirst)
+                {
+                    // The daemon answers the two calls in any order. Only its first event proves that it keeps the events for
+                    // this app: pages load after that, so whatever changes from then on reaches them (TODO 5.37).
+                    follows = await events.ResponseStream.MoveNext(cancellationToken).ConfigureAwait(false);
+                    status = follows ? events.ResponseStream.Current.StatusChanged ?? status : status;
+                }
+
+                Set(ConnectionState.Connected, status);
                 failures = 0;
                 started = false;
-                while (await events.ResponseStream.MoveNext(cancellationToken).ConfigureAwait(false))
+                while (follows && await events.ResponseStream.MoveNext(cancellationToken).ConfigureAwait(false))
                 {
                     DaemonEvent item = events.ResponseStream.Current;
-                    if (item.StatusChanged is { } status)
+                    if (item.StatusChanged is { } changed)
                     {
-                        Set(ConnectionState.Connected, status);
+                        Set(ConnectionState.Connected, changed);
                     }
 
                     EventReceived?.Invoke(this, item);
