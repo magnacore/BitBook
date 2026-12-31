@@ -41,8 +41,8 @@ public sealed partial class SyncService : IAsyncDisposable
     /// <summary>The devices that didn't answer during the current round: not waited on again in the same round.</summary>
     private static readonly AsyncLocal<ConcurrentDictionary<EndpointKey, byte>?> RoundUnreachable = new();
 
-    /// <summary>How long after start missing own chains make the rounds come sooner.</summary>
-    private static readonly TimeSpan CatchUpWindow = TimeSpan.FromMinutes(2);
+    /// <summary>How long after start a device waiting for a friend's approval asks more often than usual.</summary>
+    private static readonly TimeSpan ApprovalWindow = TimeSpan.FromHours(1);
 
     private readonly int _headsReplyBytes;
     private readonly SeedingWindow _seeding;
@@ -51,6 +51,8 @@ public sealed partial class SyncService : IAsyncDisposable
     private readonly long _quotaBytes;
     private readonly int _quotaBatches;
     private readonly TimeSpan _afterFailure;
+    private readonly TimeSpan _catchUpWindow;
+    private readonly TimeSpan _approvalInterval;
 
     /// <summary>The round interval while catching up.</summary>
     private static readonly TimeSpan CatchUpInterval = TimeSpan.FromSeconds(3);
@@ -119,6 +121,8 @@ public sealed partial class SyncService : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(timings);
         AntiEntropyInterval = timings.AntiEntropy;
         _afterFailure = timings.AfterFailure;
+        _catchUpWindow = timings.CatchUpWindow;
+        _approvalInterval = timings.ApprovalInterval;
         _headsReplyBytes = timings.HeadsReplyBytes;
         AntiEntropyJitter = timings.AntiEntropyJitter;
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -749,6 +753,12 @@ public sealed partial class SyncService : IAsyncDisposable
     }
 
     /// <summary>
+    /// Whether this device recovers through a friend (SPEC §3.6) whose devices it doesn't know yet: they haven't approved
+    /// it, or it hasn't asked since they did.
+    /// </summary>
+    private bool AwaitsAFriend() => _sources.List().Any(s => _contacts.Get(s.Identity) is null);
+
+    /// <summary>
     /// Whether the own <c>main</c> lacks the chain of a listed own device: a recovery (SPEC §3.6), or a device that
     /// hasn't heard from another one yet. Friends hold copies, so they're asked too.
     /// </summary>
@@ -1303,17 +1313,26 @@ public sealed partial class SyncService : IAsyncDisposable
         DateTimeOffset started = DateTimeOffset.UtcNow;
         await LongRunning.RepeatAsync("a sync round", async ct =>
         {
+            // Looked at before the round: if the friend approved in the middle of it, one more follows soon.
+            bool awaited = AwaitsAFriend();
             await SyncAllAsync(running, ct).ConfigureAwait(false);
             double jitter = (Random.Shared.NextDouble() * 2) - 1;
             TimeSpan wait = AntiEntropyInterval + (AntiEntropyJitter * jitter);
+            TimeSpan soon = wait;
+            TimeSpan elapsed = DateTimeOffset.UtcNow - started;
 
             // A device paired a moment ago may have asked before the other device published the list naming it: while
             // own chains are missing, it asks again soon, for a while (then the usual rounds and announcements).
-            if (MissesOwnChains(running) && DateTimeOffset.UtcNow - started < CatchUpWindow)
+            if (elapsed < _catchUpWindow && (awaited || MissesOwnChains(running)))
             {
-                wait = wait < CatchUpInterval ? wait : CatchUpInterval;
+                soon = CatchUpInterval;
+            }
+            else if (elapsed < ApprovalWindow && awaited)
+            {
+                soon = _approvalInterval;
             }
 
+            wait = soon < wait ? soon : wait;
             return wait > TimeSpan.Zero ? wait : AntiEntropyInterval;
         }, _afterFailure, TimeProvider.System, _logger, cancellationToken).ConfigureAwait(false);
     }

@@ -2,6 +2,7 @@
 using System.Security.Cryptography;
 using BitBook.Net.InMemory;
 using BitBook.Net.Sidecar;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BitBook.Net.Tests;
@@ -90,14 +91,14 @@ internal static class SidecarBinary
     }
 
     public static async Task<(SidecarTransport Transport, string Folder, ProcessSidecarLauncher Launcher)> StartAsync(
-        string directory, string name, CancellationToken cancellationToken, SupervisorOptions? supervisor = null)
+        string directory, string name, CancellationToken cancellationToken, SupervisorOptions? supervisor = null, ILogger<SidecarTransport>? logger = null)
     {
         string root = System.IO.Path.Combine(directory, name);
         string folder = System.IO.Path.Combine(root, "BitBook");
         System.IO.Directory.CreateDirectory(folder);
         SidecarLaunchOptions options = new(Path, System.IO.Path.Combine(root, "r"), System.IO.Path.Combine(root, "blobs"), System.IO.Path.Combine(root, "staging"), folder);
         ProcessSidecarLauncher launcher = new(options, RandomNumberGenerator.GetBytes(32));
-        SidecarTransport transport = new(launcher, NullLogger<SidecarTransport>.Instance, supervisor);
+        SidecarTransport transport = new(launcher, logger ?? NullLogger<SidecarTransport>.Instance, supervisor);
         await transport.StartAsync(NetworkOptions.LoopbackOnly, cancellationToken);
         return (transport, folder, launcher);
     }

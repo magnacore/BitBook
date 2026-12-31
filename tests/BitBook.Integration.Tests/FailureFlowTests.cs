@@ -79,7 +79,7 @@ public sealed class FailureFlowTests : IAsyncLifetime
 
         await FailsAsync(aliceStatus, nameof(INetworkTransport.ExchangeAsync), () => new FormatException("unexpected"), times: 2, ct);
         await bob.Client.UnlockAsync(new UnlockRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
-        await World.EventuallyAsync(async () => (await bob.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).Friends.Count == 1, ct);
+        await World.EventuallyAsync(async () => (await bob.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).Friends.Count == 1, ct, World.RepeatedAnswer);
     }
 
     [Fact]

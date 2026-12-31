@@ -32,6 +32,13 @@ internal sealed class World : IAsyncDisposable
     private readonly Dictionary<string, DaemonTimings> _timings = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _phrases = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// How long to wait for an answer that's repeated every 100 ms: a stranger may knock five times a minute (SPEC §9.3), so
+    /// on a machine slow to unlock the other side, the tries are used up before it listens, and the next comes a minute later.
+    /// The app repeats once a minute and never gets there.
+    /// </summary>
+    public static readonly TimeSpan RepeatedAnswer = TimeSpan.FromSeconds(90);
+
     /// <summary>Test timings: quick hand-change checks and anti-entropy rounds.</summary>
     public static DaemonTimings Fast { get; } = DaemonTimings.Default with
     {

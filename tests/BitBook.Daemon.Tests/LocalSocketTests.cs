@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
@@ -82,6 +83,32 @@ public sealed class LocalSocketTests
         using CancellationTokenSource gaveUp = new(TimeSpan.FromMilliseconds(100));
         string name = LocalSocket.PipeName(Path.Combine(TestHost.NewScratch(), "nobody.sock"));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await LocalSocket.ConnectPipeAsync(name, TimeSpan.FromSeconds(20), gaveUp.Token));
+    }
+
+    /// <summary>
+    /// Waiting for a pipe leaves the threads to others (TODO 5.31): .NET's own wait holds one of the pool's for as long as it
+    /// lasts, and a few of those at once kept everything else in the process waiting for seconds on a small machine.
+    /// </summary>
+    [Fact]
+    public async Task WaitingForAPipeHoldsNoThread()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string name = LocalSocket.PipeName(Path.Combine(TestHost.NewScratch(), "nobody.sock"));
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        List<Task> waiting = [.. Enumerable.Range(0, 200).Select(i => LocalSocket.ConnectPipeAsync($"{name}-{i}", TimeSpan.FromSeconds(30), stop.Token).AsTask())];
+
+        // Waits that hold threads keep most of the others queued behind them until the pool has grown to 200.
+        Stopwatch since = Stopwatch.StartNew();
+        while (ThreadPool.PendingWorkItemCount >= 100 && since.Elapsed < TimeSpan.FromSeconds(3))
+        {
+            await Task.Delay(20, ct);
+        }
+
+        long queued = ThreadPool.PendingWorkItemCount;
+        Assert.DoesNotContain(waiting, w => w.IsCompleted);
+        await stop.CancelAsync();
+        await Task.WhenAll(waiting).ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        Assert.True(queued < 100, $"{queued} things wait for a thread");
     }
 
     /// <summary>A server on this platform's kind of endpoint.</summary>

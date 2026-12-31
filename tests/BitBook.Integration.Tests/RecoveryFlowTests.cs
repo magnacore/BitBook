@@ -57,7 +57,9 @@ public sealed class RecoveryFlowTests : IAsyncLifetime
         Assert.Empty((await bob.Client.ListDeviceRequestsAsync(new ListDeviceRequestsRequest(), cancellationToken: ct)).Requests);
 
         // The history, the friend list (rebuilt from main's audience: there's no own node), Bob's feed and the chat.
-        await World.EventuallyAsync(async () => await HasPostsAsync(fresh, ct, old.Id, bobs.Id), ct);
+        // Long: it takes 2 s here alone, but several rounds and everything he holds, and up to a minute on a machine
+        // running a hundred other things (72 runs measured, none of them stuck).
+        await World.EventuallyAsync(async () => await HasPostsAsync(fresh, ct, old.Id, bobs.Id), ct, TimeSpan.FromSeconds(90));
         await World.EventuallyAsync(async () => (await fresh.Client.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: ct)).Friends.Any(f => f.Identity == bobStatus.Identity), ct);
         await World.EventuallyAsync(async () => (await ChatAsync(fresh, bobStatus, ct)).Select(m => m.Body).Order().SequenceEqual(["Hi Alice", "Hi Bob"]), ct);
 
@@ -66,6 +68,42 @@ public sealed class RecoveryFlowTests : IAsyncLifetime
         await bob.Client.SendChatAsync(new SendChatRequest { Friend = aliceStatus.Identity, Body = "Welcome back" }, cancellationToken: ct);
         await World.EventuallyAsync(async () => await HasPostsAsync(bob, ct, after.Id), ct);
         await World.EventuallyAsync(async () => (await ChatAsync(fresh, bobStatus, ct)).Any(m => m.Body == "Welcome back"), ct);
+    }
+
+    /// <summary>
+    /// A friend who takes their time (TODO 5.31): long after the device's first quick rounds, everything still comes back
+    /// soon after they approve, and not only with the next ordinary round, minutes later.
+    /// </summary>
+    [Fact]
+    public async Task EverythingComesBackSoonAfterALateApproval()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon desktop, Status aliceStatus, RunningDaemon bob, _) = await _world.BefriendAsync(ct);
+        CreatePostResponse old = await desktop.Client.CreatePostAsync(new CreatePostRequest { Body = "Before the fire" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => await HasPostsAsync(bob, ct, old.Id), ct);
+        await _world.StopAsync(desktop);
+
+        // The quick rounds are over from the start, and ordinary ones are as far apart as in the app, on both sides.
+        Daemon.DaemonTimings late = World.Fast with
+        {
+            AntiEntropy = Daemon.DaemonTimings.Default.AntiEntropy,
+            AntiEntropyJitter = TimeSpan.Zero,
+            CatchUpWindow = TimeSpan.Zero,
+            ApprovalInterval = TimeSpan.FromSeconds(1),
+        };
+        _world.SetTimings("bob", late);
+        _world.SetTimings("alice-new", late);
+        bob = await _world.RestartAsync(bob, "bob");
+        RunningDaemon fresh = await _world.StartAsync("alice-new");
+        await fresh.Client.RestoreAsync(new RestoreRequest { RecoveryPhrase = _world.PhraseOf("alice"), Passphrase = NewPassphrase }, cancellationToken: ct);
+        InviteInfo invite = await bob.Client.CreateInviteAsync(new CreateInviteRequest(), cancellationToken: ct);
+        await fresh.Client.RecoverWithFriendAsync(new RecoverWithFriendRequest { InviteUri = invite.Uri }, cancellationToken: ct);
+        await fresh.Core.Watcher.InitialCheck.WaitAsync(ct);
+        await Task.Delay(TimeSpan.FromSeconds(2), ct);
+        Assert.False(await HasPostsAsync(fresh, ct, old.Id));
+
+        Assert.True((await bob.Client.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = aliceStatus.Identity, Approve = true }, cancellationToken: ct)).Decided);
+        await World.EventuallyAsync(async () => await HasPostsAsync(fresh, ct, old.Id), ct, TimeSpan.FromSeconds(90));
     }
 
     [Fact]
