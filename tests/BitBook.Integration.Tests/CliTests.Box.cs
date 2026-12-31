@@ -98,10 +98,21 @@ public sealed partial class CliTests
         {
             await box.StartAsync(ct);
             await World.EventuallyAsync(async () => (await BoxAsync(["list"], ct)).Out.Contains("running, encrypted copies", StringComparison.Ordinal), ct, TimeSpan.FromSeconds(30));
+            int read = 0;
             foreach (string file in Directory.EnumerateFiles(BoxPath, "*", SearchOption.AllDirectories).Where(f => Path.GetFileName(f) != "daemon.lock"))
             {
-                Assert.False((await File.ReadAllBytesAsync(file, ct)).AsSpan().IndexOf("blue pot"u8) >= 0, $"{file} is readable");
+                try
+                {
+                    Assert.False((await File.ReadAllBytesAsync(file, ct)).AsSpan().IndexOf("blue pot"u8) >= 0, $"{file} is readable");
+                    read++;
+                }
+                catch (FileNotFoundException)
+                {
+                    // Her device runs: what it was just writing under another name has its own by now.
+                }
             }
+
+            Assert.InRange(read, 10, int.MaxValue);
 
             Run removed = await BoxAsync(["remove", "Asha"], ct);
             Assert.True(removed.Code == ExitCodes.Ok, removed.Err);

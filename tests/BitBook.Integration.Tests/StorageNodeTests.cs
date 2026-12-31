@@ -219,7 +219,7 @@ public sealed class StorageNodeTests : IAsyncLifetime
         long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
         FeedName mirror = Mirrors.MirrorOf(FeedName.Main, epoch);
         string Copies(RunningDaemon daemon) => Path.Combine(new FolderLayout(daemon.Options.Folder, a).FeedDirectory(a, mirror), "c");
-        static long Largest(string copies) => Directory.Exists(copies) ? Directory.EnumerateFiles(copies).Max(f => new FileInfo(f).Length) : 0;
+        static long Largest(string copies) => Directory.Exists(copies) ? Directory.EnumerateFiles(copies).Select(f => new FileInfo(f).Length).DefaultIfEmpty().Max() : 0;
         await World.EventuallyAsync(() => Task.FromResult(Largest(Copies(alice)) > 300_000), ct, TimeSpan.FromSeconds(30));
 
         // It takes what fits and says how much waits; the film isn't fetched.
