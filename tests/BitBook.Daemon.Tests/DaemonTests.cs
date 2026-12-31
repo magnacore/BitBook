@@ -196,8 +196,12 @@ public sealed class DaemonTests : IAsyncLifetime
         CancellationToken ct = TestContext.Current.CancellationToken;
         RunningDaemon daemon = await StartAsync();
         string socket = daemon.Options.SocketPath;
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(socket));
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(Path.GetDirectoryName(socket)!));
+        if (!OperatingSystem.IsWindows())
+        {
+            // (On Windows it's a pipe for the current user only, which has no file.)
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(socket));
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(Path.GetDirectoryName(socket)!));
+        }
 
         await daemon.Client.ShutdownAsync(new ShutdownRequest(), cancellationToken: ct);
         Assert.True(daemon.App.Lifetime.ApplicationStopping.IsCancellationRequested);
@@ -252,9 +256,12 @@ public sealed class DaemonTests : IAsyncLifetime
         Status running = await daemon.Client.UnlockAsync(new UnlockRequest { Passphrase = Passphrase }, cancellationToken: ct);
         Assert.Equal(DaemonState.Running, running.State);
         string own = Path.GetDirectoryName(options.SocketPath)!;
-        Assert.Single(Directory.GetFiles(own, "net-*.sock"));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Single(Directory.GetFiles(own, "net-*.sock")); // (A Windows pipe has no file.)
+        }
 
-        await daemon.Client.LockAsync(new LockRequest(), cancellationToken: ct);
+        Assert.Equal(DaemonState.Locked, (await daemon.Client.LockAsync(new LockRequest(), cancellationToken: ct)).State);
         DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
         while (Directory.GetFiles(own, "net-*.sock").Length > 0 && DateTime.UtcNow < deadline)
         {
@@ -288,7 +295,7 @@ public sealed class DaemonOptionsTests
     public void FolderAndSidecarAreReadAndAnythingElseIsRefused()
     {
         DaemonOptions options = DaemonOptions.FromArgs(["--folder", "/x/Book", "--sidecar", "/opt/bn"]);
-        Assert.Equal(("/x/Book", "/opt/bn", false), (options.Folder, options.SidecarBinary, options.Headless));
+        Assert.Equal((Path.GetFullPath("/x/Book"), "/opt/bn", false), (options.Folder, options.SidecarBinary, options.Headless));
         Assert.True(DaemonOptions.FromArgs(["--headless", "--folder", "/x/Book"]).Headless);
         Assert.EndsWith("api.sock", options.SocketPath, StringComparison.Ordinal);
         Assert.Contains("Unknown option --bogus", Assert.Throws<ArgumentException>(() => DaemonOptions.FromArgs(["--bogus"])).Message, StringComparison.Ordinal);

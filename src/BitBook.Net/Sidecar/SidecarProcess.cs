@@ -157,7 +157,7 @@ public sealed class ProcessSidecarLauncher(SidecarLaunchOptions options, ReadOnl
     private static async Task WaitForSocketAsync(Process process, string socket, CancellationToken cancellationToken)
     {
         Stopwatch waited = Stopwatch.StartNew();
-        while (!File.Exists(socket))
+        while (!await LocalSocket.IsListeningAsync(socket, cancellationToken).ConfigureAwait(false))
         {
             if (process.HasExited)
             {

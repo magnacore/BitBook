@@ -36,8 +36,12 @@ cleanup() { for pid in "${pids[@]}"; do kill "${pid}" 2>/dev/null || true; done;
 trap cleanup EXIT
 
 echo "== every program and library is signed (Apple Silicon runs nothing else)"
+mkdir -p "${WORK}/signatures"
 while read -r file; do
-    codesign --verify "${file}" 2> /dev/null || fail "${file#"${APP}/"} isn't signed"
+    # A copy outside the bundle: inside it, codesign takes the main program for the whole (unsealed) bundle.
+    copy="${WORK}/signatures/$(basename "${file}")"
+    cp -p "${file}" "${copy}"
+    codesign --verify "${copy}" 2> /dev/null || fail "${file#"${APP}/"} isn't signed"
 done < <(find "${BIN}" -type f -exec sh -c 'file -b "$1" | grep -q "Mach-O" && echo "$1"' _ {} \;)
 
 # Nothing leaves the machine: no DHT, no mDNS, no relays.
