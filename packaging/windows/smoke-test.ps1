@@ -139,6 +139,7 @@ try {
     if (-not (Get-ChildItem (Join-Path $folder 'feeds\main') -Recurse -Filter '*.webp')) { Fail 'the profile photo was not made' }
     $mpv = [Runtime.InteropServices.NativeLibrary]::Load((Join-Path $app 'libmpv-2.dll'))
     $null = [Runtime.InteropServices.NativeLibrary]::GetExport($mpv, 'mpv_client_api_version')
+    [Runtime.InteropServices.NativeLibrary]::Free($mpv)      # or the installer closes this test with BitBook
 
     Step 'the daemon runs the bundled sidecar, which goes when it does'
     $sidecar = Await 30 { Running 'bitbook-net.exe' | Where-Object ParentProcessId -eq $daemon.Id }
@@ -208,6 +209,8 @@ try {
         if (-not (Test-Path (Join-Path $folder '.local'))) { Fail 'uninstalling removed the BitBook folder''s .local' }
     }
 
+    # A test that's ended from outside looks like a success to GitHub: this file says it got here (packages.yml asks).
+    [IO.File]::WriteAllText((Join-Path $Work 'PASSED'), $Package)
     Write-Host "PASS ($Work)"
 }
 finally {

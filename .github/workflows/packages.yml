@@ -118,6 +118,12 @@ jobs:
       - name: Smoke test of the installer
         shell: pwsh
         run: packaging/windows/smoke-test.ps1 (Get-ChildItem artifacts/windows/*/BitBook-*-Windows-x64-Setup.exe).FullName
+      - name: Both smoke tests got to their end
+        shell: pwsh
+        run: |
+          $passed = @(Get-ChildItem artifacts/windows/*/smoke-*/PASSED)
+          $passed | ForEach-Object { Get-Content $_ }
+          if ($passed.Count -ne 2) { throw "$($passed.Count) of 2 smoke tests got to their end" }
       - name: The smoke test's logs, if it failed
         if: failure()
         shell: pwsh
