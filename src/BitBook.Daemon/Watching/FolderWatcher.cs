@@ -79,6 +79,12 @@ public sealed partial class FolderWatcher : IAsyncDisposable
     /// <summary>How long a feed must be quiet before its changes are handled (an editor's save is several writes).</summary>
     public TimeSpan Quiet { get; }
 
+    /// <summary>
+    /// How long an emptied file is left alone: 30 seconds. Programs save by emptying a file and then writing it, and on a busy
+    /// computer the two can lie apart. Taken for an edit, the empty file would be replaced and the person's text lost (TODO 5.36).
+    /// </summary>
+    public TimeSpan EmptiedQuiet => Quiet * 15;
+
     /// <summary>How often every feed is checked in full anyway (file-system events can be lost or unavailable).</summary>
     public TimeSpan FullCheckInterval { get; }
 
@@ -351,7 +357,7 @@ public sealed partial class FolderWatcher : IAsyncDisposable
             }
 
             // A time in the future (another clock) says nothing about now, so it doesn't hold the check up for ever.
-            if ((now - changed.LastWriteTimeUtc).Duration() < Quiet)
+            if ((now - changed.LastWriteTimeUtc).Duration() < (changed is FileInfo { Length: 0 } ? EmptiedQuiet : Quiet))
             {
                 return true;
             }
