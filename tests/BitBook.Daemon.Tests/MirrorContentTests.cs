@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Text;
 using BitBook.Core.Crypto;
-using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
-using BitBook.Core.Feeds;
-using BitBook.Core.Keys;
 using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
 using BitBook.Core.State;
@@ -91,9 +88,7 @@ public sealed class MirrorContentTests : IDisposable
 
         MirrorContent content = Read();
 
-        Assert.Equal(
-            new[] { "1.json", "2.json", "audience.json", "head.json", "lake.jpg" },
-            content.Files.Values.Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(["1.json", "2.json", "audience.json", "head.json", "lake.jpg"], content.Files.Values.Select(Path.GetFileName).Order(StringComparer.Ordinal));
         foreach ((HashValue hash, string path) in content.Files)
         {
             Assert.Equal(hash, Hashing.Blake3(await File.ReadAllBytesAsync(path, Ct)));

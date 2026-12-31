@@ -42,6 +42,9 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
     /// <summary>The largest file tried as a replaced head (a head is a few hundred bytes).</summary>
     private const long MaxHeadBytes = 4096;
 
+    /// <summary>What a mirror's ciphertexts and indexes are in.</summary>
+    private static readonly string[] MirrorFolders = ["c", "index"];
+
     private readonly SemaphoreSlim _pass = new(1, 1);
     private readonly Lock _gate = new();
     private (IdentityKey Identity, Ed25519KeyPair Signer, CancellationTokenSource Stop, Task Worker)? _running;
@@ -289,7 +292,7 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
     /// </summary>
     private async Task<bool> WriteAsync(
         FolderLayout layout, IdentityKey owner, FeedName feed, long epoch, Key32 epochKey, MirrorIndex? held, MirrorContent content,
-        IReadOnlyList<FileWrite> state, IReadOnlyList<(MirrorEntry Entry, StagedFile Staged)> added, Ed25519KeyPair signer, CancellationToken cancellationToken)
+        List<FileWrite> state, List<(MirrorEntry Entry, StagedFile Staged)> added, Ed25519KeyPair signer, CancellationToken cancellationToken)
     {
         FeedName mirror = MirrorOf(feed, epoch);
         string directory = layout.FeedDirectory(owner, mirror);
@@ -347,7 +350,7 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
     private static List<string> Unnamed(string mirrorDirectory, MirrorIndex index)
     {
         HashSet<string> named = [index.Path, .. index.Entries.Select(e => MirrorIndex.CipherPath(e.Cipher))];
-        return [.. new[] { "c", "index" }
+        return [.. MirrorFolders
             .Where(kind => Directory.Exists(Path.Combine(mirrorDirectory, kind)))
             .SelectMany(kind => Directory.EnumerateFiles(Path.Combine(mirrorDirectory, kind)).Select(f => $"{kind}/{Path.GetFileName(f)}"))
             .Where(p => !named.Contains(p))

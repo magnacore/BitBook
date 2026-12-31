@@ -203,10 +203,12 @@ public sealed class StorageNodeTests : IAsyncLifetime
         await SettledAsync(index => index.Entries.Any(e => e.Plain == photoHash));
     }
 
+    private static readonly string[] MirrorFolders = ["c", "index"];
+
     /// <summary>A mirror's ciphertexts and indexes on disk, as feed paths.</summary>
     private static IEnumerable<string> Files(string mirrorDirectory)
     {
-        return new[] { "c", "index" }.Where(d => Directory.Exists(Path.Combine(mirrorDirectory, d)))
+        return MirrorFolders.Where(d => Directory.Exists(Path.Combine(mirrorDirectory, d)))
             .SelectMany(d => Directory.EnumerateFiles(Path.Combine(mirrorDirectory, d)).Select(f => $"{d}/{Path.GetFileName(f)}")).Order(StringComparer.Ordinal);
     }
 

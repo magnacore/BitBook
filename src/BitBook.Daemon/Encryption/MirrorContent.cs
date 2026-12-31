@@ -2,7 +2,6 @@
 using BitBook.Core.Crypto;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
-using BitBook.Core.Keys;
 using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
 
