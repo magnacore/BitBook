@@ -54,6 +54,6 @@ public sealed partial class FileRulesTests
     [GeneratedRegex(@"\bProcessStartInfo \w+ = new\(|\bnew ProcessStartInfo\b")]
     private static partial Regex StartsAProgram();
 
-    [GeneratedRegex(@"\bFile\.(Move|Delete|Replace)\(|\bDirectory\.Move\(")]
+    [GeneratedRegex(@"\bFile\.(Move|Delete|Replace)\(|\bDirectory\.(Move|Delete)\(")]
     private static partial Regex DirectCall();
 }

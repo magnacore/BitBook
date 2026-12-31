@@ -8,6 +8,7 @@ public sealed class PatientFileTests : IDisposable
 {
     private const int AccessDenied = unchecked((int)0x80070005);
     private const int SharingViolation = unchecked((int)0x80070020);
+    private const int NotEmpty = unchecked((int)0x80070091);
     private readonly string _folder = Directory.CreateDirectory(TestHost.NewScratch()).FullName;
 
     public void Dispose()
@@ -62,9 +63,31 @@ public sealed class PatientFileTests : IDisposable
         Assert.False(File.Exists(moved));
     }
 
+    [Fact]
+    public async Task AFolderIsDeletedWithEverythingInItOnceItsFilesReaderIsDone()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string plugin = Path.Combine(_folder, "plugin");
+        string library = Path.Combine(plugin, "1.0.0", "library.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(library)!);
+        await File.WriteAllTextAsync(library, "x", ct);
+        await File.WriteAllTextAsync(Path.Combine(plugin, "1.0.0", "other.dll"), "y", ct);
+        Task deleting;
+        await using (FileStream reader = new(library, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            deleting = Task.Run(() => PatientFile.DeleteDirectory(plugin), ct);
+            await Task.Delay(200, ct);
+        }
+
+        await deleting;
+        Assert.False(Directory.Exists(plugin));
+        PatientFile.DeleteDirectory(plugin); // it's gone already: fine
+    }
+
     [Theory]
     [InlineData(AccessDenied)]
     [InlineData(SharingViolation)]
+    [InlineData(NotEmpty)]
     public void AMomentsRefusalIsTriedAgain(int hresult)
     {
         int attempts = 0;
