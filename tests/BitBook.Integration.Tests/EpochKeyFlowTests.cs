@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using BitBook.Contracts.Daemon.V1;
+using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
+using BitBook.Core.Keys;
 using BitBook.Core.Layout;
 using BitBook.Core.State;
+using BitBook.Daemon;
 using BitBook.Daemon.Encryption;
+using BitBook.Daemon.Publishing;
 using BitBook.Daemon.Tests;
 using Microsoft.Extensions.DependencyInjection;
 using Status = BitBook.Contracts.Daemon.V1.Status;
@@ -92,6 +96,47 @@ public sealed class EpochKeyFlowTests : IAsyncLifetime
         long afterAlice = await NextEpochAsync(alice, a, afterBob, ct);
         Assert.False(tablet.App.Services.GetRequiredService<EpochKeys>().TryOpen(Keys(alice, a, afterAlice)!, out _));
         Assert.True(alice.App.Services.GetRequiredService<EpochKeys>().TryOpen(Keys(alice, a, afterAlice)!, out _));
+    }
+
+    [Fact]
+    public async Task AFeedWrittenBeforeSpec12MovesFromEpochZeroToOneAndGetsItsKeys()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+
+        // Alice's account as a version before SPEC 1.2 left it: main at epoch 0, which can have no keys. Made, never unlocked.
+        RunningDaemon made = await _world.StartAsync("alice");
+        IdentityKey a = IdentityKey.Parse((await made.Client.InitAsync(new InitRequest { Passphrase = World.Passphrase, Name = "Alice", DeviceName = "Laptop" }, cancellationToken: ct)).Identity);
+        DaemonOptions options = made.Options;
+        await _world.StopAsync(made);
+        FolderLayout layout = new(options.Folder, a);
+        string path = layout.FileInFeed(a, FeedName.Main, "audience.json");
+        Assert.False(File.Exists(layout.FileInFeed(a, FeedName.Main, EpochKeys.PathOf(1))));
+        Assert.True(AudienceDocument.TryParse(await File.ReadAllBytesAsync(path, ct), out AudienceDocument? first, out string? error), error);
+        Assert.True(new KeyStore(options).TryUnlock(World.Passphrase, out DeviceSecrets? secrets, out _));
+        AudienceDocument old;
+        using (secrets)
+        using (Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets!.SigningSeed))
+        using (FeedWriter writer = new(options.Folder, TimeProvider.System))
+        {
+            old = AudienceDocument.Create("main", a, first.State.Seq + 1, TimeProvider.System.GetUtcNow(), [], mesh: true, 0, first.TopicKey, signer);
+            await writer.PublishAsync(a, FeedName.Main, signer, [new FileWrite("audience.json", "state", old.State.StoredBytes)], ct);
+        }
+
+        // Unlocked by this version, its primary moves the feed to epoch 1, with a new topic key and an epoch key it can open.
+        RunningDaemon alice = await _world.StartAgainAsync("alice");
+        await World.EventuallyAsync(() => Task.FromResult(TryOpen(alice, a, a, 1, out _)), ct, TimeSpan.FromSeconds(60));
+        Assert.True(AudienceDocument.TryParse(await File.ReadAllBytesAsync(path, ct), out AudienceDocument? moved, out error), error);
+        Assert.Equal((1L, old.State.Seq + 1), (moved.Epoch, moved.State.Seq));
+        Assert.NotEqual(old.TopicKey, moved.TopicKey);
+        Assert.Equal(Kems(alice, a).ToHashSet(), Keys(alice, a, 1)!.Recipients.Select(r => r.Kem).ToHashSet());
+
+        // From here it's a feed like any other: Bob becomes a friend, and opens the same key. The epoch doesn't move again.
+        (RunningDaemon bob, Status bobStatus) = await _world.PersonAsync("bob", "Bob");
+        await World.MakeFriendsAsync(alice, bob, bobStatus, ct);
+        IdentityKey b = IdentityKey.Parse(bobStatus.Identity);
+        Key32 key = Open(alice, a, a, 1);
+        await World.EventuallyAsync(() => Task.FromResult(TryOpen(bob, b, a, 1, out Key32 bobs) && bobs == key), ct, TimeSpan.FromSeconds(60));
+        Assert.Equal(1, MainEpoch(alice, a));
     }
 
     /// <summary>
