@@ -6,6 +6,7 @@ using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Keys;
 using BitBook.Core.Layout;
+using BitBook.Core.Manifests;
 using BitBook.Core.Mirrors;
 using BitBook.Core.State;
 using BitBook.Daemon.Devices;
@@ -20,8 +21,9 @@ namespace BitBook.Daemon.Encryption;
 /// the feed (records, media, state documents, batches and heads; never <c>keys/</c>) encrypted once with its blob key
 /// (<c>c/&lt;hex&gt;</c>), an encrypted index of them (<c>index/&lt;seq&gt;</c>), the endpoints that may fetch it
 /// (<c>readers.json</c>) and a copy of the owner's <c>devices.json</c>. A file already in an earlier epoch's mirror isn't
-/// mirrored again: removed members had it anyway (§12.1). Without a storage device nothing is mirrored, so no disk is
-/// spent on it. Work runs in the background, one pass at a time, whenever something asks.
+/// mirrored again: removed members had it anyway (§12.1). What the feed has given up leaves its mirrors too, in every
+/// epoch (<see cref="MirrorContent"/>, TODO 5.32). Without a storage device nothing is mirrored, so no disk is spent on it.
+/// Work runs in the background, one pass at a time, whenever something asks.
 /// </summary>
 /// <param name="options">The folder.</param>
 /// <param name="writer">The single writer.</param>
@@ -33,6 +35,12 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
 {
     /// <summary>The most ciphertext files one mirror batch adds.</summary>
     public const int FilesPerBatch = 64;
+
+    /// <summary>The most files one mirror batch removes: about 200 KB of a batch's 1 MiB (SPEC §16).</summary>
+    private const int RemovalsPerBatch = 2000;
+
+    /// <summary>The largest file tried as a replaced head (a head is a few hundred bytes).</summary>
+    private const long MaxHeadBytes = 4096;
 
     private readonly SemaphoreSlim _pass = new(1, 1);
     private readonly Lock _gate = new();
@@ -161,14 +169,15 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
         }
 
         FeedName mirror = MirrorOf(feed, audience.Epoch);
-        Key32 feedId = feed.FeedId(owner);
         MirrorIndex? current = LatestIndex(layout, owner, feed, audience.Epoch, epochKey);
         HashSet<HashValue> mirrored = [.. current?.Entries.Select(e => e.Plain) ?? []];
+        List<(MirrorIndex Index, Key32 Key)> before = [];
         for (long earlier = 1; earlier < audience.Epoch; earlier++)
         {
             if (epochKeys.TryGet(layout, owner, feed, earlier, out Key32 earlierKey) && LatestIndex(layout, owner, feed, earlier, earlierKey) is { } old)
             {
                 mirrored.UnionWith(old.Entries.Select(e => e.Plain));
+                before.Add((old, earlierKey));
             }
         }
 
@@ -191,6 +200,7 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
 
         // Every file of the feed not mirrored yet, each encrypted once under its own blob key.
         List<(MirrorEntry Entry, StagedFile Staged)> added = [];
+        MirrorContent content;
         try
         {
             // One consistent snapshot of the feed: no publish may land while its files are read, or the mirror could hold a
@@ -205,12 +215,12 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
                     version = writer.Version;
                 }
 
-                HashSet<HashValue> seen = [.. mirrored];
-                foreach (string path in PlaintextFiles(layout.FeedDirectory(owner, feed)))
+                content = MirrorContent.Read(layout, feed);
+                foreach ((HashValue plain, string path) in content.Files.Where(f => !mirrored.Contains(f.Key)).OrderBy(f => f.Value, StringComparer.Ordinal))
                 {
-                    // Keyed by the hash the feed's batch records, which a reader asks for: BLAKE3, or the hash sequence's past 256 MiB.
-                    HashValue plain = (await BlobHasher.HashFileAsync(path, cancellationToken).ConfigureAwait(false)).Hash;
-                    if (!seen.Add(plain))
+                    // Keyed by the hash the feed's batch records, which a reader asks for: BLAKE3, or the hash sequence's past
+                    // 256 MiB. A file changed by hand since isn't that file: the watcher settles it, and asks for another pass.
+                    if ((await BlobHasher.HashFileAsync(path, cancellationToken).ConfigureAwait(false)).Hash != plain)
                     {
                         continue;
                     }
@@ -249,28 +259,14 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
                 }
             }
 
-            if (added.Count == 0 && state.Count == 0)
+            foreach ((MirrorIndex old, Key32 oldKey) in before)
             {
-                return null;
+                await WriteAsync(layout, owner, feed, old.Epoch, oldKey, old, content, [], [], signer, cancellationToken).ConfigureAwait(false);
             }
 
-            // Ciphertexts in batches; the new index (every entry of this epoch) goes with the last one, after its files.
-            MirrorIndex index = MirrorIndex.Create(feedId, audience.Epoch, (current?.Seq ?? 0) + 1, [.. current?.Entries ?? [], .. added.Select(a => a.Entry)]);
-            List<StagedFile> staged = [.. added.Select(a => a.Staged).DistinctBy(s => s.Path)];
-            for (int start = 0; start < staged.Count || start == 0; start += FilesPerBatch)
+            if (!await WriteAsync(layout, owner, feed, audience.Epoch, epochKey, current, content, state, added, signer, cancellationToken).ConfigureAwait(false))
             {
-                bool last = start + FilesPerBatch >= staged.Count;
-                List<FileWrite> files = start == 0 ? [.. state] : [];
-                if (last && added.Count > 0)
-                {
-                    files.Add(new FileWrite(index.Path, "cipher", index.Encrypt(epochKey)));
-                }
-
-                await writer.PublishAsync(owner, mirror, signer, files, cancellationToken, staged.Skip(start).Take(FilesPerBatch).ToList()).ConfigureAwait(false);
-                if (last)
-                {
-                    break;
-                }
+                return null;
             }
 
             LogMirrored(logger, mirror.Name, added.Count);
@@ -283,6 +279,79 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
                 PatientFile.Delete(file.Source);
             }
         }
+    }
+
+    /// <summary>
+    /// Brings one epoch's mirror up to date: new ciphertexts in batches, then a new index without what the feed has given up,
+    /// with the removal of everything the new index doesn't name (those ciphertexts, and the indexes before it). A reader
+    /// that was using an earlier index finds a file gone at worst, and reads the new one in its next round. Whether anything
+    /// was written.
+    /// </summary>
+    private async Task<bool> WriteAsync(
+        FolderLayout layout, IdentityKey owner, FeedName feed, long epoch, Key32 epochKey, MirrorIndex? held, MirrorContent content,
+        IReadOnlyList<FileWrite> state, IReadOnlyList<(MirrorEntry Entry, StagedFile Staged)> added, Ed25519KeyPair signer, CancellationToken cancellationToken)
+    {
+        FeedName mirror = MirrorOf(feed, epoch);
+        string directory = layout.FeedDirectory(owner, mirror);
+        List<MirrorEntry> left = [.. (held?.Entries ?? []).Where(e => !HasLeft(e, content, directory, epochKey, feed.FeedId(owner)))];
+        MirrorIndex? index = added.Count > 0 || left.Count < (held?.Entries.Count ?? 0)
+            ? MirrorIndex.Create(feed.FeedId(owner), epoch, (held?.Seq ?? 0) + 1, [.. left, .. added.Select(a => a.Entry)])
+            : held;
+
+        // Only what an index that opened doesn't name: without one, nothing says what these files are.
+        List<string> removals = held is null || index is null ? [] : Unnamed(directory, index);
+        List<StagedFile> staged = [.. added.Select(a => a.Staged).DistinctBy(s => s.Path)];
+        if (state.Count == 0 && staged.Count == 0 && removals.Count == 0)
+        {
+            return false;
+        }
+
+        // The new index goes with the last ciphertexts, and the removals with it and after it.
+        int indexed = Math.Max(0, (staged.Count - 1) / FilesPerBatch);
+        int last = indexed + Math.Max(0, (removals.Count - 1) / RemovalsPerBatch);
+        for (int batch = 0; batch <= last; batch++)
+        {
+            List<FileWrite> files = batch == 0 ? [.. state] : [];
+            if (batch == indexed && index is not null && index != held)
+            {
+                files.Add(new FileWrite(index.Path, "cipher", index.Encrypt(epochKey)));
+            }
+
+            await writer.PublishAsync(
+                owner, mirror, signer, files, cancellationToken,
+                [.. staged.Skip(batch * FilesPerBatch).Take(FilesPerBatch)],
+                batch < indexed ? [] : [.. removals.Skip((batch - indexed) * RemovalsPerBatch).Take(RemovalsPerBatch)]).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the feed gave up what an entry holds: a deleted file or a replaced version its chains name, or a head that
+    /// a newer one replaced (heads aren't in any batch, so the small unknown ones are opened to see).
+    /// </summary>
+    private static bool HasLeft(MirrorEntry entry, MirrorContent content, string mirrorDirectory, Key32 epochKey, Key32 feedId)
+    {
+        if (content.Gone.Contains(entry.Plain))
+        {
+            return true;
+        }
+
+        string path = Path.Combine(mirrorDirectory, MirrorIndex.CipherPath(entry.Cipher).Replace('/', Path.DirectorySeparatorChar));
+        return !content.Files.ContainsKey(entry.Plain) && entry.Size <= MaxHeadBytes && File.Exists(path)
+            && EncryptedBlob.TryDecrypt(File.ReadAllBytes(path), EncryptedBlob.BlobKey(epochKey, entry.Plain), entry.Plain, out byte[]? plain, out _, out _)
+            && Head.TryParse(plain, out Head? head, out _) && head.Feed == feedId && content.Replaced(head);
+    }
+
+    /// <summary>The ciphertexts and indexes in a mirror's folder that <paramref name="index"/> doesn't name, as feed paths.</summary>
+    private static List<string> Unnamed(string mirrorDirectory, MirrorIndex index)
+    {
+        HashSet<string> named = [index.Path, .. index.Entries.Select(e => MirrorIndex.CipherPath(e.Cipher))];
+        return [.. new[] { "c", "index" }
+            .Where(kind => Directory.Exists(Path.Combine(mirrorDirectory, kind)))
+            .SelectMany(kind => Directory.EnumerateFiles(Path.Combine(mirrorDirectory, kind)).Select(f => $"{kind}/{Path.GetFileName(f)}"))
+            .Where(p => !named.Contains(p))
+            .Order(StringComparer.Ordinal)];
     }
 
     /// <summary>
@@ -317,24 +386,6 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
             .Where(n => long.TryParse(n, NumberStyles.None, CultureInfo.InvariantCulture, out _))
             .MaxBy(n => long.Parse(n!, CultureInfo.InvariantCulture));
         return newest is not null && MirrorIndex.TryDecrypt(File.ReadAllBytes(Path.Combine(directory, newest)), epochKey, out MirrorIndex? index, out _) ? index : null;
-    }
-
-    /// <summary>The feed's files to mirror: every regular file under its directory but its epoch keys.</summary>
-    private static IEnumerable<string> PlaintextFiles(string feedDirectory)
-    {
-        if (!Directory.Exists(feedDirectory))
-        {
-            yield break;
-        }
-
-        string keys = Path.Combine(feedDirectory, "keys") + Path.DirectorySeparatorChar;
-        foreach (string path in Directory.EnumerateFiles(feedDirectory, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }).Order(StringComparer.Ordinal))
-        {
-            if (!path.StartsWith(keys, StringComparison.Ordinal))
-            {
-                yield return path;
-            }
-        }
     }
 
     private async Task WorkAsync(IdentityKey identity, Ed25519KeyPair signer, CancellationToken cancellationToken)

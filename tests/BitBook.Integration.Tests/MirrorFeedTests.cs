@@ -96,15 +96,18 @@ public sealed class MirrorFeedTests : IAsyncLifetime
         HashSet<HashValue> feedFiles = await FeedFileHashesAsync(aliceLayout.FeedDirectory(a, FeedName.Main), ct);
         Assert.Equal(feedFiles, recovered);
 
-        // Nothing new, nothing written; a new post adds only its own files, in a newer index with every entry.
+        // Nothing new, nothing written; a new post adds only its own files, in a newer index with every entry left.
         Assert.Null(await mirrors.MaintainAsync(aliceLayout, a, devices, FeedName.Main, signer, ct));
         await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "A second post." }, cancellationToken: ct);
         Assert.Equal(mirror.Name, await mirrors.MaintainAsync(aliceLayout, a, devices, FeedName.Main, signer, ct));
         MirrorIndex newer = Assert.IsType<MirrorIndex>(Mirrors.LatestIndex(aliceLayout, a, FeedName.Main, epoch, bobsKey));
         Assert.Equal(index.Seq + 1, newer.Seq);
-        Assert.Superset(index.Entries.Select(e => e.Plain).ToHashSet(), newer.Entries.Select(e => e.Plain).ToHashSet());
-        // Every file the feed holds now is in it; so are versions since replaced (a head, a state document): a mirror only grows.
-        Assert.Subset(newer.Entries.Select(e => e.Plain).ToHashSet(), await FeedFileHashesAsync(aliceLayout.FeedDirectory(a, FeedName.Main), ct));
+        // Exactly the files the feed holds now are in it: the head the post replaced has left, and so has the index before.
+        Assert.Equal(await FeedFileHashesAsync(aliceLayout.FeedDirectory(a, FeedName.Main), ct), newer.Entries.Select(e => e.Plain).ToHashSet());
+        Assert.Equal([newer.Path], Directory.EnumerateFiles(Path.Combine(mirrorDirectory, "index")).Select(f => $"index/{Path.GetFileName(f)}"));
+        Assert.Equal(newer.Entries.Select(e => MirrorIndex.CipherPath(e.Cipher)).Order(StringComparer.Ordinal), Directory.EnumerateFiles(Path.Combine(mirrorDirectory, "c")).Select(f => $"c/{Path.GetFileName(f)}").Order(StringComparer.Ordinal));
+        loaded = await FeedLoader.LoadAsync(aliceLayout, a, mirror, devices, null, ct);
+        Assert.Empty(loaded.Problems.Select(p => $"{p.Path}: {p.Reason}"));
 
         // Without a storage device the primary's own passes write nothing: no disk is spent on mirrors nobody holds.
         Assert.False(Mirrors.HasStorage(devices));

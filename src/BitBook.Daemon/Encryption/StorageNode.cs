@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Collections.Concurrent;
 using System.Threading.Channels;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
@@ -43,6 +44,9 @@ public sealed partial class StorageNode(
     /// <summary>Holds a mark while one of the owner's devices asked since the last round began.</summary>
     private readonly Channel<bool> _asked = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private (INetworkTransport Network, IdentityKey Identity, Uri? Relay, CancellationTokenSource Stop, Task Loop)? _running;
+
+    /// <summary>The files that never change and are in the blob store since this run began.</summary>
+    private readonly ConcurrentDictionary<string, bool> _served = new(StringComparer.Ordinal);
     private bool _subscribed;
     private long _limit = long.MaxValue;
     private int _waiting;
@@ -71,6 +75,7 @@ public sealed partial class StorageNode(
             {
                 if (_running is { } running && published.Owner == running.Identity && published.Feed.Kind is FeedKind.Mirror or FeedKind.Main)
                 {
+                    await DropAsync(running.Network, published.Released, ct).ConfigureAwait(false);
                     await ServeAsync(running.Network, running.Identity, published.Feed, ct).ConfigureAwait(false);
                 }
             });
@@ -85,6 +90,7 @@ public sealed partial class StorageNode(
             };
         }
 
+        _served.Clear();
         router.Register(HeadsQuery.Type, (from, _, seenAt, message, ct) => AnswerAsync(from, seenAt, message, ct));
         CancellationTokenSource stop = new();
         _running = (network, identity, relay, stop, Task.Run(() => LoopAsync(network, identity, relay, stop.Token), CancellationToken.None));
@@ -163,6 +169,9 @@ public sealed partial class StorageNode(
                 {
                     SyncResult result = await sync.SyncAsync(network, identity, identity, feed.Name, devices, feed.Heads, policy, cancellationToken, [device.Endpoint]).ConfigureAwait(false);
                     batches += result.NewBatches;
+
+                    // Copies that had waited for room come without a new batch.
+                    await ServeAsync(network, identity, feed.Name, cancellationToken).ConfigureAwait(false);
                     foreach (string problem in result.Problems)
                     {
                         LogProblem(logger, feed.Name.Name, problem);
@@ -228,7 +237,26 @@ public sealed partial class StorageNode(
         return Task.FromResult<byte[]?>(SyncService.FittingReply(allowed, seen: seenAt));
     }
 
-    /// <summary>Adds a mirror's files, or this device's presence in <c>main</c>, to the blob store and grants it to its readers.</summary>
+    /// <summary>Lets the blob store forget what was removed from a mirror, above all the copied parts of large files (SPEC §6.8).</summary>
+    private async Task DropAsync(INetworkTransport network, IReadOnlyList<HashValue> released, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (released.Count > 0)
+            {
+                await network.DropAsync(released, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (NetworkException e)
+        {
+            LogServeFailed(logger, "removed copies", e);
+        }
+    }
+
+    /// <summary>
+    /// Adds a mirror's files, or this device's presence in <c>main</c>, to the blob store and grants it to its readers. A
+    /// file that never changes is added once in a run: a mirror may hold many thousands.
+    /// </summary>
     private async Task ServeAsync(INetworkTransport network, IdentityKey identity, FeedName feed, CancellationToken cancellationToken)
     {
         FolderLayout layout = new(options.Folder, identity);
@@ -236,9 +264,25 @@ public sealed partial class StorageNode(
         string directory = layout.FeedDirectory(identity, feed);
         try
         {
+            HashSet<string>? large = null;
             foreach (string file in Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories) : [])
             {
-                await network.AddFileAsync(file, feedId, cancellationToken).ConfigureAwait(false);
+                string path = Path.GetRelativePath(directory, file).Replace(Path.DirectorySeparatorChar, '/');
+                bool fixedContent = path.StartsWith("c/", StringComparison.Ordinal) || path.StartsWith("index/", StringComparison.Ordinal) || path.Contains("/batches/", StringComparison.Ordinal);
+                if (fixedContent && _served.ContainsKey(file))
+                {
+                    continue;
+                }
+
+                // Over 256 MiB, readers ask for its hash sequence (SPEC §6.8).
+                large ??= [.. FeedChains.MergeOwn(layout, feed).Files.Values.Where(f => f.Version.PartSize is not null).Select(f => f.Path)];
+                _ = large.Contains(path)
+                    ? await network.AddChunkedAsync(file, feedId, cancellationToken).ConfigureAwait(false)
+                    : await network.AddFileAsync(file, feedId, cancellationToken).ConfigureAwait(false);
+                if (fixedContent)
+                {
+                    _served.TryAdd(file, true);
+                }
             }
 
             DeviceList devices = own.Current;

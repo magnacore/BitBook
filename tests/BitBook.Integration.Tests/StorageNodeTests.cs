@@ -3,6 +3,7 @@ using System.Text;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Encodings;
 using BitBook.Core.Layout;
+using BitBook.Core.Mirrors;
 using BitBook.Daemon.Devices;
 using BitBook.Daemon.Encryption;
 using BitBook.Daemon.Tests;
@@ -141,6 +142,84 @@ public sealed class StorageNodeTests : IAsyncLifetime
         Assert.True(Core.Messages.HeadsReply.TryRead(message, a, out Core.Messages.HeadsReply? reply, out _));
         Assert.NotEmpty(reply.Feeds);
         Assert.All(reply.Feeds, f => Assert.Equal(FeedKind.Mirror, f.Name.Kind));
+    }
+
+    [Fact]
+    public async Task WhatIsDeletedOrReplacedLeavesTheMirrorAndTheStorageDevice()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, _) = await _world.BefriendAsync(ct);
+        IdentityKey a = IdentityKey.Parse(aliceStatus.Identity);
+        (RunningDaemon storage, Status storageStatus) = await _world.PairAsync(alice, "alice-store", "Home storage", role: DeviceRole.Storage);
+        StorageNode node = storage.App.Services.GetRequiredService<StorageNode>();
+        long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
+        FeedName mirror = Mirrors.MirrorOf(FeedName.Main, epoch);
+        string own = new FolderLayout(alice.Options.Folder, a).FeedDirectory(a, mirror);
+        string stored = new FolderLayout(storage.Options.Folder, a).FeedDirectory(a, mirror);
+        string photo = Path.Combine(_world.Root, "lake.jpg");
+        await File.WriteAllBytesAsync(photo, [0xFF, 0xD8, 0xFF, .. Enumerable.Range(0, 100_000).Select(i => (byte)(i * 7))], ct);
+        CreatePostResponse regretted = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "I'll regret this.", AttachmentFiles = { photo } }, cancellationToken: ct);
+        CreatePostResponse kept = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "This one stays." }, cancellationToken: ct);
+        async Task SettledAsync(Func<MirrorIndex, bool> holds)
+        {
+            await World.EventuallyAsync(
+                async () =>
+                {
+                    await node.FetchNowAsync(ct);
+                    Assert.True(alice.App.Services.GetRequiredService<EpochKeys>().TryGet(new FolderLayout(alice.Options.Folder, a), a, FeedName.Main, epoch, out Key32 key));
+                    return Mirrors.LatestIndex(new FolderLayout(storage.Options.Folder, a), a, FeedName.Main, epoch, key) is { } index && holds(index)
+                        && Files(own).SequenceEqual(Files(stored));
+                },
+                ct,
+                TimeSpan.FromSeconds(60));
+        }
+
+        HashValue photoHash = Core.Crypto.Hashing.Blake3(await File.ReadAllBytesAsync(photo, ct));
+        await SettledAsync(index => index.Entries.Any(e => e.Plain == photoHash) && MirrorHolds(alice, storage.Options.Folder, a, epoch, kept.Id));
+        Assert.True(alice.App.Services.GetRequiredService<EpochKeys>().TryGet(new FolderLayout(alice.Options.Folder, a), a, FeedName.Main, epoch, out Key32 epochKey));
+        MirrorIndex before = Mirrors.LatestIndex(new FolderLayout(alice.Options.Folder, a), a, FeedName.Main, epoch, epochKey)!;
+        MirrorEntry copy = before.Entries.Single(e => e.Plain == photoHash);
+        EndpointKey storageEndpoint = EndpointKey.Parse(storageStatus.Endpoint);
+        await World.EventuallyAsync(async () => await CanFetchAsync(bob, copy.Cipher, storageEndpoint, ct), ct, TimeSpan.FromSeconds(60));
+
+        // One index, however often it was written, and each head once.
+        Assert.Equal([before.Path], Files(stored).Where(f => f.StartsWith("index/", StringComparison.Ordinal)));
+
+        await alice.Client.DeleteRecordAsync(new DeleteRecordRequest { Id = regretted.Id }, cancellationToken: ct);
+        await SettledAsync(index => index.Entries.All(e => e.Plain != photoHash));
+
+        // Neither her disk nor the storage device holds the photo's copy, not even in the trash; the store let it go too.
+        foreach (string folder in (string[])[alice.Options.Folder, storage.Options.Folder])
+        {
+            Assert.DoesNotContain(Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories), f => Path.GetFileName(f) == Path.GetFileName(MirrorIndex.CipherPath(copy.Cipher)));
+        }
+
+        Assert.False(await CanFetchAsync(bob, copy.Cipher, storageEndpoint, ct));
+        Assert.True(MirrorHolds(alice, storage.Options.Folder, a, epoch, kept.Id));
+        Assert.Single(Files(stored), f => f.StartsWith("index/", StringComparison.Ordinal));
+
+        // The same photo posted again is mirrored again.
+        await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "I don't regret it after all.", AttachmentFiles = { photo } }, cancellationToken: ct);
+        await SettledAsync(index => index.Entries.Any(e => e.Plain == photoHash));
+    }
+
+    /// <summary>A mirror's ciphertexts and indexes on disk, as feed paths.</summary>
+    private static IEnumerable<string> Files(string mirrorDirectory)
+    {
+        return new[] { "c", "index" }.Where(d => Directory.Exists(Path.Combine(mirrorDirectory, d)))
+            .SelectMany(d => Directory.EnumerateFiles(Path.Combine(mirrorDirectory, d)).Select(f => $"{d}/{Path.GetFileName(f)}")).Order(StringComparer.Ordinal);
+    }
+
+    private static async Task<bool> CanFetchAsync(RunningDaemon who, HashValue hash, EndpointKey from, CancellationToken ct)
+    {
+        try
+        {
+            return (await who.Core.Network!.FetchBytesAsync(hash, [from], 1 << 20, ct)).Length > 0;
+        }
+        catch (Net.NetworkException)
+        {
+            return false;
+        }
     }
 
     [Fact]

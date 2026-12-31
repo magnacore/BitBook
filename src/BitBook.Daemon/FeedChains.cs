@@ -68,8 +68,15 @@ public static class FeedChains
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(feed);
-        FeedMerge merge = new(layout.Owner, feed);
-        foreach (List<HeldBatch> chain in ReadHeld(layout.FeedDirectory(layout.Owner, feed)).Values)
+        return Merge(layout.Owner, feed, ReadHeld(layout.FeedDirectory(layout.Owner, feed)));
+    }
+
+    /// <summary>The merged view of an own feed's chains as <see cref="ReadHeld"/> gave them.</summary>
+    public static FeedMergeResult Merge(IdentityKey owner, FeedName feed, IReadOnlyDictionary<SigningKey, List<HeldBatch>> chains)
+    {
+        ArgumentNullException.ThrowIfNull(chains);
+        FeedMerge merge = new(owner, feed);
+        foreach (List<HeldBatch> chain in chains.Values)
         {
             foreach (HeldBatch held in chain)
             {
