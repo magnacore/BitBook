@@ -36,6 +36,8 @@ Turn the built programs into what users install: per platform, the desktop app, 
 
 ## Work Guidance
 
+- **A green step isn't proof on Windows:** the installer closes every program that holds a file of BitBook's, and once closed the smoke test itself (it had `libmpv-2.dll` loaded), which GitHub showed as a success. `smoke-test.ps1` therefore lets go of what it loads and writes `PASSED` as its last act, and `packages.yml` fails without it.
+- The installer can be tried in a few minutes on a feature branch: a temporary workflow that takes the zip of a finished Packages run (`gh run download`), then `build-setup.sh` and `smoke-test.ps1` (removed again before merging).
 - Check every change with `./build.sh package` (builds, then smoke-tests the `.deb`), `desktop-file-validate linux/bitbook.desktop`, and `systemd-analyze --user verify` on the unit (with its `ExecStart` pointed at an existing file).
 - New runtime dependencies of the programs: native ones appear in the `.deb`'s `Depends` through `dpkg-shlibdeps`; libraries .NET opens by name (ICU, OpenSSL) are listed by hand in `build-packages.sh`; optional helpers (the distribution's libmpv and FFmpeg, bubblewrap, secret-tool) are `Recommends` in `deb/control.in`.
 
