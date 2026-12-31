@@ -235,7 +235,7 @@ public sealed class LayoutTests
     /// <summary>A rig whose daemon has a little of everything to show.</summary>
     internal static TestRig Populated(IMediaEngine? media = null)
     {
-        TestRig rig = new(media);
+        TestRig rig = new(media, new FakeSignIn());
         rig.Daemon
             .On<TimelineRequest>("Timeline", _ => new TimelineResponse
             {

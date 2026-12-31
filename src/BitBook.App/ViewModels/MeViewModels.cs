@@ -370,6 +370,13 @@ public sealed partial class SettingsViewModel(PlatformServices services, IUiThre
     /// <inheritdoc />
     public override string Title => Strings.TitleSettings;
 
+    /// <summary>Whether BitBook can start by itself on this computer.</summary>
+    public bool CanStartAtSignIn => Services.SignIn is not null;
+
+    /// <summary>Whether BitBook's background service starts when the user signs in to this computer. Changing it applies at once.</summary>
+    [ObservableProperty]
+    public partial bool StartsAtSignIn { get; set; } = services.SignIn?.IsOn ?? false;
+
     /// <summary>The settings.</summary>
     public ObservableCollection<SettingItem> Settings { get; } = [];
 
@@ -394,6 +401,24 @@ public sealed partial class SettingsViewModel(PlatformServices services, IUiThre
             }
 
             Error = all.Problem;
+        }
+    }
+
+    partial void OnStartsAtSignInChanged(bool value)
+    {
+        if (Services.SignIn is not { } signIn || signIn.IsOn == value)
+        {
+            return;
+        }
+
+        try
+        {
+            signIn.Change(value);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            Error = Loc.Format(Strings.StartAtSignInFailed, e.Message);
+            StartsAtSignIn = signIn.IsOn;
         }
     }
 

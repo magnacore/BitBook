@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/BitBook.App/BitBook.App.csproj" />
     <ProjectReference Include="../../src/BitBook.Contracts/BitBook.Contracts.csproj" />
+    <ProjectReference Include="../../src/BitBook.Desktop/BitBook.Desktop.csproj" />
   </ItemGroup>
 </Project>
