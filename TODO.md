@@ -612,7 +612,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 ## Release
 
-- [ ] R1 `CHANGELOG.md` for v1.0.0.
+- [ ] R1 `CHANGELOG.md` for v1.0.0: the draft is written (2026-12-31); check it against what ships and set the date when releasing.
 - [ ] R2 Tag `v1.0.0`, build signed artifacts, publish the release.
 - [ ] R3 Publish the docs and an announcement.
 

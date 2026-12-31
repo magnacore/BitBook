@@ -6,7 +6,7 @@
 
 BitBook is free and open-source software (GPL-3.0-or-later). You meet friends **face to face**, scan each other's QR codes, and from then on your posts, photos, videos and chats sync **directly between your devices and theirs**, peer to peer. There's **no central server**, **no ads**, **no tracking** and **no telemetry**.
 
-> **Status: pre-release, in development.** There's nothing to install yet. The desktop app, the command line and the daemon work on Linux and are being hardened for a first release; the protocol spec is final (1.0, now 1.4 with compatible additions). See the [plan](TODO.md) for progress.
+> **Status: pre-release, in development.** There are [test builds](https://github.com/magnacore/BitBook/releases) for Linux, Windows and Mac, not for everyday use yet. The desktop app, the command line and the daemon are being hardened for a [first release](CHANGELOG.md); the protocol spec is final (1.0, now 1.4 with compatible additions). See the [plan](TODO.md) for progress.
 
 **Source:** [github.com/magnacore/BitBook](https://github.com/magnacore/BitBook) · **Report a bug:** [issues](https://github.com/magnacore/BitBook/issues) · **Report a security problem:** [privately](https://github.com/magnacore/BitBook/security/advisories/new)
 

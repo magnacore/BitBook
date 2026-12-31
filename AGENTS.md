@@ -52,7 +52,7 @@ Plugins (C#,      ─┘   sync engine, index, identity,
 ## Repository layout
 
 ```
-AGENTS.md, CLAUDE.md, README.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, SPEC.md, DESIGN.md, THREAT_MODEL.md, SECURITY.md, TODO.md, feasability_analysis.md, LICENSE
+AGENTS.md, CLAUDE.md, README.md, CHANGELOG.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, SPEC.md, DESIGN.md, THREAT_MODEL.md, SECURITY.md, TODO.md, feasability_analysis.md, LICENSE
 BitBook.slnx, global.json, Directory.Build.props, Directory.Packages.props, nuget.config, .editorconfig, build.sh
 src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .Cli (bitbook),
             .App (shared UI), .Desktop (desktop head), .Media.Mpv (media engine), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host, .Plugins.Testing
@@ -263,6 +263,7 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 |---|---|---|
 | `AGENTS.md`, `CLAUDE.md` | root | This contract. `CLAUDE.md` imports it for Claude Code and restates the GitFlow rule. |
 | `feasability_analysis.md`, `SPEC.md`, `DESIGN.md`, `THREAT_MODEL.md`, `SECURITY.md`, `TODO.md`, `README.md` | root | Analysis, normative protocol spec, GUI design, threat model, vulnerability reporting, plan, public front page |
+| `CHANGELOG.md` | root | What's new in each release, in plain words for users. A release adds its section before the tag; test builds aren't listed. |
 | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` | root | How to contribute (a public summary of this contract: keep the two consistent), and the code of conduct (Contributor Covenant 2.1 by reference) |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
 | `BitBook.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `.editorconfig`, `build.sh` | root | Build configuration and the local build (see Commands) |
