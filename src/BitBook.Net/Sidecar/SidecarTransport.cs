@@ -469,7 +469,15 @@ public sealed partial class SidecarTransport : INetworkTransport
                 _gate.Release();
             }
 
-            await live.StopAsync().ConfigureAwait(false);
+            try
+            {
+                await live.StopAsync().ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                LogStopFailed(_logger, e.Message);
+            }
+
             if (DateTime.UtcNow - upSince >= _supervisor.StableAfter)
             {
                 failures = 0;
@@ -496,8 +504,9 @@ public sealed partial class SidecarTransport : INetworkTransport
                     Fail(e.Message);
                     return;
                 }
-                catch (Exception e) when (e is NetworkException or RpcException or IOException)
+                catch (Exception e)
                 {
+                    // Whatever it is: giving up would leave the daemon without a network until its own restart (TODO 5.27).
                     failures++;
                     LogRestartFailed(_logger, failures, e.Message);
                 }
@@ -528,7 +537,7 @@ public sealed partial class SidecarTransport : INetworkTransport
                 await live.Instance.Client.GetVersionAsync(new V1.GetVersionRequest(), deadline: DateTime.UtcNow + _supervisor.HealthTimeout, cancellationToken: lifetime);
                 failed = 0;
             }
-            catch (RpcException)
+            catch (Exception)
             {
                 if (++failed >= _supervisor.FailedChecksBeforeRestart)
                 {
@@ -786,6 +795,9 @@ public sealed partial class SidecarTransport : INetworkTransport
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The network sidecar is down ({Reason}); restarting.")]
     private static partial void LogDown(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Cleaning up after the network sidecar failed: {Reason}")]
+    private static partial void LogStopFailed(ILogger logger, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Restarting the network sidecar failed ({Failures} so far): {Reason}")]
     private static partial void LogRestartFailed(ILogger logger, int failures, string reason);

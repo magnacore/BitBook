@@ -510,6 +510,9 @@ public sealed class SqliteIndex : IIndexWriter, IIndexReader, IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
         List<(long Rec, IndexedRecord Record)> rows = [];
         await using SqliteConnection connection = await OpenReaderAsync(cancellationToken).ConfigureAwait(false);
+
+        // One reading: without it, a feed replaced between the two queries gives records without their attachments (5.28).
+        await using SqliteTransaction reading = connection.BeginTransaction(deferred: true);
         await using (SqliteCommand command = Command(connection, string.Format(CultureInfo.InvariantCulture, SelectRecordsFormat, filter, order), [.. parameters, ("$limit", (long)limit)]))
         await using (SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
         {
