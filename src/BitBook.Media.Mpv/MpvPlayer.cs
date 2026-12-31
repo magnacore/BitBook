@@ -19,6 +19,7 @@ internal sealed class MpvPlayer : IMediaPlayer
     private const ulong EofReached = 4;
     private const ulong Height = 5;
     private const ulong Fps = 6;
+    private const ulong Decoder = 7;
 
     /// <summary>
     /// The file and nothing else (TODO 5.26). mpv recognizes playlists, edit lists and cue sheets by what's in them, so a
@@ -37,6 +38,9 @@ internal sealed class MpvPlayer : IMediaPlayer
         ("cover-art-auto", "no"),
     ];
 
+    /// <summary>The graphics card decodes where mpv knows it to work well.</summary>
+    private const string HardwareDecoding = "auto-safe";
+
     private readonly Lock _gate = new();
     private readonly Thread _events;
     private IntPtr _handle;
@@ -50,6 +54,7 @@ internal sealed class MpvPlayer : IMediaPlayer
     private string? _error;
     private long _height;
     private double _fps;
+    private string? _decoder;
     private bool _fast;
 
     /// <summary>Creates the player; <paramref name="headless"/> renders and plays nothing (tests).</summary>
@@ -72,7 +77,7 @@ internal sealed class MpvPlayer : IMediaPlayer
         Set("keep-open", "yes");
         Set("idle", "yes");
         Set("pause", "yes");
-        Set("hwdec", "auto-safe");
+        Set("hwdec", HardwareDecoding);
         foreach ((string name, string value) in OnlyTheFile)
         {
             Set(name, value);
@@ -96,6 +101,7 @@ internal sealed class MpvPlayer : IMediaPlayer
             (TimePos, "time-pos", MpvNative.FormatDouble), (Duration, "duration", MpvNative.FormatDouble),
             (Paused, "pause", MpvNative.FormatFlag), (EofReached, "eof-reached", MpvNative.FormatFlag),
             (Height, "height", MpvNative.FormatInt64), (Fps, "container-fps", MpvNative.FormatDouble),
+            (Decoder, "hwdec-current", MpvNative.FormatString),
         })
         {
             if (MpvNative.Observe(_handle, id, name, format) is int observed and < 0)
@@ -119,6 +125,7 @@ internal sealed class MpvPlayer : IMediaPlayer
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         _ended = false;
+        Command("set", "hwdec", HardwareDecoding);      // a large video before this one may have turned it off
         Command("loadfile", path, "replace");
     }
 
@@ -297,6 +304,10 @@ internal sealed class MpvPlayer : IMediaPlayer
                 _fps = BitConverter.Int64BitsToDouble(Marshal.ReadInt64(property.Data));
                 Adapt();
                 return;
+            case Decoder when property.Format == MpvNative.FormatString:
+                _decoder = Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(property.Data));
+                Adapt();
+                return;
             default:
                 return;
         }
@@ -310,12 +321,28 @@ internal sealed class MpvPlayer : IMediaPlayer
     /// </summary>
     internal static bool NeedsFastProfile(long height, double fps) => height >= 2160 || (height >= 1440 && fps > 30);
 
+    /// <summary>
+    /// Whether <paramref name="decoder"/> (mpv's <c>hwdec-current</c>) copies this video's frames back from the graphics
+    /// card, and there are too many of them.
+    /// </summary>
+    internal static bool CopiesTooMuch(string? decoder, long height, double fps)
+    {
+        return decoder?.EndsWith("-copy", StringComparison.Ordinal) == true && NeedsFastProfile(height, fps);
+    }
+
     private void Adapt()
     {
         if (!_fast && NeedsFastProfile(_height, _fps))
         {
             _fast = true;
             Command("apply-profile", "fast");
+        }
+
+        // Linux only: that's where it was measured. Avalonia draws with GLX there, so mpv can't hand the card's frames
+        // straight to it, and copying got 10 to 48 of 4K's 60 frames a second; the processor alone keeps up (V13).
+        if (OperatingSystem.IsLinux() && CopiesTooMuch(_decoder, _height, _fps))
+        {
+            Command("set", "hwdec", "no");
         }
     }
 

@@ -14,7 +14,7 @@ Evidence and numbers: [docs/validation/V13.md](../../../docs/validation/V13.md).
 3. **Update callback** (on an mpv thread): only `Dispatcher.UIThread.Post(RequestNextFrameRendering)`. Never call mpv from it. Rendering on every vsync instead costs more CPU and brings no gain.
 4. **Never call `mpv_get_property` (or synchronous `mpv_command`) on the UI or render thread.** They wait for mpv's core thread, which cut delivery to about 20 fps in V13. Use `mpv_observe_property` plus an event thread (`mpv_wait_event`), and `mpv_command_async`.
 5. **Quality profile:** the default scaler saturates integrated GPUs at 4K60. Use `profile=fast` there (adaptive by GPU and video size).
-6. **Zero-copy hwdec** needs a libmpv **built with EGL** (Linux) or ANGLE (Windows, Avalonia's default GL there). conda-forge's libmpv has no EGL, so it only offers `vaapi-copy`. Check with `strings libmpv.so.2 | grep eglGetCurrentContext`.
+6. **Zero-copy hwdec** needs a libmpv **built with EGL** (Linux) or ANGLE (Windows, Avalonia's default GL there). conda-forge's libmpv has no EGL, so it only offers `vaapi-copy`. Check with `strings libmpv.so.2 | grep eglGetCurrentContext`. On Linux it also needs the render node (`MPV_RENDER_PARAM_DRM_DISPLAY_V2`) and an EGL context, and Avalonia's X11 default is GLX, so BitBook copies (`vaapi-copy`): fine up to 1080p60, far too slow at 4K60, where `MpvPlayer` turns to the processor. Measure without a window with `docs/validation/V13-spike/zero-copy.c`.
 7. Tear down in `OnOpenGlDeinit`: clear the update callback, `mpv_render_context_free`, then `mpv_terminate_destroy`.
 
 ## The product engine (`src/BitBook.Media.Mpv`, TODO 4.6b)
