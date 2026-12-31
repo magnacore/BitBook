@@ -30,7 +30,7 @@
             <DataTemplate x:DataType="vm:PermissionItem">
               <DockPanel Margin="0,2">
                 <Border DockPanel.Dock="Right" Classes="Badge" IsVisible="{Binding IsNew}" VerticalAlignment="Center"><TextBlock Text="{x:Static l:Strings.NewPermission}" /></Border>
-                <CheckBox IsChecked="{Binding Granted}" AutomationProperties.Name="{Binding Consent}" MinHeight="{StaticResource TouchTarget}" VerticalContentAlignment="Center">
+                <CheckBox IsChecked="{Binding Granted}" AutomationProperties.Name="{Binding Consent}" MinHeight="{StaticResource TouchTarget}">
                   <StackPanel>
                     <TextBlock Classes="BodyLarge" Text="{Binding Consent}" TextWrapping="Wrap" />
                     <TextBlock Classes="BodySmall Variant" Text="{Binding Scope}" />

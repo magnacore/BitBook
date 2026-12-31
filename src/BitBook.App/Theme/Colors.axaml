@@ -7,30 +7,30 @@
                     xmlns:theme="using:BitBook.App.Theme">
   <ResourceDictionary.ThemeDictionaries>
       <ResourceDictionary x:Key="Light">
-        <Color x:Key="PrimaryColor">#00696B</Color>
-        <SolidColorBrush x:Key="Primary" Color="#00696B" />
+        <Color x:Key="PrimaryColor">#0061A3</Color>
+        <SolidColorBrush x:Key="Primary" Color="#0061A3" />
         <Color x:Key="OnPrimaryColor">#FFFFFF</Color>
         <SolidColorBrush x:Key="OnPrimary" Color="#FFFFFF" />
-        <Color x:Key="PrimaryContainerColor">#9CF1F3</Color>
-        <SolidColorBrush x:Key="PrimaryContainer" Color="#9CF1F3" />
-        <Color x:Key="OnPrimaryContainerColor">#002021</Color>
-        <SolidColorBrush x:Key="OnPrimaryContainer" Color="#002021" />
-        <Color x:Key="SecondaryColor">#4A6363</Color>
-        <SolidColorBrush x:Key="Secondary" Color="#4A6363" />
+        <Color x:Key="PrimaryContainerColor">#D1E4FF</Color>
+        <SolidColorBrush x:Key="PrimaryContainer" Color="#D1E4FF" />
+        <Color x:Key="OnPrimaryContainerColor">#001D36</Color>
+        <SolidColorBrush x:Key="OnPrimaryContainer" Color="#001D36" />
+        <Color x:Key="SecondaryColor">#525E7D</Color>
+        <SolidColorBrush x:Key="Secondary" Color="#525E7D" />
         <Color x:Key="OnSecondaryColor">#FFFFFF</Color>
         <SolidColorBrush x:Key="OnSecondary" Color="#FFFFFF" />
-        <Color x:Key="SecondaryContainerColor">#CCE8E8</Color>
-        <SolidColorBrush x:Key="SecondaryContainer" Color="#CCE8E8" />
-        <Color x:Key="OnSecondaryContainerColor">#041F20</Color>
-        <SolidColorBrush x:Key="OnSecondaryContainer" Color="#041F20" />
-        <Color x:Key="TertiaryColor">#4C5F7C</Color>
-        <SolidColorBrush x:Key="Tertiary" Color="#4C5F7C" />
+        <Color x:Key="SecondaryContainerColor">#D9E2FF</Color>
+        <SolidColorBrush x:Key="SecondaryContainer" Color="#D9E2FF" />
+        <Color x:Key="OnSecondaryContainerColor">#0D1B37</Color>
+        <SolidColorBrush x:Key="OnSecondaryContainer" Color="#0D1B37" />
+        <Color x:Key="TertiaryColor">#575A8B</Color>
+        <SolidColorBrush x:Key="Tertiary" Color="#575A8B" />
         <Color x:Key="OnTertiaryColor">#FFFFFF</Color>
         <SolidColorBrush x:Key="OnTertiary" Color="#FFFFFF" />
-        <Color x:Key="TertiaryContainerColor">#D4E3FF</Color>
-        <SolidColorBrush x:Key="TertiaryContainer" Color="#D4E3FF" />
-        <Color x:Key="OnTertiaryContainerColor">#061C36</Color>
-        <SolidColorBrush x:Key="OnTertiaryContainer" Color="#061C36" />
+        <Color x:Key="TertiaryContainerColor">#E0E0FF</Color>
+        <SolidColorBrush x:Key="TertiaryContainer" Color="#E0E0FF" />
+        <Color x:Key="OnTertiaryContainerColor">#141643</Color>
+        <SolidColorBrush x:Key="OnTertiaryContainer" Color="#141643" />
         <Color x:Key="ErrorColor">#BA1A1A</Color>
         <SolidColorBrush x:Key="Error" Color="#BA1A1A" />
         <Color x:Key="OnErrorColor">#FFFFFF</Color>
@@ -39,70 +39,98 @@
         <SolidColorBrush x:Key="ErrorContainer" Color="#FFDAD6" />
         <Color x:Key="OnErrorContainerColor">#410002</Color>
         <SolidColorBrush x:Key="OnErrorContainer" Color="#410002" />
-        <Color x:Key="BackgroundColor">#FAFDFC</Color>
-        <SolidColorBrush x:Key="Background" Color="#FAFDFC" />
-        <Color x:Key="OnBackgroundColor">#191C1C</Color>
-        <SolidColorBrush x:Key="OnBackground" Color="#191C1C" />
-        <Color x:Key="SurfaceColor">#F7FAF9</Color>
-        <SolidColorBrush x:Key="Surface" Color="#F7FAF9" />
-        <Color x:Key="OnSurfaceColor">#191C1C</Color>
-        <SolidColorBrush x:Key="OnSurface" Color="#191C1C" />
-        <Color x:Key="SurfaceVariantColor">#DAE4E4</Color>
-        <SolidColorBrush x:Key="SurfaceVariant" Color="#DAE4E4" />
-        <Color x:Key="OnSurfaceVariantColor">#444747</Color>
-        <SolidColorBrush x:Key="OnSurfaceVariant" Color="#444747" />
-        <Color x:Key="OutlineColor">#747877</Color>
-        <SolidColorBrush x:Key="Outline" Color="#747877" />
+        <Color x:Key="BackgroundColor">#FDFCFF</Color>
+        <SolidColorBrush x:Key="Background" Color="#FDFCFF" />
+        <Color x:Key="OnBackgroundColor">#161C24</Color>
+        <SolidColorBrush x:Key="OnBackground" Color="#161C24" />
+        <Color x:Key="SurfaceColor">#F8F9FF</Color>
+        <SolidColorBrush x:Key="Surface" Color="#F8F9FF" />
+        <Color x:Key="OnSurfaceColor">#161C24</Color>
+        <SolidColorBrush x:Key="OnSurface" Color="#161C24" />
+        <Color x:Key="SurfaceVariantColor">#DBE3F1</Color>
+        <SolidColorBrush x:Key="SurfaceVariant" Color="#DBE3F1" />
+        <Color x:Key="OnSurfaceVariantColor">#414750</Color>
+        <SolidColorBrush x:Key="OnSurfaceVariant" Color="#414750" />
+        <Color x:Key="OutlineColor">#717781</Color>
+        <SolidColorBrush x:Key="Outline" Color="#717781" />
         <Color x:Key="ShadowColor">#000000</Color>
         <SolidColorBrush x:Key="Shadow" Color="#000000" />
-        <Color x:Key="InverseSurfaceColor">#2D3131</Color>
-        <SolidColorBrush x:Key="InverseSurface" Color="#2D3131" />
-        <Color x:Key="InverseOnSurfaceColor">#EFF1F1</Color>
-        <SolidColorBrush x:Key="InverseOnSurface" Color="#EFF1F1" />
-        <Color x:Key="InversePrimaryColor">#80D4D6</Color>
-        <SolidColorBrush x:Key="InversePrimary" Color="#80D4D6" />
-        <Color x:Key="SurfaceDimColor">#D8DADA</Color>
-        <SolidColorBrush x:Key="SurfaceDim" Color="#D8DADA" />
-        <Color x:Key="SurfaceBrightColor">#F7FAF9</Color>
-        <SolidColorBrush x:Key="SurfaceBright" Color="#F7FAF9" />
+        <Color x:Key="InverseSurfaceColor">#2B3139</Color>
+        <SolidColorBrush x:Key="InverseSurface" Color="#2B3139" />
+        <Color x:Key="InverseOnSurfaceColor">#EBF1FD</Color>
+        <SolidColorBrush x:Key="InverseOnSurface" Color="#EBF1FD" />
+        <Color x:Key="InversePrimaryColor">#9ECAFF</Color>
+        <SolidColorBrush x:Key="InversePrimary" Color="#9ECAFF" />
+        <Color x:Key="SurfaceDimColor">#D4DAE6</Color>
+        <SolidColorBrush x:Key="SurfaceDim" Color="#D4DAE6" />
+        <Color x:Key="SurfaceBrightColor">#F8F9FF</Color>
+        <SolidColorBrush x:Key="SurfaceBright" Color="#F8F9FF" />
         <Color x:Key="SurfaceContainerLowestColor">#FFFFFF</Color>
         <SolidColorBrush x:Key="SurfaceContainerLowest" Color="#FFFFFF" />
-        <Color x:Key="SurfaceContainerLowColor">#F2F4F3</Color>
-        <SolidColorBrush x:Key="SurfaceContainerLow" Color="#F2F4F3" />
-        <Color x:Key="SurfaceContainerColor">#ECEEEE</Color>
-        <SolidColorBrush x:Key="SurfaceContainer" Color="#ECEEEE" />
-        <Color x:Key="SurfaceContainerHighColor">#E6E9E8</Color>
-        <SolidColorBrush x:Key="SurfaceContainerHigh" Color="#E6E9E8" />
-        <Color x:Key="SurfaceContainerHighestColor">#E0E3E2</Color>
-        <SolidColorBrush x:Key="SurfaceContainerHighest" Color="#E0E3E2" />
-        <Color x:Key="OutlineVariantColor">#C4C7C6</Color>
-        <SolidColorBrush x:Key="OutlineVariant" Color="#C4C7C6" />
+        <Color x:Key="SurfaceContainerLowColor">#EEF4FF</Color>
+        <SolidColorBrush x:Key="SurfaceContainerLow" Color="#EEF4FF" />
+        <Color x:Key="SurfaceContainerColor">#E8EEFA</Color>
+        <SolidColorBrush x:Key="SurfaceContainer" Color="#E8EEFA" />
+        <Color x:Key="SurfaceContainerHighColor">#E3E8F4</Color>
+        <SolidColorBrush x:Key="SurfaceContainerHigh" Color="#E3E8F4" />
+        <Color x:Key="SurfaceContainerHighestColor">#DDE3EE</Color>
+        <SolidColorBrush x:Key="SurfaceContainerHighest" Color="#DDE3EE" />
+        <Color x:Key="OutlineVariantColor">#C1C7D2</Color>
+        <SolidColorBrush x:Key="OutlineVariant" Color="#C1C7D2" />
+        <Color x:Key="Person1Color">#C8DFFF</Color>
+        <SolidColorBrush x:Key="Person1" Color="#C8DFFF" />
+        <Color x:Key="OnPerson1Color">#003259</Color>
+        <SolidColorBrush x:Key="OnPerson1" Color="#003259" />
+        <Color x:Key="Person2Color">#E8D5FF</Color>
+        <SolidColorBrush x:Key="Person2" Color="#E8D5FF" />
+        <Color x:Key="OnPerson2Color">#3C2361</Color>
+        <SolidColorBrush x:Key="OnPerson2" Color="#3C2361" />
+        <Color x:Key="Person3Color">#FFD1E0</Color>
+        <SolidColorBrush x:Key="Person3" Color="#FFD1E0" />
+        <Color x:Key="OnPerson3Color">#561938</Color>
+        <SolidColorBrush x:Key="OnPerson3" Color="#561938" />
+        <Color x:Key="Person4Color">#FFD4C0</Color>
+        <SolidColorBrush x:Key="Person4" Color="#FFD4C0" />
+        <Color x:Key="OnPerson4Color">#562000</Color>
+        <SolidColorBrush x:Key="OnPerson4" Color="#562000" />
+        <Color x:Key="Person5Color">#F2DD78</Color>
+        <SolidColorBrush x:Key="Person5" Color="#F2DD78" />
+        <Color x:Key="OnPerson5Color">#393000</Color>
+        <SolidColorBrush x:Key="OnPerson5" Color="#393000" />
+        <Color x:Key="Person6Color">#9BEEC4</Color>
+        <SolidColorBrush x:Key="Person6" Color="#9BEEC4" />
+        <Color x:Key="OnPerson6Color">#003824</Color>
+        <SolidColorBrush x:Key="OnPerson6" Color="#003824" />
+        <Color x:Key="PageColor">#EEF4FF</Color>
+        <SolidColorBrush x:Key="Page" Color="#EEF4FF" />
+        <Color x:Key="CardColor">#FFFFFF</Color>
+        <SolidColorBrush x:Key="Card" Color="#FFFFFF" />
       </ResourceDictionary>
       <ResourceDictionary x:Key="Dark">
-        <Color x:Key="PrimaryColor">#80D4D6</Color>
-        <SolidColorBrush x:Key="Primary" Color="#80D4D6" />
-        <Color x:Key="OnPrimaryColor">#003738</Color>
-        <SolidColorBrush x:Key="OnPrimary" Color="#003738" />
-        <Color x:Key="PrimaryContainerColor">#004F51</Color>
-        <SolidColorBrush x:Key="PrimaryContainer" Color="#004F51" />
-        <Color x:Key="OnPrimaryContainerColor">#9CF1F3</Color>
-        <SolidColorBrush x:Key="OnPrimaryContainer" Color="#9CF1F3" />
-        <Color x:Key="SecondaryColor">#B0CCCC</Color>
-        <SolidColorBrush x:Key="Secondary" Color="#B0CCCC" />
-        <Color x:Key="OnSecondaryColor">#1B3435</Color>
-        <SolidColorBrush x:Key="OnSecondary" Color="#1B3435" />
-        <Color x:Key="SecondaryContainerColor">#324B4C</Color>
-        <SolidColorBrush x:Key="SecondaryContainer" Color="#324B4C" />
-        <Color x:Key="OnSecondaryContainerColor">#CCE8E8</Color>
-        <SolidColorBrush x:Key="OnSecondaryContainer" Color="#CCE8E8" />
-        <Color x:Key="TertiaryColor">#B4C8E9</Color>
-        <SolidColorBrush x:Key="Tertiary" Color="#B4C8E9" />
-        <Color x:Key="OnTertiaryColor">#1D314C</Color>
-        <SolidColorBrush x:Key="OnTertiary" Color="#1D314C" />
-        <Color x:Key="TertiaryContainerColor">#354863</Color>
-        <SolidColorBrush x:Key="TertiaryContainer" Color="#354863" />
-        <Color x:Key="OnTertiaryContainerColor">#D4E3FF</Color>
-        <SolidColorBrush x:Key="OnTertiaryContainer" Color="#D4E3FF" />
+        <Color x:Key="PrimaryColor">#9ECAFF</Color>
+        <SolidColorBrush x:Key="Primary" Color="#9ECAFF" />
+        <Color x:Key="OnPrimaryColor">#003258</Color>
+        <SolidColorBrush x:Key="OnPrimary" Color="#003258" />
+        <Color x:Key="PrimaryContainerColor">#00497C</Color>
+        <SolidColorBrush x:Key="PrimaryContainer" Color="#00497C" />
+        <Color x:Key="OnPrimaryContainerColor">#D1E4FF</Color>
+        <SolidColorBrush x:Key="OnPrimaryContainer" Color="#D1E4FF" />
+        <Color x:Key="SecondaryColor">#B9C6EA</Color>
+        <SolidColorBrush x:Key="Secondary" Color="#B9C6EA" />
+        <Color x:Key="OnSecondaryColor">#23304D</Color>
+        <SolidColorBrush x:Key="OnSecondary" Color="#23304D" />
+        <Color x:Key="SecondaryContainerColor">#3A4664</Color>
+        <SolidColorBrush x:Key="SecondaryContainer" Color="#3A4664" />
+        <Color x:Key="OnSecondaryContainerColor">#D9E2FF</Color>
+        <SolidColorBrush x:Key="OnSecondaryContainer" Color="#D9E2FF" />
+        <Color x:Key="TertiaryColor">#C0C2FA</Color>
+        <SolidColorBrush x:Key="Tertiary" Color="#C0C2FA" />
+        <Color x:Key="OnTertiaryColor">#292C5A</Color>
+        <SolidColorBrush x:Key="OnTertiary" Color="#292C5A" />
+        <Color x:Key="TertiaryContainerColor">#404272</Color>
+        <SolidColorBrush x:Key="TertiaryContainer" Color="#404272" />
+        <Color x:Key="OnTertiaryContainerColor">#E0E0FF</Color>
+        <SolidColorBrush x:Key="OnTertiaryContainer" Color="#E0E0FF" />
         <Color x:Key="ErrorColor">#FFB4AB</Color>
         <SolidColorBrush x:Key="Error" Color="#FFB4AB" />
         <Color x:Key="OnErrorColor">#690005</Color>
@@ -111,188 +139,272 @@
         <SolidColorBrush x:Key="ErrorContainer" Color="#93000A" />
         <Color x:Key="OnErrorContainerColor">#FFB4AB</Color>
         <SolidColorBrush x:Key="OnErrorContainer" Color="#FFB4AB" />
-        <Color x:Key="BackgroundColor">#191C1C</Color>
-        <SolidColorBrush x:Key="Background" Color="#191C1C" />
-        <Color x:Key="OnBackgroundColor">#E0E3E2</Color>
-        <SolidColorBrush x:Key="OnBackground" Color="#E0E3E2" />
-        <Color x:Key="SurfaceColor">#101414</Color>
-        <SolidColorBrush x:Key="Surface" Color="#101414" />
-        <Color x:Key="OnSurfaceColor">#E0E3E2</Color>
-        <SolidColorBrush x:Key="OnSurface" Color="#E0E3E2" />
-        <Color x:Key="SurfaceVariantColor">#3F4949</Color>
-        <SolidColorBrush x:Key="SurfaceVariant" Color="#3F4949" />
-        <Color x:Key="OnSurfaceVariantColor">#C4C7C6</Color>
-        <SolidColorBrush x:Key="OnSurfaceVariant" Color="#C4C7C6" />
-        <Color x:Key="OutlineColor">#8E9191</Color>
-        <SolidColorBrush x:Key="Outline" Color="#8E9191" />
+        <Color x:Key="BackgroundColor">#161C24</Color>
+        <SolidColorBrush x:Key="Background" Color="#161C24" />
+        <Color x:Key="OnBackgroundColor">#DDE3EE</Color>
+        <SolidColorBrush x:Key="OnBackground" Color="#DDE3EE" />
+        <Color x:Key="SurfaceColor">#0D141C</Color>
+        <SolidColorBrush x:Key="Surface" Color="#0D141C" />
+        <Color x:Key="OnSurfaceColor">#DDE3EE</Color>
+        <SolidColorBrush x:Key="OnSurface" Color="#DDE3EE" />
+        <Color x:Key="SurfaceVariantColor">#3F4753</Color>
+        <SolidColorBrush x:Key="SurfaceVariant" Color="#3F4753" />
+        <Color x:Key="OnSurfaceVariantColor">#C1C7D2</Color>
+        <SolidColorBrush x:Key="OnSurfaceVariant" Color="#C1C7D2" />
+        <Color x:Key="OutlineColor">#8B919B</Color>
+        <SolidColorBrush x:Key="Outline" Color="#8B919B" />
         <Color x:Key="ShadowColor">#000000</Color>
         <SolidColorBrush x:Key="Shadow" Color="#000000" />
-        <Color x:Key="InverseSurfaceColor">#E0E3E2</Color>
-        <SolidColorBrush x:Key="InverseSurface" Color="#E0E3E2" />
-        <Color x:Key="InverseOnSurfaceColor">#2D3131</Color>
-        <SolidColorBrush x:Key="InverseOnSurface" Color="#2D3131" />
-        <Color x:Key="InversePrimaryColor">#00696B</Color>
-        <SolidColorBrush x:Key="InversePrimary" Color="#00696B" />
-        <Color x:Key="SurfaceDimColor">#101414</Color>
-        <SolidColorBrush x:Key="SurfaceDim" Color="#101414" />
-        <Color x:Key="SurfaceBrightColor">#363A3A</Color>
-        <SolidColorBrush x:Key="SurfaceBright" Color="#363A3A" />
-        <Color x:Key="SurfaceContainerLowestColor">#0B0F0F</Color>
-        <SolidColorBrush x:Key="SurfaceContainerLowest" Color="#0B0F0F" />
-        <Color x:Key="SurfaceContainerLowColor">#191C1C</Color>
-        <SolidColorBrush x:Key="SurfaceContainerLow" Color="#191C1C" />
-        <Color x:Key="SurfaceContainerColor">#1D2020</Color>
-        <SolidColorBrush x:Key="SurfaceContainer" Color="#1D2020" />
-        <Color x:Key="SurfaceContainerHighColor">#272B2B</Color>
-        <SolidColorBrush x:Key="SurfaceContainerHigh" Color="#272B2B" />
-        <Color x:Key="SurfaceContainerHighestColor">#323535</Color>
-        <SolidColorBrush x:Key="SurfaceContainerHighest" Color="#323535" />
-        <Color x:Key="OutlineVariantColor">#444747</Color>
-        <SolidColorBrush x:Key="OutlineVariant" Color="#444747" />
+        <Color x:Key="InverseSurfaceColor">#DDE3EE</Color>
+        <SolidColorBrush x:Key="InverseSurface" Color="#DDE3EE" />
+        <Color x:Key="InverseOnSurfaceColor">#2B3139</Color>
+        <SolidColorBrush x:Key="InverseOnSurface" Color="#2B3139" />
+        <Color x:Key="InversePrimaryColor">#0061A3</Color>
+        <SolidColorBrush x:Key="InversePrimary" Color="#0061A3" />
+        <Color x:Key="SurfaceDimColor">#0D141C</Color>
+        <SolidColorBrush x:Key="SurfaceDim" Color="#0D141C" />
+        <Color x:Key="SurfaceBrightColor">#333A42</Color>
+        <SolidColorBrush x:Key="SurfaceBright" Color="#333A42" />
+        <Color x:Key="SurfaceContainerLowestColor">#080F16</Color>
+        <SolidColorBrush x:Key="SurfaceContainerLowest" Color="#080F16" />
+        <Color x:Key="SurfaceContainerLowColor">#161C24</Color>
+        <SolidColorBrush x:Key="SurfaceContainerLow" Color="#161C24" />
+        <Color x:Key="SurfaceContainerColor">#1A2028</Color>
+        <SolidColorBrush x:Key="SurfaceContainer" Color="#1A2028" />
+        <Color x:Key="SurfaceContainerHighColor">#242A33</Color>
+        <SolidColorBrush x:Key="SurfaceContainerHigh" Color="#242A33" />
+        <Color x:Key="SurfaceContainerHighestColor">#2F353E</Color>
+        <SolidColorBrush x:Key="SurfaceContainerHighest" Color="#2F353E" />
+        <Color x:Key="OutlineVariantColor">#414750</Color>
+        <SolidColorBrush x:Key="OutlineVariant" Color="#414750" />
+        <Color x:Key="Person1Color">#0B497C</Color>
+        <SolidColorBrush x:Key="Person1" Color="#0B497C" />
+        <Color x:Key="OnPerson1Color">#DCE9FF</Color>
+        <SolidColorBrush x:Key="OnPerson1" Color="#DCE9FF" />
+        <Color x:Key="Person2Color">#533A79</Color>
+        <SolidColorBrush x:Key="Person2" Color="#533A79" />
+        <Color x:Key="OnPerson2Color">#F1E3FF</Color>
+        <SolidColorBrush x:Key="OnPerson2" Color="#F1E3FF" />
+        <Color x:Key="Person3Color">#72304E</Color>
+        <SolidColorBrush x:Key="Person3" Color="#72304E" />
+        <Color x:Key="OnPerson3Color">#FFE0EA</Color>
+        <SolidColorBrush x:Key="OnPerson3" Color="#FFE0EA" />
+        <Color x:Key="Person4Color">#733510</Color>
+        <SolidColorBrush x:Key="Person4" Color="#733510" />
+        <Color x:Key="OnPerson4Color">#FFE2D6</Color>
+        <SolidColorBrush x:Key="OnPerson4" Color="#FFE2D6" />
+        <Color x:Key="Person5Color">#524700</Color>
+        <SolidColorBrush x:Key="Person5" Color="#524700" />
+        <Color x:Key="OnPerson5Color">#FEE982</Color>
+        <SolidColorBrush x:Key="OnPerson5" Color="#FEE982" />
+        <Color x:Key="Person6Color">#005237</Color>
+        <SolidColorBrush x:Key="Person6" Color="#005237" />
+        <Color x:Key="OnPerson6Color">#A6FACF</Color>
+        <SolidColorBrush x:Key="OnPerson6" Color="#A6FACF" />
+        <Color x:Key="PageColor">#0D141C</Color>
+        <SolidColorBrush x:Key="Page" Color="#0D141C" />
+        <Color x:Key="CardColor">#1A2028</Color>
+        <SolidColorBrush x:Key="Card" Color="#1A2028" />
       </ResourceDictionary>
       <ResourceDictionary x:Key="{x:Static theme:BitBookThemes.HighContrastLight}">
-        <Color x:Key="PrimaryColor">#003738</Color>
-        <SolidColorBrush x:Key="Primary" Color="#003738" />
+        <Color x:Key="PrimaryColor">#003258</Color>
+        <SolidColorBrush x:Key="Primary" Color="#003258" />
         <Color x:Key="OnPrimaryColor">#FFFFFF</Color>
         <SolidColorBrush x:Key="OnPrimary" Color="#FFFFFF" />
-        <Color x:Key="PrimaryContainerColor">#9CF1F3</Color>
-        <SolidColorBrush x:Key="PrimaryContainer" Color="#9CF1F3" />
+        <Color x:Key="PrimaryContainerColor">#D1E4FF</Color>
+        <SolidColorBrush x:Key="PrimaryContainer" Color="#D1E4FF" />
         <Color x:Key="OnPrimaryContainerColor">#000000</Color>
         <SolidColorBrush x:Key="OnPrimaryContainer" Color="#000000" />
-        <Color x:Key="SecondaryColor">#4A6363</Color>
-        <SolidColorBrush x:Key="Secondary" Color="#4A6363" />
-        <Color x:Key="OnSecondaryColor">#000000</Color>
-        <SolidColorBrush x:Key="OnSecondary" Color="#000000" />
-        <Color x:Key="SecondaryContainerColor">#CCE8E8</Color>
-        <SolidColorBrush x:Key="SecondaryContainer" Color="#CCE8E8" />
+        <Color x:Key="SecondaryColor">#23304D</Color>
+        <SolidColorBrush x:Key="Secondary" Color="#23304D" />
+        <Color x:Key="OnSecondaryColor">#FFFFFF</Color>
+        <SolidColorBrush x:Key="OnSecondary" Color="#FFFFFF" />
+        <Color x:Key="SecondaryContainerColor">#D9E2FF</Color>
+        <SolidColorBrush x:Key="SecondaryContainer" Color="#D9E2FF" />
         <Color x:Key="OnSecondaryContainerColor">#000000</Color>
         <SolidColorBrush x:Key="OnSecondaryContainer" Color="#000000" />
-        <Color x:Key="TertiaryColor">#4C5F7C</Color>
-        <SolidColorBrush x:Key="Tertiary" Color="#4C5F7C" />
-        <Color x:Key="OnTertiaryColor">#000000</Color>
-        <SolidColorBrush x:Key="OnTertiary" Color="#000000" />
-        <Color x:Key="TertiaryContainerColor">#D4E3FF</Color>
-        <SolidColorBrush x:Key="TertiaryContainer" Color="#D4E3FF" />
+        <Color x:Key="TertiaryColor">#292C5A</Color>
+        <SolidColorBrush x:Key="Tertiary" Color="#292C5A" />
+        <Color x:Key="OnTertiaryColor">#FFFFFF</Color>
+        <SolidColorBrush x:Key="OnTertiary" Color="#FFFFFF" />
+        <Color x:Key="TertiaryContainerColor">#E0E0FF</Color>
+        <SolidColorBrush x:Key="TertiaryContainer" Color="#E0E0FF" />
         <Color x:Key="OnTertiaryContainerColor">#000000</Color>
         <SolidColorBrush x:Key="OnTertiaryContainer" Color="#000000" />
-        <Color x:Key="ErrorColor">#BA1A1A</Color>
-        <SolidColorBrush x:Key="Error" Color="#BA1A1A" />
-        <Color x:Key="OnErrorColor">#000000</Color>
-        <SolidColorBrush x:Key="OnError" Color="#000000" />
+        <Color x:Key="ErrorColor">#690005</Color>
+        <SolidColorBrush x:Key="Error" Color="#690005" />
+        <Color x:Key="OnErrorColor">#FFFFFF</Color>
+        <SolidColorBrush x:Key="OnError" Color="#FFFFFF" />
         <Color x:Key="ErrorContainerColor">#FFDAD6</Color>
         <SolidColorBrush x:Key="ErrorContainer" Color="#FFDAD6" />
         <Color x:Key="OnErrorContainerColor">#000000</Color>
         <SolidColorBrush x:Key="OnErrorContainer" Color="#000000" />
-        <Color x:Key="BackgroundColor">#FAFDFC</Color>
-        <SolidColorBrush x:Key="Background" Color="#FAFDFC" />
+        <Color x:Key="BackgroundColor">#FDFCFF</Color>
+        <SolidColorBrush x:Key="Background" Color="#FDFCFF" />
         <Color x:Key="OnBackgroundColor">#000000</Color>
         <SolidColorBrush x:Key="OnBackground" Color="#000000" />
-        <Color x:Key="SurfaceColor">#F7FAF9</Color>
-        <SolidColorBrush x:Key="Surface" Color="#F7FAF9" />
+        <Color x:Key="SurfaceColor">#F8F9FF</Color>
+        <SolidColorBrush x:Key="Surface" Color="#F8F9FF" />
         <Color x:Key="OnSurfaceColor">#000000</Color>
         <SolidColorBrush x:Key="OnSurface" Color="#000000" />
-        <Color x:Key="SurfaceVariantColor">#DAE4E4</Color>
-        <SolidColorBrush x:Key="SurfaceVariant" Color="#DAE4E4" />
-        <Color x:Key="OnSurfaceVariantColor">#293232</Color>
-        <SolidColorBrush x:Key="OnSurfaceVariant" Color="#293232" />
-        <Color x:Key="OutlineColor">#3F4949</Color>
-        <SolidColorBrush x:Key="Outline" Color="#3F4949" />
+        <Color x:Key="SurfaceVariantColor">#DBE3F1</Color>
+        <SolidColorBrush x:Key="SurfaceVariant" Color="#DBE3F1" />
+        <Color x:Key="OnSurfaceVariantColor">#29313C</Color>
+        <SolidColorBrush x:Key="OnSurfaceVariant" Color="#29313C" />
+        <Color x:Key="OutlineColor">#3F4753</Color>
+        <SolidColorBrush x:Key="Outline" Color="#3F4753" />
         <Color x:Key="ShadowColor">#000000</Color>
         <SolidColorBrush x:Key="Shadow" Color="#000000" />
-        <Color x:Key="InverseSurfaceColor">#2D3131</Color>
-        <SolidColorBrush x:Key="InverseSurface" Color="#2D3131" />
-        <Color x:Key="InverseOnSurfaceColor">#EFF1F1</Color>
-        <SolidColorBrush x:Key="InverseOnSurface" Color="#EFF1F1" />
-        <Color x:Key="InversePrimaryColor">#80D4D6</Color>
-        <SolidColorBrush x:Key="InversePrimary" Color="#80D4D6" />
-        <Color x:Key="SurfaceDimColor">#D8DADA</Color>
-        <SolidColorBrush x:Key="SurfaceDim" Color="#D8DADA" />
-        <Color x:Key="SurfaceBrightColor">#F7FAF9</Color>
-        <SolidColorBrush x:Key="SurfaceBright" Color="#F7FAF9" />
+        <Color x:Key="InverseSurfaceColor">#2B3139</Color>
+        <SolidColorBrush x:Key="InverseSurface" Color="#2B3139" />
+        <Color x:Key="InverseOnSurfaceColor">#EBF1FD</Color>
+        <SolidColorBrush x:Key="InverseOnSurface" Color="#EBF1FD" />
+        <Color x:Key="InversePrimaryColor">#9ECAFF</Color>
+        <SolidColorBrush x:Key="InversePrimary" Color="#9ECAFF" />
+        <Color x:Key="SurfaceDimColor">#D4DAE6</Color>
+        <SolidColorBrush x:Key="SurfaceDim" Color="#D4DAE6" />
+        <Color x:Key="SurfaceBrightColor">#F8F9FF</Color>
+        <SolidColorBrush x:Key="SurfaceBright" Color="#F8F9FF" />
         <Color x:Key="SurfaceContainerLowestColor">#FFFFFF</Color>
         <SolidColorBrush x:Key="SurfaceContainerLowest" Color="#FFFFFF" />
-        <Color x:Key="SurfaceContainerLowColor">#F2F4F3</Color>
-        <SolidColorBrush x:Key="SurfaceContainerLow" Color="#F2F4F3" />
-        <Color x:Key="SurfaceContainerColor">#ECEEEE</Color>
-        <SolidColorBrush x:Key="SurfaceContainer" Color="#ECEEEE" />
-        <Color x:Key="SurfaceContainerHighColor">#E6E9E8</Color>
-        <SolidColorBrush x:Key="SurfaceContainerHigh" Color="#E6E9E8" />
-        <Color x:Key="SurfaceContainerHighestColor">#E0E3E2</Color>
-        <SolidColorBrush x:Key="SurfaceContainerHighest" Color="#E0E3E2" />
-        <Color x:Key="OutlineVariantColor">#C4C7C6</Color>
-        <SolidColorBrush x:Key="OutlineVariant" Color="#C4C7C6" />
+        <Color x:Key="SurfaceContainerLowColor">#EEF4FF</Color>
+        <SolidColorBrush x:Key="SurfaceContainerLow" Color="#EEF4FF" />
+        <Color x:Key="SurfaceContainerColor">#E8EEFA</Color>
+        <SolidColorBrush x:Key="SurfaceContainer" Color="#E8EEFA" />
+        <Color x:Key="SurfaceContainerHighColor">#E3E8F4</Color>
+        <SolidColorBrush x:Key="SurfaceContainerHigh" Color="#E3E8F4" />
+        <Color x:Key="SurfaceContainerHighestColor">#DDE3EE</Color>
+        <SolidColorBrush x:Key="SurfaceContainerHighest" Color="#DDE3EE" />
+        <Color x:Key="OutlineVariantColor">#C1C7D2</Color>
+        <SolidColorBrush x:Key="OutlineVariant" Color="#C1C7D2" />
+        <Color x:Key="Person1Color">#D2E4FF</Color>
+        <SolidColorBrush x:Key="Person1" Color="#D2E4FF" />
+        <Color x:Key="OnPerson1Color">#000000</Color>
+        <SolidColorBrush x:Key="OnPerson1" Color="#000000" />
+        <Color x:Key="Person2Color">#ECDCFF</Color>
+        <SolidColorBrush x:Key="Person2" Color="#ECDCFF" />
+        <Color x:Key="OnPerson2Color">#000000</Color>
+        <SolidColorBrush x:Key="OnPerson2" Color="#000000" />
+        <Color x:Key="Person3Color">#FFD9E5</Color>
+        <SolidColorBrush x:Key="Person3" Color="#FFD9E5" />
+        <Color x:Key="OnPerson3Color">#000000</Color>
+        <SolidColorBrush x:Key="OnPerson3" Color="#000000" />
+        <Color x:Key="Person4Color">#FFDBCB</Color>
+        <SolidColorBrush x:Key="Person4" Color="#FFDBCB" />
+        <Color x:Key="OnPerson4Color">#000000</Color>
+        <SolidColorBrush x:Key="OnPerson4" Color="#000000" />
+        <Color x:Key="Person5Color">#F8E37D</Color>
+        <SolidColorBrush x:Key="Person5" Color="#F8E37D" />
+        <Color x:Key="OnPerson5Color">#000000</Color>
+        <SolidColorBrush x:Key="OnPerson5" Color="#000000" />
+        <Color x:Key="Person6Color">#A0F4C9</Color>
+        <SolidColorBrush x:Key="Person6" Color="#A0F4C9" />
+        <Color x:Key="OnPerson6Color">#000000</Color>
+        <SolidColorBrush x:Key="OnPerson6" Color="#000000" />
+        <Color x:Key="PageColor">#EEF4FF</Color>
+        <SolidColorBrush x:Key="Page" Color="#EEF4FF" />
+        <Color x:Key="CardColor">#FFFFFF</Color>
+        <SolidColorBrush x:Key="Card" Color="#FFFFFF" />
       </ResourceDictionary>
       <ResourceDictionary x:Key="{x:Static theme:BitBookThemes.HighContrastDark}">
-        <Color x:Key="PrimaryColor">#9CF1F3</Color>
-        <SolidColorBrush x:Key="Primary" Color="#9CF1F3" />
+        <Color x:Key="PrimaryColor">#D1E4FF</Color>
+        <SolidColorBrush x:Key="Primary" Color="#D1E4FF" />
         <Color x:Key="OnPrimaryColor">#000000</Color>
         <SolidColorBrush x:Key="OnPrimary" Color="#000000" />
-        <Color x:Key="PrimaryContainerColor">#003738</Color>
-        <SolidColorBrush x:Key="PrimaryContainer" Color="#003738" />
+        <Color x:Key="PrimaryContainerColor">#003258</Color>
+        <SolidColorBrush x:Key="PrimaryContainer" Color="#003258" />
         <Color x:Key="OnPrimaryContainerColor">#FFFFFF</Color>
         <SolidColorBrush x:Key="OnPrimaryContainer" Color="#FFFFFF" />
-        <Color x:Key="SecondaryColor">#B0CCCC</Color>
-        <SolidColorBrush x:Key="Secondary" Color="#B0CCCC" />
-        <Color x:Key="OnSecondaryColor">#FFFFFF</Color>
-        <SolidColorBrush x:Key="OnSecondary" Color="#FFFFFF" />
-        <Color x:Key="SecondaryContainerColor">#324B4C</Color>
-        <SolidColorBrush x:Key="SecondaryContainer" Color="#324B4C" />
+        <Color x:Key="SecondaryColor">#D9E2FF</Color>
+        <SolidColorBrush x:Key="Secondary" Color="#D9E2FF" />
+        <Color x:Key="OnSecondaryColor">#000000</Color>
+        <SolidColorBrush x:Key="OnSecondary" Color="#000000" />
+        <Color x:Key="SecondaryContainerColor">#23304D</Color>
+        <SolidColorBrush x:Key="SecondaryContainer" Color="#23304D" />
         <Color x:Key="OnSecondaryContainerColor">#FFFFFF</Color>
         <SolidColorBrush x:Key="OnSecondaryContainer" Color="#FFFFFF" />
-        <Color x:Key="TertiaryColor">#B4C8E9</Color>
-        <SolidColorBrush x:Key="Tertiary" Color="#B4C8E9" />
-        <Color x:Key="OnTertiaryColor">#FFFFFF</Color>
-        <SolidColorBrush x:Key="OnTertiary" Color="#FFFFFF" />
-        <Color x:Key="TertiaryContainerColor">#354863</Color>
-        <SolidColorBrush x:Key="TertiaryContainer" Color="#354863" />
+        <Color x:Key="TertiaryColor">#E0E0FF</Color>
+        <SolidColorBrush x:Key="Tertiary" Color="#E0E0FF" />
+        <Color x:Key="OnTertiaryColor">#000000</Color>
+        <SolidColorBrush x:Key="OnTertiary" Color="#000000" />
+        <Color x:Key="TertiaryContainerColor">#292C5A</Color>
+        <SolidColorBrush x:Key="TertiaryContainer" Color="#292C5A" />
         <Color x:Key="OnTertiaryContainerColor">#FFFFFF</Color>
         <SolidColorBrush x:Key="OnTertiaryContainer" Color="#FFFFFF" />
-        <Color x:Key="ErrorColor">#FFB4AB</Color>
-        <SolidColorBrush x:Key="Error" Color="#FFB4AB" />
-        <Color x:Key="OnErrorColor">#FFFFFF</Color>
-        <SolidColorBrush x:Key="OnError" Color="#FFFFFF" />
+        <Color x:Key="ErrorColor">#FFDAD6</Color>
+        <SolidColorBrush x:Key="Error" Color="#FFDAD6" />
+        <Color x:Key="OnErrorColor">#000000</Color>
+        <SolidColorBrush x:Key="OnError" Color="#000000" />
         <Color x:Key="ErrorContainerColor">#690005</Color>
         <SolidColorBrush x:Key="ErrorContainer" Color="#690005" />
         <Color x:Key="OnErrorContainerColor">#FFFFFF</Color>
         <SolidColorBrush x:Key="OnErrorContainer" Color="#FFFFFF" />
-        <Color x:Key="BackgroundColor">#191C1C</Color>
-        <SolidColorBrush x:Key="Background" Color="#191C1C" />
+        <Color x:Key="BackgroundColor">#161C24</Color>
+        <SolidColorBrush x:Key="Background" Color="#161C24" />
         <Color x:Key="OnBackgroundColor">#FFFFFF</Color>
         <SolidColorBrush x:Key="OnBackground" Color="#FFFFFF" />
-        <Color x:Key="SurfaceColor">#101414</Color>
-        <SolidColorBrush x:Key="Surface" Color="#101414" />
+        <Color x:Key="SurfaceColor">#0D141C</Color>
+        <SolidColorBrush x:Key="Surface" Color="#0D141C" />
         <Color x:Key="OnSurfaceColor">#FFFFFF</Color>
         <SolidColorBrush x:Key="OnSurface" Color="#FFFFFF" />
-        <Color x:Key="SurfaceVariantColor">#3F4949</Color>
-        <SolidColorBrush x:Key="SurfaceVariant" Color="#3F4949" />
-        <Color x:Key="OnSurfaceVariantColor">#DAE4E4</Color>
-        <SolidColorBrush x:Key="OnSurfaceVariant" Color="#DAE4E4" />
-        <Color x:Key="OutlineColor">#BEC8C8</Color>
-        <SolidColorBrush x:Key="Outline" Color="#BEC8C8" />
+        <Color x:Key="SurfaceVariantColor">#3F4753</Color>
+        <SolidColorBrush x:Key="SurfaceVariant" Color="#3F4753" />
+        <Color x:Key="OnSurfaceVariantColor">#DBE3F1</Color>
+        <SolidColorBrush x:Key="OnSurfaceVariant" Color="#DBE3F1" />
+        <Color x:Key="OutlineColor">#BFC7D5</Color>
+        <SolidColorBrush x:Key="Outline" Color="#BFC7D5" />
         <Color x:Key="ShadowColor">#000000</Color>
         <SolidColorBrush x:Key="Shadow" Color="#000000" />
-        <Color x:Key="InverseSurfaceColor">#E0E3E2</Color>
-        <SolidColorBrush x:Key="InverseSurface" Color="#E0E3E2" />
-        <Color x:Key="InverseOnSurfaceColor">#2D3131</Color>
-        <SolidColorBrush x:Key="InverseOnSurface" Color="#2D3131" />
-        <Color x:Key="InversePrimaryColor">#00696B</Color>
-        <SolidColorBrush x:Key="InversePrimary" Color="#00696B" />
-        <Color x:Key="SurfaceDimColor">#101414</Color>
-        <SolidColorBrush x:Key="SurfaceDim" Color="#101414" />
-        <Color x:Key="SurfaceBrightColor">#363A3A</Color>
-        <SolidColorBrush x:Key="SurfaceBright" Color="#363A3A" />
-        <Color x:Key="SurfaceContainerLowestColor">#0B0F0F</Color>
-        <SolidColorBrush x:Key="SurfaceContainerLowest" Color="#0B0F0F" />
-        <Color x:Key="SurfaceContainerLowColor">#191C1C</Color>
-        <SolidColorBrush x:Key="SurfaceContainerLow" Color="#191C1C" />
-        <Color x:Key="SurfaceContainerColor">#1D2020</Color>
-        <SolidColorBrush x:Key="SurfaceContainer" Color="#1D2020" />
-        <Color x:Key="SurfaceContainerHighColor">#272B2B</Color>
-        <SolidColorBrush x:Key="SurfaceContainerHigh" Color="#272B2B" />
-        <Color x:Key="SurfaceContainerHighestColor">#323535</Color>
-        <SolidColorBrush x:Key="SurfaceContainerHighest" Color="#323535" />
-        <Color x:Key="OutlineVariantColor">#444747</Color>
-        <SolidColorBrush x:Key="OutlineVariant" Color="#444747" />
+        <Color x:Key="InverseSurfaceColor">#DDE3EE</Color>
+        <SolidColorBrush x:Key="InverseSurface" Color="#DDE3EE" />
+        <Color x:Key="InverseOnSurfaceColor">#2B3139</Color>
+        <SolidColorBrush x:Key="InverseOnSurface" Color="#2B3139" />
+        <Color x:Key="InversePrimaryColor">#0061A3</Color>
+        <SolidColorBrush x:Key="InversePrimary" Color="#0061A3" />
+        <Color x:Key="SurfaceDimColor">#0D141C</Color>
+        <SolidColorBrush x:Key="SurfaceDim" Color="#0D141C" />
+        <Color x:Key="SurfaceBrightColor">#333A42</Color>
+        <SolidColorBrush x:Key="SurfaceBright" Color="#333A42" />
+        <Color x:Key="SurfaceContainerLowestColor">#080F16</Color>
+        <SolidColorBrush x:Key="SurfaceContainerLowest" Color="#080F16" />
+        <Color x:Key="SurfaceContainerLowColor">#161C24</Color>
+        <SolidColorBrush x:Key="SurfaceContainerLow" Color="#161C24" />
+        <Color x:Key="SurfaceContainerColor">#1A2028</Color>
+        <SolidColorBrush x:Key="SurfaceContainer" Color="#1A2028" />
+        <Color x:Key="SurfaceContainerHighColor">#242A33</Color>
+        <SolidColorBrush x:Key="SurfaceContainerHigh" Color="#242A33" />
+        <Color x:Key="SurfaceContainerHighestColor">#2F353E</Color>
+        <SolidColorBrush x:Key="SurfaceContainerHighest" Color="#2F353E" />
+        <Color x:Key="OutlineVariantColor">#414750</Color>
+        <SolidColorBrush x:Key="OutlineVariant" Color="#414750" />
+        <Color x:Key="Person1Color">#003259</Color>
+        <SolidColorBrush x:Key="Person1" Color="#003259" />
+        <Color x:Key="OnPerson1Color">#FFFFFF</Color>
+        <SolidColorBrush x:Key="OnPerson1" Color="#FFFFFF" />
+        <Color x:Key="Person2Color">#3C2361</Color>
+        <SolidColorBrush x:Key="Person2" Color="#3C2361" />
+        <Color x:Key="OnPerson2Color">#FFFFFF</Color>
+        <SolidColorBrush x:Key="OnPerson2" Color="#FFFFFF" />
+        <Color x:Key="Person3Color">#561938</Color>
+        <SolidColorBrush x:Key="Person3" Color="#561938" />
+        <Color x:Key="OnPerson3Color">#FFFFFF</Color>
+        <SolidColorBrush x:Key="OnPerson3" Color="#FFFFFF" />
+        <Color x:Key="Person4Color">#562000</Color>
+        <SolidColorBrush x:Key="Person4" Color="#562000" />
+        <Color x:Key="OnPerson4Color">#FFFFFF</Color>
+        <SolidColorBrush x:Key="OnPerson4" Color="#FFFFFF" />
+        <Color x:Key="Person5Color">#393000</Color>
+        <SolidColorBrush x:Key="Person5" Color="#393000" />
+        <Color x:Key="OnPerson5Color">#FFFFFF</Color>
+        <SolidColorBrush x:Key="OnPerson5" Color="#FFFFFF" />
+        <Color x:Key="Person6Color">#003824</Color>
+        <SolidColorBrush x:Key="Person6" Color="#003824" />
+        <Color x:Key="OnPerson6Color">#FFFFFF</Color>
+        <SolidColorBrush x:Key="OnPerson6" Color="#FFFFFF" />
+        <Color x:Key="PageColor">#0D141C</Color>
+        <SolidColorBrush x:Key="Page" Color="#0D141C" />
+        <Color x:Key="CardColor">#1A2028</Color>
+        <SolidColorBrush x:Key="Card" Color="#1A2028" />
       </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 </ResourceDictionary>

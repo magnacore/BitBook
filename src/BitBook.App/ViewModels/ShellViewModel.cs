@@ -78,6 +78,9 @@ public interface INavigator
 
     /// <summary>A short message at the bottom ("Posted").</summary>
     public void Notify(string message);
+
+    /// <summary>Opens the composer.</summary>
+    public void Compose();
 }
 
 /// <summary>
@@ -129,12 +132,12 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
 
     /// <summary>The window's size class.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsCompact), nameof(HasTwoPanes), nameof(ShowDetailPane), nameof(ShowDetailOverlay), nameof(ShowFab), nameof(ShowRail))]
+    [NotifyPropertyChangedFor(nameof(IsCompact), nameof(HasTwoPanes), nameof(ShowDetailPane), nameof(ShowDetailOverlay), nameof(ShowFab), nameof(ShowRail), nameof(IsLarge))]
     public partial SizeClass SizeClass { get; set; } = SizeClass.Expanded;
 
     /// <summary>The selected destination.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NavIndex))]
+    [NotifyPropertyChangedFor(nameof(NavIndex), nameof(ShowFab))]
     public partial Destination Destination { get; set; } = Destination.Timeline;
 
     /// <summary>The selected destination as the navigation's index (two-way, for the bar and the rail).</summary>
@@ -174,8 +177,8 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
     /// <summary>The detail over the list (compact and medium).</summary>
     public bool ShowDetailOverlay => !HasTwoPanes && HasDetail;
 
-    /// <summary>The floating compose button (compact and medium; the rail has it on wider layouts).</summary>
-    public bool ShowFab => !HasTwoPanes && !HasDetail;
+    /// <summary>The floating compose button: on the timeline when compact (elsewhere it would cover rows, and the rail has it on wider layouts).</summary>
+    public bool ShowFab => IsCompact && !HasDetail && Destination == Destination.Timeline;
 
     /// <summary>The page of the selected destination.</summary>
     [ObservableProperty]
@@ -203,6 +206,9 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
 
     /// <summary>Whether navigation is a bottom bar (compact) rather than a rail.</summary>
     public bool IsCompact => SizeClass == SizeClass.Compact;
+
+    /// <summary>Whether there's room for the sidebar with its labels (DESIGN.md §5.1).</summary>
+    public bool IsLarge => SizeClass == SizeClass.Large;
 
     /// <summary>Whether the list and the detail show side by side.</summary>
     public bool HasTwoPanes => SizeClass >= SizeClass.Expanded;

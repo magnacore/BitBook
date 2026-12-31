@@ -1,6 +1,6 @@
 # BitBook GUI Design
 
-**Status:** draft 0.1 (2026-09-24), with the layout rhythm of §5.1 (2026-12-19, TODO 5.16). **Scope:** the Avalonia GUI (`src/BitBook.App`) on desktop now, and on phone and tablet later.
+**Status:** draft 0.2 (2026-12-31: the icon's blue, elevation, the Material icon set and the sidebar, TODO 5.23; §5.1's layout rhythm came with TODO 5.16). **Scope:** the Avalonia GUI (`src/BitBook.App`) on desktop now, and on phone and tablet later.
 
 **Companion documents:**
 - [SPEC.md](SPEC.md): what the protocol does
@@ -43,7 +43,7 @@ BitBook follows **Material Design 3** (Material You): colour roles, tonal elevat
 
 ### 3.1 Colour
 
-- **Seed colour: BitBook Teal `#00696B`.** It's calm and trustworthy, distinct from the blues of mainstream social networks, and gives good contrast in both schemes. It's a proposal and can be changed by updating one value.
+- **Seed colour: BitBook Blue `#1F6FB2`**, the blue of the app's icon, in Material's `Vibrant` style (owner's choice, 2026-12-31; it was teal `#00696B`): a clear blue accent, navy-tinted dark surfaces like the icon's ground, and violet as the third colour, like its pages' edges. One command regenerates everything from another seed (docs/design/color-tokens.md).
 - **Schemes:** MaterialColorUtilities generates the **light** and **dark** schemes from the seed as Material 3 tonal palettes. **High-contrast** schemes are derived by fixed tone rules, because the library has no contrast levels. **All values are in [docs/design/color-tokens.md](docs/design/color-tokens.md)**, and they're committed as resources rather than computed at run time. V14 verified WCAG **AA** for the standard schemes (26 of 26 pairings) and **AAA** for high contrast.
 - **Colour roles used by BitBook**, which are the only colours views may reference:
 
@@ -53,6 +53,9 @@ BitBook follows **Material Design 3** (Material You): colour roles, tonal elevat
 | `PrimaryContainer` / `OnPrimaryContainer` | Selected chips, the "your post" accent |
 | `Secondary` / `OnSecondary`, `SecondaryContainer` | Filters, secondary actions |
 | `Tertiary` / `TertiaryContainer` | Accents: reactions, audience badges |
+| `Page` | The window's ground, behind cards: lightly tinted in light, the darkest surface in dark |
+| `Card` | Cards, grouped lists and sheets on `Page`: white in light, one step lighter in dark |
+| `Person1`–`6` / `OnPerson1`–`6` | Avatars without a photo: each person always has the same one, from their identity |
 | `Surface`, `SurfaceContainerLowest` … `SurfaceContainerHighest` | Backgrounds, cards, sheets, dialogs (tonal elevation) |
 | `OnSurface`, `OnSurfaceVariant` | Text and icons |
 | `Outline`, `OutlineVariant` | Dividers, input borders |
@@ -84,11 +87,12 @@ The font is **Inter** (bundled, already referenced by the desktop head) with Mat
 
 ### 3.3 Shape, spacing, elevation, motion
 
-- **Corner radius:** `None` 0 · `ExtraSmall` 4 · `Small` 8 · `Medium` 12 (cards) · `Large` 16 (sheets) · `ExtraLarge` 28 (dialogs, the compose button) · `Full` (chips, avatars)
+- **Corner radius:** `None` 0 · `ExtraSmall` 4 · `Small` 8 · `Medium` 12 (blocks inside a card) · `Large` 16 (cards, lists, sheets) · `ExtraLarge` 28 (dialogs, the compose button) · `Full` (chips, avatars)
 - **Spacing:** a 4-pixel grid. The tokens are `Space1` 4 · `Space2` 8 · `Space3` 12 · `Space4` 16 (the default padding) · `Space6` 24 · `Space8` 32 · `Space12` 48.
-- **Elevation:** tonal, using surface container roles rather than shadows. Levels 0–5 map to `Surface` → `SurfaceContainerHighest`. Shadows are used only for the compose button and menus.
+- **Elevation:** a card on the page has both a tone (`Card` on `Page`) and a soft shadow, Material 3's elevated card: `Elevation1` (cards, lists), `Elevation2` (a card under the pointer, the new-posts pill, the welcome card), `Elevation3` (the compose button, menus, snackbars). Shadows stay faint: depth, not decoration.
 - **Motion:** Material 3 durations (`Short` 100 ms, `Medium` 250 ms, `Long` 400 ms) and easings (`Standard`, `Emphasized`). **Reduced motion** (the OS setting) replaces movement with fades or nothing.
-- **Icons:** Material Symbols shapes, 24 px, as geometries in `Theme/Icons.axaml` (used through `PathIcon`, coloured by the surrounding component).
+- **Icons:** Material Design Icons (Apache-2.0, D7), 24 px, as geometries in `Theme/Icons.axaml` (used through `PathIcon`, coloured by the surrounding component). The chosen destination shows the filled shape, the others the outline.
+- **State layers:** what can be pressed answers the pointer with a colour that fades in over `Short`; a post card also rises to `Elevation2`.
 - **Touch targets:** at least 48 × 48 px on every size class, even when the visible icon is smaller.
 
 ---
@@ -143,10 +147,13 @@ The details that make the screens feel finished. Every screen follows them, at e
 
 - **One content column.** A destination's content sits in a centred column at most `ContentMaxWidth` (720) wide, with 24 px on each side (16 on compact). **The page's title sits in the same column**, so the title, the cards and the lists start on one left edge. Scroll bars stay at the window's edge. The detail pane uses the same column rules inside its own width.
 - **Top bars** are `TopBarHeight` (64) tall, with the title centred vertically, in the main area and the detail pane alike, so titles beside each other line up. Titles are `HeadlineMedium` from medium up and `HeadlineSmall` on compact, in weight 600 (Material 3's emphasized type).
-- **Navigation:** the rail is 80 px wide, with the compose button at its top. Each destination is an icon and a label, centred in the rail. The selected destination shows a **pill indicator** (56 × 32, `SecondaryContainer`) behind its icon only, never a block across the rail; its label turns `OnSurface` and weight 600, others stay `OnSurfaceVariant`. The navigation bar (compact) uses the same pill, 64 × 32.
-- **Lists** (chats, friends, devices, Me's links) are **grouped**: rows on one rounded `SurfaceContainerLow` surface (`Large` radius). A row is at least 56 px tall: avatar or icon, a title, optional supporting text, and a trailing element. A row that opens something ends with a **chevron**. Secondary or destructive actions on a row (unfriend, block) go in a **"More" menu (⋯)**, never as a row of text buttons.
+- **Navigation, large (≥ 1200):** a 240 px sidebar (Material 3's expanded rail) on `Page`: the app's icon and name level with the page's title, a labelled **New post** button, then the destinations as rows, icon and label side by side, the chosen one in a full pill (`SecondaryContainer`).
+- **Navigation, medium and expanded:** the rail is 80 px wide, with the compose button at its top. Each destination is an icon and a label, centred in the rail. The selected destination shows a **pill indicator** (56 × 32, `SecondaryContainer`) behind its icon only, never a block across the rail; its label turns `OnSurface` and weight 600, others stay `OnSurfaceVariant`. The navigation bar (compact) uses the same pill, 64 × 32; there the compose button floats over the timeline only, since elsewhere it would cover rows.
+- **Lists** (chats, friends, devices, Me's links) are **grouped**: rows on one raised `Card` (`Large` radius). A row is at least 56 px tall: avatar or icon, a title, optional supporting text, and a trailing element. A row that opens something ends with a **chevron**. Secondary or destructive actions on a row (unfriend, block) go in a **"More" menu (⋯)**, never as a row of text buttons.
 - **Forms** label their fields above them (`LabelLarge`, `OnSurfaceVariant`), not only with a placeholder, which disappears once there's text.
-- **Gate screens** (onboarding, unlock, the §3.7 prompts) are centred vertically and horizontally in a column at most 560 wide.
+- **Gate screens** (onboarding, unlock, the §3.7 prompts) are one raised card (`ExtraLarge` radius), centred, at most 560 wide; on compact the card fills the window without its edges. The welcome and unlock screens show the app's icon.
+- **The timeline starts with a "What's new?" bar** (your avatar and a rounded prompt), which opens the composer.
+- **Writing a line** (a comment, a chat message) uses a rounded field (`Pill`) with a filled round send button.
 - **"Older posts"** shows only while there may be more.
 
 ---
@@ -157,12 +164,12 @@ BitBook uses **one component set**. Screens and plugin UI (§11) compose these, 
 
 | Component | Material 3 basis | Notes |
 |---|---|---|
-| **Post card** | Card (filled, `Medium` radius) | Avatar, author (`TitleMedium`), then one quiet line under the author: relative time · the **audience** (a people icon and its name; tapping or hovering says who can see it), body (`BodyLarge`, Markdown), media block (§7), actions (react, comment, more). Edited posts show "edited". |
+| **Post card** | Elevated card (`Large` radius) | Avatar, author (`TitleMedium`), then one quiet line under the author: relative time · the **audience** (a people icon and its name; tapping or hovering says who can see it), then a row with a **heart** (reacts with ❤ once; filled when you did) and the **comments** (count), body (`BodyLarge`, Markdown), media block (§7), actions (react, comment, more). Edited posts show "edited". |
 | **Media block** | Card content | 1 item: full width. 2–4 items: grid. More than 4: grid with a "+N" overlay. Aspect ratio preserved. |
 | **Composer** | Full-screen dialog (compact) or side sheet (expanded) | Text field, attachments row, **audience selector** (required, defaults to the last used), post button |
 | **Audience selector** | Chips (single select) | "Friends", "Close friends", …, with the member count, which opens the member list |
-| **Chat bubble** | Surface container shapes | Own messages use `PrimaryContainer`, the other person's use `SurfaceContainerHigh`. Timestamps are grouped. |
-| **Avatar** | Circular image (`Full` radius) | The person's profile photo once it's in the folder, else their initials on `TertiaryContainer`. One per person (`AvatarView`), so a new photo shows everywhere at once (TODO 5.18). |
+| **Chat bubble** | Surface container shapes | Own messages use `PrimaryContainer`, the other person's use `Card`. Timestamps are grouped. |
+| **Avatar** | Circular image (`Full` radius) | The person's profile photo once it's in the folder, else their initials on their own colour (`Person1`–`6`). One per person (`AvatarView`), so a new photo shows everywhere at once (TODO 5.18). |
 | **Sync indicator** | A small status pill plus a sheet | Quiet in the top bar: `SurfaceContainerHigh`, `OnSurfaceVariant`; a warning turns it `TertiaryContainer`. States: synced ✓ / syncing ⟳ with progress / offline ⚠ / no relay ⚠ (§8) |
 | **Connection badge** | Small icon | Direct or relayed, per friend and per transfer |
 | **Snackbar** | Snackbar (`InverseSurface`) | Short events: "3 new posts", "Posted", "Download failed. Retry." |
@@ -307,4 +314,4 @@ Plugins describe UI as data, and BitBook renders it with **§6 components only**
 |---|---|---|
 | ~~V13~~ | ✅ **libmpv** (owner confirmed, 2026-09-25): both engines overlay our controls, and libmpv renders on the GPU into our surface with about half the CPU. Windows and macOS runs are deferred to the end (docs/validation/V13.md). | done (ADR-0012 Accepted) |
 | ~~V14~~ | ✅ Resolved: the colours pass AA/AAA, and Material.Avalonia is Material 2, so we build a custom Material 3 theme (docs/validation/V14.md, ADR-0013) | done |
-| D-UI-1 | Final seed colour. `#00696B` is proposed by the maintainer's request and changeable at any time. | Owner |
+| ~~D-UI-1~~ | ✅ The seed colour is the icon's blue, `#1F6FB2` (owner, 2026-12-31). | done |

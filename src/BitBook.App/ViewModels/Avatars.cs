@@ -6,6 +6,28 @@ using Grpc.Core;
 
 namespace BitBook.App.ViewModels;
 
+/// <summary>The six person colours (<c>Person1</c>–<c>Person6</c> in the theme, DESIGN.md §3.1).</summary>
+public enum PersonTone
+{
+    /// <summary><c>Person1</c>.</summary>
+    One,
+
+    /// <summary><c>Person2</c>.</summary>
+    Two,
+
+    /// <summary><c>Person3</c>.</summary>
+    Three,
+
+    /// <summary><c>Person4</c>.</summary>
+    Four,
+
+    /// <summary><c>Person5</c>.</summary>
+    Five,
+
+    /// <summary><c>Person6</c>.</summary>
+    Six,
+}
+
 /// <summary>
 /// Someone's avatar (DESIGN.md §6, TODO 5.18): their photo when their profile names one and it's in the folder, else
 /// their initials. One instance per person (<see cref="Avatars"/>), shared by every place that shows them, so a new photo
@@ -17,6 +39,12 @@ public sealed partial class AvatarViewModel(string identity, string name) : Obse
 {
     /// <summary>Whose avatar.</summary>
     public string Identity { get; } = identity;
+
+    /// <summary>
+    /// Which of the six person colours stands behind the initials (DESIGN.md §3.1): from the identity, so someone keeps
+    /// theirs on every device and after a change of name.
+    /// </summary>
+    public PersonTone Tone { get; } = ToneOf(identity);
 
     /// <summary>Their name (the initials follow it).</summary>
     [ObservableProperty]
@@ -33,6 +61,18 @@ public sealed partial class AvatarViewModel(string identity, string name) : Obse
 
     /// <summary>Whether the photo is shown.</summary>
     public bool HasPicture => PicturePath is not null;
+
+    /// <summary>The same for the same identity everywhere (<see cref="string.GetHashCode()"/> differs per run).</summary>
+    private static PersonTone ToneOf(string identity)
+    {
+        uint sum = 0;
+        foreach (char c in identity ?? string.Empty)
+        {
+            sum = unchecked((sum * 31) + c);
+        }
+
+        return (PersonTone)(sum % 6);
+    }
 }
 
 /// <summary>

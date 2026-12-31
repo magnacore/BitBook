@@ -84,3 +84,13 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER I
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 EOF
 printf '\nComponents without license files of their own are under the license named for them; its text is in\nlicenses/ (BSD.txt is the 3-clause text; the copyright holders are those named in this index).\n' >> "${index}"
+
+# Artwork copied into the app (src/BitBook.App/Theme/Icons.axaml): no package carries it, so it's listed by hand. The
+# Apache-2.0 text is the one a bundled crate ships.
+printf '\n== Artwork ==\nMaterial Design Icons (pictogrammers.com), icon shapes: Apache-2.0; Copyright the Pictogrammers contributors (files in icons/)\n' >> "${index}"
+# (Read, not `| head`: head closing the pipe early would stop the script, silently, under pipefail.)
+apache=""
+read -r apache < <(find "${TARGET}/cargo" -type f -iname 'LICENSE-APACHE*' | sort) || true
+[[ -n "${apache}" ]] || { echo "no Apache-2.0 license text found for the icon set" >&2; exit 1; }
+mkdir -p "${TARGET}/icons"
+cp "${apache}" "${TARGET}/icons/LICENSE-APACHE-2.0"

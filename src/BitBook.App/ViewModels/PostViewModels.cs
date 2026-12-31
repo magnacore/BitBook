@@ -223,16 +223,36 @@ public sealed partial class AttachmentViewModel : ObservableObject, IAsyncDispos
     }
 }
 
+/// <summary>A comment under a post, with its writer's avatar.</summary>
+/// <param name="Comment">The comment, as the daemon gives it.</param>
+/// <param name="Avatar">The writer's photo or initials.</param>
+public sealed record CommentRow(PostComment Comment, AvatarViewModel Avatar)
+{
+    /// <summary>Who wrote it.</summary>
+    public string Author => Comment.AuthorName.Length > 0 ? Comment.AuthorName : Display.Abbreviate(Comment.Author);
+
+    /// <summary>When, relative to now.</summary>
+    public string When => Display.Relative(Display.TimeOf(Comment.Id), DateTimeOffset.UtcNow);
+
+    /// <summary>Its text.</summary>
+    public string Body => Comment.Body;
+}
+
 /// <summary>A post card (DESIGN.md §6): author, time, audience badge, body, media, counts, and what you can do.</summary>
 public sealed partial class PostViewModel : ObservableObject
 {
+    private readonly PlatformServices _services;
+
     /// <summary>Creates a card from the daemon's post.</summary>
     public PostViewModel(PlatformServices services, IUiThread ui, TimelinePost post, string self)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(post);
         Avatar = services.Avatars.For(post.Author, post.AuthorName);
+        _services = services;
         Post = post;
+        ReactionCount = post.Reactions;
+        Reacted = services.ReactedPosts.Contains(post.Id);
         IsOwn = post.Author == self;
         Attachments = [.. post.AttachmentList.Select(a => new AttachmentViewModel(services, ui, post.FeedOwner, post.Feed, a))];
         string folder = services.Folder.Folder;
@@ -281,16 +301,52 @@ public sealed partial class PostViewModel : ObservableObject
     /// <summary>Whether it's yours (edit and delete).</summary>
     public bool IsOwn { get; }
 
-    /// <summary>"3 comments · 2 reactions", or empty.</summary>
-    public string Counts => Post.Comments + Post.Reactions == 0 ? string.Empty
-        : string.Join(" · ", new[] { Count(Post.Comments, Strings.OneComment, Strings.NComments), Count(Post.Reactions, Strings.OneReaction, Strings.NReactions) }.OfType<string>());
+    /// <summary>How many reactions it has.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasReactions))]
+    public partial uint ReactionCount { get; set; }
 
-    private static string? Count(uint n, string one, string many) => n switch
+    /// <summary>Whether it has any reaction (no zero is shown).</summary>
+    public bool HasReactions => ReactionCount > 0;
+
+    /// <summary>Whether you reacted from here: the heart is filled, and doesn't react twice (every reaction is counted).</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ReactCommand))]
+    [NotifyPropertyChangedFor(nameof(ReactLabel))]
+    public partial bool Reacted { get; set; }
+
+    /// <summary>What the heart does, for screen readers and its tip.</summary>
+    public string ReactLabel => Reacted ? Strings.YouReacted : Strings.ReactWithLove;
+
+    /// <summary>How many comments it has.</summary>
+    public uint CommentCount => Post.Comments;
+
+    /// <summary>Whether it has any comment.</summary>
+    public bool HasComments => Post.Comments > 0;
+
+    /// <summary>"Comments: 3", for screen readers.</summary>
+    public string CommentsLabel => Loc.Format(Strings.CommentsCount, Post.Comments);
+
+    private bool CanReact => !Reacted;
+
+    /// <summary>Reacts with a heart, once. A daemon that can't take it now leaves the heart empty, to try again.</summary>
+    [RelayCommand(CanExecute = nameof(CanReact))]
+    public async Task ReactAsync()
     {
-        0 => null,
-        1 => one,
-        _ => Loc.Format(many, n),
-    };
+        Reacted = true;
+        ReactionCount++;
+        _services.ReactedPosts.Add(Post.Id); // Before the call: the page may reload on the reaction's event before the answer.
+        try
+        {
+            await _services.Daemon.Client.ReactAsync(new ReactRequest { PostAuthor = Post.Author, PostId = Post.Id, Reaction = "❤" });
+        }
+        catch (Grpc.Core.RpcException)
+        {
+            _services.ReactedPosts.Remove(Post.Id);
+            Reacted = false;
+            ReactionCount--;
+        }
+    }
 
     /// <summary>Its attachments.</summary>
     public IReadOnlyList<AttachmentViewModel> Attachments { get; }
@@ -326,6 +382,14 @@ public sealed partial class TimelineViewModel(PlatformServices services, IUiThre
     /// <summary>The posts shown.</summary>
     public ObservableCollection<PostViewModel> Posts { get; } = [];
 
+    /// <summary>Your avatar, in the "What's new?" bar.</summary>
+    [ObservableProperty]
+    public partial AvatarViewModel? Me { get; set; }
+
+    /// <summary>Opens the composer (the "What's new?" bar).</summary>
+    [RelayCommand]
+    public void Compose() => navigator.Compose();
+
     /// <summary>New posts arrived since the list was loaded (the pill; tap to show them).</summary>
     [ObservableProperty]
     public partial bool HasNewPosts { get; set; }
@@ -348,6 +412,7 @@ public sealed partial class TimelineViewModel(PlatformServices services, IUiThre
         TimelineResponse? timeline = null;
         if (await RunAsync(async () => timeline = await Daemon.TimelineAsync(new TimelineRequest { Limit = PageSize }, cancellationToken: cancellationToken)))
         {
+            Me = self.Length > 0 ? Services.Avatars.For(self, string.Empty) : null;
             await AttachmentViewModel.ReleaseAsync(Posts.SelectMany(p => p.Attachments));
             Posts.Clear();
             foreach (TimelinePost post in timeline!.Posts)
@@ -445,7 +510,7 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
     public partial PostViewModel? Post { get; set; }
 
     /// <summary>Its comments, oldest first.</summary>
-    public ObservableCollection<PostComment> Comments { get; } = [];
+    public ObservableCollection<CommentRow> Comments { get; } = [];
 
     /// <summary>Its reactions: "👍 3".</summary>
     [ObservableProperty]
@@ -523,7 +588,7 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
             Comments.Clear();
             foreach (PostComment comment in comments!.Comments)
             {
-                Comments.Add(comment);
+                Comments.Add(new CommentRow(comment, Services.Avatars.For(comment.Author, comment.AuthorName)));
             }
 
             Reactions = string.Join("   ", comments.Reactions.Select(r => $"{r.Reaction} {r.Count}"));

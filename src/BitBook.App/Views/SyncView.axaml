@@ -41,16 +41,19 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
       <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.Friends}" />
+      <Border Classes="Card" IsVisible="{Binding Friends.Count}">
       <ItemsControl ItemsSource="{Binding Friends}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space3}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="pb:Friend">
-            <DockPanel Margin="0,0,0,4">
-              <TextBlock DockPanel.Dock="Right" Classes="BodySmall Variant" Text="{Binding LastSynced, Converter={x:Static views:SinceConverter.Instance}}" />
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" Classes="BodySmall Variant" VerticalAlignment="Center" Text="{Binding LastSynced, Converter={x:Static views:SinceConverter.Instance}}" />
               <TextBlock Classes="BodyMedium" Text="{Binding Name}" />
             </DockPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

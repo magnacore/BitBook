@@ -2,8 +2,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Media;
-using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using BitBook.App.Localization;
 
 namespace BitBook.Desktop;
@@ -22,10 +21,9 @@ internal static class Tray
             return;
         }
 
-        WindowIcon icon = new(Render(app));
         if (lifetime.MainWindow is { } window)
         {
-            window.Icon = icon;
+            window.Icon = Icon("bitbook.png");
         }
 
         NativeMenuItem open = new(Strings.OpenBitBook);
@@ -40,33 +38,15 @@ internal static class Tray
         };
         NativeMenuItem quit = new(Strings.Quit);
         quit.Click += (_, _) => lifetime.Shutdown();
-        TrayIcon tray = new() { Icon = icon, ToolTipText = Strings.AppName, Menu = [open, quit] };
+        TrayIcon tray = new() { Icon = Icon("bitbook-small.png"), ToolTipText = Strings.AppName, Menu = [open, quit] };
         tray.Clicked += (_, _) => lifetime.MainWindow?.Activate();
         TrayIcon.SetIcons(app, [tray]);
     }
 
-    /// <summary>The icon: the people glyph on a disc of the theme's primary colour (no image asset to ship).</summary>
-    private static RenderTargetBitmap Render(Application app)
+    /// <summary>The app's icon (<c>BitBook.App/Assets</c>): the whole picture for the window, a closer one for the tray.</summary>
+    private static WindowIcon Icon(string file)
     {
-        IBrush primary = Brush(app, "Primary");
-        IBrush onPrimary = Brush(app, "OnPrimary");
-        Geometry? glyph = app.TryGetResource("IconPeople", app.ActualThemeVariant, out object? g) ? g as Geometry : null;
-        RenderTargetBitmap bitmap = new(new PixelSize(64, 64));
-        using DrawingContext context = bitmap.CreateDrawingContext();
-        context.DrawEllipse(primary, null, new Rect(0, 0, 64, 64));
-        if (glyph is not null)
-        {
-            using (context.PushTransform(Matrix.CreateScale(1.75, 1.75) * Matrix.CreateTranslation(11, 11)))
-            {
-                context.DrawGeometry(onPrimary, null, glyph);
-            }
-        }
-
-        return bitmap;
-    }
-
-    private static IBrush Brush(Application app, string key)
-    {
-        return app.TryGetResource(key, app.ActualThemeVariant, out object? value) && value is IBrush brush ? brush : Brushes.Gray;
+        using Stream picture = AssetLoader.Open(new Uri($"avares://BitBook.App/Assets/{file}"));
+        return new WindowIcon(picture);
     }
 }

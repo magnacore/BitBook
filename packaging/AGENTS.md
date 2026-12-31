@@ -14,7 +14,8 @@ Turn the built programs into what users install: per platform, the desktop app, 
 - `linux/smoke-test.sh`: checks a built `.deb` or AppImage by unpacking and running it, never installing it.
 - `linux/appimage-runtime.sha256`: the AppImage runtime the build accepts (release `20251108` of `github.com/AppImage/type2-runtime`, downloaded once with the owner's approval into `artifacts/appimage-runtime/`).
 - `linux/third-party-notices.sh`: gathers the licenses of every bundled .NET package and Rust crate.
-- `linux/bitbook.desktop`, `linux/bitbook.svg`, `linux/bitbookd.service`, `linux/AppRun`, `linux/deb/`: the files the packages carry.
+- `icons/`: the app's icon (TODO 5.22). `source.png` is the owner's picture; `make-icons.py` (Pillow) writes every size, `bitbook.ico` (Windows), `bitbook.icns` (macOS) and the app's own `src/BitBook.App/Assets/` from it.
+- `linux/bitbook.desktop`, `linux/bitbookd.service`, `linux/AppRun`, `linux/deb/`: the files the packages carry.
 
 ## Local Contracts
 
@@ -23,7 +24,7 @@ Turn the built programs into what users install: per platform, the desktop app, 
 - **One folder, one private runtime.** All four programs (`BitBook.Desktop`, `bitbook`, `bitbookd`, `bitbook-net`: not `BitBook` beside `bitbook`, which macOS and Windows can't tell apart) live in `/usr/lib/bitbook` with a .NET runtime in its `dotnet/` subfolder, which they find next to themselves (`AppHostRelativeDotNet`). Plugins run on the daemon's runtime (`PluginManager.Dotnet`), so a system .NET is never needed. Programs publish portable and framework-dependent (no RID: the lock files stay as they are); only `linux-x64` native files are packaged, and a file two programs share must be byte-identical.
 - **Nothing leaves the machine while packaging or checking**, outside the toolchains' own caches (invariant 7). The smoke test's folder has no DHT, mDNS or relays. `appimagetool` downloads its runtime unless `APPIMAGE_RUNTIME` names a local one, so without it the AppImage is skipped; a runtime whose hash isn't in `appimage-runtime.sha256` is refused. Moving to another runtime release is a deliberate change of that file.
 - **Licenses travel with the binaries:** the runtime's `LICENSE.txt` and `ThirdPartyNotices.txt`, `third-party/` with every package's and crate's license files and an `INDEX.txt`, and the DEP-5 `copyright` file.
-- **The icon is the app's own:** `bitbook.svg` is the people glyph on the light theme's `Primary`, exactly as `Tray.cs` draws the window icon. Change both together.
+- **One icon, one source:** every icon comes from `icons/source.png` through `icons/make-icons.py`; change the picture or the script, run it, and commit what it writes. At 16–32 px the book is brought closer, since the whole picture is unreadable there. The window's `WmClass` (`Program.cs`) must equal the desktop entry's `StartupWMClass`, or the taskbar shows a blank icon.
 - The `.deb`'s Maintainer is a placeholder (`maintainers@bitbook.invalid`) until the project has an address: set `BITBOOK_MAINTAINER` for a real release.
 
 ## Work Guidance

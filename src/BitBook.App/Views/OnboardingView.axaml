@@ -10,13 +10,12 @@
              x:DataType="vm:OnboardingViewModel">
   <StackPanel Spacing="{StaticResource Space4}" MinWidth="280">
     <!-- The app's mark, on the first screen only -->
-    <Border Classes="AppMark" IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Choose}}">
-      <PathIcon Data="{StaticResource IconPeople}" />
-    </Border>
-    <TextBlock Classes="HeadlineMedium" Text="{Binding Title}" FontWeight="SemiBold" />
+    <Image Classes="AppMark" RenderOptions.BitmapInterpolationMode="HighQuality" Source="avares://BitBook.App/Assets/bitbook.png" AutomationProperties.Name="{x:Static l:Strings.AppName}"
+           IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Choose}}" />
+    <TextBlock Classes="HeadlineMedium" Text="{Binding Title}" FontWeight="SemiBold" TextAlignment="Center" />
     <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
     <StackPanel IsVisible="{Binding Step, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:OnboardingStep.Choose}}" Spacing="{StaticResource Space3}">
-      <TextBlock Classes="BodyLarge" TextWrapping="Wrap" Text="{x:Static l:Strings.APrivateSocialNetworkBetweenFriends}" />
+      <TextBlock Classes="BodyLarge Variant" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,8" Text="{x:Static l:Strings.APrivateSocialNetworkBetweenFriends}" />
       <Button Classes="Filled" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:OnboardingStep.Create}" Content="{x:Static l:Strings.ImNewToBitBook}" />
       <Button Classes="Tonal" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:OnboardingStep.Join}" Content="{x:Static l:Strings.AddThisDeviceToMyAccount}" />
       <Button Classes="Text" HorizontalAlignment="Stretch" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:OnboardingStep.Restore}" Content="{x:Static l:Strings.RestoreWithMyRecoveryPhrase}" />

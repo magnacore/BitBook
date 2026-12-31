@@ -41,21 +41,30 @@
 
     <!-- Gates -->
     <ScrollViewer IsVisible="{Binding IsGate}">
-      <ContentControl Content="{Binding Gate}" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="{StaticResource GateMaxWidth}" Margin="{StaticResource Pad6}" />
+      <Border Classes="GateCard" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="{StaticResource GateMaxWidth}" Margin="{StaticResource Pad6}">
+        <ContentControl Content="{Binding Gate}" />
+      </Border>
     </ScrollViewer>
 
     <!-- The app -->
     <Grid IsVisible="{Binding IsMain}" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,*,Auto">
-      <!-- Rail: compose, then the destinations -->
-      <DockPanel Grid.Column="0" Grid.RowSpan="3" IsVisible="{Binding ShowRail}" Width="{StaticResource RailWidth}" Background="{DynamicResource SurfaceContainer}">
-        <Button DockPanel.Dock="Top" Classes="Fab" Margin="0,8,0,20" HorizontalAlignment="Center" Command="{Binding ComposeCommand}" ToolTip.Tip="{x:Static l:Strings.NewPost}" AutomationProperties.Name="{x:Static l:Strings.NewPost}">
-          <PathIcon Data="{StaticResource IconEdit}" />
+      <!-- The rail (medium, expanded), or the sidebar with labels (large): compose, then the destinations -->
+      <DockPanel Grid.Column="0" Grid.RowSpan="3" IsVisible="{Binding ShowRail}" Classes="Sidebar" Classes.Wide="{Binding IsLarge}">
+        <StackPanel DockPanel.Dock="Top" Classes="Brand" Orientation="Horizontal" Spacing="{StaticResource Space3}">
+          <Image Classes="Logo" RenderOptions.BitmapInterpolationMode="HighQuality" Source="avares://BitBook.App/Assets/bitbook-logo.png" VerticalAlignment="Center" AutomationProperties.Name="{x:Static l:Strings.AppName}" />
+          <TextBlock Classes="PaneTitle" Text="{x:Static l:Strings.AppName}" />
+        </StackPanel>
+        <Button DockPanel.Dock="Top" Classes="Fab" Command="{Binding ComposeCommand}" ToolTip.Tip="{x:Static l:Strings.NewPost}" AutomationProperties.Name="{x:Static l:Strings.NewPost}">
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space3}">
+            <PathIcon Data="{StaticResource IconEdit}" />
+            <TextBlock Classes="LabelLarge" Text="{x:Static l:Strings.NewPost}" VerticalAlignment="Center" />
+          </StackPanel>
         </Button>
         <ListBox x:Name="Rail" Classes="Navigation" SelectedIndex="{Binding NavIndex}">
-          <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Timeline}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><PathIcon Data="{StaticResource IconHome}" /></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Timeline}" /></StackPanel></ListBoxItem>
-          <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Chats}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><PathIcon Data="{StaticResource IconChat}" /></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Chats}" /></StackPanel></ListBoxItem>
-          <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Friends}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><PathIcon Data="{StaticResource IconPeople}" /></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Friends}" /></StackPanel></ListBoxItem>
-          <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Me}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><PathIcon Data="{StaticResource IconPerson}" /></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Me}" /></StackPanel></ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Timeline}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><Panel><PathIcon Classes="Off" Data="{StaticResource IconHomeOutline}" /><PathIcon Classes="On" Data="{StaticResource IconHome}" /></Panel></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Timeline}" /></StackPanel></ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Chats}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><Panel><PathIcon Classes="Off" Data="{StaticResource IconChatOutline}" /><PathIcon Classes="On" Data="{StaticResource IconChat}" /></Panel></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Chats}" /></StackPanel></ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Friends}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><Panel><PathIcon Classes="Off" Data="{StaticResource IconPeopleOutline}" /><PathIcon Classes="On" Data="{StaticResource IconPeople}" /></Panel></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Friends}" /></StackPanel></ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Me}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><Panel><PathIcon Classes="Off" Data="{StaticResource IconPersonOutline}" /><PathIcon Classes="On" Data="{StaticResource IconPerson}" /></Panel></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Me}" /></StackPanel></ListBoxItem>
         </ListBox>
       </DockPanel>
 
@@ -64,7 +73,7 @@
         <Button DockPanel.Dock="Right" Classes="Status" Classes.Warning="{Binding Sync.HasWarnings}" Margin="16,0,0,0" Command="{Binding ShowSyncCommand}" AutomationProperties.Name="{x:Static l:Strings.SyncStatus}">
           <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
             <PathIcon Data="{StaticResource IconWarning}" IsVisible="{Binding Sync.HasWarnings}" />
-            <PathIcon Data="{StaticResource IconSync}" IsVisible="{Binding !Sync.HasWarnings}" />
+            <PathIcon Data="{StaticResource IconSynced}" IsVisible="{Binding !Sync.HasWarnings}" />
             <TextBlock Classes="LabelLarge" Text="{Binding Sync.Summary}" VerticalAlignment="Center" TextWrapping="NoWrap" />
           </StackPanel>
         </Button>
@@ -75,7 +84,7 @@
       <ContentControl Grid.Column="1" Grid.Row="1" Content="{Binding Page}" />
 
       <!-- Detail over the page (compact, medium) -->
-      <DockPanel Grid.Column="1" Grid.Row="0" Grid.RowSpan="2" IsVisible="{Binding ShowDetailOverlay}" Background="{DynamicResource Surface}">
+      <DockPanel Grid.Column="1" Grid.Row="0" Grid.RowSpan="2" IsVisible="{Binding ShowDetailOverlay}" Background="{DynamicResource Page}">
         <DockPanel DockPanel.Dock="Top" Classes="ColumnBar">
           <Button Classes="Icon" Margin="-12,0,4,0" Command="{Binding CloseDetailCommand}" AutomationProperties.Name="{x:Static l:Strings.Back}"><PathIcon Data="{StaticResource IconBack}" /></Button>
           <TextBlock Classes="PaneTitle" Text="{Binding Detail.Title}" />
@@ -84,7 +93,7 @@
       </DockPanel>
 
       <!-- Detail beside the page (expanded, large) -->
-      <Border Grid.Column="2" Grid.Row="0" Grid.RowSpan="2" IsVisible="{Binding ShowDetailPane}" Width="440" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource OutlineVariant}" BorderThickness="1,0,0,0">
+      <Border Grid.Column="2" Grid.Row="0" Grid.RowSpan="2" IsVisible="{Binding ShowDetailPane}" Width="440" Background="{DynamicResource Page}" BorderBrush="{DynamicResource OutlineVariant}" BorderThickness="1,0,0,0">
         <DockPanel>
           <DockPanel DockPanel.Dock="Top" Classes="ColumnBar">
             <Button DockPanel.Dock="Right" Classes="Icon" Margin="4,0,-12,0" Command="{Binding CloseDetailCommand}" AutomationProperties.Name="{x:Static l:Strings.Close}"><PathIcon Data="{StaticResource IconClose}" /></Button>
@@ -94,7 +103,7 @@
         </DockPanel>
       </Border>
 
-      <!-- Compose (compact, medium) -->
+      <!-- Compose (compact; wider, it's in the rail) -->
       <Button Grid.Column="1" Grid.Row="1" Classes="Fab" IsVisible="{Binding ShowFab}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="{StaticResource Pad4}"
               Command="{Binding ComposeCommand}" AutomationProperties.Name="{x:Static l:Strings.NewPost}" ToolTip.Tip="{x:Static l:Strings.NewPost}">
         <PathIcon Data="{StaticResource IconEdit}" />
@@ -103,10 +112,10 @@
       <!-- Navigation bar (compact) -->
       <ListBox Grid.Column="0" Grid.ColumnSpan="3" Grid.Row="2" Classes="Navigation Bar" IsVisible="{Binding IsCompact}" SelectedIndex="{Binding NavIndex}">
         <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ListBox.ItemsPanel>
-        <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Timeline}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><PathIcon Data="{StaticResource IconHome}" /></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Timeline}" /></StackPanel></ListBoxItem>
-        <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Chats}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><PathIcon Data="{StaticResource IconChat}" /></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Chats}" /></StackPanel></ListBoxItem>
-        <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Friends}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><PathIcon Data="{StaticResource IconPeople}" /></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Friends}" /></StackPanel></ListBoxItem>
-        <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Me}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><PathIcon Data="{StaticResource IconPerson}" /></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Me}" /></StackPanel></ListBoxItem>
+        <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Timeline}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><Panel><PathIcon Classes="Off" Data="{StaticResource IconHomeOutline}" /><PathIcon Classes="On" Data="{StaticResource IconHome}" /></Panel></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Timeline}" /></StackPanel></ListBoxItem>
+        <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Chats}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><Panel><PathIcon Classes="Off" Data="{StaticResource IconChatOutline}" /><PathIcon Classes="On" Data="{StaticResource IconChat}" /></Panel></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Chats}" /></StackPanel></ListBoxItem>
+        <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Friends}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><Panel><PathIcon Classes="Off" Data="{StaticResource IconPeopleOutline}" /><PathIcon Classes="On" Data="{StaticResource IconPeople}" /></Panel></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Friends}" /></StackPanel></ListBoxItem>
+        <ListBoxItem AutomationProperties.Name="{x:Static l:Strings.Me}"><StackPanel Classes="NavItem"><Border Classes="NavIndicator"><Panel><PathIcon Classes="Off" Data="{StaticResource IconPersonOutline}" /><PathIcon Classes="On" Data="{StaticResource IconPerson}" /></Panel></Border><TextBlock Classes="LabelMedium" Text="{x:Static l:Strings.Me}" /></StackPanel></ListBoxItem>
       </ListBox>
     </Grid>
 

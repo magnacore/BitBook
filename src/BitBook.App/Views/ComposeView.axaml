@@ -18,7 +18,7 @@
           <DataTemplate x:DataType="vm:AudienceChoice"><TextBlock Classes="LabelLarge" Text="{Binding Label}" /></DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
-      <TextBox Text="{Binding Body}" PlaceholderText="{x:Static l:Strings.WhatsNew}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="160" AutomationProperties.Name="{x:Static l:Strings.PostText}" />
+      <TextBox Text="{Binding Body}" PlaceholderText="{x:Static l:Strings.WhatsNew}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="160" VerticalContentAlignment="Top" AutomationProperties.Name="{x:Static l:Strings.PostText}" />
       <ItemsControl ItemsSource="{Binding Files}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="x:String">

@@ -23,7 +23,7 @@ From the command line: `bitbook invite` on one side, `bitbook accept <link>` on 
 
 ## Comments and reactions
 
-Friends comment and react on your posts, and you on theirs. Comments are shown to the people who can see the post. You can edit or delete your own posts, comments and reactions, and friends see the change.
+Friends comment and react on your posts, and you on theirs. Tap the heart under a post to react at once; open the post to comment or pick another reaction. Comments are shown to the people who can see the post. You can edit or delete your own posts, comments and reactions, and friends see the change.
 
 ## Unfriend or block
 

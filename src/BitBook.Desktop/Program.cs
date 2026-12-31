@@ -26,6 +26,9 @@ internal static class Program
     {
         return AppBuilder.Configure<BitBookApplication>()
             .UsePlatformDetect()
+            // The window class the .desktop file names (StartupWMClass): the taskbar shows the app's icon by it, and
+            // Avalonia's default is the program's name, BitBook.Desktop.
+            .With(new X11PlatformOptions { WmClass = "BitBook" })
             .WithInterFont()
             .LogToTrace();
     }

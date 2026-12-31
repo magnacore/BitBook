@@ -11,6 +11,7 @@
   <ScrollViewer>
     <StackPanel Classes="Column" Spacing="{StaticResource Space3}">
       <Border Classes="ErrorBanner" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><TextBlock Classes="BodyMedium" Text="{Binding Error}" /></Border>
+      <Border Classes="Card">
       <ItemsControl ItemsSource="{Binding Settings}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:SettingItem">
@@ -28,15 +29,18 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <Border Classes="Divider" />
-      <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.Backup}" />
+      </Border>
+      <Border Classes="Card"><StackPanel Spacing="{StaticResource Space3}">
+      <TextBlock Classes="TitleMedium" Text="{x:Static l:Strings.Backup}" />
       <TextBlock Classes="BodyMedium Variant" TextWrapping="Wrap" Text="{x:Static l:Strings.YourFeedsSettingsAndContactsWithout}" />
       <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ExportCommand}" Content="{x:Static l:Strings.BackUpNow}" />
-      <Border Classes="Divider" />
-      <TextBlock Classes="TitleSmall" Text="{x:Static l:Strings.Passphrase}" />
+      </StackPanel></Border>
+      <Border Classes="Card"><StackPanel Spacing="{StaticResource Space3}">
+      <TextBlock Classes="TitleMedium" Text="{x:Static l:Strings.Passphrase}" />
       <TextBox Text="{Binding CurrentPassphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.CurrentPassphrase}" AutomationProperties.Name="{x:Static l:Strings.CurrentPassphrase}" />
       <TextBox Text="{Binding NewPassphrase}" PasswordChar="•" PlaceholderText="{x:Static l:Strings.NewPassphrase}" AutomationProperties.Name="{x:Static l:Strings.NewPassphrase}" />
       <Button Classes="Tonal" HorizontalAlignment="Left" Command="{Binding ChangePassphraseCommand}" Content="{x:Static l:Strings.ChangePassphrase}" />
+      </StackPanel></Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

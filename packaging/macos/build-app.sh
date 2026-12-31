@@ -80,6 +80,7 @@ cp -p "${DOTNET_ROOT_SRC}/LICENSE.txt" "${DOTNET_ROOT_SRC}/ThirdPartyNotices.txt
 
 step "Bundle: Info.plist, documents, licenses"
 sed -e "s|@VERSION@|${VERSION}|g" -e "s|@SHORT_VERSION@|${VERSION%%~*}|g" "${HERE}/Info.plist.in" > "${APP}/Contents/Info.plist"
+cp "${REPO_ROOT}/packaging/icons/bitbook.icns" "${APP}/Contents/Resources/bitbook.icns"
 plutil -lint "${APP}/Contents/Info.plist" > /dev/null || fail "Info.plist isn't valid"
 doc="${APP}/Contents/Resources/doc"
 mkdir -p "${doc}"

@@ -17,6 +17,11 @@ License: GPL-3.0-or-later
  On Debian systems, the complete text of the GNU General Public License version 3 can be found in
  /usr/share/common-licenses/GPL-3, and it is also in /usr/share/doc/bitbook/LICENSE.
 
+Files: usr/lib/bitbook/BitBook.App.dll
+Copyright: The BitBook contributors; the Pictogrammers contributors (icon shapes from Material Design Icons)
+License: GPL-3.0-or-later and Apache-2.0
+ The icon shapes are under the Apache License 2.0, in /usr/share/doc/bitbook/third-party/icons/LICENSE-APACHE-2.0.
+
 Files: usr/lib/bitbook/dotnet/*
 Copyright: .NET Foundation and Contributors
 License: MIT

@@ -6,8 +6,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <FluentTheme>
     <FluentTheme.Palettes>
-      <ColorPaletteResources x:Key="Light" Accent="#00696B" AltHigh="#F7FAF9" AltMedium="#F7FAF9" AltLow="#F7FAF9" BaseHigh="#191C1C" BaseMedium="#444747" BaseLow="#C4C7C6" ChromeAltLow="#191C1C" ChromeHigh="#C4C7C6" ChromeLow="#ECEEEE" ChromeMedium="#E6E9E8" ChromeMediumLow="#F2F4F3" ChromeWhite="#FFFFFF" ErrorText="#BA1A1A" ListLow="#ECEEEE" ListMedium="#E0E3E2" RegionColor="#F7FAF9" />
-      <ColorPaletteResources x:Key="Dark" Accent="#80D4D6" AltHigh="#101414" AltMedium="#101414" AltLow="#101414" BaseHigh="#E0E3E2" BaseMedium="#C4C7C6" BaseLow="#444747" ChromeAltLow="#E0E3E2" ChromeHigh="#444747" ChromeLow="#1D2020" ChromeMedium="#272B2B" ChromeMediumLow="#191C1C" ChromeWhite="#0B0F0F" ErrorText="#FFB4AB" ListLow="#1D2020" ListMedium="#323535" RegionColor="#101414" />
+      <ColorPaletteResources x:Key="Light" Accent="#0061A3" AltHigh="#F8F9FF" AltMedium="#F8F9FF" AltLow="#F8F9FF" BaseHigh="#161C24" BaseMedium="#414750" BaseLow="#C1C7D2" ChromeAltLow="#161C24" ChromeHigh="#C1C7D2" ChromeLow="#E8EEFA" ChromeMedium="#E3E8F4" ChromeMediumLow="#EEF4FF" ChromeWhite="#FFFFFF" ErrorText="#BA1A1A" ListLow="#E8EEFA" ListMedium="#DDE3EE" RegionColor="#F8F9FF" />
+      <ColorPaletteResources x:Key="Dark" Accent="#9ECAFF" AltHigh="#0D141C" AltMedium="#0D141C" AltLow="#0D141C" BaseHigh="#DDE3EE" BaseMedium="#C1C7D2" BaseLow="#414750" ChromeAltLow="#DDE3EE" ChromeHigh="#414750" ChromeLow="#1A2028" ChromeMedium="#242A33" ChromeMediumLow="#161C24" ChromeWhite="#080F16" ErrorText="#FFB4AB" ListLow="#1A2028" ListMedium="#2F353E" RegionColor="#0D141C" />
     </FluentTheme.Palettes>
   </FluentTheme>
 </Styles>
