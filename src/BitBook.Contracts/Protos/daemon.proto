@@ -32,6 +32,7 @@
 // - 6 (TODO 5.18): profile photos, `SetProfileRequest.avatar_file` and `remove_avatar`.
 // - 7 (TODO 5.24): the user's own reactions, `TimelinePost.own_reactions` and `PostReaction.own`; Unreact.
 // - 8 (TODO 5.10a): `StartJoinRequest.only_role`; `Status.copies_waiting`, on a storage device that's full.
+//   WatchEvents begins with the current status (TODO 5.37).
 //
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
@@ -62,7 +63,8 @@ service Daemon {
   // Stops the daemon.
   rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
 
-  // Events from now on: state changes and network events. Nothing is replayed; call GetStatus after subscribing.
+  // Events from now on: state changes and network events. Nothing is replayed, but since version 8 the first event is
+  // `status_changed` with where the daemon stands now, so no change can fall between subscribing and a GetStatus.
   rpc WatchEvents(WatchEventsRequest) returns (stream DaemonEvent);
 
   // ---- Invites (SPEC §9.2, TODO 2.5) ----

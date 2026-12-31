@@ -191,6 +191,7 @@ public sealed class SyncFlowTests : IAsyncLifetime
         await World.MakeFriendsAsync(alice, bob, bobStatus, ct);
         using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
         AsyncServerStreamingCall<DaemonEvent> events = bob.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        Assert.True(await events.ResponseStream.MoveNext(ct)); // the current status: from here on, nothing is missed
         await bob.Client.LockAsync(new LockRequest(), cancellationToken: ct);
         List<string> ids = [];
         for (int i = 0; i < 8; i++)
@@ -296,6 +297,7 @@ public sealed class SyncFlowTests : IAsyncLifetime
         (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status _) = await _world.BefriendAsync(ct);
         using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
         AsyncServerStreamingCall<DaemonEvent> events = bob.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        Assert.True(await events.ResponseStream.MoveNext(ct)); // the current status: from here on, nothing is missed
         string photo = Path.Combine(_world.Root, "photo.jpg");
         await File.WriteAllBytesAsync(photo, new byte[3 * 1024 * 1024], ct);
         CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Look", AttachmentFiles = { photo } }, cancellationToken: ct);

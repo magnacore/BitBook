@@ -40,6 +40,7 @@ public sealed class HandChangeTests : IAsyncLifetime
         (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
         using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
         AsyncServerStreamingCall<DaemonEvent> events = alice.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        Assert.True(await events.ResponseStream.MoveNext(ct)); // the current status: from here on, nothing is missed
         CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Hello\n" }, cancellationToken: ct);
         string file = PathOf(alice, status, post.Path);
         byte[] original = await File.ReadAllBytesAsync(file, ct);
@@ -122,6 +123,57 @@ public sealed class HandChangeTests : IAsyncLifetime
         LoadedFeed main = await LoadAsync(alice, status, ct);
         Assert.Empty(main.Problems);
         Assert.Equal((2L, "I like boats.\n"), (main.Profile!.Seq, main.Profile.Common.Body));
+    }
+
+    /// <summary>
+    /// Programs save by emptying a file and then writing it. On a busy computer the two can lie apart, and what's between
+    /// them isn't what the person meant.
+    /// </summary>
+    [Theory]
+    [InlineData("profile.md")]
+    [InlineData("posts")]
+    public async Task AFileThatWasEmptiedToBeSavedIsWaitedFor(string which)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "The first text\n" }, cancellationToken: ct);
+        string file = which == "posts"
+            ? Directory.EnumerateFiles(PathOf(alice, status, "posts"), $"{post.Id}.md", SearchOption.AllDirectories).Single()
+            : PathOf(alice, status, which);
+        byte[] text = Encoding.UTF8.GetBytes(await File.ReadAllTextAsync(file, ct) + "Written slowly.\n");
+        await using (FileStream saving = new(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+        {
+            // Five times as long as a file must be quiet before it's looked at.
+            await Task.Delay(World.Fast.WatchQuiet * 5, ct);
+            await saving.WriteAsync(text, ct);
+        }
+
+        await EventuallyAsync(
+            async () =>
+            {
+                LoadedFeed main = await LoadAsync(alice, status, ct);
+                return main.Problems.Count == 0
+                    && (which == "posts" ? main.Records.Posts.Single(p => p.Record.Id.ToString() == post.Id).Body : main.Profile?.Common.Body)?.EndsWith("Written slowly.\n", StringComparison.Ordinal) == true;
+            },
+            ct);
+    }
+
+    [Fact]
+    public async Task AFileLeftEmptyIsAnEditInTheEnd()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Not any more\n" }, cancellationToken: ct);
+        string file = Directory.EnumerateFiles(PathOf(alice, status, "posts"), $"{post.Id}.md", SearchOption.AllDirectories).Single();
+        await SaveAsync(file, string.Empty, ct);
+
+        await EventuallyAsync(
+            async () =>
+            {
+                LoadedFeed main = await LoadAsync(alice, status, ct);
+                return main.Problems.Count == 0 && main.Records.Posts.Single(p => p.Record.Id.ToString() == post.Id).Body.Length == 0;
+            },
+            ct);
     }
 
     [Fact]

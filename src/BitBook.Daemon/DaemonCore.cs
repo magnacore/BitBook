@@ -1379,7 +1379,12 @@ public sealed partial class DaemonCore : IAsyncDisposable
     }
 
     /// <summary>Events from the moment of this call.</summary>
-    public IAsyncEnumerable<DaemonEvent> WatchAsync(CancellationToken cancellationToken)
+    /// <param name="cancellationToken">Ends the watching.</param>
+    /// <param name="statusFirst">
+    /// Begin with where the daemon stands now. It's read once the events are being kept, so no change falls between the two:
+    /// who asks for the status separately can be answered before the watching begins, and miss one for good (TODO 5.37).
+    /// </param>
+    public IAsyncEnumerable<DaemonEvent> WatchAsync(CancellationToken cancellationToken, bool statusFirst = false)
     {
         Channel<DaemonEvent> channel = Channel.CreateBounded<DaemonEvent>(new BoundedChannelOptions(1024) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
         lock (_subscribersLock)
@@ -1387,7 +1392,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
             _subscribers.Add(channel);
         }
 
-        return ReadAsync(channel, cancellationToken);
+        return ReadAsync(channel, statusFirst, cancellationToken);
     }
 
     /// <summary>Locks and releases everything. Safe to call more than once.</summary>
@@ -1983,10 +1988,15 @@ public sealed partial class DaemonCore : IAsyncDisposable
         }
     }
 
-    private async IAsyncEnumerable<DaemonEvent> ReadAsync(Channel<DaemonEvent> channel, [EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<DaemonEvent> ReadAsync(Channel<DaemonEvent> channel, bool statusFirst, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         try
         {
+            if (statusFirst)
+            {
+                yield return new DaemonEvent { StatusChanged = GetStatus() };
+            }
+
             while (await channel.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 while (channel.Reader.TryRead(out DaemonEvent? item))
