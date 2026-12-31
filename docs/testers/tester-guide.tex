@@ -3,7 +3,7 @@
 % The guide for friends who help test BitBook (pre-release). Built by build-guide.sh, which defines \BBVersion,
 % \BBFile and \BBHash for the AppImage it describes (and \BBGetIt, where to download it, for a published build), with
 % XeLaTeX (the Inter font, as in the app). \BBMacFile and \BBWinFile, with their hashes, are defined only when the test
-% build has a Mac app or a Windows zip: their sections appear then.
+% build has a Mac disk image or a Windows installer: their sections appear then.
 \documentclass[11pt,a4paper]{article}
 
 \providecommand{\BBVersion}{0.0.0-test}
@@ -146,8 +146,10 @@ The file is the whole program: there's nothing to install.
         \cmdline{shasum -a 256 \BBMacFile}
         The long number it prints must be exactly:\par
         {\small\cmd{\BBMacHash}}
-  \item Double-click the file: it unpacks \ui{BitBook}. Drag \ui{BitBook} into your \ui{Applications} folder.
-  \item Open it. Because this test version isn't signed by Apple yet, macOS stops it the first time (``BitBook Not
+  \item Double-click the file: a window opens with \ui{BitBook} and \ui{Applications}. Drag \ui{BitBook} onto
+        \ui{Applications}. If you had an older test version, stop it first (section \ref{sec:done}), then choose
+        \ui{Replace}.
+  \item Open \ui{BitBook} from your \ui{Applications} folder. Because this test version isn't signed by Apple yet, macOS stops it the first time (``BitBook Not
         Opened''): choose \ui{Done}. Then open \ui{System Settings}, \ui{Privacy \& Security}, scroll down to the
         message about BitBook, and choose \ui{Open Anyway} (macOS asks for your password). From then on it opens
         normally.
@@ -164,18 +166,15 @@ The file is the whole program: there's nothing to install.
         \cmdline{certutil -hashfile \BBWinFile\ SHA256}
         The long number it prints must be exactly:\par
         {\small\cmd{\BBWinHash}}
-  \item Right-click the file, choose \ui{Extract All...}, then \ui{Extract}. BitBook can't run from inside the zip.
-  \item In the new folder, double-click \ui{BitBook.cmd} (Windows may show it as \ui{BitBook}). Because this test version
-        isn't signed yet, Windows may stop it the first time (``Windows protected your PC''): choose \ui{More info}, then
-        \ui{Run anyway}.
-  \item If BitBook says it needs the \textbf{Visual C++ Redistributable}, a free component from Microsoft, install it
-        and start \ui{BitBook.cmd} again:
+  \item Double-click the file. Because this test version isn't signed yet, Windows may stop it (``Windows protected your
+        PC''): choose \ui{More info}, then \ui{Run anyway}.
+  \item Follow the steps. BitBook is installed for you only, so Windows doesn't ask for an administrator. If an older test
+        version is running, the installer closes it; your account and posts stay.
+  \item If the installer says BitBook needs the \textbf{Visual C++ Redistributable}, a free component from Microsoft,
+        choose \ui{Yes} to download it, install it, then start \ui{BitBook} from the Start menu. It's also here:
         \par\smallskip\hspace*{1.2em}\url{https://aka.ms/vs/17/release/vc_redist.x64.exe}\par\smallskip
   \item If the Windows firewall asks about \cmd{bitbook-net}, choose \ui{Allow}: that's BitBook's networking part.
 \end{enumerate}
-
-One thing isn't finished on Windows yet: plugins don't run in a sandbox, so don't install one unless you trust the person
-who wrote it.
 \fi
 
 \section{Make your account}
@@ -278,7 +277,7 @@ it privately at \href{https://github.com/magnacore/BitBook/security/advisories/n
 instead of an open issue.
 \end{careful}
 
-\section{When you're done}
+\section{When you're done}\label{sec:done}
 
 \begin{itemize}
   \item \textbf{Closing the window} (or \ui{Quit} in the tray menu) leaves BitBook syncing quietly in the background.
@@ -289,10 +288,13 @@ instead of an open issue.
         On a Mac: \cmdline{/Applications/BitBook.app/Contents/MacOS/bitbook shutdown}
 \fi
 \ifdefined\BBWinFile
-        On Windows, in the folder you unpacked: \cmdline{app\textbackslash bitbook.exe shutdown}
+        On Windows, in \ui{Terminal}: \cmdline{\& "\$env:LOCALAPPDATA\textbackslash Programs\textbackslash BitBook\textbackslash app\textbackslash bitbook.exe" shutdown}
 \fi
-  \item \textbf{To remove everything}, stop it first, then delete the folder \cmd{BitBook} in your home folder, and the
-        AppImage file (on a Mac, the \ui{BitBook} app; on Windows, the folder you unpacked). BitBook installs nothing else.
+  \item \textbf{To remove BitBook}, turn off \ui{Start when I sign in to this computer} in \ui{Settings} if you turned it
+        on, stop BitBook, then delete the AppImage file (on a Mac, the \ui{BitBook} app). On Windows, open \ui{Settings},
+        \ui{Apps}, find \ui{BitBook}, and choose \ui{Uninstall}: that does all of this.
+  \item \textbf{Your account, posts and photos stay} in the folder \cmd{BitBook} in your home folder. Delete that folder
+        too if you don't want to keep them.
 \end{itemize}
 
 \section*{Good to know}

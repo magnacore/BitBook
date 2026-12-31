@@ -5,7 +5,7 @@
 # into the guide, so testers can check the file they got. XeLaTeX (TeX Live) with the Inter font.
 #
 # Usage: docs/testers/build-guide.sh <BitBook-…-x86_64.AppImage> [<download page URL>]
-# Environment: BITBOOK_MAC_ZIP=<BitBook-…-macOS-arm64.zip>, BITBOOK_WINDOWS_ZIP=<BitBook-…-Windows-x64.zip> (a section each).
+# Environment: BITBOOK_MAC_FILE=<BitBook-…-macOS-arm64.dmg>, BITBOOK_WINDOWS_FILE=<BitBook-…-Windows-x64-Setup.exe> (a section each).
 # Output: artifacts/docs/BitBook-tester-guide-<version>.pdf (a new file; an existing one is never overwritten).
 set -euo pipefail
 
@@ -32,18 +32,18 @@ if [[ $# -eq 2 ]]; then
     [[ "$2" =~ ^https://[A-Za-z0-9./_-]+$ ]] || fail "the download page must be a plain https:// URL"
     extra+="$(printf '\\newcommand{\\BBGetIt}{which you can download from \\url{%s}, with this guide}' "$2")"
 fi
-# A test build with a Mac app or a Windows zip (TODO 5.7d) gets the guide's section for it, with that file's name and
+# A test build with a Mac disk image or a Windows installer (TODO 5.7d, 5.7f) gets the guide's section for it, with that file's name and
 # SHA-256: \BBMacFile and \BBMacHash, \BBWinFile and \BBWinHash.
-platform() {      # <Mac|Win> <zip, or empty>
+platform() {      # <Mac|Win> <file, or empty>
     [[ -n "$2" ]] || return 0
-    [[ -f "$2" ]] || fail "no zip at $2"
+    [[ -f "$2" ]] || fail "no file at $2"
     local name
     name="$(basename "$2")"
-    [[ "${name}" =~ ^[A-Za-z0-9.~-]+\.zip$ ]] || fail "${name}: unexpected characters for the guide"
+    [[ "${name}" =~ ^[A-Za-z0-9.~-]+\.(dmg|exe)$ ]] || fail "${name}: unexpected characters for the guide"
     printf '\\newcommand{\\BB%sFile}{%s}\\newcommand{\\BB%sHash}{%s}' "$1" "${name}" "$1" "$(sha256sum "$2" | cut -d' ' -f1)"
 }
-mac="$(platform Mac "${BITBOOK_MAC_ZIP:-}")"
-windows="$(platform Win "${BITBOOK_WINDOWS_ZIP:-}")"
+mac="$(platform Mac "${BITBOOK_MAC_FILE:-}")"
+windows="$(platform Win "${BITBOOK_WINDOWS_FILE:-}")"
 readonly SIZE="$((($(stat -c %s "${APPIMAGE}") + 500000) / 1000000))"
 printf '\\newcommand{\\BBVersion}{%s}\n\\newcommand{\\BBFile}{%s}\n\\newcommand{\\BBHash}{%s}\n\\newcommand{\\BBSize}{%s}\n%s\n%s\n%s\n\\input{%s}\n' \
     "${VERSION}" "${FILE//_/\\_}" "${HASH}" "${SIZE}" "${extra}" "${mac}" "${windows}" "${REPO_ROOT}/docs/testers/tester-guide.tex" > "${work}/guide.tex"

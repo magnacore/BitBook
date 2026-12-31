@@ -2,7 +2,7 @@
 
 ## What you need
 
-- A computer running Linux (Windows and macOS follow before the first release).
+- A computer running Linux or Windows (64-bit Intel or AMD), or a Mac with Apple Silicon (M1 or later).
 - Ideally, a **relay address** from a friend who runs one, or your own (see [Relays](relays.md)). BitBook asks for it during setup, because there's no BitBook company relay to fall back on. You can also add it later.
 - Ten minutes, a pen and paper.
 

@@ -28,7 +28,7 @@ Agents don't install software (AGENTS.md, Working agreements). Use **conda where
 | – | Rust gRPC codegen | `protoc` | – | ✅ `/opt/anaconda3/bin/protoc` |
 | – | 3.1–3.2 thumbnails and downscaling | `ffmpeg` | – | ✅ `/usr/bin/ffmpeg` |
 | – | 5.9 relay Docker recipe (later) | Docker or Podman | Debian 13: `sudo apt install podman` | later |
-| – | 5.7 installers (later) | WiX (Windows), Xcode (Mac), `flatpak-builder` (Linux) | per platform | later |
+| – | 5.7 installers (later) | `flatpak-builder` (Linux); Windows (Inno Setup) and the Mac are built on GitHub | per platform | later |
 
 **Not installs, but also needed from the owner:** only infrastructure now, deferred to the end (see below): a VPS with a domain name, a 64-bit Raspberry Pi, and ideally Windows and macOS machines. All approvals (D3, D5, D6, D7) were given on 2026-09-25.
 
@@ -44,7 +44,6 @@ The owner doesn't have this infrastructure yet, and getting it will take time, s
 | V6 hole punching across real networks | S0.5 plus several real home and mobile networks | before Stage 6 |
 | V2 **24-hour run** of `tests/v2_trace.sh 86400` on the release build (V2 passed at 600 s) | only time | before Stage 6 |
 | V3 **running** on a Raspberry Pi, Windows and macOS | the hardware or machines (arm64 **cross-building** is done here, see V3) | before Stage 6, together with TODO 5.3 (end-to-end matrix) |
-| Windows AppContainer check (V12), then the Windows plugin sandbox (until then plugins run unconfined there, after the extra confirmation) | a Windows machine | with TODO 5.3 |
 | V13 media spike on Windows (ANGLE) and macOS (OpenGL) | Windows and macOS machines | with TODO 4.6b |
 
 ---
@@ -518,7 +517,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 ### Plugins (analysis §9.1, design from D3)
 - [x] 4.13 `BitBook.Plugins.Abstractions`: `plugin.proto`, manifest model and parser, permission scopes. Tests first. — done 2026-11-20: strict `plugin.toml` (GPL only, known permissions, declared commands and contributions), scopes with their consent words, the UI tree reader (500 nodes, 64 KiB, 16 levels), the hostile-ZIP package reader (50 MiB counted while reading, no `..`, links or case twins), `plugin.proto` (`bitbook.plugin.v1`); records carry `generator`
-- [x] 4.14 `BitBook.Plugins.Host` in the daemon: — done 2026-11-20 (Linux; Windows AppContainer waits for the 5.3 matrix, macOS runs unsandboxed by design, ADR-0010)
+- [x] 4.14 `BitBook.Plugins.Host` in the daemon: — done 2026-11-20 (Linux; Windows with 5.3a, macOS runs unsandboxed by design, ADR-0010)
   - install from a file or URL, showing the hash, author and permissions (the CLI downloads an `https://` link; the daemon only ever reads a local file, the same one the user saw: `package_hash`)
   - launch, supervise and stop, with a per-plugin auth token over a local socket (each plugin its own Kestrel server on `p-<hash>.sock` (0600) beside the API socket; the token goes on the plugin's stdin and back on every call; Hello first; health pings, restarts after 1/5/30 s, turned off after 3 crashes in 10 minutes, with a notification)
   - enforce permissions on **every** call (scope checks, "edit and delete only your own posts" by `generator`, rate limits, upload names and handles, declared and valid UI only; each check shown necessary by a mutation run)
@@ -550,14 +549,16 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - [x] 5.1d Storage devices: pairing a `storage` device, which receives and serves only mirror feeds (to `readers.json`); members read through it (fetch, decrypt, verify as §8.4). Integration test: a friend gets the owner's posts from the owner's storage node while the owner is offline — done 2026-11-20: pairing as storage (never with the identity key; the list kept in `.local/devices.json`), `Encryption/StorageNode` (the only service a storage device runs), owner devices answer and grant it mirrors only, `Encryption/MirrorSource` (reading through it with the ordinary engine over a decrypting view of the network); CLI `devices pair --storage`, the GUI's storage option. `StorageNodeTests`: nothing readable in a storage device's folder; Bob gets Alice's post from her storage device while all her devices are offline. Follow-up: adversarial tests with a malicious storage device and a malicious owner device — done in 5.6a (2026-11-28).
 - [x] 5.2 Key rotation flows: a new epoch on unfriend, device revocation, and rotating an identity-offline device — done 2026-11-21: unfriending already started a new epoch; now revoking a device that can open the current epoch key (an own or a friend's `full`/`node` device; never a `storage` device, which never has it) does too (`EpochKeys.KeyHeldByRevoked`, SPEC 1.2.1), and a friend's new device list runs the whole audience reconcile. A device without the identity key signs `devices.json` with the recovery phrase, used once (`Devices/IdentityUnlock`; `recovery_phrase` on AddDevice, RevokeDevice, MakePrimary, MergeDevices, RecoverWithFriend; `Status.holds_identity_key`; API 5): the CLI asks for the 24 words on such a device, the Devices page shows a phrase field. Found on the way: own devices answered each other's progress documents for ever (a self feed growing by ~9 batches a second with two devices); fixed. The adversarial storage tests from 5.1d stay with the 5.6 review.
 - [ ] 5.3 End-to-end test matrix: Windows, macOS (x64 and arm64), Linux (x64 and arm64), and Pi nodes.
+  - [x] 5.3a The Windows plugin sandbox — done 2026-12-31: each plugin runs in an AppContainer of its own with no capabilities (`AppContainerConfinement`): no network, none of the user's files, its code read-only, its data and its API pipe allowed by name; three inherited handles, seven environment variables, and a job object that ends it with the daemon. Registered with Windows only while it runs, without an administrator. Verified on GitHub's Windows Server 2025 with the plugin that tries to get out ([V12](docs/validation/V12.md)). Not tried yet: Windows 10 and 11 on a real computer.
 - [x] 5.4 Scale test: 150 friends and 6 months of synthetic data. Measure timeline latency, index size, memory and startup time — done 2026-11-21 ([docs/validation/stage-5-scale.md](docs/validation/stage-5-scale.md), `ScaleTests`, `./build.sh scale`): 25,279 posts made with the daemon's own code; all indexed in 40 s on a first start (running within a second, under a second on later starts), timeline 7 ms a page, index 37 MB for 31 MB of feeds. The first run found every timeline page costing as much as all posts held (273 ms); the record query now chooses the page's keys first.
 - [x] 5.5 Finalize `THREAT_MODEL.md` and write `SECURITY.md` (vulnerability reporting) — done 2026-11-21: the threat model is 1.0 for SPEC 1.2.1 (status, A3's and A5's residual risks brought up to date, A8 with key rotation and the adversarial storage tests left for 5.6, the quota note after the scale test); its last open item, disk-encryption guidance, is a line under the passphrase on every onboarding path and in `bitbook init` (checking the OS's actual status waits for 5.3). `SECURITY.md`: GitHub private vulnerability reporting (the owner's choice; it opens with the public repository), what to send, what happens, scope from the threat model. The README links both.
 - [ ] 5.6 **External security review** (crypto, protocol, sidecar and **plugin API and host**). Fix every finding.
   - [x] 5.6a Adversarial storage tests (the 5.1d follow-up), ahead of the review — done 2026-11-28: `StorageAdversaryTests` show each of the three layers holds alone (the owner's devices answer a storage device's keys with mirrors only; the storage node takes only mirrors from a compromised own device; a friend refuses a mirror batch signed by the storage device), each pinned by removing its check (the test then fails).
 - [ ] 5.7 Installers and background service:
-  - MSI (WiX) with a Windows service or login item
+  - a Windows installer (Inno Setup, the owner's choice 2026-12-31; it was to be an MSI with WiX) with a login item
   - a signed and notarized macOS DMG with a launchd agent
   - Flatpak, AppImage and .deb with a systemd user service
+    - [x] 5.7f Windows installer and Mac disk image, unsigned until 5.8 — done 2026-12-31: the setup program is per user, needs no administrator, closes a running BitBook, replaces an older one and never touches the BitBook folder; the DMG holds the app and a link to Applications. Both are built and checked by `packages.yml` (installed, installed again over a running BitBook, uninstalled) and are what testers get.
     - [x] 5.7a Linux `.deb` with the systemd user service — done 2026-11-28 (`packaging/`, `./build.sh package`): the four programs in `/usr/lib/bitbook` on a private .NET 10 runtime (`AppHostRelativeDotNet`; plugins run on it too), the sidecar, the desktop entry and icon, `bitbookd.service`, the user guide, and every bundled package's and crate's license (`third-party/`). Dependencies from `dpkg-shlibdeps` plus ICU, OpenSSL and X11 by hand; libmpv2, FFmpeg, bubblewrap and secret-tool recommended. Checked by `smoke-test.sh` without installing: the CLI, the desktop app's start, the daemon on the private runtime with its sidecar, an account made through the CLI. 49 MB.
     - [x] 5.7b AppImage — done 2026-11-28: built from the same folder as the `.deb` with the AppImage runtime pinned by hash (release `20251108`, downloaded once with the owner's approval), 63 MB; `AppRun` starts the daemon, runs the app and waits for the daemon, so the mount outlives the window, and hands `bitbook`/`bitbookd` on. `smoke-test.sh` checks it unpacked and through `AppRun`; a real FUSE mount was checked by hand. Like the `.deb`, it uses the system's libmpv and FFmpeg when present (bundling them is the media bullet below, with 5.3's CI).
     - [ ] 5.7c Flatpak: needs `flatpak-builder` (not installed), the Freedesktop runtime download, and an application ID (reverse DNS) chosen by the owner.
@@ -612,7 +613,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 ## Release
 
-- [ ] R1 `CHANGELOG.md` for v1.0.0.
+- [ ] R1 `CHANGELOG.md` for v1.0.0: the draft is written (2026-12-31); check it against what ships and set the date when releasing.
 - [ ] R2 Tag `v1.0.0`, build signed artifacts, publish the release.
 - [ ] R3 Publish the docs and an announcement.
 
@@ -730,11 +731,14 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 | 2026-12-31 | **Order of the remaining engineering work** (owner): Windows faults and test build, own reactions, bundled media libraries, Windows plugin sandbox, Windows and macOS installers, friend-group node; then the small jobs; then the relay. | Current focus |
 | 2026-12-31 | **Media libraries of our own (4.6b, 5.7):** one shared FFmpeg for libmpv, thumbnails, 1080p copies and the webcam, with an allowlist of formats and no network protocols. The mpv project now publishes a libmpv for Windows, but it's 160 MB with network and disc support, and there's none for macOS. The AppImage, the Windows zip and the macOS app carry ours; the `.deb` keeps the distribution's, which get security updates with the system. | `packaging/AGENTS.md`, ADR-0012 |
 | 2026-12-31 | **Hardware decoding on Linux keeps copying up to 1080p, and is off for 4K** (measured: copying gets 10–48 of 60 frames a second there, the processor 60). Drawing with EGL would avoid the copy, but changes how every window is drawn; not before it's tried on real screens. | V13 |
+| 2026-12-31 | The Windows installer is made with **Inno Setup**, on GitHub's machines only (owner). Per user, without an administrator. TODO had named an MSI made with WiX. | `packaging/windows/BitBook.iss` |
 
 ## Progress log
 
 | Date | Entry |
 |---|---|
+| 2026-12-31 | 5.7f ✅ A normal installer for Windows (no administrator needed; uninstalling keeps your BitBook folder) and a disk image for the Mac, both built and tried out on GitHub's machines. |
+| 2026-12-31 | 5.3a ✅ Plugins are sandboxed on Windows as on Linux: they can't read your files or use the internet. |
 | 2026-12-31 | 5.7e ✅ BitBook's background service can start when you sign in to the computer: a switch in Settings, on Linux, macOS and Windows. |
 | 2026-12-31 | 4.6b, 5.7: videos, photos and thumbnails work out of the box: our own libmpv and FFmpeg are in the AppImage, the Windows zip and the macOS app, and all three pass their smoke tests on GitHub (Packages run 52937524457). |
 | 2026-12-31 | 5.31 ✅ after a recovery everything comes back within half a minute of a friend's approval, however late it is; waiting for a pipe on Windows holds no thread, and a slow machine gets 30 s to start the sidecar. In test6 and earlier. |

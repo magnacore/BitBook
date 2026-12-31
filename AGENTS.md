@@ -8,7 +8,7 @@ A FOSS (GPL-3.0-or-later), private, friend-to-friend social network. Each user's
 - v1.0 is a desktop product for Windows, macOS and Linux: an Avalonia GUI and a CLI, both talking to a background daemon, plus out-of-process C# plugins.
 - The UI is structured so a later Android phone and tablet app can reuse it.
 
-**Status:** Stages P, 0, 1, 2, 3 and 4 are done (2.2b's network fingerprint on Windows and macOS and the Windows plugin sandbox are still open; the infrastructure tests are deferred to before Stage 6). Stage 5 (hardening) is in progress (5.1, 5.2, 5.4, 5.5 and 5.11–5.31 done; parts 5.6a, 5.7a, 5.7b, 5.7e and 5.9a). The spec is **1.4** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting; 1.2 makes audience feeds start at epoch 1 and keeps `storage` devices out of epoch keys; 1.2.1 clarifies which revocations start an epoch; 1.3 adds seen addresses and introductions, §9.5; 1.3.1 says what a profile `avatar` is and keeps it through retention; 1.4 adds `storage.trash_months`): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
+**Status:** Stages P, 0, 1, 2, 3 and 4 are done (2.2b's network fingerprint on Windows and macOS is still open; the infrastructure tests are deferred to before Stage 6). Stage 5 (hardening) is in progress (5.1, 5.2, 5.4, 5.5 and 5.11–5.31 done; parts 5.3a, 5.6a, 5.7a, 5.7b, 5.7e, 5.7f and 5.9a). The spec is **1.4** (1.0 final 2026-10-31 with errata E1–E18; 1.1 adds the shared `ui.theme` setting; 1.2 makes audience feeds start at epoch 1 and keeps `storage` devices out of epoch keys; 1.2.1 clarifies which revocations start an epoch; 1.3 adds seen addresses and introductions, §9.5; 1.3.1 says what a profile `avatar` is and keeps it through retention; 1.4 adds `storage.trash_months`): every change follows SPEC §17.1. Work follows [TODO.md](TODO.md).
 
 ## Documents: read before changing anything
 
@@ -52,14 +52,14 @@ Plugins (C#,      ─┘   sync engine, index, identity,
 ## Repository layout
 
 ```
-AGENTS.md, CLAUDE.md, README.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, SPEC.md, DESIGN.md, THREAT_MODEL.md, SECURITY.md, TODO.md, feasability_analysis.md, LICENSE
+AGENTS.md, CLAUDE.md, README.md, CHANGELOG.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, SPEC.md, DESIGN.md, THREAT_MODEL.md, SECURITY.md, TODO.md, feasability_analysis.md, LICENSE
 BitBook.slnx, global.json, Directory.Build.props, Directory.Packages.props, nuget.config, .editorconfig, build.sh
 src/        BitBook.Core, .Sync, .Net, .Index, .Contracts, .Daemon (bitbookd), .Cli (bitbook),
             .App (shared UI), .Desktop (desktop head), .Media.Mpv (media engine), .Plugins.Abstractions, .Plugins.Sdk, .Plugins.Host, .Plugins.Testing
 plugins/    samples/ (MastodonImporter, Reminders, UiExample), template/MyPlugin, test/Misbehaving, Plugin.targets (packs .bbplugin)
 native/     bitbook-net (Rust sidecar)
 docs/       adr/, research/, design/, validation/ (reports and spikes), test-vectors/ (v1/ vectors, Rust generator), user/ (the user guide)
-packaging/  linux/ (.deb and AppImage builds, smoke test, systemd user unit, desktop entry), macos/ (the test app), windows/ (the test zip), media/ (our libmpv and FFmpeg builds), icons/ (the app's icon, every size)
+packaging/  linux/ (.deb and AppImage builds, smoke test, systemd user unit, desktop entry), macos/ (the test app), windows/ (the zip and the installer), media/ (our libmpv and FFmpeg builds), icons/ (the app's icon, every size)
 tests/      BitBook.Core.Tests, BitBook.Index.Tests, BitBook.Net.Tests, BitBook.Daemon.Tests, BitBook.Integration.Tests, BitBook.Architecture.Tests, BitBook.App.Tests, BitBook.Media.Tests, BitBook.Plugins.Tests
 .claude/    skills/ (project skills, see User Preferences)
 .github/    workflows/ (ci.yml: CI; packages.yml: the macOS and Windows test builds; media.yml: libmpv and FFmpeg; try.yml: one test program on one system)
@@ -263,10 +263,11 @@ Scanned 2026-09-24 (after TODO P5–P9). Root-level files are owned by this docu
 |---|---|---|
 | `AGENTS.md`, `CLAUDE.md` | root | This contract. `CLAUDE.md` imports it for Claude Code and restates the GitFlow rule. |
 | `feasability_analysis.md`, `SPEC.md`, `DESIGN.md`, `THREAT_MODEL.md`, `SECURITY.md`, `TODO.md`, `README.md` | root | Analysis, normative protocol spec, GUI design, threat model, vulnerability reporting, plan, public front page |
+| `CHANGELOG.md` | root | What's new in each release, in plain words for users. A release adds its section before the tag; test builds aren't listed. |
 | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` | root | How to contribute (a public summary of this contract: keep the two consistent), and the code of conduct (Contributor Covenant 2.1 by reference) |
 | `LICENSE`, `.gitattributes`, `.gitignore` | root | License and repository hygiene |
 | `BitBook.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `nuget.config`, `.editorconfig`, `build.sh` | root | Build configuration and the local build (see Commands) |
-| `.github/workflows/` | root | CI on GitHub Actions (TODO P7b). `ci.yml`: `./build.sh` on Linux, native Windows and macOS jobs (every test counts on both), the arm64 and x64 macOS sidecars. `packages.yml`: the macOS app and the Windows zip, built and smoke-tested. `media.yml`: the media libraries (`packaging/media/`), called by both. `try.yml`: one test program on one system, by hand (`gh workflow run try.yml --ref <branch>`), for work only Windows or a Mac can prove. Only GitHub's own actions, pinned by commit; read-only token; telemetry off. |
+| `.github/workflows/` | root | CI on GitHub Actions (TODO P7b). `ci.yml`: `./build.sh` on Linux, native Windows and macOS jobs (every test counts on both), the arm64 and x64 macOS sidecars. `packages.yml`: the Mac's disk image, the Windows zip and its installer, built and smoke-tested. `media.yml`: the media libraries (`packaging/media/`), called by both. `try.yml`: one test program on one system, by hand (`gh workflow run try.yml --ref <branch>`), for work only Windows or a Mac can prove. Only GitHub's own actions, pinned by commit; read-only token; telemetry off. |
 | `.claude/skills/` | root | Project skills: `bitbook-build` (toolchains and gotchas), `bitbook-media` (embedding libmpv or LibVLC in Avalonia 12, from V13), `bitbook-gui` (adding screens, Avalonia 12 traps, headless GUI tests), `bitbook-plugins` (writing, packing and testing plugins; the host's traps), `bitbook-encryption` (SPEC §12: epoch keys, mirrors, storage devices) and `bitbook-packaging` (the Linux packages and their traps). |
 | [src/AGENTS.md](src/AGENTS.md) | child | C# production code: project roles and allowed references |
 | [src/BitBook.Core/AGENTS.md](src/BitBook.Core/AGENTS.md) | grandchild (via `src/`) | Protocol core rules: crypto registry, strict parsers, vector-first tests |

@@ -20,7 +20,7 @@ BitBook is built so that your social life stays between you and the people you'v
 
 ## Plugins
 
-Plugins add features to BitBook. Each runs as a separate program with only the permissions you grant, and never gets your keys. On Linux, plugins are sandboxed: no network, no access to your files. On macOS (and on Windows for now) they aren't, and BitBook warns you before you install one: install plugins only from people you trust.
+Plugins add features to BitBook. Each runs as a separate program with only the permissions you grant, and never gets your keys. On Linux and Windows, plugins are sandboxed: no network, no access to your files. On macOS they aren't, and BitBook warns you before you install one: install plugins only from people you trust.
 
 ## Storage devices
 

@@ -168,7 +168,7 @@ Plugins persist data only in their private directory, `.local/plugins-data/<id>/
 | OS | Mechanism | Plugin can see | Network |
 |---|---|---|---|
 | **Linux** | `bwrap` (bubblewrap) when available, otherwise Landlock through a small sidecar helper. Inside Flatpak: `flatpak-spawn --sandbox`. | Its own code (read-only), its data directory, the .NET runtime (read-only), and its socket | **none** |
-| **Windows** | AppContainer with no capabilities, and ACLs granting its code, data directory and named pipe. **Not built yet:** it waits for a Windows machine (TODO 5.3, V12); until then Windows plugins run unconfined, with the same warning and extra confirmation as macOS. | same | **none** |
+| **Windows** | AppContainer with no capabilities (built 2026-12-31, TODO 5.3), and access lists granting its identity its code, data directory and named pipe. A folder whose disk has no access rights (FAT) can't run plugins: they're never started unconfined instead. | same | **none** |
 | **macOS** | **Unsandboxed, with a clear warning** (owner decision, 2026-09-25). The API permissions (§4) still apply, but the OS doesn't confine the process. | whatever the user account can reach | **not blocked** |
 
 The consent dialog states the level: **"Sandboxed: can't read your files or use the internet"** (Linux, Windows) or, on macOS, a prominent warning: **"Not sandboxed on macOS: this plugin could read your BitBook folder and use the internet. Install it only if you trust the author."** The macOS dialog requires an extra confirmation, and shows the author signature status (§2.1) next to the warning.
