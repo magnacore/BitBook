@@ -182,17 +182,21 @@ pub struct Node {
 }
 
 /// Binds the endpoint: at the preferred port if it's free, so friends find this device where it was before it restarted
-/// (TODO 5.34), else at any.
+/// (TODO 5.34), else at any. A port can be taken for an instant (every name lookup borrows one, and the program that ran
+/// before may still be closing), so it's tried again within a second before friends' memory of it is given up.
 async fn bind(builder: impl Fn() -> Builder, config: &StartConfig) -> Result<Endpoint, Status> {
     let mut last = None;
-    let ports: &[u16] = if config.preferred_port == 0 {
-        &[0]
-    } else {
-        &[config.preferred_port, 0]
-    };
-    for port in ports {
+    let mut tries = vec![(0, Duration::ZERO)];
+    if config.preferred_port != 0 {
+        tries.splice(
+            0..0,
+            [0, 250, 500].map(|wait| (config.preferred_port, Duration::from_millis(wait))),
+        );
+    }
+    for (port, wait) in tries {
+        tokio::time::sleep(wait).await;
         let mut builder = builder().clear_ip_transports();
-        for (addr, required) in listen_on(&config.bind_addrs, *port) {
+        for (addr, required) in listen_on(&config.bind_addrs, port) {
             builder = builder
                 .bind_addr_with_opts(addr, BindOpts::default().set_is_required(required))
                 .map_err(|e| Status::invalid_argument(format!("bind address: {e}")))?;
