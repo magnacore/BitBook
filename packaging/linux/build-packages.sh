@@ -39,6 +39,7 @@ fail() { printf 'build-packages: %s\n' "$*" >&2; exit 1; }
 
 [[ "$(uname -m)" == "x86_64" ]] || fail "only x86_64 packages are built here (arm64 comes with the 5.3 matrix)"
 [[ ! -e "${OUT}" ]] || fail "${OUT} exists already: remove it, or set BITBOOK_VERSION to another version"
+[[ -z "${APPIMAGE_RUNTIME:-}" ]] || "${REPO_ROOT}/packaging/media/fetch.sh" linux-x64      # before the long build, not after
 mkdir -p "${LIB}" "${OUT}/publish"
 
 step "Sidecar (release)"
@@ -125,6 +126,9 @@ if [[ -n "${APPIMAGE_RUNTIME:-}" ]]; then
     appdir="${OUT}/BitBook.AppDir"
     mkdir -p "${appdir}"
     cp -rp "${STAGE}/usr" "${appdir}/usr"
+    # An AppImage can't ask for packages, so it brings its own libmpv and FFmpeg. The .deb recommends the distribution's
+    # instead, which get their security updates with the system.
+    "${REPO_ROOT}/packaging/media/add.sh" linux-x64 "${appdir}/usr/lib/bitbook" "${appdir}/usr/share/doc/bitbook/third-party"
     install -m 0755 "${HERE}/AppRun" "${appdir}/AppRun"
     install -m 0644 "${HERE}/bitbook.desktop" "${appdir}/"
     install -m 0644 "${REPO_ROOT}/packaging/icons/bitbook-256.png" "${appdir}/bitbook.png"

@@ -174,7 +174,7 @@ public sealed class MpvEngineTests : IDisposable
 
     private async Task<string> ClipAsync()
     {
-        string? ffmpeg = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator).Select(d => Path.Combine(d, "ffmpeg")).FirstOrDefault(File.Exists);
+        string? ffmpeg = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator).Select(d => Path.Combine(d, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg")).FirstOrDefault(File.Exists);
         Assert.SkipWhen(ffmpeg is null, "FFmpeg makes the test clip, and it isn't installed.");
         Directory.CreateDirectory(_folder);
         string clip = Path.Combine(_folder, "clip.mp4");

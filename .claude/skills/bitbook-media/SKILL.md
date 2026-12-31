@@ -24,6 +24,7 @@ Evidence and numbers: [docs/validation/V13.md](../../../docs/validation/V13.md).
 - The analyzers refuse `[MarshalAs(LPUTF8Str)] string` in `DllImport` (CA2101): pass `IntPtr` and marshal UTF-8 by hand (`MpvNative.SetOption`, `Observe`, `CommandAsync`). No `unsafe`, no `LibraryImport` generator.
 - Load paused (`pause=yes`), `keep-open=yes`, `idle=yes`, `config=no`, `input-default-bindings=no`. Tests use `vo=null`, `ao=null` (`new MpvEngine(headless: true)`) with a clip made by FFmpeg (`testsrc` + `sine`), and conda's libmpv through `BITBOOK_LIBMPV`: fine in a test process without Skia, not in the GUI (the fontconfig clash below).
 - **mpv decides what a file is by its content, not its name**: `#EXTM3U`, `# mpv EDL v0` or `[playlist]` in a "video.mp4" makes it open whatever address is inside. `MpvPlayer.OnlyTheFile` prevents that (`demuxer=lavf`, `demuxer-lavf-o=protocol_whitelist=file`, `access-references=no`, no autoloaded files); every new way of opening media needs the same, and `AFileNamingAWebAddressContactsNobody` checks it. When trying mpv options by hand, include a control that must connect: an unknown option makes mpv exit before it opens anything, which looks like "no contact".
+- **Our own libmpv and FFmpeg** (`packaging/media/`, built on GitHub): get the Linux set with `packaging/media/fetch.sh linux-x64`, then run the media tests on it with `BITBOOK_LIBMPV=…/libmpv.so.2` and its folder first on `PATH`. It has only what BitBook uses: no `testsrc2`, for example, so make test clips with the system's FFmpeg.
 - `profile=fast` is applied with the `apply-profile` command once the video turns out 4K, or 1440p above 30 fps.
 
 ## LibVLC 3 (fallback)
@@ -35,6 +36,8 @@ Evidence and numbers: [docs/validation/V13.md](../../../docs/validation/V13.md).
 ## Native libraries
 
 - **Never mix library trees in one process.** Skia loads the system fontconfig first, so a conda or bundled libmpv whose pango needs a newer one fails with `undefined symbol: FcConfigSetDefaultSubstitute`. Ship libmpv with a consistent, minimal dependency set, and load it with `NativeLibrary.SetDllImportResolver`.
+- **Building mpv with few parts on:** `auto_features=disabled` needs care with 0.42.0, because some files compile only with parts we leave out: Direct3D's helpers with a D3D window, `utils-mac.c` with Cocoa. `build.sh` adds them to `meson.build` with `amend`, which stops when the line isn't there any more. On macOS a missing function shows only when the library loads: `b_lundef=true` makes it fail at link time.
+- libplacebo needs its Vulkan-Headers submodule even with Vulkan off, and its `.pc` needs the C++ library (`-lstdc++`, `-lc++`) for static linking.
 - libmpv needs `LC_NUMERIC=C` (.NET leaves the C locale alone, so it's fine unless something calls `setlocale`).
 
 ## Measuring

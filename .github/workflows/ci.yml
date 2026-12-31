@@ -29,8 +29,12 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  media:
+    uses: ./.github/workflows/media.yml
+
   linux:
     name: Linux (./build.sh)
+    needs: media
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -42,8 +46,20 @@ jobs:
         run: |
           rustup toolchain install "${RUST_VERSION}" --profile minimal --component clippy,rustfmt
           rustup default "${RUST_VERSION}"
-      - name: protoc and FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler ffmpeg
+      - name: protoc, and what any Linux desktop has that libmpv needs
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler libegl1 libfontconfig1 libpulse0 libasound2t64
+      - name: Media libraries (built by media.yml), so that no test about photos or videos is skipped
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bitbook-media-linux-x64-*
+          merge-multiple: true
+          path: artifacts/media
+      - run: |
+          tar -xzf bitbook-media-linux-x64.tar.gz
+          folder="$PWD/linux-x64"
+          echo "${folder}" >> "${GITHUB_PATH}"
+          echo "BITBOOK_LIBMPV=${folder}/libmpv.so.2" >> "${GITHUB_ENV}"
+        working-directory: artifacts/media
       - name: ./build.sh
         run: RUST_BIN="$HOME/.cargo/bin" ./build.sh
 
@@ -67,6 +83,7 @@ jobs:
         run: cargo build --manifest-path native/bitbook-net/Cargo.toml --locked --release --target aarch64-unknown-linux-gnu
 
   native:
+    needs: media
     # Building and every test must pass on both (macOS since 2026-12-19, Windows since 2026-12-31).
     name: ${{ matrix.name }}
     strategy:
@@ -77,10 +94,14 @@ jobs:
             os: windows-2025
             protoc: choco install protoc --no-progress -y
             extra-target: ""
+            media: win-x64
+            libmpv: libmpv-2.dll
           - name: macOS (arm64, and the x64 sidecar)
             os: macos-15
             protoc: brew install protobuf
             extra-target: x86_64-apple-darwin
+            media: osx-arm64
+            libmpv: libmpv.2.dylib
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -98,6 +119,19 @@ jobs:
           if [[ -n "${{ matrix.extra-target }}" ]]; then rustup target add "${{ matrix.extra-target }}"; fi
       - name: protoc
         run: ${{ matrix.protoc }}
+      - name: Media libraries (built by media.yml), so that no test about photos or videos is skipped
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bitbook-media-${{ matrix.media }}-*
+          merge-multiple: true
+          path: artifacts/media
+      - run: |
+          tar -xzf bitbook-media-${{ matrix.media }}.tar.gz
+          folder="$PWD/${{ matrix.media }}"
+          if [[ "${RUNNER_OS}" == "Windows" ]]; then folder="$(cygpath -m "${folder}")"; fi
+          echo "${folder}" >> "${GITHUB_PATH}"
+          echo "BITBOOK_LIBMPV=${folder}/${{ matrix.libmpv }}" >> "${GITHUB_ENV}"
+        working-directory: artifacts/media
       - name: .NET restore (locked) and build
         run: |
           dotnet restore BitBook.slnx --locked-mode
