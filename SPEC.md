@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.4** (2026-12-19), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10).
+**Version:** **1.5** (2026-12-31), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10, 1.5: §17.11).
 - 1.0 is 1.0-rc1 plus errata E1–E18 (§17.4). E12–E18 come from the review of this text against the implementation (TODO 2.18, `docs/validation/spec-1.0-review.md`), which also lists the parts not implemented yet.
 - 1.0-rc1 was draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
@@ -1086,6 +1086,10 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
 - **What's mirrored (1.2):** every file of the audience feed (records, media, state documents, batches, heads and snapshot manifests) except its `keys/`, each **once**: a file already listed in an earlier epoch's mirror index isn't mirrored again (removed members had it, §12.1), and versions since replaced stay in the mirror. Each index lists every entry of its epoch. The primary MAY leave mirror feeds unwritten while the owner has no non-revoked `storage` device, since nothing would hold them.
 - Mirror feeds carry only `devices.json` and `readers.json` in plaintext (kind `state`). They have no `audience.json` and **don't use gossip**: storage nodes and readers learn their heads with `HEADS_QUERY` (§9.3).
 - **Storage nodes MUST receive only mirror feeds**: never plaintext feeds, chats or the self feed (§11.4). They serve a mirror feed only to the endpoints in its current `readers.json`, which is also their §11.1 allowlist for it.
+- **Finding each other (1.5).** A storage node never gets the owner's presence documents, so the two sides meet like this:
+  - It publishes its own presence document in its presence-only chain of `main` (§3.2, §10.3), and serves that chain **only to the owner's `full` and `node` devices**: heads in answer to a `HEADS_QUERY` that covers `main`, and the blobs behind them.
+  - The owner's devices SHOULD send `HEADS_QUERY` for `main` to each of the owner's non-revoked storage nodes at least with every anti-entropy round (§9.4), and after writing mirror batches. They take only that device's own chain from the answer. Their `main` then carries the presence document to friends, who read through the node.
+  - A storage node SHOULD remember the address such a query came from as a place to reach that device, and SHOULD then fetch the mirrors at once: behind a home router the way back is often open only for a moment.
 - A member reading through a storage node:
   1. fetches the mirror head and index
   2. decrypts it with `EK`
@@ -1328,3 +1332,9 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | Section | Change | Compatible because |
 |---|---|---|
 | §15 | New device-local setting `storage.trash_months` (default 6): how long removed files wait in `.local/trash/` before they're deleted for good. | A new optional key: earlier daemons keep it and ignore it (§15), and `.local/` is never exchanged between nodes. |
+
+### 17.11 Version 1.5 (2026-12-31, MINOR)
+
+| Section | Change | Compatible because |
+|---|---|---|
+| §12.4 | How a storage node and its owner's devices find each other: the owner's devices ask it for its presence-only chain and when there's something new, and it remembers where they asked from and fetches at once. | Messages, documents and rights are those of §3.2, §9.3 and §10.3. An earlier storage node answers with its mirrors only, and an earlier owner's device never asks: both work as before, by a relay, the DHT or mDNS. |

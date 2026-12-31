@@ -145,8 +145,10 @@ public sealed partial class FeedSync(
             return new SyncResult(0, 0, 0, ["this device isn't in its own device list"], []);
         }
 
-        IReadOnlyList<EndpointKey> providers = [.. devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint), .. meshProviders ?? []];
-        providers = [.. providers.Where(e => e != here).Distinct()];
+        // For an own feed, whoever just answered comes first (an own storage device, a friend after a recovery): the other
+        // own devices may well be off, and waiting for each of them would hold up every file.
+        IEnumerable<EndpointKey> owners = devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint);
+        IReadOnlyList<EndpointKey> providers = [.. (owner == self ? (meshProviders ?? []).Concat(owners) : owners.Concat(meshProviders ?? [])).Where(e => e != here).Distinct()];
         Key32 feedId = feed.FeedId(owner);
         string directory = layout.FeedDirectory(owner, feed);
 

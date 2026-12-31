@@ -2,7 +2,7 @@
 
 - **Status:** design of 2026-12-31, built in the steps of §6.
 - **Background:** SPEC §3.5 (pairing), §11.2 and §12 (storage devices), TODO 4.10 (headless nodes), 5.1d (storage devices), 5.9 (the relay).
-- **Protocol:** no change. Everything below uses devices and roles SPEC 1.4 already has.
+- **Protocol:** no new message, document or role. SPEC 1.5 (§12.4) says how a storage device and its owner's devices find each other, with what 1.4 already had.
 
 ## 1. What it is
 
@@ -54,11 +54,12 @@ A place whose pairing isn't finished is empty and can be removed or paired again
 - **Unlocking:** nobody types a passphrase after a power cut, so places use `unlock.mode = "plaintext"` (a 0600 key file), applied as soon as the pairing gives the device its keys. A stolen box therefore gives away the host's node, but no guest's posts. The guide says how to take a lost box off the account (**Revoke**). A device that holds the identity key refuses this mode (SPEC §3.4), so a place can't add devices.
 - **Space:** a storage device honours `storage.disk_cap_gb` and, like every device, leaves 1 GiB of the disk free. What doesn't fit waits; nothing held is damaged or deleted. (Until 2026-12-31 a storage device checked neither.)
 - **Relays:** a storage device never sees its owner's settings, so its relays come from the box's `bitbook.toml`.
+- **Finding each other without a relay (SPEC 1.5 §12.4):** the box publishes each place's address in the guest's own feed, so the guest and the guest's friends know where it is; it notes where the guest's computer called from, and fetches as soon as it's called. The first try with real programs got no copies at all, because neither side did this. If both restart at once and both get new addresses, only a relay, the DHT or a trusted home network brings them together again.
 - **Leaving:** the guest revokes the device in their app; the host removes the place (`bitbook box remove Asha`), which moves its folder to `removed/` and never deletes it.
 
 ## 5. Open, for the owner
 
-- **A wizard in the app that sets up the box from afar** (TODO 5.10's "desktop wizard") needs a way for the app to reach the box: over SSH, which the user must have set up, or through the host's own encrypted device-to-device feed, an addition to the protocol (SPEC 1.5). The steps below work without either, with one command on the box. Whether that's simple enough is what the non-developer's test should show.
+- **A wizard in the app that sets up the box from afar** (TODO 5.10's "desktop wizard") needs a way for the app to reach the box: over SSH, which the user must have set up, or through the host's own encrypted device-to-device feed, an addition to the protocol. The steps below work without either, with one command on the box. Whether that's simple enough is what the non-developer's test should show.
 
 ## 6. Steps
 

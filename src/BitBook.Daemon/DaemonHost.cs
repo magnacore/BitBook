@@ -49,6 +49,7 @@ public static class DaemonHost
             builder.Services.AddSingleton<Sync.Transfers>();
             builder.Services.AddSingleton<Sync.FeedSync>();
             builder.Services.AddSingleton<Sync.SeenAddresses>();
+            builder.Services.AddSingleton<Sync.OwnSightings>();
             builder.Services.AddSingleton<Sync.Introductions>();
             builder.Services.AddSingleton<Sync.SyncService>();
             builder.Services.AddSingleton<Networking.RelayRegistry>();

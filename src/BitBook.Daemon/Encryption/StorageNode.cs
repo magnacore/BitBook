@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Threading.Channels;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
@@ -18,6 +19,12 @@ namespace BitBook.Daemon.Encryption;
 /// fetched from the owner's own devices with the ordinary sync engine and verified the same way, and serves each one
 /// only to the endpoints its <c>readers.json</c> names (and the owner's reading devices). It never receives a plaintext
 /// feed, holds no epoch key (it isn't a recipient), and runs none of the services that read content.
+/// <para>
+/// Finding each other (TODO 5.10a): it publishes where it is in a chain of its own in <c>main</c>, holding nothing but its
+/// presence (SPEC §3.2, §10.3), and serves that to the owner's reading devices, whose <c>main</c> carries it to friends.
+/// It finds the owner's devices where their own queries came from (<see cref="OwnSightings"/>), and fetches as soon as
+/// one asks: that's how an owner's device says there's something new.
+/// </para>
 /// </summary>
 /// <param name="options">The folder.</param>
 /// <param name="own">The own device list.</param>
@@ -26,11 +33,16 @@ namespace BitBook.Daemon.Encryption;
 /// <param name="router">Incoming messages.</param>
 /// <param name="timings">How often it asks.</param>
 /// <param name="logger">The log.</param>
+/// <param name="sightings">Where the owner's devices were seen.</param>
 /// <param name="disk">The free space on the folder's disk.</param>
-public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, FeedSync sync, FeedWriter writer, RequestRouter router, DaemonTimings timings, ILogger<StorageNode> logger, Media.IDiskSpace? disk = null) : IDisposable
+public sealed partial class StorageNode(
+    DaemonOptions options, OwnDevices own, FeedSync sync, FeedWriter writer, RequestRouter router, DaemonTimings timings, ILogger<StorageNode> logger, OwnSightings sightings, Media.IDiskSpace? disk = null) : IDisposable
 {
     private readonly SemaphoreSlim _round = new(1, 1);
-    private (INetworkTransport Network, IdentityKey Identity, CancellationTokenSource Stop, Task Loop)? _running;
+
+    /// <summary>Holds a mark while one of the owner's devices asked since the last round began.</summary>
+    private readonly Channel<bool> _asked = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+    private (INetworkTransport Network, IdentityKey Identity, Uri? Relay, CancellationTokenSource Stop, Task Loop)? _running;
     private bool _subscribed;
     private long _limit = long.MaxValue;
     private int _waiting;
@@ -45,7 +57,11 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
     public void Limit(long bytes) => Volatile.Write(ref _limit, bytes);
 
     /// <summary>Starts serving and fetching.</summary>
-    public async Task StartAsync(INetworkTransport network, IdentityKey identity, CancellationToken cancellationToken)
+    /// <param name="network">The network.</param>
+    /// <param name="identity">The owner.</param>
+    /// <param name="relay">This device's relay, where the owner's devices may be too: a relayed connection tells no address.</param>
+    /// <param name="cancellationToken">Cancels the start.</param>
+    public async Task StartAsync(INetworkTransport network, IdentityKey identity, Uri? relay, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(network);
         if (!_subscribed)
@@ -53,20 +69,29 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
             _subscribed = true;
             writer.Subscribe(async (published, ct) =>
             {
-                if (_running is { } running && published.Owner == running.Identity && published.Feed.Kind == FeedKind.Mirror)
+                if (_running is { } running && published.Owner == running.Identity && published.Feed.Kind is FeedKind.Mirror or FeedKind.Main)
                 {
                     await ServeAsync(running.Network, running.Identity, published.Feed, ct).ConfigureAwait(false);
                 }
             });
+
+            // A device added or revoked: who may read this device's presence follows (a mirror's readers.json says its own).
+            own.Changed += (_, _) =>
+            {
+                if (_running is { } running)
+                {
+                    _ = Task.Run(() => ServeAsync(running.Network, running.Identity, FeedName.Main, running.Stop.Token), CancellationToken.None);
+                }
+            };
         }
 
-        router.Register(HeadsQuery.Type, (from, _, _, message, ct) => AnswerAsync(from, message, ct));
+        router.Register(HeadsQuery.Type, (from, _, seenAt, message, ct) => AnswerAsync(from, seenAt, message, ct));
         CancellationTokenSource stop = new();
-        _running = (network, identity, stop, Task.Run(() => LoopAsync(network, identity, stop.Token), CancellationToken.None));
+        _running = (network, identity, relay, stop, Task.Run(() => LoopAsync(network, identity, relay, stop.Token), CancellationToken.None));
         await RefreshPeersAsync(network, identity, cancellationToken).ConfigureAwait(false);
-        foreach (FeedName mirror in FolderFeeds.Mirrors(new FolderLayout(options.Folder, identity)))
+        foreach (FeedName feed in FolderFeeds.Mirrors(new FolderLayout(options.Folder, identity)).Append(FeedName.Main))
         {
-            await ServeAsync(network, identity, mirror, cancellationToken).ConfigureAwait(false);
+            await ServeAsync(network, identity, feed, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -85,7 +110,7 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
             return false;
         }
 
-        await FetchRoundAsync(running.Network, running.Identity, cancellationToken).ConfigureAwait(false);
+        await FetchRoundAsync(running.Network, running.Identity, running.Relay, cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -102,9 +127,8 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
     }
 
     /// <summary>One round: asks each own reading device for the mirror heads, and syncs every mirror it answers.</summary>
-    public async Task<int> FetchRoundAsync(INetworkTransport network, IdentityKey identity, CancellationToken cancellationToken)
+    private async Task<int> FetchRoundAsync(INetworkTransport network, IdentityKey identity, Uri? relay, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(network);
         await _round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -118,6 +142,13 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
                 HeadsReply? reply;
                 try
                 {
+                    // Where it was seen, for the question and for the files after it.
+                    IReadOnlyList<string> seen = sightings.Of(device.Endpoint);
+                    if (seen.Count > 0 || relay is not null)
+                    {
+                        await network.AddAddressHintsAsync(device.Endpoint, new AddressHints(seen, relay), cancellationToken).ConfigureAwait(false);
+                    }
+
                     byte[] answer = await network.RequestAsync(device.Endpoint, query, null, TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
                     reply = Message.TryParse(answer, out JsonObject? message, out string? type, out _) && type == HeadsReply.Type
                         && HeadsReply.TryRead(message, identity, out HeadsReply? parsed, out _) ? parsed : null;
@@ -162,9 +193,11 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
 
     /// <summary>
     /// Answers a <c>HEADS_QUERY</c> for the owner's mirror feeds: each one to the endpoints in its <c>readers.json</c> and
-    /// to the owner's reading devices. Everything else, and everyone else, gets nothing.
+    /// to the owner's reading devices, which also get this device's own chain in <c>main</c> (its presence). Everything
+    /// else, and everyone else, gets nothing. One of the owner's devices asking is where it can be found, and a reason to
+    /// fetch now: it asks when it has something new.
     /// </summary>
-    private Task<byte[]?> AnswerAsync(EndpointKey from, JsonObject message, CancellationToken cancellationToken)
+    private Task<byte[]?> AnswerAsync(EndpointKey from, string? seenAt, JsonObject message, CancellationToken cancellationToken)
     {
         if (_running is not { } running || !HeadsQuery.TryRead(message, out HeadsQuery? query, out string? error))
         {
@@ -180,15 +213,27 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
         FolderLayout layout = new(options.Folder, running.Identity);
         bool ownReader = own.Current.FindByEndpoint(from) is { IsRevoked: false, Role: DeviceRole.Full or DeviceRole.Node };
         List<FeedHeads> allowed = [.. SyncService.MirrorHeads(layout, running.Identity, query.Feeds).Where(f => ownReader || Readers(layout, running.Identity, f.Name).Contains(from))];
-        return Task.FromResult<byte[]?>(SyncService.FittingReply(allowed));
+        if (ownReader)
+        {
+            Key32 main = FeedName.Main.FeedId(running.Identity);
+            if (query.Feeds is null || query.Feeds.Contains(main))
+            {
+                allowed.Add(new FeedHeads(FeedName.Main, main, SyncService.ReadHeads(layout.FeedDirectory(running.Identity, FeedName.Main))));
+            }
+
+            sightings.Note(from, seenAt);
+            _asked.Writer.TryWrite(true);
+        }
+
+        return Task.FromResult<byte[]?>(SyncService.FittingReply(allowed, seen: seenAt));
     }
 
-    /// <summary>Adds a mirror's files to the blob store and grants it to its readers.</summary>
-    private async Task ServeAsync(INetworkTransport network, IdentityKey identity, FeedName mirror, CancellationToken cancellationToken)
+    /// <summary>Adds a mirror's files, or this device's presence in <c>main</c>, to the blob store and grants it to its readers.</summary>
+    private async Task ServeAsync(INetworkTransport network, IdentityKey identity, FeedName feed, CancellationToken cancellationToken)
     {
         FolderLayout layout = new(options.Folder, identity);
-        Key32 feedId = mirror.FeedId(identity);
-        string directory = layout.FeedDirectory(identity, mirror);
+        Key32 feedId = feed.FeedId(identity);
+        string directory = layout.FeedDirectory(identity, feed);
         try
         {
             foreach (string file in Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories) : [])
@@ -197,12 +242,16 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
             }
 
             DeviceList devices = own.Current;
-            List<EndpointKey> readers = [.. Readers(layout, identity, mirror), .. devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint)];
+            List<EndpointKey> readers = [.. Readers(layout, identity, feed), .. devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint)];
             await network.SetFeedAccessAsync(feedId, [.. readers.Distinct()], cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e) when (e is NetworkException or IOException)
         {
-            LogServeFailed(logger, mirror.Name, e);
+            LogServeFailed(logger, feed.Name, e);
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopping.
         }
     }
 
@@ -237,20 +286,33 @@ public sealed partial class StorageNode(DaemonOptions options, OwnDevices own, F
         return File.Exists(path) && ReadersDocument.TryParse(File.ReadAllBytes(path), out ReadersDocument? readers, out _) && readers.Feed == mirror.Name ? readers.Endpoints : [];
     }
 
-    private Task LoopAsync(INetworkTransport network, IdentityKey identity, CancellationToken cancellationToken)
+    private Task LoopAsync(INetworkTransport network, IdentityKey identity, Uri? relay, CancellationToken cancellationToken)
     {
         return LongRunning.RepeatAsync("fetching mirrors", async ct =>
         {
+            // Asked from here on: another round.
+            _asked.Reader.TryRead(out _);
             try
             {
-                await FetchRoundAsync(network, identity, ct).ConfigureAwait(false);
+                await FetchRoundAsync(network, identity, relay, ct).ConfigureAwait(false);
             }
             finally
             {
                 RoundDone?.Invoke(this, EventArgs.Empty);
             }
 
-            return timings.StorageFetchInterval;
+            using CancellationTokenSource pause = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            pause.CancelAfter(timings.StorageFetchInterval);
+            try
+            {
+                await _asked.Reader.WaitToReadAsync(pause.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // Nobody asked: time for the usual round.
+            }
+
+            return TimeSpan.Zero;
         }, timings.StorageFetchInterval, TimeProvider.System, logger, cancellationToken);
     }
 
