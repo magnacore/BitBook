@@ -46,7 +46,7 @@ public sealed class HostSecurityTests
         PluginManifest manifest = Manifest(["timeline.read"]);
         string work = PluginFixtures.NewScratch();
         PluginSession session = new(manifest, [new PluginScope(PluginScopeKind.TimelineRead)], new FakeBitBook(), Path.Combine(work, "staging"), new PluginLog(Path.Combine(work, "log"), TimeProvider.System), TimeProvider.System);
-        WebApplication server = await PluginServer.StartAsync(session, Path.Combine(work, "p.sock"), ct);
+        WebApplication server = await PluginServer.StartAsync(session, Path.Combine(work, "p.sock"), identity: null, ct);
         try
         {
             using GrpcChannel channel = DaemonChannel.Create(Path.Combine(work, "p.sock"));

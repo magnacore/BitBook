@@ -22,7 +22,7 @@ public sealed class SupervisionTests : IAsyncLifetime
 
     private readonly string _folder = PluginFixtures.NewScratch();
     private readonly FakeBitBook _bitbook = new();
-    private readonly IConfinement _confinement = BubblewrapConfinement.Find() is { } bwrap ? new BubblewrapConfinement(bwrap) : new NoConfinement();
+    private readonly IConfinement _confinement = Confinement.ForThisMachine();
     private PluginManager _plugins = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -222,9 +222,16 @@ public sealed class SupervisionTests : IAsyncLifetime
         DateTime end = DateTime.UtcNow + TimeSpan.FromSeconds(60);
         while (!(await _plugins.InvokeAsync(Id, new Invoke { Command = "echo" }, Ct)).Ok)
         {
-            Assert.True(DateTime.UtcNow < end, $"The plugin didn't answer: {_plugins.Status(Id)?.State} {_plugins.Status(Id)?.LastError}");
+            Assert.True(DateTime.UtcNow < end, $"The plugin didn't answer: {_plugins.Status(Id)?.State} {_plugins.Status(Id)?.LastError}\n{Log()}");
             await Task.Delay(50, Ct);
         }
+    }
+
+    /// <summary>What the host and the plugin itself said: the only clue where a sandbox refuses something.</summary>
+    private string Log()
+    {
+        string log = Path.Combine(_folder, ".local", "logs", "plugins.log");
+        return File.Exists(log) ? File.ReadAllText(log) : "(no log)";
     }
 
     private async Task<InvokeResult> InvokeAsync(string command, Dictionary<string, string>? args = null)

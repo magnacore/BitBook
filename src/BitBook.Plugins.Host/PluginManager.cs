@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using BitBook.Contracts;
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -418,7 +417,7 @@ public sealed partial class PluginManager : IAsyncDisposable
         private readonly Queue<DateTimeOffset> _crashes = new();
         private readonly CancellationTokenSource _stop = new();
         private WebApplication? _server;
-        private Process? _process;
+        private PluginProcess? _process;
         private bool _stopping;
         private bool _stopped;
         private string _state = "starting";
@@ -451,7 +450,7 @@ public sealed partial class PluginManager : IAsyncDisposable
                 StartProcess();
                 _ = Task.Run(() => HealthAsync(_stop.Token), CancellationToken.None);
             }
-            catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            catch (Exception e)
             {
                 LogStartFailed(_host._logger, Session.Manifest.Id, e);
                 LastError = e.Message;
@@ -471,7 +470,7 @@ public sealed partial class PluginManager : IAsyncDisposable
             _stopped = true;
             _stopping = true;
             await _stop.CancelAsync().ConfigureAwait(false);
-            if (_process is { HasExited: false } process)
+            if (_process is { Process: { HasExited: false } process })
             {
                 Session.Send(new HostMessage { Shutdown = new Shutdown() });
                 using CancellationTokenSource grace = new(TimeSpan.FromSeconds(3));
@@ -500,27 +499,45 @@ public sealed partial class PluginManager : IAsyncDisposable
         private async Task StartServerAsync()
         {
             Directory.CreateDirectory(_host._socketDirectory);
-            _server = await PluginServer.StartAsync(Session, Socket, _stop.Token).ConfigureAwait(false);
+            _server = await PluginServer.StartAsync(Session, Socket, _host._confinement.Identity(Launch()), _stop.Token).ConfigureAwait(false);
         }
 
         private void StartProcess()
         {
-            string code = _host._store.CodeDirectory(Installed.Id, Installed.Version);
-            PluginLaunch launch = new(Dotnet(), code, Session.Manifest.Entry, _host._store.DataDirectory(Installed.Id), Socket);
-            Process process = new() { StartInfo = _host._confinement.StartInfo(launch), EnableRaisingEvents = true };
-            process.OutputDataReceived += (_, e) => Output(e.Data);
-            process.ErrorDataReceived += (_, e) => Output(e.Data);
-            process.Exited += (_, _) => _ = Task.Run(OnExitedAsync, CancellationToken.None);
-            process.Start();
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-
-            // The token goes on stdin (SPEC §11.5's way for the sidecar): never in an argument or the environment.
-            process.StandardInput.WriteLine(Session.Token);
-            process.StandardInput.Close();
-            _process = process;
+            PluginProcess started = _host._confinement.Start(Launch());
+            _process = started;
             _state = "running";
             Session.LastPong = _host._clock.GetUtcNow();
+            _ = Task.Run(() => ReadAsync(started.Output), CancellationToken.None);
+            _ = Task.Run(() => ReadAsync(started.Error), CancellationToken.None);
+
+            // Raised at once if it ended already.
+            started.Process.Exited += (_, _) => _ = Task.Run(OnExitedAsync, CancellationToken.None);
+            started.Process.EnableRaisingEvents = true;
+
+            // The token goes on stdin (SPEC §11.5's way for the sidecar): never in an argument or the environment.
+            started.Input.WriteLine(Session.Token);
+            started.Input.Close();
+        }
+
+        private PluginLaunch Launch()
+        {
+            return new PluginLaunch(Dotnet(), _host._store.CodeDirectory(Installed.Id, Installed.Version), Session.Manifest.Entry, _host._store.DataDirectory(Installed.Id), Socket);
+        }
+
+        private async Task ReadAsync(TextReader lines)
+        {
+            try
+            {
+                while (await lines.ReadLineAsync().ConfigureAwait(false) is { } line)
+                {
+                    Output(line);
+                }
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
+            {
+                // It ended.
+            }
         }
 
         private void Output(string? line)
@@ -544,7 +561,7 @@ public sealed partial class PluginManager : IAsyncDisposable
                     }
 
                     Session.Send(new HostMessage { Ping = new Ping { Nonce = Guid.NewGuid().ToString("N") } });
-                    if (_host._clock.GetUtcNow() - Session.LastPong > _host._timings.HealthTimeout && _process is { HasExited: false } stuck)
+                    if (_host._clock.GetUtcNow() - Session.LastPong > _host._timings.HealthTimeout && _process is { Process: { HasExited: false } stuck })
                     {
                         LastError = "It stopped answering.";
                         stuck.Kill(entireProcessTree: true);
@@ -564,7 +581,7 @@ public sealed partial class PluginManager : IAsyncDisposable
                 return;
             }
 
-            int code = _process?.ExitCode ?? -1;
+            int code = _process?.Process.ExitCode ?? -1;
             DateTimeOffset now = _host._clock.GetUtcNow();
             _crashes.Enqueue(now);
             while (_crashes.Count > 0 && now - _crashes.Peek() > _host._timings.CrashWindow)
@@ -602,7 +619,7 @@ public sealed partial class PluginManager : IAsyncDisposable
             {
                 // Stopped meanwhile.
             }
-            catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            catch (Exception e)
             {
                 LastError = e.Message;
                 _state = "stopped";
