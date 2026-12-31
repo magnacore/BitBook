@@ -42,7 +42,11 @@ public sealed class HeadlessNodeTests : IAsyncLifetime
         await node.Client.LockAsync(new LockRequest(), cancellationToken: ct);
         await node.Client.UnlockAsync(new UnlockRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
         Assert.Contains("\"alg\":\"none\"", await File.ReadAllTextAsync(keyFile, ct), StringComparison.Ordinal);
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(keyFile));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(keyFile));
+        }
+
         node = await RestartHeadlessAsync(node, ct);
 
         // The keyring: a random key there wraps the device key; without the keyring's entry, it stays locked.

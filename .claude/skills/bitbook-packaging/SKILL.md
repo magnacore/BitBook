@@ -25,3 +25,6 @@ Contract: [packaging/AGENTS.md](../../../packaging/AGENTS.md). Build and check: 
 - **An AppImage's mount lasts only while `AppRun` runs**, but the daemon must outlive the window: `AppRun` starts the daemon, runs the app, then waits for the daemon.
 - **The desktop app can't be opened in a check** (it would show a window). Started with no `DISPLAY` or `WAYLAND_DISPLAY`, it must fail at Avalonia's `XOpenDisplay`: that proves the runtime and the assemblies load.
 - Bash heredocs inside Python heredocs: give the outer one a distinct marker (`<<'PYEOF'`), or an inner `EOF` ends it.
+- **`… | head -n 1` can stop a script without a message** under `set -o pipefail`: `head` closes the pipe, the writer gets SIGPIPE, and the exit code is 141. Use `read -r first < <(…)`.
+- **On macOS, check and sign the bundle's programs as copies outside it**: inside `Contents/MacOS`, `codesign` judges the main program (`CFBundleExecutable`) as the whole bundle and fails on the unsigned `.dll` files beside it.
+- **`APPIMAGE_RUNTIME` names the file** (`artifacts/appimage-runtime/20251108/runtime-x86_64`), not its folder.

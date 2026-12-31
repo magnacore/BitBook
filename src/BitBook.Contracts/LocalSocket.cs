@@ -24,6 +24,32 @@ public static class LocalSocket
     }
 
     /// <summary>
+    /// Whether a server listens at <paramref name="socketPath"/> yet: its socket file is there, or on Windows, where a
+    /// pipe has no file, a connection to it opens within a moment.
+    /// </summary>
+    /// <exception cref="UnauthorizedAccessException">On Windows, the pipe belongs to another user.</exception>
+    public static async ValueTask<bool> IsListeningAsync(string socketPath, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(socketPath);
+        if (!OperatingSystem.IsWindows())
+        {
+            return File.Exists(socketPath);
+        }
+
+        using CancellationTokenSource soon = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        soon.CancelAfter(TimeSpan.FromMilliseconds(200));
+        try
+        {
+            await using Stream probe = await ConnectAsync(socketPath, soon.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Connects to the endpoint at <paramref name="socketPath"/>: its Unix socket, or on Windows its named pipe, which
     /// must belong to the current user (so another user's program can't pose as BitBook's).
     /// </summary>

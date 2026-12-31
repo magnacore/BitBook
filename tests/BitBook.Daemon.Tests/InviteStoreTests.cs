@@ -47,7 +47,10 @@ public sealed class InviteStoreTests : IDisposable
         Assert.Equal([kept], reloaded.List());
         Assert.Equal(TokenCheck.Unknown, reloaded.TryConsume(revoked.Token));
         Assert.Equal(TokenCheck.Accepted, reloaded.TryConsume(kept.Token));
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path.Combine(_folder, ".local", "invites.json")));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path.Combine(_folder, ".local", "invites.json")));
+        }
     }
 
     [Fact]

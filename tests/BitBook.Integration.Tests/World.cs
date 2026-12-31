@@ -290,10 +290,23 @@ internal sealed class World : IAsyncDisposable
     public static async Task EventuallyAsync(Func<Task<bool>> condition, CancellationToken ct, TimeSpan? within = null)
     {
         DateTime deadline = DateTime.UtcNow + (within ?? TimeSpan.FromSeconds(15));
-        while (!await condition())
+        while (!await HoldsAsync(condition))
         {
             Assert.True(DateTime.UtcNow < deadline, "the condition never became true");
             await Task.Delay(50, ct);
+        }
+    }
+
+    /// <summary>The condition now; on Windows a file it reads can be in the middle of being replaced: not yet, then.</summary>
+    private static async Task<bool> HoldsAsync(Func<Task<bool>> condition)
+    {
+        try
+        {
+            return await condition();
+        }
+        catch (IOException) when (OperatingSystem.IsWindows())
+        {
+            return false;
         }
     }
 }

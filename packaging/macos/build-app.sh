@@ -93,14 +93,21 @@ CARGO_PLATFORM="${CARGO_TARGET}" "${REPO_ROOT}/packaging/linux/third-party-notic
 # gets an ad-hoc signature (no identity, no notarization). The bundle itself isn't sealed: codesign takes the runtime's
 # folder Microsoft.NETCore.App for a nested app (macOS ignores case) and refuses it. A real signature, and sealing the
 # bundle, need an Apple Developer account (TODO 5.8); until then macOS asks the user to allow the app once.
+# Each file is checked and signed as a copy outside the bundle: inside it, codesign takes the bundle's main program
+# (BitBook.Desktop) for the whole bundle, and refuses it because of the unsigned .dll files beside it.
 step "Signatures"
+readonly SIGNING="${OUT}/signing"
+mkdir -p "${SIGNING}"
 signed=0
 while read -r file; do
-    if ! codesign --verify "${file}" 2> /dev/null; then
-        codesign --force --sign - --timestamp=none "${file}"
+    copy="${SIGNING}/$(basename "${file}")"
+    cp -p "${file}" "${copy}"
+    if ! codesign --verify "${copy}" 2> /dev/null; then
+        codesign --force --sign - --timestamp=none "${copy}"
+        codesign --verify "${copy}" || fail "${file#"${APP}/"} can't be signed"
+        cp -p "${copy}" "${file}"
         signed=$((signed + 1))
     fi
-    codesign --verify "${file}" || fail "${file#"${APP}/"} isn't signed"
 done < <(find "${MACOS}" -type f -exec sh -c 'file -b "$1" | grep -q "Mach-O" && echo "$1"' _ {} \;)
 printf '  %s files ad-hoc signed here; every program and library verifies\n' "${signed}"
 
