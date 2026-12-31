@@ -121,8 +121,9 @@ while read -r name version targets license commit repository files; do
     for file in ${files//,/ }; do cp "${src}/${file}" "${OUT}/licenses/${name}/"; done
     printf '%-16s %-9s %-26s %s (commit %s)\n' "${name}" "${version}" "${license}" "${repository}" "${commit}" >> "${OUT}/licenses/SOURCES.txt"
 done < "${HERE}/sources.txt"
-# libplacebo's shader generator (Python) and a header-only number parser: its own pinned submodules.
-git -C "${WORK}/src/libplacebo" submodule update -q --init --depth 1 3rdparty/jinja 3rdparty/markupsafe 3rdparty/fast_float
+# libplacebo's own pinned submodules: its shader generator (Python), a header-only number parser, and the Vulkan headers,
+# which it includes even when built without Vulkan.
+git -C "${WORK}/src/libplacebo" submodule update -q --init --depth 1 3rdparty/jinja 3rdparty/markupsafe 3rdparty/fast_float 3rdparty/Vulkan-Headers
 cp "${WORK}/src/libplacebo/3rdparty/fast_float/LICENSE-MIT" "${OUT}/licenses/libplacebo/fast_float-LICENSE-MIT"
 
 # --- Building one library: its output goes to a log, whose end is shown if it fails.
@@ -190,6 +191,14 @@ libass() {
 }
 libplacebo() {
     with_meson -Dauto_features=disabled -Dvulkan=disabled -Dopengl=disabled -Dd3d11=disabled -Ddemos=false -Dtests=false -Dbench=false
+    # It has a little C++, which its .pc file doesn't mention, and mpv is linked as C.
+    local cxx="-lstdc++" pc="${PREFIX}/lib/pkgconfig/libplacebo.pc"
+    [[ "${TARGET}" != "osx-arm64" ]] || cxx="-lc++"
+    if grep -q '^Libs.private:' "${pc}"; then
+        sed -i.bak "s/^Libs.private:.*/& ${cxx}/" "${pc}"
+    else
+        echo "Libs.private: ${cxx}" >> "${pc}"
+    fi
 }
 
 # The formats: what phones, cameras, browsers and messengers make and send.
