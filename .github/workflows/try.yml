@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# One test program on one system, started by hand: for work that only Windows or a Mac can prove, without waiting for
+# the whole of ci.yml (which still decides). It runs the branch it's started for:
+#
+#   gh workflow run try.yml --ref feature/... -f os=windows-2025 -f project=BitBook.Plugins.Tests -f only='*SupervisionTests'
+#
+# Same rules as ci.yml: only GitHub's own actions, pinned by commit; a read-only token; no secrets; no telemetry.
+name: Try
+
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: "The system"
+        type: choice
+        options: [windows-2025, macos-15, ubuntu-24.04]
+        default: windows-2025
+      project:
+        description: "The test project"
+        default: BitBook.Plugins.Tests
+      only:
+        description: "Only the test classes that match, for example *SupervisionTests (empty: all)"
+        default: ""
+      sidecar:
+        description: "Build the sidecar too (the network and integration tests need it)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ github.ref }}-${{ inputs.os }}-${{ inputs.project }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  RUST_VERSION: "1.97.1"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  try:
+    name: ${{ inputs.project }} on ${{ inputs.os }}
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      PROJECT: ${{ inputs.project }}
+      ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Sidecar
+        if: inputs.sidecar
+        run: |
+          case "${RUNNER_OS}" in
+            Windows) choco install protoc --no-progress -y ;;
+            macOS) brew install protobuf ;;
+            *) sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler ;;
+          esac
+          rustup toolchain install "${RUST_VERSION}" --profile minimal
+          rustup default "${RUST_VERSION}"
+          cargo build --manifest-path native/bitbook-net/Cargo.toml --locked
+      - name: Build
+        run: dotnet build "tests/${PROJECT}" -p:RestoreLockedMode=true -nologo
+      - name: Test
+        timeout-minutes: 30
+        run: |
+          options=()
+          [[ -z "${ONLY}" ]] || options=(-class "${ONLY}")
+          "tests/${PROJECT}/bin/Debug/net10.0/${PROJECT}" "${options[@]}"
