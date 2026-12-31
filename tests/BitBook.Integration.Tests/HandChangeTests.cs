@@ -162,6 +162,48 @@ public sealed class HandChangeTests : IAsyncLifetime
             && main.Records.Posts.SingleOrDefault()?.Body == "Kept, and changed\n", ct);
     }
 
+    /// <summary>
+    /// A program is saving a file while the daemon unlocks (TODO 5.29): the half that's there isn't what the person meant,
+    /// and replacing the file under the save would lose the rest of it.
+    /// </summary>
+    [Fact]
+    public async Task AFileBeingSavedDuringTheUnlockIsWaitedFor()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
+        await alice.Client.LockAsync(new LockRequest(), cancellationToken: ct);
+        string file = PathOf(alice, status, "profile.md");
+        string bio = string.Concat(Enumerable.Repeat("I like boats. ", 30)) + "\n";
+        byte[] text = Encoding.UTF8.GetBytes((await File.ReadAllTextAsync(file, ct)).Replace("name: Alice", "name: Alicia", StringComparison.Ordinal) + bio);
+
+        await using (FileStream save = new(file, FileMode.Truncate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0))
+        {
+            Task unlock = alice.Client.UnlockAsync(new UnlockRequest { Passphrase = World.Passphrase }, cancellationToken: ct).ResponseAsync;
+            int half = text.Length / 2;
+            for (int written = 0; !unlock.IsCompleted || !alice.Core.Watcher.InitialCheck.IsCompleted; written++)
+            {
+                if (written < half)
+                {
+                    await save.WriteAsync(text.AsMemory(written, 1), ct);
+                }
+                else
+                {
+                    File.SetLastWriteTimeUtc(file, DateTime.UtcNow);
+                }
+
+                await Task.Delay(10, ct);
+            }
+
+            await unlock;
+            await save.WriteAsync(text.AsMemory((int)save.Position), ct);
+        }
+
+        await EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Profile?.Name == "Alicia", ct);
+        LoadedFeed main = await LoadAsync(alice, status, ct);
+        Assert.Empty(main.Problems);
+        Assert.Equal((2L, bio), (main.Profile!.Seq, main.Profile.Common.Body));
+    }
+
     [Fact]
     public async Task FilesRemovedFromAFriendsFeedArePurgedLocallyAndNeverFetchedAgain()
     {
