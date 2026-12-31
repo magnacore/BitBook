@@ -241,8 +241,13 @@ async fn a_restarted_node_listens_where_it_did_unless_someone_else_does() -> Tes
     assert_ne!(addresses.port, port);
     assert_eq!(addresses.direct, vec![format!("127.0.0.1:{}", addresses.port)]);
 
-    drop(taken);
+    // It's free again only a moment after the node starts: worth another try.
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        drop(taken);
+    });
     let mut back = Sidecar::spawn_with(&dir, "back", at(port)).await?;
+    release.await?;
     let addresses = back
         .client
         .get_addresses(v1::GetAddressesRequest {})
