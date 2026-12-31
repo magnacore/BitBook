@@ -26,7 +26,7 @@ jobs:
           name="$(basename "${zip}" .zip)"
           version="${name#BitBook-}"; version="${version%-Windows-x64}"; version="${version/-/\~}"
           mkdir -p "artifacts/windows/${version}"
-          unzip -q "${zip}" -d "artifacts/windows/${version}"
+          /c/Windows/System32/tar.exe -xf "${zip}" -C "artifacts/windows/${version}"
           ls "artifacts/windows/${version}"
       - name: Build the installer
         run: packaging/windows/build-setup.sh artifacts/windows/*/
