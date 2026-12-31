@@ -44,7 +44,7 @@ public sealed class StorageNodeTests : IAsyncLifetime
         Assert.True(File.Exists(OwnDevices.LocalCopyPath(storage.Options.Folder)));
 
         // Alice's primary, now with a storage device, mirrors her main feed.
-        long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
+        long epoch = World.MainEpoch(alice, aliceStatus);
         FeedName mirror = Mirrors.MirrorOf(FeedName.Main, epoch);
         string aliceIndex = Path.Combine(new FolderLayout(alice.Options.Folder, a).FeedDirectory(a, mirror), "index");
         await World.EventuallyAsync(() => Task.FromResult(Directory.Exists(aliceIndex) && Directory.EnumerateFiles(aliceIndex).Any()), ct, TimeSpan.FromSeconds(30));
@@ -131,7 +131,7 @@ public sealed class StorageNodeTests : IAsyncLifetime
             TimeSpan.FromSeconds(60));
 
         // A post is there once Alice's device has encrypted it, long before the hour is over.
-        long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
+        long epoch = World.MainEpoch(alice, aliceStatus);
         CreatePostResponse posted = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Kept for later." }, cancellationToken: ct);
         await World.EventuallyAsync(() => Task.FromResult(MirrorHolds(alice, storage.Options.Folder, a, epoch, posted.Id)), ct, TimeSpan.FromSeconds(60));
 
@@ -152,7 +152,7 @@ public sealed class StorageNodeTests : IAsyncLifetime
         string bobsContact = Path.Combine(bob.Options.Folder, ".local", "contacts", $"{a}.json");
         byte[] contactBefore = await File.ReadAllBytesAsync(bobsContact, ct);
         (RunningDaemon storage, _) = await _world.PairAsync(alice, "alice-store", "Home storage", role: DeviceRole.Storage);
-        long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
+        long epoch = World.MainEpoch(alice, aliceStatus);
 
         // Bob holds Alice's main, its epoch key, and her device list naming the storage device (a friend can only use a
         // storage device they've heard of); then he goes offline.
@@ -216,7 +216,7 @@ public sealed class StorageNodeTests : IAsyncLifetime
         // The storage device's disk has 100 kB more than the 1 GiB every device leaves free (TODO 5.10a).
         _world.FreeBytes = Daemon.Sync.MediaPolicy.ReserveBytes + 100_000;
         (RunningDaemon storage, _) = await _world.PairAsync(alice, "alice-store", "Home storage", role: DeviceRole.Storage);
-        long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
+        long epoch = World.MainEpoch(alice, aliceStatus);
         FeedName mirror = Mirrors.MirrorOf(FeedName.Main, epoch);
         string Copies(RunningDaemon daemon) => Path.Combine(new FolderLayout(daemon.Options.Folder, a).FeedDirectory(a, mirror), "c");
         static long Largest(string copies) => Directory.Exists(copies) ? Directory.EnumerateFiles(copies).Select(f => new FileInfo(f).Length).DefaultIfEmpty().Max() : 0;
@@ -281,13 +281,13 @@ public sealed class StorageNodeTests : IAsyncLifetime
     private static IReadOnlyList<string> FilesOfMain(string folder)
     {
         string main = Path.Combine(folder, "feeds", "main");
-        return [.. Directory.EnumerateFiles(main, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(main, f)).Where(f => !f.StartsWith(".manifest", StringComparison.Ordinal))];
+        return [.. Directory.EnumerateFiles(main, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(main, f).Replace('\\', '/')).Where(f => !f.StartsWith(".manifest", StringComparison.Ordinal))];
     }
 
     /// <summary>Whether <paramref name="storage"/> holds the encrypted copy of <paramref name="postId"/>, a post in Alice's main.</summary>
-    internal static async Task<bool> StorageHoldsAsync(RunningDaemon alice, Status aliceStatus, RunningDaemon storage, string postId, CancellationToken ct)
+    internal static bool StorageHolds(RunningDaemon alice, Status aliceStatus, RunningDaemon storage, string postId)
     {
-        return MirrorHolds(alice, storage.Options.Folder, IdentityKey.Parse(aliceStatus.Identity), (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch, postId);
+        return MirrorHolds(alice, storage.Options.Folder, IdentityKey.Parse(aliceStatus.Identity), World.MainEpoch(alice, aliceStatus), postId);
     }
 
     /// <summary>Whether the newest mirror index held in <paramref name="holder"/> (opened with Alice's key) lists the record of <paramref name="postId"/>.</summary>

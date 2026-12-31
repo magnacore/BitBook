@@ -291,6 +291,19 @@ internal sealed class World : IAsyncDisposable
         return audience;
     }
 
+    /// <summary>
+    /// The epoch of <c>main</c>, from its <c>audience.json</c> alone (replaced atomically, so always whole). Unlike
+    /// <see cref="MainAudienceAsync"/> it doesn't verify the feed, so it can be asked while the daemon writes: a file put in
+    /// place just before its batch isn't a fault.
+    /// </summary>
+    public static long MainEpoch(RunningDaemon daemon, Status status)
+    {
+        IdentityKey identity = IdentityKey.Parse(status.Identity);
+        string path = new FolderLayout(daemon.Options.Folder, identity).FileInFeed(identity, FeedName.Main, "audience.json");
+        Assert.True(AudienceDocument.TryParse(File.ReadAllBytes(path), out AudienceDocument? audience, out string? error), error);
+        return audience.Epoch;
+    }
+
     public static Introduction Introduce(RunningDaemon daemon, Status status)
     {
         IdentityKey identity = IdentityKey.Parse(status.Identity);

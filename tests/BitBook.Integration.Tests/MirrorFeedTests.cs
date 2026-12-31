@@ -46,7 +46,7 @@ public sealed class MirrorFeedTests : IAsyncLifetime
         await File.WriteAllBytesAsync(photo, photoBytes, ct);
         await alice.Client.CreatePostAsync(new CreatePostRequest { Body = Secret, AttachmentFiles = { photo } }, cancellationToken: ct);
 
-        long epoch = (await World.MainAudienceAsync(alice, aliceStatus, ct)).Epoch;
+        long epoch = World.MainEpoch(alice, aliceStatus);
         await World.EventuallyAsync(() => Task.FromResult(alice.App.Services.GetRequiredService<EpochKeys>().TryGet(aliceLayout, a, FeedName.Main, epoch, out _)), ct);
 
         // Alice's primary writes the mirror of her main feed.
