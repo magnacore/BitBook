@@ -2,6 +2,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using BitBook.Plugins.Host;
+using Microsoft.Win32;
 
 namespace BitBook.Plugins.Tests;
 
@@ -38,6 +39,44 @@ public sealed class WindowsSandboxTests
         Assert.NotEqual(one, sandbox.Identity(Launch(@"D:\BitBook\.local\plugins-data\one")));
 
         static PluginLaunch Launch(string data) => new(@"C:\dotnet\dotnet.exe", @"C:\code", "x.dll", data, @"C:\x.sock");
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void ASandboxIsRegisteredOnlyWhileItsPluginRuns()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        string scratch = PluginFixtures.NewScratch();
+        try
+        {
+            string code = Directory.CreateDirectory(Path.Combine(scratch, "code")).FullName;
+            string data = Directory.CreateDirectory(Path.Combine(scratch, "data")).FullName;
+            string dotnet = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..", "dotnet.exe"));
+            PluginLaunch launch = new(dotnet, code, "not-there.dll", data, @"C:\x.sock");
+            AppContainerConfinement sandbox = new();
+            string key = $@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings\{sandbox.Identity(launch)}";
+            for (int time = 0; time < 2; time++)
+            {
+                string folder;
+                using (PluginProcess plugin = sandbox.Start(launch))
+                {
+                    using RegistryKey? registered = Registry.CurrentUser.OpenSubKey(key);
+                    Assert.NotNull(registered);
+                    folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages", (string)registered.GetValue("Moniker")!);
+                    Assert.True(Directory.Exists(folder), folder);
+                    Assert.True(plugin.Process.WaitForExit(30_000));
+                    Assert.Contains("not-there.dll", plugin.Error.ReadToEnd(), StringComparison.Ordinal); // it ran, and said what's missing
+                }
+
+                using RegistryKey? left = Registry.CurrentUser.OpenSubKey(key);
+                Assert.Null(left);
+                Assert.False(Directory.Exists(folder), folder);
+            }
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
     }
 
     [Fact]

@@ -67,6 +67,10 @@ public sealed class SupervisionTests : IAsyncLifetime
     public async Task APluginRunsConfinedToItsCodeDataAndSocket()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
+
+        // Patient: Windows doesn't refuse a sandboxed plugin's connection, it lets it wait, and the plugin with it.
+        await _plugins.DisposeAsync();
+        _plugins = new PluginManager(_folder, _folder, _bitbook, _confinement, TimeProvider.System, NullLogger<PluginManager>.Instance, Fast with { HealthTimeout = TimeSpan.FromSeconds(20) });
         await InstallAndStartAsync(["timeline.read", "commands"]);
         string secret = Path.Combine(_folder, "outside.txt");
         await File.WriteAllTextAsync(secret, "the user's file", ct);
@@ -81,6 +85,7 @@ public sealed class SupervisionTests : IAsyncLifetime
         {
             Assert.Equal("denied", found["read"]);
             Assert.Equal("denied", found["connect"]);
+            Assert.False(listener.Pending(), "the plugin's connection arrived");
             Assert.Equal("denied", found["writeCode"]);
             Assert.True(int.Parse(found["environment"], System.Globalization.CultureInfo.InvariantCulture) <= 8, $"environment: {found["environment"]} variables");
             Assert.False(File.Exists(Path.Combine(_folder, ".local", "plugins", Id, "1.0.0", "lib", "planted.txt")));
@@ -243,7 +248,7 @@ public sealed class SupervisionTests : IAsyncLifetime
         }
 
         InvokeResult result = await _plugins.InvokeAsync(Id, invoke, Ct);
-        Assert.True(result.Ok, result.Message);
+        Assert.True(result.Ok, $"{result.Message} {_plugins.Status(Id)?.LastError}\n{Log()}");
         return result;
     }
 }
