@@ -238,10 +238,22 @@ ffmpeg() {
         for library in "${PREFIX}"/lib/lib{av,sw}*.dll.a; do cp "${library}" "${library%.dll.a}.a"; done
     fi
 }
+# Changes one line of a source; stops if it isn't there (any more), so that an upgrade can't drop the change unnoticed.
+amend() {      # <file> <text> <replacement>
+    grep -qF -- "$2" "$1" || { echo "amend: $1 has no \"$2\""; return 1; }
+    python3 -c 'import sys
+path, old, new = sys.argv[1:]
+text = open(path, encoding="utf-8").read()
+open(path, "w", encoding="utf-8", newline="\n").write(text.replace(old, new, 1))' "$1" "$2" "$3"
+}
 # Every optional part is off unless named: no scripts, no disc or network input, no window of its own (BitBook draws the
 # picture through the render API with its own OpenGL).
 mpv() {
-    local args=(-Dauto_features=disabled -Dgpl=true -Dcplayer=false -Dlibmpv=true -Dbuild-date=false -Dtests=false -Dgl=enabled
+    # mpv 0.42.0's build rules leave out two files that these parts need, unless others we don't want are on (its
+    # Direct3D window, its Mac window). b_lundef: a missing function stops the build, not the user's player.
+    amend meson.build "'video/filter/vf_d3d11vpp.c')" "'video/filter/vf_d3d11vpp.c', 'video/out/gpu/d3d11_helpers.c')"
+    amend meson.build "files('audio/out/ao_coreaudio_chmap.c'," "files('osdep/utils-mac.c', 'audio/out/ao_coreaudio_chmap.c',"
+    local args=(-Db_lundef=true -Dauto_features=disabled -Dgpl=true -Dcplayer=false -Dlibmpv=true -Dbuild-date=false -Dtests=false -Dgl=enabled
         -Dplain-gl=enabled -Dzlib=enabled)
     case "${TARGET}" in
         linux-x64) args+=(-Degl=enabled -Ddrm=enabled -Dvaapi=enabled -Dvaapi-drm=enabled -Dalsa=enabled -Dpulse=enabled) ;;
