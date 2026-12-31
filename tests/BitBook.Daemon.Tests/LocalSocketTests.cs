@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.IO.Pipes;
 using System.Net.Sockets;
+using System.Runtime.Versioning;
 using BitBook.Contracts;
 
 namespace BitBook.Daemon.Tests;
@@ -19,6 +20,34 @@ public sealed class LocalSocketTests
         {
             Assert.False(await LocalSocket.IsListeningAsync(path, ct));
             using IDisposable server = Listen(path);
+            Assert.True(await LocalSocket.IsListeningAsync(path, ct));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// A server's socket file is there from its bind, and it accepts only from its listen (TODO 5.30): on a busy machine the
+    /// first call to the sidecar could fall in between and be refused, and the unlock failed with it.
+    /// </summary>
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task ASocketThatDoesntAcceptYetIsntListening()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Pipes have no such moment.");
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string folder = TestHost.NewScratch();
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "x.sock");
+        try
+        {
+            using Socket server = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            server.Bind(new UnixDomainSocketEndPoint(path));
+            Assert.True(File.Exists(path));
+            Assert.False(await LocalSocket.IsListeningAsync(path, ct));
+            server.Listen();
             Assert.True(await LocalSocket.IsListeningAsync(path, ct));
         }
         finally

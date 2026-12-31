@@ -44,8 +44,9 @@ platform() {      # <Mac|Win> <zip, or empty>
 }
 mac="$(platform Mac "${BITBOOK_MAC_ZIP:-}")"
 windows="$(platform Win "${BITBOOK_WINDOWS_ZIP:-}")"
-printf '\\newcommand{\\BBVersion}{%s}\n\\newcommand{\\BBFile}{%s}\n\\newcommand{\\BBHash}{%s}\n%s\n%s\n%s\n\\input{%s}\n' \
-    "${VERSION}" "${FILE//_/\\_}" "${HASH}" "${extra}" "${mac}" "${windows}" "${REPO_ROOT}/docs/testers/tester-guide.tex" > "${work}/guide.tex"
+readonly SIZE="$((($(stat -c %s "${APPIMAGE}") + 500000) / 1000000))"
+printf '\\newcommand{\\BBVersion}{%s}\n\\newcommand{\\BBFile}{%s}\n\\newcommand{\\BBHash}{%s}\n\\newcommand{\\BBSize}{%s}\n%s\n%s\n%s\n\\input{%s}\n' \
+    "${VERSION}" "${FILE//_/\\_}" "${HASH}" "${SIZE}" "${extra}" "${mac}" "${windows}" "${REPO_ROOT}/docs/testers/tester-guide.tex" > "${work}/guide.tex"
 for _ in 1 2; do
     (cd "${work}" && xelatex -interaction=nonstopmode -halt-on-error guide.tex > guide.build.log) || fail "xelatex failed (see ${work}/guide.build.log)"
 done

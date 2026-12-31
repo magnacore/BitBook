@@ -23,6 +23,7 @@
 \definecolor{bbgrey}{HTML}{5F6368}
 \usepackage[hidelinks]{hyperref}
 \hypersetup{colorlinks=true,urlcolor=bbprimary,linkcolor=bbprimary,pdftitle={BitBook: a guide for testers},pdfauthor={The BitBook project}}
+\usepackage{needspace}
 \usepackage{enumitem}
 \setlist{itemsep=2pt,topsep=4pt}
 \usepackage{parskip}
@@ -80,7 +81,7 @@ to each other, and tell them what happened. It takes about 20 minutes.
 \begin{itemize}
   \item A \textbf{Linux} laptop or desktop with a 64-bit Intel or AMD processor, and a recent system: Ubuntu 22.04 or
         later, Debian 12 or later, Fedora 35 or later, Linux Mint 21 or later, or similar.
-  \item The file \cmd{\BBFile} (about 63\,MB), \BBGetIt.
+  \item The file \cmd{\BBFile} (about \BBSize\,MB), \BBGetIt.
 \ifdefined\BBMacFile
   \item \textbf{Or a Mac} with Apple Silicon (M1 or later) and macOS 12 or later, and instead the file
         \cmdline{\BBMacFile}
@@ -253,6 +254,7 @@ Do as many as you like, in both directions (you to them, and them to you). Tick 
 \bottomrule
 \end{tabularx}
 
+\Needspace{7\baselineskip}     % the heading stays with its list
 \section{Tell us what happened}
 
 What helps most, for anything that didn't work or surprised you:
