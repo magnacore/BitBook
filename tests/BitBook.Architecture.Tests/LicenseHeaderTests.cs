@@ -6,11 +6,11 @@ public sealed class LicenseHeaderTests
 {
     private const string SpdxMarker = "SPDX-License-Identifier: GPL-3.0-or-later";
 
-    private static readonly string[] SourceRoots = ["src", "tests", "native", "plugins", "deploy"];
+    private static readonly string[] SourceRoots = ["src", "tests", "native", "plugins", "deploy", "packaging"];
 
     private static readonly HashSet<string> CheckedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".cs", ".axaml", ".csproj", ".props", ".targets", ".proto", ".rs", ".toml", ".sh",
+        ".cs", ".axaml", ".csproj", ".props", ".targets", ".proto", ".rs", ".toml", ".sh", ".ps1", ".cmd",
     };
 
     private static readonly HashSet<string> IgnoredDirectories = new(StringComparer.Ordinal)

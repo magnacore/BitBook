@@ -1,0 +1,19 @@
+BitBook @VERSION@ for Windows: a test build
+===========================================
+
+To start it: double-click BitBook.cmd in this folder.
+
+- Unpack the zip first ("Extract All..."). BitBook can't run from inside it.
+- Windows may say "Windows protected your PC", because this test build isn't signed yet. Choose "More info", then
+  "Run anyway". Do that only if you got this file from BitBook's own page:
+  https://github.com/magnacore/BitBook/releases
+- If BitBook asks for the Visual C++ Redistributable, install it from Microsoft (free), then start BitBook again:
+  https://aka.ms/vs/17/release/vc_redist.x64.exe
+- Your posts and photos are in the BitBook folder in your user folder, not here. You can move or delete this folder
+  without losing them.
+
+Known gaps in this Windows test build:
+- Plugins aren't sandboxed on Windows yet. Don't install a plugin unless you trust its author.
+- Videos open in your usual video player, and video previews need FFmpeg to be installed.
+
+The guide is in doc\user-guide. BitBook is free software under the GPL, version 3 or later (doc\LICENSE).
