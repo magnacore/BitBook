@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# TEMPORARY (TODO 5.7f, never merged): the installer from a zip that develop's Packages run built, without building BitBook.
+name: Try the installer
+on:
+  push:
+    branches: [feature/5.7f-installers]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  setup:
+    name: The installer from a built zip
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52949234655 --repo "${GITHUB_REPOSITORY}" --name bitbook-windows --dir download
+          zip="$(find download -name '*-Windows-x64.zip' | head -n 1)"
+          name="$(basename "${zip}" .zip)"
+          version="${name#BitBook-}"; version="${version%-Windows-x64}"; version="${version/-/\~}"
+          mkdir -p "artifacts/windows/${version}"
+          unzip -q "${zip}" -d "artifacts/windows/${version}"
+          ls "artifacts/windows/${version}"
+      - name: Build the installer
+        run: packaging/windows/build-setup.sh artifacts/windows/*/
+      - name: Smoke test of the installer
+        shell: pwsh
+        run: packaging/windows/smoke-test.ps1 (Get-ChildItem artifacts/windows/*/BitBook-*-Windows-x64-Setup.exe).FullName
+      - name: The logs, if it failed
+        if: failure()
+        shell: pwsh
+        run: Get-ChildItem artifacts/windows/*/smoke-*/* -File -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_ -Tail 60 }
