@@ -83,7 +83,7 @@ public sealed class PluginTestHost : IAsyncDisposable
         PluginSession session = new(manifest, granted, backend, Path.Combine(work, "staging"), new PluginLog(Path.Combine(work, "plugins.log"), clock), clock);
         Directory.CreateDirectory(session.StagingDirectory);
         string socket = Path.Combine(work, "p.sock");
-        WebApplication server = await PluginServer.StartAsync(session, socket, cancellationToken).ConfigureAwait(false);
+        WebApplication server = await PluginServer.StartAsync(session, socket, identity: null, cancellationToken).ConfigureAwait(false);
         CancellationTokenSource stop = new();
         Task<int> run = Task.Run(() => plugin.RunAsync(socket, session.Token, manifest, Path.Combine(work, "data"), stop.Token), CancellationToken.None);
         PluginTestHost host = new(session, backend, server, run, socket, work, ownsWork, stop);
