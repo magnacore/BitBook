@@ -26,6 +26,22 @@ public sealed class HeadsMessageTests
         }
     }
 
+    /// <summary>SPEC 1.6 §9.3: <c>news</c> is optional, left out when there's none, and anything but <c>true</c> is none.</summary>
+    [Theory]
+    [InlineData(",\"news\":true", true)]
+    [InlineData(",\"news\":false", false)]
+    [InlineData(",\"news\":\"true\"", false)]
+    [InlineData(",\"news\":1", false)]
+    [InlineData("", false)]
+    public void AQueryMayCarryNews(string field, bool expected)
+    {
+        JsonObject message = (JsonObject)StrictJson.Parse(Encoding.UTF8.GetBytes($"{{\"type\":\"HEADS_QUERY\",\"owner\":\"{AliceMain.Owner}\",\"feeds\":[]{field}}}"));
+        Assert.True(HeadsQuery.TryRead(message, out HeadsQuery? read, out string? error), error);
+        Assert.Equal(expected, read.News);
+        Assert.Equal(expected, Encoding.UTF8.GetString(read.ToBytes()).Contains("\"news\":true", StringComparison.Ordinal));
+        Assert.DoesNotContain("news", Encoding.UTF8.GetString((read with { News = false }).ToBytes()), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("{\"type\":\"HEADS_QUERY\",\"owner\":\"bb1nope\",\"feeds\":null}")]
     [InlineData("{\"type\":\"HEADS_QUERY\",\"feeds\":null}")]

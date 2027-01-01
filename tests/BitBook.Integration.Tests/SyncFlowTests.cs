@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
@@ -352,7 +353,7 @@ public sealed class SyncFlowTests : IAsyncLifetime
 
         // Alice deletes it by hand (TODO 2.8): a delete record and a removal, which Bob's device follows.
         IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
-        File.Delete(new FolderLayout(alice.Options.Folder, aliceId).FileInFeed(aliceId, FeedName.Main, post.Path));
+        PatientFile.Delete(new FolderLayout(alice.Options.Folder, aliceId).FileInFeed(aliceId, FeedName.Main, post.Path));
         await World.EventuallyAsync(async () => !(await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
         FolderLayout bobLayout = new(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity));
         Assert.False(File.Exists(bobLayout.FileInFeed(aliceId, FeedName.Main, post.Path)));

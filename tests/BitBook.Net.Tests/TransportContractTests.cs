@@ -138,6 +138,7 @@ public abstract class TransportContractTests : IAsyncLifetime
         TestNode carol = await NodeAsync("c");
         await BefriendAsync(alice, bob);
         await carol.Transport.AddAddressHintsAsync(alice.Transport.LocalEndpoint, await HintsAsync(alice, ct), ct);
+        using EventLog aliceEvents = new(alice.Transport);
         using EventLog bobEvents = new(bob.Transport);
         using EventLog carolEvents = new(carol.Transport);
 
@@ -152,6 +153,11 @@ public abstract class TransportContractTests : IAsyncLifetime
         Assert.True(received, "bob, a friend, receives the announcement");
         Assert.True(bobEvents.Any<PeerConnected>(p => p.Endpoint == alice.Transport.LocalEndpoint));
         Assert.False(carolEvents.Any<GossipReceived>(_ => true), "carol isn't a friend: gossip never reaches her");
+
+        // Each side hears of the other as its neighbour in the topic: only then does an announcement reach it (TODO 5.46).
+        Assert.True(await WaitAsync(() => bobEvents.Any<GossipNeighbor>(n => n.Up && n.TopicId == topic && n.Endpoint == alice.Transport.LocalEndpoint), ct));
+        Assert.True(await WaitAsync(() => aliceEvents.Any<GossipNeighbor>(n => n.Up && n.TopicId == topic && n.Endpoint == bob.Transport.LocalEndpoint), ct));
+        Assert.False(carolEvents.Any<GossipNeighbor>(_ => true));
     }
 
     [Fact]

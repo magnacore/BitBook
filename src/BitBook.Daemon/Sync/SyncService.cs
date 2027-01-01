@@ -175,6 +175,9 @@ public sealed partial class SyncService : IAsyncDisposable
             if (change.State == FriendState.Accepted && IdentityKey.TryParse(change.Identity, out IdentityKey friend))
             {
                 _ = AskFriendAsync(running, friend);
+
+                // And they ask this device: what they asked before it let them in was refused.
+                _ = TellFriendAsync(running, friend);
             }
         };
     }
@@ -220,6 +223,14 @@ public sealed partial class SyncService : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(ready);
         Running running = new(network, identity, new FolderLayout(_options.Folder, identity), Policy(media), new CancellationTokenSource()) { SeedingFor = TimeSpan.FromDays(media.SeedingWindowDays) };
+        foreach (FeedName feed in FolderFeeds.Own(running.Layout))
+        {
+            if (MeshRules.HeldAudience(running.Layout, identity, feed) is { } audience)
+            {
+                running.Audiences[feed.Name] = audience;
+            }
+        }
+
         _running = running;
         _router.Register(HeadsQuery.Type, (from, _, seenAt, message, ct) => AnswerAsync(running, from, seenAt, message, ct));
         _introductions?.Start(network);
@@ -444,8 +455,14 @@ public sealed partial class SyncService : IAsyncDisposable
     /// <summary>Asks the other own devices for news, then friends for what they hold of this user's own feeds.</summary>
     private async Task AskOwnAsync(Running running)
     {
-        await RunAsync(running, "own", "syncing with own devices", ct => QueryOwnAsync(running, ct)).ConfigureAwait(false);
+        await AskOwnDevicesAsync(running).ConfigureAwait(false);
         await RunAsync(running, "restore", "asking friends for own feeds", ct => RestoreFromFriendsAsync(running, MissesOwnChains(running), ct)).ConfigureAwait(false);
+    }
+
+    /// <summary>Asks the other own devices for news.</summary>
+    private Task<bool> AskOwnDevicesAsync(Running running)
+    {
+        return RunAsync(running, "own", "syncing with own devices", ct => QueryOwnAsync(running, ct));
     }
 
     /// <summary>Asks for one friend's news.</summary>
@@ -458,6 +475,14 @@ public sealed partial class SyncService : IAsyncDisposable
             await TakeDevicesAsync(running, friend, ct).ConfigureAwait(false);
             await QueryFriendAsync(running, friend, ct).ConfigureAwait(false);
         });
+    }
+
+    /// <summary>
+    /// Asks one device of a friend, which has news: another of theirs may answer first and not have it yet.
+    /// </summary>
+    private Task<bool> AskFriendsDeviceAsync(Running running, IdentityKey friend, EndpointKey device)
+    {
+        return RunAsync(running, $"device/{device}", "asking a friend's device with news", ct => AskAsync(running, friend, friend, ct, only: device));
     }
 
     /// <summary>
@@ -587,6 +612,13 @@ public sealed partial class SyncService : IAsyncDisposable
         if (friend is not IdentityKey asker)
         {
             return Message.Error(ErrorCodes.NotAllowed, "not a friend");
+        }
+
+        if (query.News)
+        {
+            // Something this device can't have heard of by gossip (SPEC 1.6 §9.4). However often they say so, they're asked
+            // one question at a time (SharedRuns).
+            _ = ownDevice ? AskOwnDevicesAsync(running) : AskFriendsDeviceAsync(running, asker, from);
         }
 
         List<FeedHeads> feeds = [];
@@ -896,6 +928,88 @@ public sealed partial class SyncService : IAsyncDisposable
         return _running is { } running ? CallStorageAsync(running, null, running.Token) : Task.CompletedTask;
     }
 
+    /// <summary>
+    /// A batch of this user's is in the folder, seeded and granted. If it changed who reads a feed, or the feed's topic, those
+    /// who can't know where to listen are told (SPEC 1.6 §9.4): the reader of a first chat message, a new audience's members.
+    /// Without it they'd find out in their next round, minutes later.
+    /// </summary>
+    internal void OnSettled(Publishing.PublishedBatch published)
+    {
+        // Another own device's batch: that device tells the readers.
+        if (_running is { } running && published.Owner == running.Identity && !published.FromOtherDevice && published.Files.Any(f => f.Path == "audience.json"))
+        {
+            _ = RunAsync(running, $"readers/{published.Feed.Name}", "telling a feed's readers about it", ct => TellReadersAsync(running, published.Feed));
+        }
+    }
+
+    /// <summary>Tells the readers of an own feed who can't have heard of it: all of them if its topic is new, else who's new.</summary>
+    private Task TellReadersAsync(Running running, FeedName feed)
+    {
+        if (MeshRules.HeldAudience(running.Layout, running.Identity, feed) is not { } audience)
+        {
+            return Task.CompletedTask;
+        }
+
+        running.Audiences.TryGetValue(feed.Name, out AudienceDocument? before);
+        running.Audiences[feed.Name] = audience;
+        bool moved = before?.TopicKey != audience.TopicKey;
+        IEnumerable<Task> told = (moved ? audience.Members : audience.Members.Except(before!.Members))
+            .Select(member => TellFriendAsync(running, member));
+        return Task.WhenAll(moved ? told.Append(RunAsync(running, "news", "telling own devices there's something new", ct => TellAsync(running, running.Identity, ct))) : told);
+    }
+
+    private Task<bool> TellFriendAsync(Running running, IdentityKey friend)
+    {
+        return RunAsync(running, $"news/{friend}", "telling a friend there's something new", ct => TellAsync(running, friend, ct));
+    }
+
+    /// <summary>Tells each reading device of <paramref name="who"/> to ask this one. One that's off asks when it connects.</summary>
+    private async Task TellAsync(Running running, IdentityKey who, CancellationToken cancellationToken)
+    {
+        Contact? contact = who == running.Identity ? null : _contacts.Get(who);
+        IReadOnlyList<EndpointKey> endpoints = contact is null
+            ? who == running.Identity ? OwnEndpoints(running) : []
+            : [.. contact.Endpoints.Where(e => contact.Devices.FindByEndpoint(e)?.Role != DeviceRole.Storage)];
+        AddressHints? hints = contact is null ? null : new AddressHints(contact.Addresses, contact.Relay);
+        byte[] news = new HeadsQuery(who, []) { News = true }.ToBytes();
+        await Task.WhenAll(endpoints.Select(e => RequestHeadsAsync(running, e, news, who, who, hints, cancellationToken))).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A neighbour in a topic: from now on its announcements arrive. What it published between the last question and now (a
+    /// post right after it started, a second chat message) was announced to others only, so it's asked once more if the feed
+    /// is its own. In a friend's topic just joined, the first neighbour may be someone else: then the friend is asked.
+    /// </summary>
+    private void OnNeighbour(Running running, Key32 topic, EndpointKey neighbour)
+    {
+        IdentityKey? owner = null;
+        lock (running.Topics)
+        {
+            foreach ((Key32 followed, IdentityKey theirs, _) in running.Topics.Values)
+            {
+                owner = followed == topic ? theirs : owner;
+            }
+        }
+
+        bool first = running.Joining.TryRemove(topic, out _);
+        if (owner is not IdentityKey friend)
+        {
+            // An own feed's topic, which the publisher joined.
+            if (OwnEndpoints(running).Contains(neighbour))
+            {
+                _ = AskOwnDevicesAsync(running);
+            }
+        }
+        else if (_friends.FriendOf(neighbour) == friend)
+        {
+            _ = AskFriendsDeviceAsync(running, friend, neighbour);
+        }
+        else if (first)
+        {
+            _ = AskFriendAsync(running, friend);
+        }
+    }
+
     /// <summary>Syncs own feeds from an own device's answer, <c>main</c> first (it carries <c>devices.json</c>).</summary>
     private async Task SyncOwnAsync(Running running, IReadOnlyList<FeedHeads> feeds, CancellationToken cancellationToken)
     {
@@ -1066,7 +1180,7 @@ public sealed partial class SyncService : IAsyncDisposable
     }
 
     /// <summary>Asks <paramref name="via"/>'s devices for <paramref name="owner"/>'s heads, and syncs what it answers.</summary>
-    private async Task<bool> AskAsync(Running running, IdentityKey owner, IdentityKey via, CancellationToken cancellationToken, IReadOnlyList<string>? extraAddresses = null)
+    private async Task<bool> AskAsync(Running running, IdentityKey owner, IdentityKey via, CancellationToken cancellationToken, IReadOnlyList<string>? extraAddresses = null, EndpointKey? only = null)
     {
         IReadOnlyList<EndpointKey> endpoints;
         AddressHints? hints = null;
@@ -1092,7 +1206,7 @@ public sealed partial class SyncService : IAsyncDisposable
         }
 
         byte[] query = new HeadsQuery(owner, null).ToBytes();
-        foreach (EndpointKey endpoint in endpoints)
+        foreach (EndpointKey endpoint in endpoints.Where(e => only is null || e == only))
         {
             HeadsReply? reply = await RequestHeadsAsync(running, endpoint, query, owner, via, hints, cancellationToken).ConfigureAwait(false);
             if (reply is null)
@@ -1497,8 +1611,10 @@ public sealed partial class SyncService : IAsyncDisposable
             running.Topics[key] = (topic, owner, feed);
         }
 
+        running.Joining[topic] = true;
         if (previous is Key32 old)
         {
+            running.Joining.TryRemove(old, out _);
             await running.Network.LeaveTopicAsync(old, cancellationToken).ConfigureAwait(false);
         }
 
@@ -1517,6 +1633,9 @@ public sealed partial class SyncService : IAsyncDisposable
             {
                 case GossipReceived gossip:
                     OnGossip(running, gossip);
+                    break;
+                case GossipNeighbor { Up: true } neighbour:
+                    OnNeighbour(running, neighbour.TopicId, neighbour.Endpoint);
                     break;
                 case PeerConnected connected when _friends.FriendOf(connected.Endpoint) is IdentityKey friend:
                     _ = AskFriendAsync(running, friend);
@@ -1685,6 +1804,12 @@ public sealed partial class SyncService : IAsyncDisposable
         public Encryption.MirrorReader Mirrors { get; } = new(Layout.Root);
 
         public Dictionary<string, (Key32 Topic, IdentityKey Owner, FeedName Feed)> Topics { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Own feeds' audiences as their readers were last told of them, by feed name.</summary>
+        public ConcurrentDictionary<string, AudienceDocument> Audiences { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Friends' topics joined lately, with no neighbour in them yet.</summary>
+        public ConcurrentDictionary<Key32, bool> Joining { get; } = new();
 
         /// <summary>Cancelled when syncing stops (usable even after that, unlike the source's).</summary>
         public CancellationToken Token { get; } = Stop.Token;

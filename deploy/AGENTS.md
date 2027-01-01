@@ -18,7 +18,7 @@ What friends run for their circle, outside the BitBook app: `relay/` (a friend c
 - **`docker compose exec box bitbook box …` must find the box**: the image sets `BITBOOK_BOX` and `XDG_RUNTIME_DIR` for both.
 - **Two volumes:** the box, and the installation ID (SPEC §3.4). The ID must outlive the container, or an updated box takes itself for a copy and asks "moved or copied?"; and it stays out of the box's volume, or a real copy isn't noticed.
 - **The sidecar's base image has an older C library than the last stage** (Debian 12 under Ubuntu 24.04), or it doesn't start there.
-- **The relay is iroh-relay at BitBook's pinned iroh version** (1.2.0, invariant 9), built from its published source. Moving it is part of the deliberate iroh upgrade, never on its own.
+- **The relay is iroh-relay at BitBook's pinned iroh version** (1.7.0, invariant 9), built from its published source. Moving it is part of the deliberate iroh upgrade, never on its own.
 - **Configuration follows the pinned version's source** (`iroh-relay-<version>/src/main.rs`, `Config`): no guessed fields. Check a changed `relay.toml` against it.
 - **Nothing central:** the recipes contact only Let's Encrypt and the devices that use the relay (invariant 7). Metrics stay off (`enable_metrics = false`): they'd publish usage on port 9090.
 - **Access:** `everyone` with per-device rate limits. iroh-relay's `shared_token` puts the token in the relay URL, which BitBook's `network.relays` refuses (no query), so it isn't offered.

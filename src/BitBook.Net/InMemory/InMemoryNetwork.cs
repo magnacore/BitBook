@@ -27,6 +27,7 @@ public sealed class InMemoryNetwork(int seed = 1)
 {
     private readonly Lock _sync = new();
     private readonly Dictionary<EndpointKey, InMemoryTransport> _online = [];
+    private readonly Dictionary<EndpointKey, HashSet<(Key32 Topic, EndpointKey With)>> _neighbours = [];
     private readonly Random _random = new(seed);
 
     /// <summary>The share of gossip deliveries silently dropped, 0 to 1 (gossip is best effort, V8).</summary>
@@ -126,6 +127,12 @@ public sealed class InMemoryNetwork(int seed = 1)
 
     internal void SetOnline(InMemoryTransport transport, bool online)
     {
+        Switch(transport, online);
+        Meet(transport);
+    }
+
+    private void Switch(InMemoryTransport transport, bool online)
+    {
         List<(InMemoryTransport Side, EndpointKey Other)> disconnected = [];
         lock (_sync)
         {
@@ -166,6 +173,46 @@ public sealed class InMemoryNetwork(int seed = 1)
         }
     }
 
+    /// <summary>
+    /// Tells two devices that they're neighbours in a topic once both are in it and may talk, as iroh-gossip does, and
+    /// that they no longer are. Called after anything about <paramref name="changed"/> changed.
+    /// </summary>
+    internal void Meet(InMemoryTransport changed)
+    {
+        List<(InMemoryTransport To, GossipNeighbor Event)> told = [];
+        lock (_sync)
+        {
+            EndpointKey here = changed.LocalEndpoint;
+            bool online = _online.ContainsKey(here) && !DropGossip;
+            HashSet<(Key32 Topic, EndpointKey With)> now = [.. _online.Values
+                .Where(other => online && other != changed && MutualPeers(changed, other))
+                .SelectMany(other => changed.Topics.Intersect(other.Topics).Select(topic => (topic, other.LocalEndpoint)))];
+            HashSet<(Key32 Topic, EndpointKey With)> before = _neighbours.TryGetValue(here, out HashSet<(Key32 Topic, EndpointKey With)>? known) ? known : [];
+            foreach ((Key32 topic, EndpointKey with) in now.Except(before).Concat(before.Except(now)).ToArray())
+            {
+                bool up = now.Contains((topic, with));
+                if (!_neighbours.TryGetValue(with, out HashSet<(Key32 Topic, EndpointKey With)>? theirs))
+                {
+                    theirs = _neighbours[with] = [];
+                }
+
+                _ = up ? theirs.Add((topic, here)) : theirs.Remove((topic, here));
+                told.Add((changed, new GossipNeighbor(topic, with, up)));
+                if (_online.TryGetValue(with, out InMemoryTransport? other))
+                {
+                    told.Add((other, new GossipNeighbor(topic, here, up)));
+                }
+            }
+
+            _neighbours[here] = now;
+        }
+
+        foreach ((InMemoryTransport to, GossipNeighbor item) in told)
+        {
+            to.Events.Publish(item);
+        }
+    }
+
     /// <summary>Records a connection between two online endpoints, from each side that allows the other.</summary>
     internal void Connect(InMemoryTransport a, InMemoryTransport b)
     {
@@ -185,6 +232,11 @@ public sealed class InMemoryNetwork(int seed = 1)
         if (bNew)
         {
             b.Events.Publish(new PeerConnected(a.LocalEndpoint, ConnectionType.Direct));
+        }
+
+        if (aNew || bNew)
+        {
+            Meet(a);
         }
     }
 
@@ -499,6 +551,7 @@ public sealed class InMemoryTransport : INetworkTransport
             }
         }
 
+        _network.Meet(this);
         return Task.CompletedTask;
     }
 
@@ -768,6 +821,7 @@ public sealed class InMemoryTransport : INetworkTransport
             _bootstraps[topicId] = [.. bootstrap];
         }
 
+        _network.Meet(this);
         return Task.CompletedTask;
     }
 
@@ -779,6 +833,7 @@ public sealed class InMemoryTransport : INetworkTransport
             Topics.Remove(topicId);
         }
 
+        _network.Meet(this);
         return Task.CompletedTask;
     }
 

@@ -10,13 +10,13 @@ description = "BitBook networking sidecar: Iroh connections, blobs, gossip and a
 publish = false
 
 # Exact pins: upgrades are deliberate TODO tasks (AGENTS.md invariant 9).
-# All four add-on crates require iroh ^1 (checked 2026-09-24).
+# All four add-on crates require iroh ^1 (checked 2027-01-01, TODO 5.45).
 [dependencies]
-iroh = "=1.2.0"
-iroh-blobs = "=0.103.0"
-iroh-gossip = "=0.101.0"
-iroh-mainline-address-lookup = "=0.5.0"
-iroh-mdns-address-lookup = "=0.5.0"
+iroh = "=1.7.0"
+iroh-blobs = "=0.105.0"
+iroh-gossip = "=0.103.0"
+iroh-mainline-address-lookup = "=0.6.1"
+iroh-mdns-address-lookup = "=0.6.1"
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "signal", "io-std", "io-util", "net", "fs", "sync", "time"] }
 # The gRPC API to the daemon (src/BitBook.Contracts/Protos/sidecar.proto). Owner approval D12, 2026-10-07.
 tonic = "=0.14.6"
@@ -24,18 +24,15 @@ tonic-prost = "=0.14.6"
 prost = "=0.14.4"
 # Already in the tree through iroh at these exact versions, so no new code ships: direct use only.
 # DHT bootstrap from friends' nodes (owner approval D6); BLAKE3 for the LAN fingerprint (invariant 10).
-n0-mainline = "=0.6.0"
-blake3 = "=1.8.7"
-bytes = "=1.12.1"
+n0-mainline = "=0.7.2"
+blake3 = "=1.8.9"
+bytes = "=1.12.2"
 tokio-stream = { version = "=0.1.19", features = ["net", "sync"] }
 
-# The default gateway's MAC for the LAN fingerprint (TODO 2.2b). MIT; the versions iroh's netwatch already uses on each
-# system, so no new code ships: direct use only. Linux reads /proc instead.
-[target.'cfg(target_os = "macos")'.dependencies]
-netdev = "=0.46.3"
-
-[target.'cfg(target_os = "windows")'.dependencies]
-netdev = "=0.45.1"
+# The default gateway's MAC for the LAN fingerprint (TODO 2.2b). MIT; the version iroh's netwatch already uses, so
+# no new code ships: direct use only. Linux reads /proc instead.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+netdev = "=0.48.2"
 
 [build-dependencies]
 # Generates the gRPC server from sidecar.proto at build time (D12). Needs `protoc` (PROTOC or PATH).
@@ -47,6 +44,13 @@ futures-lite = "=2.6.1"
 # The test client reaches the sidecar over its Unix socket (in the tree through iroh and tonic).
 hyper-util = { version = "=0.1.20", features = ["tokio"] }
 tower = "=0.5.3"
+
+# Changed copies of three libraries, at the versions above (TODO 5.43b, vendor/README.md): only friends are told this
+# device's addresses.
+[patch.crates-io]
+iroh = { path = "vendor/iroh" }
+iroh-gossip = { path = "vendor/iroh-gossip" }
+noq-proto = { path = "vendor/noq-proto" }
 
 [lints.rust]
 unsafe_code = "forbid"

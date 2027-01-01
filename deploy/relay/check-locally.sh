@@ -7,7 +7,7 @@
 # its QUIC address-discovery port, and runs no metrics server. Run it after changing relay.toml or the pinned version.
 #
 # Build the binary first (inside the repository):
-#   cargo install iroh-relay --version =1.2.0 --features server --locked --root artifacts/iroh-relay \
+#   cargo install iroh-relay --version =1.7.0 --features server --locked --root artifacts/iroh-relay \
 #       --target-dir artifacts/iroh-relay/target
 # Usage: deploy/relay/check-locally.sh [<iroh-relay binary>]   (default: artifacts/iroh-relay/bin/iroh-relay)
 # Nothing is deleted: the check's folder stays in artifacts/ (remove it yourself).

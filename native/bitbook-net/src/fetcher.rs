@@ -149,10 +149,8 @@ impl Fetcher {
     /// Downloads into `store` over connections of `endpoint`.
     #[must_use]
     pub fn new(store: &FsStore, endpoint: &Endpoint, pace: Pace) -> Self {
-        let options = Options {
-            connect_timeout: CONNECT_TIMEOUT,
-            ..Options::default()
-        };
+        let mut options = Options::default();
+        options.connect_timeout = CONNECT_TIMEOUT;
         Self {
             store: store.clone(),
             pool: ConnectionPool::new(endpoint.clone(), iroh_blobs::ALPN, options),

@@ -51,7 +51,7 @@ import json, sys
 sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # On Windows too, where paths have backslashes.
 meta = json.load(sys.stdin.buffer)
 for p in meta["packages"]:
-    if p["source"]:
+    if p["source"] or "/vendor/" in p["manifest_path"].replace("\\", "/"):  # Not BitBook's own; vendor/ has changed copies.
         print(p["name"], p["version"], p.get("license") or "see files", p["manifest_path"].replace("\\", "/").rsplit("/", 1)[0], ", ".join(p.get("authors") or []), sep="\t")
 ' | sort -u | while IFS=$'\t' read -r name version license dir authors; do
     files="$(find "${dir}" -maxdepth 1 -type f \( -iname 'license*' -o -iname 'licence*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'unlicense*' \))"

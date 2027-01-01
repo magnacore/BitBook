@@ -218,6 +218,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
             _mirrors.Mirrored += (_, written) => _ = written.Count > 0 ? Task.Run(() => _sync.CallStorageAsync(), CancellationToken.None) : Task.CompletedTask;
         }
 
+        _writer.Settled += (_, published) => _sync.OnSettled(published);
         _sync.DuplicateDetected += (_, detail) => _ = Task.Run(() => StopAsDuplicateAsync(detail), CancellationToken.None);
         _sync.QuotaReached += (_, paused) => Publish(new DaemonEvent
         {
