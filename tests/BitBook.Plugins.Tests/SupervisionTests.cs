@@ -169,6 +169,10 @@ public sealed class SupervisionTests : IAsyncLifetime
     public async Task WhatAPluginPrintsNeitherFillsTheMemoryNorTheLog()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
+
+        // Patient, as above: printing 13 MB can take a busy machine longer than the 2 seconds a silent plugin gets here.
+        await _plugins.DisposeAsync();
+        _plugins = new PluginManager(_folder, _folder, _bitbook, _confinement, TimeProvider.System, NullLogger<PluginManager>.Instance, Fast with { HealthTimeout = TimeSpan.FromSeconds(20) });
         await InstallAndStartAsync(["commands"]);
         Assert.Equal("shouted", (await InvokeAsync("shout")).Message);
         string log = Path.Combine(_folder, ".local", "logs", "plugins.log");
