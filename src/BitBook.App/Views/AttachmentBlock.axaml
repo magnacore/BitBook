@@ -24,7 +24,7 @@
           <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding DownloadCommand}" AutomationProperties.Name="{x:Static l:Strings.Download}"
                   IsVisible="{Binding !IsReady}"><PathIcon Data="{StaticResource IconDownload}" /></Button>
           <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding OpenCommand}" AutomationProperties.Name="{x:Static l:Strings.Open}"
-                  IsVisible="{Binding CanOpen}"><PathIcon Data="{StaticResource IconPlay}" /></Button>
+                  IsVisible="{Binding CanOpen}"><PathIcon Data="{StaticResource IconOpen}" /></Button>
           <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding OpenCommand}" AutomationProperties.Name="{x:Static l:Strings.ShowInFolder}"
                   ToolTip.Tip="{x:Static l:Strings.ShowInFolderHint}" IsVisible="{Binding CanOnlyShow}"><PathIcon Data="{StaticResource IconFolder}" /></Button>
           <PathIcon DockPanel.Dock="Left" Classes="Leading" Margin="8,0,12,0" Data="{StaticResource IconFile}" />

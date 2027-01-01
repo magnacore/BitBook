@@ -305,6 +305,18 @@ public sealed class PluginUiTests
                 Assert.Equal(size >= SizeClass.Expanded, shell.ShowDetailPane);
             }
 
+            // An update signed by somebody else: the warning shows, and nothing is ticked.
+            PluginPreview other = Preview(signature: "signed", sandboxed: true);
+            (other.InstalledVersion, other.AuthorChanged, other.InstalledAuthor) = ("0.9.0", true, "bb1anna");
+            other.Author = "bb1mallory";
+            rig.Daemon.On<PreviewPluginRequest>("PreviewPlugin", _ => other);
+            ConsentViewModel changed = new(rig.Services, ui, shell, "/downloads/reminders.bbplugin");
+            shell.ShowDetail(changed);
+            await changed.LoadAsync(CancellationToken.None);
+            LayoutTests.CaptureFrame(window, $"Plugin-ConsentOtherAuthor-{width}");
+            shell.ShowDetail(pages[^1]);
+            HeadlessUi.Settle();
+
             // Every node kind is drawn with the app's own controls.
             Assert.Contains(window.GetVisualDescendants(), v => v is TextBox { IsEffectivelyVisible: true });
             Assert.Contains(window.GetVisualDescendants(), v => v is ComboBox { IsEffectivelyVisible: true });

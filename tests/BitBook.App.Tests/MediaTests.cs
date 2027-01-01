@@ -211,7 +211,9 @@ public sealed class MediaTests
             Assert.Equal(size, shell.SizeClass);
             AttachmentViewModel video = Ready(rig, "media/2026/11/x/lake.mp4", "video/mp4");
             AttachmentViewModel audio = Ready(rig, "media/2026/11/x/song.mp3", "audio/mpeg");
-            StackPanel panel = new() { Children = { new AttachmentBlock { DataContext = video }, new AttachmentBlock { DataContext = audio } } };
+            AttachmentViewModel document = Ready(rig, "media/2026/11/x/minutes.pdf", "application/pdf");
+            AttachmentViewModel program = Ready(rig, "media/2026/11/x/setup.exe", "application/octet-stream");
+            StackPanel panel = new() { Children = { new AttachmentBlock { DataContext = video }, new AttachmentBlock { DataContext = audio }, new AttachmentBlock { DataContext = document }, new AttachmentBlock { DataContext = program } } };
             window.Content = panel;
             HeadlessUi.Settle();
             LayoutTests.CaptureFrame(window, $"Media-idle-{width}");
