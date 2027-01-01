@@ -2,9 +2,9 @@
 
 A relay passes encrypted traffic between friends whose computers can't reach each other directly (home routers often prevent that). It can't read anything; it sees only which devices talk, and when. One person in a circle runs it, and everyone enters its address in BitBook. Background: the user guide's [Relays](../../docs/user/relays.md) page.
 
-This recipe runs **iroh-relay 1.2.0**, the open-source relay server of the networking library BitBook uses, at the version BitBook pins. It contacts nobody but Let's Encrypt (for its certificate) and the devices that use it.
+This recipe runs **iroh-relay 1.7.0**, the open-source relay server of the networking library BitBook uses, at the version BitBook pins. It contacts nobody but Let's Encrypt (for its certificate) and the devices that use it.
 
-> **Status:** written from iroh-relay 1.2.0's source, and its configuration checked against the real 1.2.0 server on a development machine (`check-locally.sh`: local ports, a self-signed certificate). Not yet run on a real server with Let's Encrypt and friends connecting (TODO 5.9: a non-developer tries it). Tell the maintainers what didn't work.
+> **Status:** written from iroh-relay 1.7.0's source, and its configuration checked against the real 1.7.0 server on a development machine (`check-locally.sh`: local ports, a self-signed certificate). Not yet run on a real server with Let's Encrypt and friends connecting (TODO 5.9: a non-developer tries it). Tell the maintainers what didn't work.
 
 ## What you need
 
@@ -40,7 +40,7 @@ The first build compiles the relay, which takes several minutes. It restarts by 
 Build the relay once (needs Rust 1.91 or later, from your distribution or rustup.rs):
 
 ```bash
-cargo install iroh-relay --version =1.2.0 --features server --locked
+cargo install iroh-relay --version =1.7.0 --features server --locked
 sudo install -m 0755 ~/.cargo/bin/iroh-relay /usr/local/bin/iroh-relay
 sudo install -D -m 0644 relay.toml /etc/iroh-relay/relay.toml
 sudo install -m 0644 iroh-relay.service /etc/systemd/system/iroh-relay.service

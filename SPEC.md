@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.5.2** (2027-01-01), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10, 1.5: §17.11, 1.5.1: §17.12, 1.5.2: §17.13).
+**Version:** **1.5.3** (2027-01-01), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10, 1.5: §17.11, 1.5.1: §17.12, 1.5.2: §17.13, 1.5.3: §17.14).
 - 1.0 is 1.0-rc1 plus errata E1–E18 (§17.4). E12–E18 come from the review of this text against the implementation (TODO 2.18, `docs/validation/spec-1.0-review.md`), which also lists the parts not implemented yet.
 - 1.0-rc1 was draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
@@ -818,7 +818,7 @@ A receiver MUST:
 
 ### 9.1 Transport
 
-- **Iroh 1.2.0 QUIC** connections between endpoint keys.
+- **Iroh QUIC** connections between endpoint keys. BitBook uses iroh 1.7.0 (1.2.0 until 1.5.3); every 1.x version speaks the same protocol.
 - **ALPNs:**
   - `bitbook/1`: BitBook request/response messages (this section)
   - the iroh-blobs ALPN: blob transfer (§11)
@@ -987,7 +987,7 @@ It's stored at `feeds/main/presence/<device-endpoint>.json`, one per device, and
 - **Binding (normative):** a presence document is valid only if `owner`'s current `devices.json` has one non-revoked entry whose `endpoint` equals `endpoint` **and** whose `signing` equals `signer`, and its path is `presence/<endpoint>.json`. A `node` or `storage` device carries it in its own presence-only chain (§3.2).
 
 - It's updated when addresses change, at most once per 5 minutes.
-- **Direct IP addresses are shared only here**, never on the DHT. `addrs` MAY include addresses friends reported as
+- **Direct IP addresses are shared only here**, never on the DHT. An implementation MUST keep its networking library from telling them to anyone else (1.5.3): not to a stranger who connects, not by answering a stranger's request for a direct connection, and not through gossip, which reaches friends of friends. Between friends, connections may exchange them as QUIC NAT traversal does. `addrs` MAY include addresses friends reported as
   `seen` (§9.5).
 
 ---
@@ -1372,3 +1372,10 @@ From BitBook's own security pass (TODO 5.43). All of it is each node's own choic
 |---|---|---|
 | §12.4 | How a new primary goes on from its predecessor's mirrors, and the gap in its index numbers (TODO 5.41). | Advice: the formats stay, and `seq` only ever had to increase. |
 | §12.4 | How a storage node follows its owner's device list (TODO 5.44). | Wording: §3.2 already says which list a receiver takes, and the mirrors already carried it. |
+
+### 17.14 Version 1.5.3 (2027-01-01, PATCH)
+
+| Section | Change | Compatible because |
+|---|---|---|
+| §9.1 | The iroh version. | iroh 1.x keeps its wire protocol; 1.2.0 and 1.7.0 nodes connect (checked, TODO 5.45). |
+| §10.3 | "Shared only here" spelled out for the networking library (TODO 5.43b). | Wording: the rule is as old as the section. A stranger still gets its answers, over the path it came by. |

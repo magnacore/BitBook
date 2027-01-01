@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# iroh-relay 1.2.0 configuration for a friend circle's BitBook relay (TODO 5.9). Fields as in iroh-relay's
+# iroh-relay 1.7.0 configuration for a friend circle's BitBook relay (TODO 5.9). Fields as in iroh-relay's
 # src/main.rs (`Config`). Replace relay.example.org and the contact address, nothing else is required.
 
 # Relay traffic between devices that can't reach each other directly. It's end-to-end encrypted: the relay can't read it.

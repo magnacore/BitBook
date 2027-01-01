@@ -17,7 +17,7 @@
 **Verdict: feasible.** Your social life stored in one folder you own, shared only with friends you've met face to face, synced peer-to-peer with **no central server**, ads or tracking. That's achievable with today's tools. The hardest infrastructure (encrypted connections, getting through home routers, relays, verified file transfer) already exists in **Iroh 1.2.0**. What's left to build is BitBook itself.
 
 **The approach, in one sentence:**
-> BitBook is written in C#: GUI, CLI, daemon, and its **own folder sync protocol**. Networking is **Iroh 1.2.0**, run in a small **Rust sidecar**, with all of n0's hosted services **turned off** and replaced by serverless peer lookup and friend-run relays.
+> BitBook is written in C#: GUI, CLI, daemon, and its **own folder sync protocol**. Networking is **Iroh 1.7.0**, run in a small **Rust sidecar**, with all of n0's hosted services **turned off** and replaced by serverless peer lookup and friend-run relays.
 
 **Decisions made:**
 
@@ -26,7 +26,7 @@
 | Product scope | A full v1.0 product. No MVP release. |
 | Languages | C# on .NET 10 for everything, plus a thin Rust sidecar for networking |
 | GUI | Avalonia app (not a web app, not MAUI). Desktop in v1.0, with the UI structured so an Android phone and tablet app can reuse it later (§10.1). |
-| Networking | **Iroh 1.2.0**, pinned. n0 DNS lookup and n0 relays disabled. |
+| Networking | **Iroh 1.7.0**, pinned. n0 DNS lookup and n0 relays disabled. |
 | Folder sync | **BitBook's own protocol:** single-writer feeds and signed manifest batches over iroh-blobs and iroh-gossip |
 | Finding peers | Face-to-face QR invite, then local network (mDNS), Mainline DHT (relay URL only), and friend-shared presence |
 | Relays | Friend-run `iroh-relay`, **one per friend circle** |
@@ -110,7 +110,7 @@ That "tell my friends what's new" channel *is* the real sync protocol, and BitTo
              |
       gRPC (local socket)
              |
-     [bitbook-net sidecar]           ← Rust: iroh 1.2.0 + iroh-blobs + iroh-gossip
+     [bitbook-net sidecar]           ← Rust: iroh 1.7.0 + iroh-blobs + iroh-gossip
              |
       internet / LAN (QUIC, encrypted)
              |
@@ -143,19 +143,19 @@ That "tell my friends what's new" channel *is* the real sync protocol, and BitTo
 
 ---
 
-## 5. Networking: Iroh 1.2.0
+## 5. Networking: Iroh 1.7.0
 
 [Iroh](https://github.com/n0-computer/iroh) (by n0-computer; *not* Hyperledger Iroha, which is an unrelated blockchain project) is a Rust library that "adds QUIC + NAT traversal to your apps". Its tagline is *"dial keys, not IPs"*.
 
 ### 5.1 Facts (checked 2026-09-24)
 
-- **Version:** 1.0 was released on 15 June 2026. **BitBook uses v1.2.0** (released September 2026), pinned exactly. Releases since 1.0 have still included some breaking changes (for example a serialization fix in 1.1.0), so upgrades are deliberate.
+- **Version:** 1.0 was released on 15 June 2026. **BitBook uses v1.7.0** (released 10 December 2026), pinned exactly; 1.2.0 until 2027-01-01 (TODO 5.45: nine published security notices concerned it or its relay). Releases since 1.0 have still included some breaking changes (for example a serialization fix in 1.1.0), so upgrades are deliberate.
 - **License:** dual MIT / Apache-2.0.
 - **Connections:** an endpoint is identified by an Ed25519 public key (its *EndpointId*). Iroh connects directly when possible and "falls back to relay servers if necessary".
 - **Add-on crates used by BitBook:**
-  - **iroh-blobs 0.103.0** (released 15 June 2026, depends on iroh ^1.0): BLAKE3 content-addressed transfer. It verifies each chunk on both sides, resumes, and supports range requests. ⚠️ Its docs say it's "not yet considered production quality" (§5.4).
-  - **iroh-gossip 0.101.0** (released 15 June 2026, depends on iroh ^1): topic-based broadcast using epidemic broadcast trees.
-  - **iroh-mainline-address-lookup 0.5.0:** signed endpoint records on the BitTorrent Mainline DHT. It needs no central party.
+  - **iroh-blobs 0.105.0** (depends on iroh ^1.0; 0.103.0 until 2027-01-01): BLAKE3 content-addressed transfer. It verifies each chunk on both sides, resumes, and supports range requests. ⚠️ Its docs say it's "not yet considered production quality" (§5.4).
+  - **iroh-gossip 0.103.0** (released 16 November 2026, depends on iroh ^1.4; 0.101.0 until 2027-01-01): topic-based broadcast using epidemic broadcast trees.
+  - **iroh-mainline-address-lookup 0.6.1:** signed endpoint records on the BitTorrent Mainline DHT. It needs no central party.
   - **iroh-mdns-address-lookup:** discovery on the local network.
   - Not used: **iroh-docs**, because BitBook's feeds are single-writer and don't need a multi-writer store.
 - **Relays** coordinate hole punching ("when two endpoints first connect, they exchange network information through the relay to attempt a direct P2P connection") and forward traffic when a direct connection fails. `iroh-relay` can be self-hosted:
@@ -246,7 +246,7 @@ Endpoint::builder(presets::Minimal)                // Builder::empty() + TLS pro
 
 **Release gate:** before v1.0, either iroh-blobs has a release its authors consider production quality, or BitBook's own soak and durability tests pass on the pinned version, or BitBook ships its own transfer.
 
-**Decision rule:** BitBook builds on **iroh-blobs 0.103.x behind the sidecar's Blobs API**. Stage 0 soak tests (§14) decide whether it's good enough for v1.0. If not, the sidecar gets **BitBook's own chunked, BLAKE3-verified transfer over plain iroh 1.2.0 streams**, behind the **same Blobs API**, with no change to the daemon or the folder format.
+**Decision rule:** BitBook builds on **iroh-blobs 0.103.x behind the sidecar's Blobs API**. Stage 0 soak tests (§14) decide whether it's good enough for v1.0. If not, the sidecar gets **BitBook's own chunked, BLAKE3-verified transfer over plain iroh streams**, behind the **same Blobs API**, with no change to the daemon or the folder format.
 
 ---
 
@@ -577,7 +577,7 @@ The only things lost in a rebuild are small conveniences, such as read/unread st
 | Content | Posts with Markdown and media, edits, deletes, comments, reactions, profile, chats |
 | Sync | Manifest batches, snapshots, gossip, head queries, mutual-friend mesh, per-device chains |
 | Media | Thumbnails, media policy, attachment limits, optional downscaling, chunked parallel large files, seeding window |
-| Networking | Iroh 1.2.0 with no n0 services, DHT and mDNS lookup, presence, friend relays |
+| Networking | Iroh 1.7.0 with no n0 services, DHT and mDNS lookup, presence, friend relays |
 | Privacy | Friends-only access at three levels, per-feed access lists, signatures, per-audience encryption for semi-trusted nodes |
 | Storage | Retention, disk cap, SQLite index with reconciliation and rebuild |
 | Apps | Avalonia GUI (full feature set), CLI (full feature set), headless node mode |
@@ -633,7 +633,7 @@ Keeping the core logic in plain .NET libraries, with Iroh behind `INetworkTransp
                              │ launches & supervises; gRPC over local socket
                              ▼
  ┌──────────────────────────────────────────────────────────┐
- │  bitbook-net  (Rust sidecar, iroh 1.2.0)                 │
+ │  bitbook-net  (Rust sidecar, iroh 1.7.0)                 │
  │  endpoint · iroh-blobs · iroh-gossip                     │
  │  DHT + mDNS lookup · allowlist · per-feed ACLs           │
  │  presets::Minimal: no n0 DNS · RelayMode::Custom         │
@@ -769,9 +769,9 @@ Stage 0 researches it (TODO V12). Until then, plugins are installed only on expl
 | Media | **ImageSharp** or **SkiaSharp**, FFmpeg | Thumbnails, downscaling, video thumbnails |
 | Local index | **SQLite** (`Microsoft.Data.Sqlite`) + FTS5 | Rebuildable cache |
 | IDs | ULID | Time-sortable, unique file names |
-| **Sidecar** | Rust: **iroh =1.2.0**, **iroh-blobs =0.103.0**, **iroh-gossip =0.101.0**, **iroh-mainline-address-lookup =0.5.0**, `iroh-mdns-address-lookup`, **tonic**, **tokio** | Exact version pins. Upgrades are deliberate and tested. |
+| **Sidecar** | Rust: **iroh =1.7.0**, **iroh-blobs =0.105.0**, **iroh-gossip =0.103.0**, **iroh-mainline-address-lookup =0.6.1**, `iroh-mdns-address-lookup`, **tonic**, **tokio** | Exact version pins. Upgrades are deliberate and tested. |
 | Sidecar builds | `cross` / `cargo-zigbuild` in CI | Linux x86_64 and aarch64, macOS x86_64 and arm64, Windows x86_64 |
-| Relay | **iroh-relay** 1.2.0 (official binaries or Docker) | Domain, TLS, ports 80/443 |
+| Relay | **iroh-relay** 1.7.0 (official binaries or Docker) | Domain, TLS, ports 80/443 |
 
 ### 10.1 UI framework: Avalonia, not MAUI (checked 2026-09-24)
 
@@ -949,7 +949,7 @@ Better in specific ways: retention and deletion, media, a readable folder, multi
 No, and neither is needed. BitTorrent can't announce changes (§3), and everything it would have contributed is covered by Iroh plus BitBook's manifests. Syncthing was considered and not chosen (§11).
 
 **"Existing technology or our own protocol?"**
-Both. **Iroh 1.2.0** for networking, and **BitBook's own sync protocol** for the social data (§6).
+Both. **Iroh 1.7.0** for networking, and **BitBook's own sync protocol** for the social data (§6).
 
 **"Which components do we need?"**
 GUI, CLI, local API contract, daemon (including the sync engine), core library, SQLite index, the Rust `bitbook-net` sidecar, a relay per friend circle, optional always-on nodes, the protocol spec, and packaging (§4).
