@@ -44,6 +44,7 @@ Everything in `src/BitBook.App/`. Platform implementations live in the heads, no
 
 - MVVM with CommunityToolkit.Mvvm (partial properties). View models hold no references to views or controls, and take an `IUiThread` so tests run them inline.
 - `ShellViewModel` follows the daemon's state to a screen (connecting, no daemon, onboarding, unlock, the §3.7 prompts, the app) and the window width to a size class (<600 compact, <840 medium, <1200 expanded, else large). Pages are `PageViewModel`s, found by `ViewLocator` (a type-to-view table, no reflection); pages that follow daemon events implement `IFollowsEvents`.
+- **A `LoadAsync` makes its daemon calls in one `RunLoadAsync`** and shows the answer without awaiting in between: loads overlap, and it drops an answer older than the one shown (TODO 5.40, `LoadOrderTests`). Everything else the user starts uses `RunAsync`.
 - Text inherits its colour (no `Foreground` on the base `TextBlock` style), so text inside a filled button or a banner takes that component's on-colour.
 - Compiled bindings are on by default (`AvaloniaUseCompiledBindingsByDefault`), so every view declares `x:DataType`.
 - `.axaml` files start with `<!-- SPDX-License-Identifier: GPL-3.0-or-later -->`.

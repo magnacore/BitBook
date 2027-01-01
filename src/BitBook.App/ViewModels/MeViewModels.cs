@@ -43,7 +43,7 @@ public sealed partial class MeViewModel(PlatformServices services, IUiThread ui,
         Identity = Services.Daemon.Status?.Identity ?? string.Empty;
         Avatar = Identity.Length > 0 ? Services.Avatars.For(Identity, Name) : null;
         Profile? profile = null;
-        if (Identity.Length > 0 && await RunAsync(async () => profile = await Daemon.GetProfileAsync(new GetProfileRequest { Identity = Identity }, cancellationToken: cancellationToken)))
+        if (Identity.Length > 0 && await RunLoadAsync(async () => profile = await Daemon.GetProfileAsync(new GetProfileRequest { Identity = Identity }, cancellationToken: cancellationToken)))
         {
             Name = profile!.Name;
             Bio = profile.Bio;
@@ -148,7 +148,7 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
         DeviceListResponse? devices = null;
         DeviceRequestList? requests = null;
         Status? status = null;
-        if (await RunAsync(async () =>
+        if (await RunLoadAsync(async () =>
         {
             devices = await Daemon.ListDevicesAsync(new ListDevicesRequest(), cancellationToken: cancellationToken);
             requests = await Daemon.ListDeviceRequestsAsync(new ListDeviceRequestsRequest(), cancellationToken: cancellationToken);
@@ -405,7 +405,7 @@ public sealed partial class SettingsViewModel(PlatformServices services, IUiThre
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         SettingsResponse? all = null;
-        if (await RunAsync(async () => all = await Daemon.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => all = await Daemon.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: cancellationToken)))
         {
             Settings.Clear();
             foreach (Setting s in all!.Settings)
