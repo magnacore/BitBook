@@ -290,7 +290,7 @@ public sealed partial class SyncService : IAsyncDisposable
 
     /// <summary>
     /// Downloads a media file the media policy left for the user to ask for (SPEC §14, TODO 3.5): from the owner's devices,
-    /// then mutual friends in the audience and own devices, verified as a sync would, and only if it leaves the reserve
+    /// then mutual friends in the audience and own devices, last the owner's storage devices, verified as a sync would, and only if it leaves the reserve
     /// free (<see cref="MediaPolicy.ReserveBytes"/>). The index shows it downloading, then here (or failed). Returns its path.
     /// </summary>
     /// <exception cref="DaemonRefusedException">Not running, no such media file, not enough space, or nobody had it.</exception>
@@ -324,7 +324,22 @@ public sealed partial class SyncService : IAsyncDisposable
         _indexer.SetMediaState(owner, feed, path, Index.MediaState.Downloading);
         try
         {
-            string fetched = await _sync.FetchOneAsync(running.Network, running.Identity, owner, feed, file, providers, thisDevice, cancellationToken).ConfigureAwait(false);
+            string fetched;
+            try
+            {
+                fetched = await _sync.FetchOneAsync(running.Network, running.Identity, owner, feed, file, providers, thisDevice, cancellationToken).ConfigureAwait(false);
+            }
+            catch (NetworkException) when (owner != running.Identity)
+            {
+                // Nobody who can read it has it at hand: the friend's storage devices, last as in every sync (SPEC §12.4).
+                if (await FindInStorageAsync(running, owner, feed, file.Version.Hash, cancellationToken).ConfigureAwait(false) is not { } source)
+                {
+                    throw;
+                }
+
+                fetched = await _sync.FetchOneAsync(source.Transport(running.Network), running.Identity, owner, feed, file, source.Storage, thisDevice, cancellationToken).ConfigureAwait(false);
+            }
+
             _indexer.Queue(owner, feed);
             if (owner != running.Identity)
             {
@@ -655,7 +670,7 @@ public sealed partial class SyncService : IAsyncDisposable
             return false;
         }
 
-        List<EndpointKey> storage = [.. contact.Devices.Devices.Where(d => !d.IsRevoked && d.Role == DeviceRole.Storage).Select(d => d.Endpoint)];
+        List<EndpointKey> storage = StorageEndpoints(contact);
         if (storage.Count == 0)
         {
             return false;
@@ -686,6 +701,34 @@ public sealed partial class SyncService : IAsyncDisposable
 
         return read;
     }
+
+    /// <summary>
+    /// The mirror on one of <paramref name="friend"/>'s storage devices that holds a file of <paramref name="feed"/>, or null. A
+    /// file is mirrored once, in the epoch it was posted in, so every epoch whose key is held here is asked, newest first.
+    /// </summary>
+    private async Task<Encryption.MirrorSource?> FindInStorageAsync(Running running, IdentityKey friend, FeedName feed, HashValue wanted, CancellationToken cancellationToken)
+    {
+        if (_epochKeys is null || _contacts.Get(friend) is not { } contact || MeshRules.HeldAudience(running.Layout, friend, feed) is not { } audience)
+        {
+            return null;
+        }
+
+        List<EndpointKey> storage = StorageEndpoints(contact);
+        for (long epoch = storage.Count == 0 ? 0 : audience.Epoch; epoch >= 1; epoch--)
+        {
+            if (_epochKeys.TryGet(running.Layout, friend, feed, epoch, out Key32 epochKey)
+                && await Encryption.MirrorSource.FindAsync(running.Network, friend, feed, epoch, epochKey, contact.Devices, storage, wanted, cancellationToken).ConfigureAwait(false) is { } source)
+            {
+                return source;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A friend's storage devices in use.</summary>
+    private static List<EndpointKey> StorageEndpoints(Contact contact) =>
+        [.. contact.Devices.Devices.Where(d => !d.IsRevoked && d.Role == DeviceRole.Storage).Select(d => d.Endpoint)];
 
     /// <summary>
     /// Asks every other own <c>full</c>/<c>node</c> device for the heads of every own feed, and syncs each feed it

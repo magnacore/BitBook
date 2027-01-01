@@ -48,69 +48,16 @@ public sealed record MirrorSource(MirrorIndex Index, IReadOnlyList<Head> Heads, 
         INetworkTransport network, IdentityKey owner, FeedName feed, long epoch, Key32 epochKey, DeviceList ownerDevices, IReadOnlyList<EndpointKey> storage, CancellationToken cancellationToken,
         ICollection<string>? refusals = null)
     {
-        ArgumentNullException.ThrowIfNull(network);
-        ArgumentNullException.ThrowIfNull(ownerDevices);
         ArgumentNullException.ThrowIfNull(storage);
-        FeedName mirror = Mirrors.MirrorOf(feed, epoch);
-        Key32 mirrorId = mirror.FeedId(owner);
-        byte[] query = new HeadsQuery(owner, [mirrorId]).ToBytes();
         foreach (EndpointKey endpoint in storage)
         {
             try
             {
-                byte[] answer = await network.RequestAsync(endpoint, query, null, TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
-                if (!Message.TryParse(answer, out JsonObject? message, out string? type, out _) || type != HeadsReply.Type
-                    || !HeadsReply.TryRead(message, owner, out HeadsReply? reply, out _) || reply.Feeds.FirstOrDefault(f => f.FeedId == mirrorId) is not { } heads)
+                if (await IndexAsync(network, owner, feed, epoch, epochKey, ownerDevices, endpoint, refusals, cancellationToken).ConfigureAwait(false) is { } index)
                 {
-                    refusals?.Add($"{endpoint}: no heads of {mirror.Name}");
-                    continue;
+                    List<Head> plainHeads = await HeadsAsync(network, index, epochKey, [endpoint], feed.FeedId(owner), owner, cancellationToken).ConfigureAwait(false);
+                    return new MirrorSource(index, plainHeads, epochKey, [endpoint]);
                 }
-
-                IReadOnlyList<EndpointKey> from = [endpoint];
-                AddOp? newestIndex = null;
-                long newestSeq = 0;
-                foreach (Head head in heads.Heads.Where(h => h.Feed == mirrorId && h.Owner == owner))
-                {
-                    // Walk the chain from its head, each batch checked: the primary's, linked, within the rules.
-                    HashValue? next = head.BatchHash;
-                    for (int walked = 0; next is HashValue hash && walked < MaxBatches; walked++)
-                    {
-                        byte[] bytes = await network.FetchBytesAsync(hash, from, Limits.BatchBytes, cancellationToken).ConfigureAwait(false);
-                        if (!Batch.TryParse(bytes, out Batch? batch, out _) || batch.Hash != hash || batch.Feed != mirrorId || batch.Signer != head.Signer
-                            || BatchRules.Check(batch, mirror, ownerDevices) is not null)
-                        {
-                            refusals?.Add($"{endpoint}: batch {hash} doesn't verify");
-                            return null;
-                        }
-
-                        foreach (AddOp op in batch.Ops.OfType<AddOp>().Where(o => o.Path.StartsWith("index/", StringComparison.Ordinal)))
-                        {
-                            if (long.TryParse(op.Path["index/".Length..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long seq) && seq > newestSeq)
-                            {
-                                (newestIndex, newestSeq) = (op, seq);
-                            }
-                        }
-
-                        next = batch.Prev;
-                    }
-                }
-
-                if (newestIndex is null)
-                {
-                    refusals?.Add($"{endpoint}: no index in {mirror.Name}");
-                    continue;
-                }
-
-                byte[] stored = await network.FetchBytesAsync(newestIndex.Hash, from, (int)Math.Min(newestIndex.Size, TransportLimits.FetchBytesMax), cancellationToken).ConfigureAwait(false);
-                if (Hashing.Blake3(stored) != newestIndex.Hash || !MirrorIndex.TryDecrypt(stored, epochKey, out MirrorIndex? index, out _)
-                    || index.FeedId != feed.FeedId(owner) || index.Epoch != epoch)
-                {
-                    refusals?.Add($"{endpoint}: index/{newestSeq} doesn't open");
-                    continue;
-                }
-
-                List<Head> plainHeads = await HeadsAsync(network, index, epochKey, from, feed.FeedId(owner), owner, cancellationToken).ConfigureAwait(false);
-                return new MirrorSource(index, plainHeads, epochKey, from);
             }
             catch (NetworkException e)
             {
@@ -120,6 +67,95 @@ public sealed record MirrorSource(MirrorIndex Index, IReadOnlyList<Head> Heads, 
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Opens the mirror only to fetch <paramref name="wanted"/>, a file of the feed: from the storage devices whose index lists
+    /// it, without reading any heads. Null if none does. The other parameters are <see cref="OpenAsync"/>'s.
+    /// </summary>
+    public static async Task<MirrorSource?> FindAsync(
+        INetworkTransport network, IdentityKey owner, FeedName feed, long epoch, Key32 epochKey, DeviceList ownerDevices, IReadOnlyList<EndpointKey> storage, HashValue wanted, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        foreach (EndpointKey endpoint in storage)
+        {
+            try
+            {
+                if (await IndexAsync(network, owner, feed, epoch, epochKey, ownerDevices, endpoint, null, cancellationToken).ConfigureAwait(false) is { } index && index.Entries.Any(e => e.Plain == wanted))
+                {
+                    return new MirrorSource(index, [], epochKey, [endpoint]);
+                }
+            }
+            catch (NetworkException)
+            {
+                // That storage device can't be reached: the next one.
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The newest index of the mirror one storage device serves, its chain verified; null if it has none that opens.</summary>
+    private static async Task<MirrorIndex?> IndexAsync(
+        INetworkTransport network, IdentityKey owner, FeedName feed, long epoch, Key32 epochKey, DeviceList ownerDevices, EndpointKey endpoint, ICollection<string>? refusals, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(ownerDevices);
+        FeedName mirror = Mirrors.MirrorOf(feed, epoch);
+        Key32 mirrorId = mirror.FeedId(owner);
+        byte[] query = new HeadsQuery(owner, [mirrorId]).ToBytes();
+        byte[] answer = await network.RequestAsync(endpoint, query, null, TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
+        if (!Message.TryParse(answer, out JsonObject? message, out string? type, out _) || type != HeadsReply.Type
+            || !HeadsReply.TryRead(message, owner, out HeadsReply? reply, out _) || reply.Feeds.FirstOrDefault(f => f.FeedId == mirrorId) is not { } heads)
+        {
+            refusals?.Add($"{endpoint}: no heads of {mirror.Name}");
+            return null;
+        }
+
+        IReadOnlyList<EndpointKey> from = [endpoint];
+        AddOp? newestIndex = null;
+        long newestSeq = 0;
+        foreach (Head head in heads.Heads.Where(h => h.Feed == mirrorId && h.Owner == owner))
+        {
+            // Walk the chain from its head, each batch checked: the primary's, linked, within the rules.
+            HashValue? next = head.BatchHash;
+            for (int walked = 0; next is HashValue hash && walked < MaxBatches; walked++)
+            {
+                byte[] bytes = await network.FetchBytesAsync(hash, from, Limits.BatchBytes, cancellationToken).ConfigureAwait(false);
+                if (!Batch.TryParse(bytes, out Batch? batch, out _) || batch.Hash != hash || batch.Feed != mirrorId || batch.Signer != head.Signer
+                    || BatchRules.Check(batch, mirror, ownerDevices) is not null)
+                {
+                    refusals?.Add($"{endpoint}: batch {hash} doesn't verify");
+                    return null;
+                }
+
+                foreach (AddOp op in batch.Ops.OfType<AddOp>().Where(o => o.Path.StartsWith("index/", StringComparison.Ordinal)))
+                {
+                    if (long.TryParse(op.Path["index/".Length..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long seq) && seq > newestSeq)
+                    {
+                        (newestIndex, newestSeq) = (op, seq);
+                    }
+                }
+
+                next = batch.Prev;
+            }
+        }
+
+        if (newestIndex is null)
+        {
+            refusals?.Add($"{endpoint}: no index in {mirror.Name}");
+            return null;
+        }
+
+        byte[] stored = await network.FetchBytesAsync(newestIndex.Hash, from, (int)Math.Min(newestIndex.Size, TransportLimits.FetchBytesMax), cancellationToken).ConfigureAwait(false);
+        if (Hashing.Blake3(stored) != newestIndex.Hash || !MirrorIndex.TryDecrypt(stored, epochKey, out MirrorIndex? index, out _)
+            || index.FeedId != feed.FeedId(owner) || index.Epoch != epoch)
+        {
+            refusals?.Add($"{endpoint}: index/{newestSeq} doesn't open");
+            return null;
+        }
+
+        return index;
     }
 
     /// <summary>A transport that answers the sync engine's fetches from this mirror, decrypted and checked.</summary>

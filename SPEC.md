@@ -1100,6 +1100,8 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
   2. decrypts it with `EK`
   3. fetches and decrypts the encrypted batches and records
   4. verifies all signatures and hashes exactly as in §8.4
+
+  A file is only in the mirror of the epoch it was posted in, so a member looks for one that the current epoch's index doesn't list in the mirrors of the earlier epochs whose keys they hold.
 - **What a storage node learns:** blob counts, sizes and timing, and which endpoints fetch. Never content, paths or signatures (THREAT_MODEL A8).
 - This is scheduled for TODO 5.1.
 

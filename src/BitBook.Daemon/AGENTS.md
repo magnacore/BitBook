@@ -58,7 +58,7 @@ Everything under `src/BitBook.Daemon/`. The API contract is `src/BitBook.Contrac
 - **Comments and reactions (SPEC §6.4):** `Publisher.CommentAsync`/`ReactAsync` write into the post's feed (own posts) or the outbox to the post's author. `Publishing/CommentCopier` copies a friend's comments and reactions on own posts, and their edits and deletes of those, unchanged into the feed holding the post with `origin`, plus `authors/<friend>.json` in `main`; only from friends in that feed's audience, never over a tombstone. Copying a delete also removes the copied comment or reaction it deletes (SPEC §6.6). It runs after each changed sync of the friend's outbox and at unlock.
 - **Media policy (SPEC §14, TODO 3.5):**
   - Media over `media.auto_download_mb` (or `close_friends_…` for `aud-close` members) waits, and so does any download that would leave less than 1 GiB free (`MediaPolicy.ReserveBytes`, `Media/IDiskSpace`).
-  - `FetchMedia` (`SyncService.FetchMediaAsync` → `FeedSync.FetchOneAsync`) downloads one on request, verified, and lifts a local purge of it.
+  - `FetchMedia` (`SyncService.FetchMediaAsync` → `FeedSync.FetchOneAsync`) downloads one on request, verified, and lifts a local purge of it. It asks the owner's devices, mutual friends and own devices, and last the owner's storage devices (`MirrorSource.FindAsync`, every epoch whose key is held: a file is mirrored only in the epoch it was posted in).
   - The indexer records each attachment's state (missing, downloading, present, failed) as its own job.
 - **Per-friend quotas (SPEC §16, `Sync/FriendQuotas`):**
   - A friend's feed may take 10 GiB here (media asked for, in `.local/requested-media.json`, not counted), and a friend may bring 600 new batches an hour.

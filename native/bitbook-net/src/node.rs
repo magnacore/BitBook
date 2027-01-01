@@ -866,24 +866,26 @@ impl Node {
         Ok(())
     }
 
+    /// Puts a downloaded hash sequence together as one new file. A failed split download just ends, so what's missing
+    /// shows here, before the file is made.
     async fn reassemble(&self, root: Hash, target: &Path, limit: Option<u64>) -> Result<u64, Status> {
+        complete_size(&self.store, root).await?;
         let sequence = HashSeq::try_from(self.store.get_bytes(root).await.map_err(internal)?)
             .map_err(|e| Status::data_loss(format!("not a hash sequence: {e}")))?;
+        let mut size = 0u64;
+        for part in sequence.iter() {
+            size += complete_size(&self.store, part).await?;
+            check_limit(size, limit)?;
+        }
+
         let mut file = tokio::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(target)
             .await
             .map_err(|e| Status::already_exists(e.to_string()))?;
-        let mut size = 0u64;
         for part in sequence.iter() {
             let bytes = self.store.get_bytes(part).await.map_err(internal)?;
-            size += bytes.len() as u64;
-            if let Err(e) = check_limit(size, limit) {
-                drop(file);
-                let _ = tokio::fs::remove_file(target).await;
-                return Err(e);
-            }
             file.write_all(&bytes).await.map_err(internal)?;
         }
         file.sync_all().await.map_err(internal)?;

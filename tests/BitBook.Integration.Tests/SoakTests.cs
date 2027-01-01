@@ -27,7 +27,7 @@ namespace BitBook.Integration.Tests;
 [Collection(RealNetworkGroup.Name)]
 public sealed class SoakTests : IAsyncLifetime
 {
-    private readonly World _world = new(realNetwork: true);
+    private readonly World _world = new(realNetwork: true) { KeepPorts = true };
 
     public ValueTask InitializeAsync() => _world.InitializeAsync();
 

@@ -7,6 +7,7 @@ using BitBook.Core.Mirrors;
 using BitBook.Daemon.Devices;
 using BitBook.Daemon.Encryption;
 using BitBook.Daemon.Tests;
+using Grpc.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Status = BitBook.Contracts.Daemon.V1.Status;
 
@@ -292,6 +293,72 @@ public sealed class StorageNodeTests : IAsyncLifetime
         }
 
         Assert.DoesNotContain((await back.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts, p => p.Id == regretted.Id && p.Body.Length > 0);
+    }
+
+    /// <summary>
+    /// Attachments a friend's media policy left for them to ask for (SPEC §14) come from the storage device too while the
+    /// owner is offline, also one posted before a new epoch: only that epoch's mirror has it (SPEC §12.4, TODO 5.32).
+    /// </summary>
+    [Fact]
+    public async Task MediaAskedForComesFromTheStorageDeviceWhileTheOwnerIsOffline()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, _) = await _world.BefriendAsync(ct);
+        IdentityKey a = IdentityKey.Parse(aliceStatus.Identity);
+        (RunningDaemon carol, Status carolStatus) = await _world.PersonAsync("carol", "Carol");
+        await World.MakeFriendsAsync(alice, carol, carolStatus, ct);
+        string settings = Path.Combine(bob.Options.Folder, "bitbook.toml");
+        await File.WriteAllTextAsync(settings, (await File.ReadAllTextAsync(settings, ct)).Replace("\nauto_download_mb = 50\n", "\nauto_download_mb = 0\n", StringComparison.Ordinal), ct);
+        bob = await _world.RestartAsync(bob, "bob");
+        (RunningDaemon storage, _) = await _world.PairAsync(alice, "alice-store", "Home storage", role: DeviceRole.Storage);
+        StorageNode node = storage.App.Services.GetRequiredService<StorageNode>();
+
+        // A post with a file in one epoch; then Carol is removed (a new epoch) and another follows.
+        async Task<(TimelinePost Post, byte[] Content)> PostWithFileAsync(string name)
+        {
+            byte[] content = System.Security.Cryptography.RandomNumberGenerator.GetBytes(3 * 1024 * 1024);
+            string file = Path.Combine(_world.Root, name);
+            await File.WriteAllBytesAsync(file, content, ct);
+            long epoch = World.MainEpoch(alice, aliceStatus);
+            CreatePostResponse posted = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = name, AttachmentFiles = { file } }, cancellationToken: ct);
+            await World.EventuallyAsync(
+                async () =>
+                {
+                    await node.FetchNowAsync(ct);
+                    return MirrorHolds(alice, storage.Options.Folder, a, epoch, Core.Crypto.Hashing.Blake3(content));
+                },
+                ct,
+                TimeSpan.FromSeconds(60));
+            TimelinePost? held = null;
+            await World.EventuallyAsync(
+                async () => (held = (await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.FirstOrDefault(p => p.Id == posted.Id)) is { AttachmentList.Count: 1 },
+                ct,
+                TimeSpan.FromSeconds(60));
+            Assert.Equal(MediaState.Missing, held!.AttachmentList[0].State);
+            return (held, content);
+        }
+
+        long first = World.MainEpoch(alice, aliceStatus);
+        List<(TimelinePost Post, byte[] Content)> posts = [await PostWithFileAsync("before.bin")];
+        await alice.Client.RemoveFriendAsync(new FriendActionRequest { Identity = carolStatus.Identity }, cancellationToken: ct);
+        await World.EventuallyAsync(() => Task.FromResult(World.MainEpoch(alice, aliceStatus) == first + 1), ct, TimeSpan.FromSeconds(30));
+        posts.Add(await PostWithFileAsync("after.bin"));
+        await _world.StopAsync(alice);
+
+        string last = string.Empty;
+        foreach ((TimelinePost post, byte[] content) in posts)
+        {
+            FetchMediaResponse fetched = await bob.Client.FetchMediaAsync(new FetchMediaRequest { FeedOwner = post.FeedOwner, Feed = post.Feed, Path = post.AttachmentList[0].Path }, cancellationToken: ct);
+            Assert.Equal(content, await File.ReadAllBytesAsync(fetched.Path, ct));
+            last = fetched.Path;
+        }
+
+        // Without the storage device nobody has it, and the answer says so.
+        await _world.StopAsync(storage);
+        File.Delete(last);
+        RpcException none = await Assert.ThrowsAsync<RpcException>(async () =>
+            await bob.Client.FetchMediaAsync(new FetchMediaRequest { FeedOwner = posts[1].Post.FeedOwner, Feed = posts[1].Post.Feed, Path = posts[1].Post.AttachmentList[0].Path }, cancellationToken: ct));
+        Assert.Equal(StatusCode.Unavailable, none.StatusCode);
     }
 
     [Fact]
