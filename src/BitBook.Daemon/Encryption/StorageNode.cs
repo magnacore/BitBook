@@ -6,6 +6,7 @@ using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
 using BitBook.Core.Formats;
 using BitBook.Core.Layout;
+using BitBook.Core.Manifests;
 using BitBook.Core.Messages;
 using BitBook.Core.State;
 using BitBook.Daemon.Devices;
@@ -166,10 +167,13 @@ public sealed partial class StorageNode(
                 }
 
                 // Only mirror feeds are ever taken, whatever is answered: a storage device holds no plaintext (SPEC §11.4).
-                foreach (FeedHeads feed in reply?.Feeds.Where(f => f.Name.Kind == FeedKind.Mirror) ?? [])
+                List<FeedHeads> mirrors = [.. reply?.Feeds.Where(f => f.Name.Kind == FeedKind.Mirror) ?? []];
+                await LearnNewPrimaryAsync(network, identity, mirrors, device.Endpoint, cancellationToken).ConfigureAwait(false);
+                foreach (FeedHeads feed in mirrors)
                 {
-                    SyncResult result = await sync.SyncAsync(network, identity, identity, feed.Name, devices, feed.Heads, policy, cancellationToken, [device.Endpoint]).ConfigureAwait(false);
+                    SyncResult result = await sync.SyncAsync(network, identity, identity, feed.Name, own.Current, feed.Heads, policy, cancellationToken, [device.Endpoint]).ConfigureAwait(false);
                     batches += result.NewBatches;
+                    FollowDeviceList(identity, feed.Name);
 
                     // Copies that had waited for room come without a new batch.
                     await ServeAsync(network, identity, feed.Name, cancellationToken).ConfigureAwait(false);
@@ -191,6 +195,38 @@ public sealed partial class StorageNode(
         finally
         {
             _round.Release();
+        }
+    }
+
+    /// <summary>
+    /// Takes over the owner's device list from a mirror, if it's a newer one (TODO 5.44): who's been paired may ask here,
+    /// and who's been revoked no longer may.
+    /// </summary>
+    private void FollowDeviceList(IdentityKey identity, FeedName mirror)
+    {
+        string path = new FolderLayout(options.Folder, identity).FileInFeed(identity, mirror, "devices.json");
+        if (File.Exists(path) && DeviceList.TryParse(File.ReadAllBytes(path), out DeviceList? list, out _) && list.Identity == identity)
+        {
+            own.KeepLocalCopy(list);
+        }
+    }
+
+    /// <summary>
+    /// A mirror written by a device that isn't a primary in the list held here: its owner may have made it one since. The
+    /// mirror's own chain carries the list that says so, but that chain is refused by the old one, so the list is read on
+    /// its own first. It proves itself (the identity key signed it), and only a valid successor is taken (SPEC §3.2).
+    /// </summary>
+    private async Task LearnNewPrimaryAsync(INetworkTransport network, IdentityKey identity, List<FeedHeads> mirrors, EndpointKey from, CancellationToken cancellationToken)
+    {
+        foreach (FeedHeads mirror in mirrors)
+        {
+            DeviceList devices = own.Current;
+            List<Head> unknown = [.. mirror.Heads.Where(h => !devices.Devices.Any(d => d.Signing == h.Signer && (d.Endpoint == devices.Primary || devices.FormerPrimaries.Contains(d.Endpoint))))];
+            if (unknown.Count > 0
+                && await FeedSync.BootstrapDevicesAsync(network, [from], identity, mirror.Name.FeedId(identity), unknown, cancellationToken).ConfigureAwait(false) is { } list)
+            {
+                own.KeepLocalCopy(list);
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.5.1** (2027-01-01), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10, 1.5: §17.11, 1.5.1: §17.12).
+**Version:** **1.5.2** (2027-01-01), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10, 1.5: §17.11, 1.5.1: §17.12, 1.5.2: §17.13).
 - 1.0 is 1.0-rc1 plus errata E1–E18 (§17.4). E12–E18 come from the review of this text against the implementation (TODO 2.18, `docs/validation/spec-1.0-review.md`), which also lists the parts not implemented yet.
 - 1.0-rc1 was draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
@@ -1088,6 +1088,7 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
   - `c/<hex>` (the ciphertext hash as 64 lowercase hex, E3): each encrypted blob. This covers encrypted **batches** and **records** as well as media, so paths, kinds and text never appear in plaintext.
   - `index/<seq>`: an encrypted **mirror index** (same ciphertext format, with key `BLAKE3.derive_key("bitbook/v1/mirror-index", EK)`). Its plaintext is the JCS canonical form of `{ "format": 1, "type": "mirror-index", "feed": <plaintext feed_id>, "epoch": n, "seq": n, "entries": [ { "plain": "blake3:…", "cipher": "blake3:…", "size": <plaintext bytes> }, … ] }`, sorted by `plain`. `seq` increases with every index. It's unsigned inside, because the mirror feed's batches (signed by the primary) carry it.
 - **What's mirrored (1.2):** every file of the audience feed (records, media, state documents, batches, heads and snapshot manifests) except its `keys/`, each **once**: a file already listed in an earlier epoch's mirror index isn't mirrored again (removed members had it, §12.1). Each index lists every ciphertext its epoch's mirror still holds (1.5). The primary MAY leave mirror feeds unwritten while the owner has no non-revoked `storage` device, since nothing would hold them.
+- **A new primary goes on from its predecessor's mirrors (1.5.2).** It SHOULD fetch the earlier epochs' mirrors (§8.4) from the owner's storage nodes before it mirrors anything in an epoch of its own, or it would encrypt and upload every file again. Its first index in a mirror that another primary wrote SHOULD take a `seq` far above the newest it holds (BitBook adds 1,000,000): the other device may write one more before it learns of the change, and two different files at one path are a conflict (§8.3). Readers only need `seq` to increase.
 - **What leaves a mirror (1.5):** the primary SHOULD `remove` each ciphertext whose plaintext the feed has given up, and SHOULD remove each index as it writes a newer one.
   - The feed has given up a plaintext when no path has those bytes any longer. If every path that had them was **removed** (§8.3), the ciphertext leaves every epoch's mirror. If a path carries a **newer version** (state documents, `profile.md`, heads), the ciphertext leaves only the current epoch's mirror, which holds that version. An earlier epoch's mirror MUST keep the last heads and state documents it got: a member who still holds that epoch can't read it without them.
   - **A file that's only missing from the primary's folder proves nothing:** an account that was just recovered holds few of its files, and MUST NOT remove the others' ciphertexts.
@@ -1099,6 +1100,7 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
   - It publishes its own presence document in its presence-only chain of `main` (§3.2, §10.3), and serves that chain **only to the owner's `full` and `node` devices**: heads in answer to a `HEADS_QUERY` that covers `main`, and the blobs behind them.
   - The owner's devices SHOULD send `HEADS_QUERY` for `main` to each of the owner's non-revoked storage nodes at least with every anti-entropy round (§9.4), and after writing mirror batches. They take only that device's own chain from the answer. Their `main` then carries the presence document to friends, who read through the node.
   - A storage node SHOULD remember the address such a query came from as a place to reach that device, and SHOULD then fetch the mirrors at once: behind a home router the way back is often open only for a moment.
+- **Following the owner's device list (1.5.2).** A storage node sees its owner's `devices.json` only in the mirrors. It MUST take a newer valid one from there as its own (§3.2), so that a device paired since may ask it, and a revoked one no longer may. A mirror signed by a device that isn't a primary in the list it holds may come from a new primary: the node then reads the `devices.json` that this chain carries on its own, and takes the chain only if that list is a valid successor and says so.
 - A member reading through a storage node:
   1. fetches the mirror head and index
   2. decrypts it with `EK`
@@ -1363,3 +1365,10 @@ From BitBook's own security pass (TODO 5.43). All of it is each node's own choic
 | §10.1 | A friend's relay or address that can't be used is left out alone; n0's relays are never used, whoever names them. | Wording: "no n0 relays" already held for the node's own list. |
 | §12.2 | A device whose KEM key nothing can be encrypted to gets no epoch key. | HPKE already refuses such a key; now the others' keys are written all the same. |
 | §13, §14, §16 | Retention doesn't trust a time later than the arrival; files of unknown kinds follow the media policy; quotas stop before they're passed; portions, providers that stall, and limits on warnings. | Local policy, never signalled: no node can tell the difference. |
+
+### 17.13 Version 1.5.2 (2027-01-01, PATCH)
+
+| Section | Change | Compatible because |
+|---|---|---|
+| §12.4 | How a new primary goes on from its predecessor's mirrors, and the gap in its index numbers (TODO 5.41). | Advice: the formats stay, and `seq` only ever had to increase. |
+| §12.4 | How a storage node follows its owner's device list (TODO 5.44). | Wording: §3.2 already says which list a receiver takes, and the mirrors already carried it. |
