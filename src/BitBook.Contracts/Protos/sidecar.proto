@@ -94,10 +94,12 @@ service Sidecar {
   // feeds it belongs to grants that endpoint (OWN_DEVICE endpoints may fetch every blob).
   rpc UpdateFeedBlobs(UpdateFeedBlobsRequest) returns (UpdateFeedBlobsResponse);
 
-  // Where a peer may be reached: direct addresses and a relay, from presence, invites or pairing (SPEC §10.2).
+  // Where a peer may be reached: direct addresses and a relay, from presence, invites or pairing (SPEC §10.2). What
+  // can't be used is left out, and the rest counts: a friend wrote it.
   rpc AddAddressHints(AddAddressHintsRequest) returns (AddAddressHintsResponse);
 
-  // Replaces the relay set: the user's relays plus friends' relays (SPEC §10.1). Never n0's.
+  // Replaces the relay set: the user's relays plus friends' relays (SPEC §10.1). Never n0's: those, and any that can't
+  // be used, are left out, and the rest counts.
   rpc SetRelays(SetRelaysRequest) returns (SetRelaysResponse);
 
   // Changes the mDNS mode and the trusted-network fingerprints (SPEC §10.1, §15), re-evaluated at once.

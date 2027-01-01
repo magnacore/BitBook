@@ -492,24 +492,22 @@ impl Node {
         Ok(())
     }
 
-    /// Records where a peer may be reached.
+    /// Records where a peer may be reached. Addresses and a relay that can't be used are left out: they're what the
+    /// friend wrote, and the rest still counts.
     ///
     /// # Errors
     ///
-    /// `INVALID_ARGUMENT` for a malformed ID, address or relay.
+    /// `INVALID_ARGUMENT` for a malformed ID.
     pub fn add_address_hints(&self, id: &[u8], direct: &[String], relay: &str) -> Result<(), Status> {
-        let addr = endpoint_addr(endpoint_id(id)?, direct, relay)?;
+        let addr = endpoint_addr(endpoint_id(id)?, direct, relay);
         self.hints.add_endpoint_info(addr);
         Ok(())
     }
 
-    /// Replaces the relay set.
-    ///
-    /// # Errors
-    ///
-    /// `INVALID_ARGUMENT` for a malformed relay URL.
-    pub async fn set_relays(&self, relays: &[String]) -> Result<(), Status> {
-        let wanted: BTreeSet<RelayUrl> = parse_relays(relays)?.into_iter().collect();
+    /// Replaces the relay set. Relays that can't be used are left out: most of the list is what friends named, and one
+    /// of them mustn't take everyone's relays away.
+    pub async fn set_relays(&self, relays: &[String]) {
+        let wanted: BTreeSet<RelayUrl> = relays.iter().filter_map(|r| parse_relay(r).ok()).collect();
         let mut current = self.relays.lock().await;
         for removed in current.difference(&wanted) {
             self.endpoint.remove_relay(removed).await;
@@ -520,7 +518,6 @@ impl Node {
                 .await;
         }
         *current = wanted;
-        Ok(())
     }
 
     /// Replaces the external addresses this endpoint advertises besides its own (SPEC 1.3 §9.5: where friends see it).
@@ -981,7 +978,7 @@ impl Node {
     /// `INVALID_ARGUMENT` for bad arguments, `UNAVAILABLE` if connecting fails, `DEADLINE_EXCEEDED` on timeout.
     pub async fn request(&self, request: &v1::OutgoingRequest) -> Result<(Vec<u8>, String), Status> {
         let id = endpoint_id(&request.endpoint_id)?;
-        let addr = endpoint_addr(id, &request.direct, &request.relay)?;
+        let addr = endpoint_addr(id, &request.direct, &request.relay);
         let timeout = if request.timeout_ms == 0 {
             Duration::from_secs(30)
         } else {
@@ -1241,42 +1238,37 @@ fn hash(bytes: &[u8]) -> Result<Hash, Status> {
     Ok(Hash::from_bytes(key32(bytes, "hash")?))
 }
 
-fn endpoint_addr(id: EndpointId, direct: &[String], relay: &str) -> Result<EndpointAddr, Status> {
+/// Where a friend says they are. What can't be used is left out, and the rest still counts. Nor is one of n0's relays
+/// ever contacted (root invariant 7).
+fn endpoint_addr(id: EndpointId, direct: &[String], relay: &str) -> EndpointAddr {
     let mut addr = EndpointAddr::new(id);
-    for socket in parse_addrs(direct)? {
+    for socket in direct.iter().filter_map(|a| SocketAddr::from_str(a).ok()) {
         addr = addr.with_ip_addr(socket);
     }
-    if !relay.is_empty() {
-        let url =
-            RelayUrl::from_str(relay).map_err(|e| Status::invalid_argument(format!("relay {relay}: {e}")))?;
-        // A friend may name any relay as theirs. One of n0's is never contacted (root invariant 7),
-        // and the friend's other addresses still count.
-        if !url.host_str().is_some_and(is_n0) {
-            addr = addr.with_relay_url(url);
-        }
+    if let Ok(url) = parse_relay(relay) {
+        addr = addr.with_relay_url(url);
     }
-    Ok(addr)
+    addr
 }
 
 fn parse_relays(relays: &[String]) -> Result<Vec<RelayUrl>, Status> {
-    relays
-        .iter()
-        .map(|r| {
-            if !r.starts_with("https://") {
-                return Err(Status::invalid_argument(format!(
-                    "relay {r}: only https:// relays"
-                )));
-            }
-            let url =
-                RelayUrl::from_str(r).map_err(|e| Status::invalid_argument(format!("relay {r}: {e}")))?;
-            if url.host_str().is_some_and(is_n0) {
-                return Err(Status::invalid_argument(format!(
-                    "relay {r}: BitBook uses none of n0's services"
-                )));
-            }
-            Ok(url)
-        })
-        .collect()
+    relays.iter().map(|r| parse_relay(r)).collect()
+}
+
+fn parse_relay(relay: &str) -> Result<RelayUrl, Status> {
+    if !relay.starts_with("https://") {
+        return Err(Status::invalid_argument(format!(
+            "relay {relay}: only https:// relays"
+        )));
+    }
+    let url =
+        RelayUrl::from_str(relay).map_err(|e| Status::invalid_argument(format!("relay {relay}: {e}")))?;
+    if url.host_str().is_some_and(is_n0) {
+        return Err(Status::invalid_argument(format!(
+            "relay {relay}: BitBook uses none of n0's services"
+        )));
+    }
+    Ok(url)
 }
 
 /// Whether a host belongs to n0, who run iroh's public relays (root invariant 7).
@@ -1377,11 +1369,24 @@ mod tests {
             friend,
             &["192.0.2.7:4433".into()],
             "https://euw1-1.relay.iroh.network",
-        )
-        .expect("the address counts");
+        );
         assert_eq!((addr.ip_addrs().count(), addr.relay_urls().count()), (1, 0));
-        let addr = endpoint_addr(friend, &[], "https://relay.example.org").expect("any other");
-        assert_eq!(addr.relay_urls().count(), 1);
+        let addr = endpoint_addr(friend, &[], "https://relay.example.org");
+        assert_eq!(addr.relay_urls().count(), 1, "any other");
+        // Nor does anything unusable they name take the rest away.
+        for relay in [
+            "https://xn--a.example",
+            "https://[::1",
+            "http://relay.example.org",
+            "",
+        ] {
+            let addr = endpoint_addr(friend, &["nowhere".into(), "192.0.2.7:4433".into()], relay);
+            assert_eq!(
+                (addr.ip_addrs().count(), addr.relay_urls().count()),
+                (1, 0),
+                "{relay}"
+            );
+        }
         assert!(parse_fingerprints(&["FE81C669CB0DD2C756069980A9B8343E".into()]).is_err());
         let bad = v1::StartRequest {
             bind_addrs: vec!["not an address".into()],

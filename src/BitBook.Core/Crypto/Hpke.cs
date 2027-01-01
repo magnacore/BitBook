@@ -27,6 +27,27 @@ public static class Hpke
     private static readonly byte[] KemSuite = [.. "KEM"u8, 0x00, 0x20];
     private static readonly byte[] HpkeSuite = [.. "HPKE"u8, 0x00, 0x20, 0x00, 0x01, 0x00, 0x03];
 
+    /// <summary>
+    /// Whether anything can be encrypted to <paramref name="recipient"/>: not to a low-order point, which someone can put into
+    /// their device list but nobody has the secret of (RFC 9180 §7.1.4).
+    /// </summary>
+    public static bool CanSealTo(ReadOnlySpan<byte> recipient)
+    {
+        if (recipient.Length != EncLength)
+        {
+            return false;
+        }
+
+        using Key ephemeral = Key.Create(KeyAgreementAlgorithm.X25519);
+        if (Agree(ephemeral, recipient) is not { } shared)
+        {
+            return false;
+        }
+
+        CryptographicOperations.ZeroMemory(shared);
+        return true;
+    }
+
     /// <summary>Encrypts <paramref name="plaintext"/> to the X25519 key <paramref name="recipient"/> with a fresh ephemeral key.</summary>
     /// <returns>The encapsulated key and the ciphertext.</returns>
     public static (byte[] Enc, byte[] Ciphertext) Seal(ReadOnlySpan<byte> recipient, ReadOnlySpan<byte> info, ReadOnlySpan<byte> aad, ReadOnlySpan<byte> plaintext)
