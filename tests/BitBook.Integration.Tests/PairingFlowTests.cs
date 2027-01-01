@@ -183,26 +183,8 @@ public sealed class PairingFlowTests : IAsyncLifetime
     [Fact]
     public async Task TwoDevicesThatAddDevicesApartAreWarnedAndMergeTheirLists()
     {
-        // SPEC §3.2 convergence: the desktop and the laptop (both hold the identity key) each add a device while they can't
-        // reach each other, so both sign version 3. Once they meet, the tie-break hides one new device: both warn, and
-        // MergeDevices signs one list with both.
         CancellationToken ct = TestContext.Current.CancellationToken;
-        (RunningDaemon desktop, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
-        (RunningDaemon laptop, Status laptopStatus) = await _world.PairAsync(desktop, "alice-laptop", "Laptop", canAddDevices: true);
-        IdentityKey alice = IdentityKey.Parse(aliceStatus.Identity);
-        _world.Network.Separate(EndpointKey.Parse(aliceStatus.Endpoint), EndpointKey.Parse(laptopStatus.Endpoint));
-        (_, Status phone) = await _world.PairAsync(desktop, "alice-phone", "Phone");
-        (_, Status tablet) = await _world.PairAsync(laptop, "alice-tablet", "Tablet");
-        Assert.Equal(3UL, (await desktop.Client.ListDevicesAsync(new ListDevicesRequest(), cancellationToken: ct)).Seq);
-        Assert.Equal(3UL, (await laptop.Client.ListDevicesAsync(new ListDevicesRequest(), cancellationToken: ct)).Seq);
-
-        _world.Network.Rejoin(EndpointKey.Parse(aliceStatus.Endpoint), EndpointKey.Parse(laptopStatus.Endpoint));
-        string warnings = Path.Combine(desktop.Options.Folder, ".local", "quarantine", "sync", alice.ToString(), "main");
-        await World.EventuallyAsync(async () =>
-        {
-            await desktop.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
-            return Directory.Exists(warnings) && Directory.EnumerateDirectories(warnings, "devicesdiverged-*").Any();
-        }, ct);
+        (RunningDaemon desktop, RunningDaemon laptop, Status phone, Status tablet) = await AddDevicesApartAsync(ct);
 
         DeviceListResponse merged = await desktop.Client.MergeDevicesAsync(new MergeDevicesRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
         Assert.Equal(4UL, merged.Seq);
@@ -213,4 +195,77 @@ public sealed class PairingFlowTests : IAsyncLifetime
         // Agreeing lists need nothing more.
         Assert.Equal(4UL, (await desktop.Client.MergeDevicesAsync(new MergeDevicesRequest { Passphrase = World.Passphrase }, cancellationToken: ct)).Seq);
     }
+
+    /// <summary>
+    /// The user comes to the warning later: every device took the winning list long ago, and some were switched off. The
+    /// other list is in nobody's feed any more, only where the warning put it (TODO 5.39: the merge said it worked, and a
+    /// device was missing for good).
+    /// </summary>
+    [Fact]
+    public async Task ListsAreMergedLongAfterTheOtherOneIsGone()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon desktop, RunningDaemon laptop, Status phone, Status tablet) = await AddDevicesApartAsync(ct);
+        await World.EventuallyAsync(
+            async () =>
+            {
+                await laptop.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+                return ListOf(laptop).AsSpan().SequenceEqual(ListOf(desktop));
+            },
+            ct);
+        foreach (RunningDaemon device in _world.Daemons.ToList())
+        {
+            await _world.StopAsync(device);
+        }
+
+        // Signed without it, as BitBook did before: the set-aside list is then older than the current one.
+        string aside = Path.Combine(desktop.Options.Folder, ".local", "quarantine", "sync");
+        Directory.Move(aside, aside + "-away");
+        desktop = await _world.StartAgainAsync("alice");
+        (_, Status watch) = await _world.PairAsync(desktop, "alice-watch", "Watch");
+        Assert.Equal((4UL, 4), await CountAsync(desktop, ct));
+        await _world.StopAsync(desktop);
+        Directory.Move(aside + "-away", aside);
+
+        desktop = await _world.StartAgainAsync("alice");
+        DeviceListResponse merged = await desktop.Client.MergeDevicesAsync(new MergeDevicesRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
+        Assert.Equal(5UL, merged.Seq);
+        Assert.Superset(new HashSet<string> { phone.Endpoint, tablet.Endpoint, watch.Endpoint }, merged.Devices.Select(d => d.Endpoint).ToHashSet());
+
+        // Once: the set-aside list has nothing more to give.
+        await desktop.Client.MergeDevicesAsync(new MergeDevicesRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
+        Assert.Equal((5UL, 5), await CountAsync(desktop, ct));
+    }
+
+    /// <summary>
+    /// SPEC §3.2 convergence: the desktop and the laptop (both hold the identity key) each add a device while they can't
+    /// reach each other, so both sign version 3. Once they meet, the tie-break hides one new device, and both warn.
+    /// </summary>
+    private async Task<(RunningDaemon Desktop, RunningDaemon Laptop, Status Phone, Status Tablet)> AddDevicesApartAsync(CancellationToken ct)
+    {
+        (RunningDaemon desktop, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
+        (RunningDaemon laptop, Status laptopStatus) = await _world.PairAsync(desktop, "alice-laptop", "Laptop", canAddDevices: true);
+        _world.Network.Separate(EndpointKey.Parse(aliceStatus.Endpoint), EndpointKey.Parse(laptopStatus.Endpoint));
+        (_, Status phone) = await _world.PairAsync(desktop, "alice-phone", "Phone");
+        (_, Status tablet) = await _world.PairAsync(laptop, "alice-tablet", "Tablet");
+        Assert.Equal((3UL, 3), await CountAsync(desktop, ct));
+        Assert.Equal((3UL, 3), await CountAsync(laptop, ct));
+
+        _world.Network.Rejoin(EndpointKey.Parse(aliceStatus.Endpoint), EndpointKey.Parse(laptopStatus.Endpoint));
+        string warnings = Path.Combine(desktop.Options.Folder, ".local", "quarantine", "sync", aliceStatus.Identity, "main");
+        await World.EventuallyAsync(async () =>
+        {
+            await desktop.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
+            return Directory.Exists(warnings) && Directory.EnumerateDirectories(warnings, "devicesdiverged-*").Any();
+        }, ct);
+        return (desktop, laptop, phone, tablet);
+    }
+
+    private static async Task<(ulong Seq, int Devices)> CountAsync(RunningDaemon device, CancellationToken ct)
+    {
+        DeviceListResponse list = await device.Client.ListDevicesAsync(new ListDevicesRequest(), cancellationToken: ct);
+        return (list.Seq, list.Devices.Count);
+    }
+
+    private static byte[] ListOf(RunningDaemon device) => File.ReadAllBytes(Path.Combine(device.Options.Folder, "feeds", "main", "devices.json"));
 }
