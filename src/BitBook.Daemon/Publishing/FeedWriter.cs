@@ -453,6 +453,37 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
     }
 
     /// <summary>
+    /// Tells the observers of files of an own feed that came after the batches naming them: a large one, or a later
+    /// portion of many small ones. They hear it as the newest batch of another own device, announced again with these files.
+    /// </summary>
+    public async Task ArrivedAsync(IdentityKey owner, FeedName feed, SigningKey? thisDevice, IReadOnlyList<PublishedFile> files, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(files);
+        string manifests = Path.Combine(new FolderLayout(folder, owner).FeedDirectory(owner, feed), ".manifest");
+        if (files.Count == 0 || !Directory.Exists(manifests))
+        {
+            return;
+        }
+
+        foreach (string chain in Directory.EnumerateDirectories(manifests).OrderBy(d => Path.GetFileName(d) == thisDevice?.ToString()).ThenBy(d => d, StringComparer.Ordinal))
+        {
+            string headPath = Path.Combine(chain, "head.json");
+            if (!File.Exists(headPath) || !Head.TryParse(await File.ReadAllBytesAsync(headPath, cancellationToken).ConfigureAwait(false), out Head? head, out _))
+            {
+                continue;
+            }
+
+            string batchPath = Path.Combine(chain, "batches", $"{head.Seq.ToString(CultureInfo.InvariantCulture)}.json");
+            if (File.Exists(batchPath) && Batch.TryParse(await File.ReadAllBytesAsync(batchPath, cancellationToken).ConfigureAwait(false), out Batch? batch, out _))
+            {
+                await NotifyAsync(new PublishedBatch(owner, feed, batch, head, batchPath, files) { FromOtherDevice = true }, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+        }
+    }
+
+    /// <summary>
     /// Keeps a copy of a small published file in <c>.local/originals/&lt;hash&gt;</c> (content-addressed, a cache), so a
     /// hand-edited signed file can be put back as it was (SPEC §2.5 rule 5). Idempotent.
     /// </summary>

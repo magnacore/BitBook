@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core;
 using BitBook.Core.Crypto;
@@ -31,7 +32,8 @@ namespace BitBook.Daemon.Sync;
 /// <item>follows friends' gossip topics and syncs on every verified <c>HEAD_ANNOUNCE</c>;</item>
 /// <item>hands each feed to <see cref="FeedSync"/>, then to the indexer.</item>
 /// </list>
-/// Syncs run one at a time, so two sources of the same head never write at once.
+/// Friends don't wait for each other (THREAT_MODEL A7): each feed owner has a gate of their own, so two sources of the same
+/// head never write at once, and another one for large files, so a friend's messages don't wait for their videos.
 /// </summary>
 public sealed partial class SyncService : IAsyncDisposable
 {
@@ -77,7 +79,27 @@ public sealed partial class SyncService : IAsyncDisposable
     private readonly Devices.RecoverySources _sources;
     private readonly ILogger<SyncService> _logger;
     private readonly TimeProvider _clock;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>
+    /// How long a round waits for one of its steps. What takes longer goes on, and the round with it: a friend whose device
+    /// sends nothing, or a year of posts, mustn't hold up everyone else.
+    /// </summary>
+    private readonly TimeSpan _roundPatience;
+
+    /// <summary>How many devices are asked for their heads at once. Each answers within <see cref="QueryTimeout"/>, or not.</summary>
+    private const int QuestionsAtOnce = 32;
+
+    /// <summary>
+    /// With this many devices' heads collected for a feed (<see cref="OnAnnounced"/>), only listed devices' are still added.
+    /// One not listed may be new: its owner's device list tells, once synced.
+    /// </summary>
+    private const int UnlistedSigners = 8;
+
+    private readonly TimeSpan _refreshTime;
+    private readonly TimeSpan _refreshTimeRevoking;
+    private readonly Gates<IdentityKey> _small = new();
+    private readonly Gates<IdentityKey> _large = new();
+    private readonly SemaphoreSlim _questions = new(QuestionsAtOnce, QuestionsAtOnce);
     private Running? _running;
 
     /// <summary>Creates the service.</summary>
@@ -97,7 +119,7 @@ public sealed partial class SyncService : IAsyncDisposable
             {
                 if (_running is { } running)
                 {
-                    _ = Task.Run(() => DialAsync(running, accepted.Friend, [accepted.Address], running.Stop.Token), CancellationToken.None);
+                    _ = Task.Run(() => DialAsync(running, accepted.Friend, [accepted.Address], running.Token), CancellationToken.None);
                 }
             };
         }
@@ -114,9 +136,9 @@ public sealed partial class SyncService : IAsyncDisposable
             if (_running is { } running)
             {
                 // A paired device may read friends' feeds through this one, and may hold own chains this one lacks.
-                _ = Task.Run(() => GrantHeldAsync(running, running.Stop.Token), CancellationToken.None);
-                _ = Task.Run(() => QueryOwnAsync(running, running.Stop.Token), CancellationToken.None);
-                _ = Task.Run(() => CallStorageAsync(running, null, running.Stop.Token), CancellationToken.None);
+                _ = Task.Run(() => GrantHeldAsync(running, running.Token), CancellationToken.None);
+                _ = AskOwnAsync(running);
+                _ = RunAsync(running, "storage", "calling own storage devices", ct => CallStorageAsync(running, null, ct));
             }
         };
         _copier = copier ?? throw new ArgumentNullException(nameof(copier));
@@ -126,6 +148,9 @@ public sealed partial class SyncService : IAsyncDisposable
         _afterFailure = timings.AfterFailure;
         _catchUpWindow = timings.CatchUpWindow;
         _approvalInterval = timings.ApprovalInterval;
+        _roundPatience = timings.RoundPatience;
+        _refreshTime = timings.OwnListRefresh;
+        _refreshTimeRevoking = timings.OwnListRefreshRevoking;
         _headsReplyBytes = timings.HeadsReplyBytes;
         AntiEntropyJitter = timings.AntiEntropyJitter;
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -143,10 +168,10 @@ public sealed partial class SyncService : IAsyncDisposable
             }
 
             // Who may be served friends' feeds through this device follows the friend list (SPEC §11.3).
-            _ = Task.Run(() => GrantHeldAsync(running, running.Stop.Token), CancellationToken.None);
+            _ = Task.Run(() => GrantHeldAsync(running, running.Token), CancellationToken.None);
             if (change.State == FriendState.Accepted && IdentityKey.TryParse(change.Identity, out IdentityKey friend))
             {
-                _ = Task.Run(() => QueryFriendAsync(running, friend, running.Stop.Token), CancellationToken.None);
+                _ = AskFriendAsync(running, friend);
             }
         };
     }
@@ -195,10 +220,10 @@ public sealed partial class SyncService : IAsyncDisposable
         _running = running;
         _router.Register(HeadsQuery.Type, (from, _, seenAt, message, ct) => AnswerAsync(running, from, seenAt, message, ct));
         _introductions?.Start(network);
-        IAsyncEnumerable<NetworkEvent> events = network.SubscribeAsync(running.Stop.Token);
+        IAsyncEnumerable<NetworkEvent> events = network.SubscribeAsync(running.Token);
         running.Events = Task.Run(() => WatchNetworkAsync(running, events), CancellationToken.None);
-        running.Rounds = Task.Run(() => AntiEntropyAsync(running, ready, running.Stop.Token), CancellationToken.None);
-        running.Seeding = Task.Run(() => LongRunning.TryAsync("seeding friends' feeds", () => SeedHeldAsync(running, running.Stop.Token), _logger, running.Stop.Token), CancellationToken.None);
+        running.Rounds = Task.Run(() => AntiEntropyAsync(running, ready, running.Token), CancellationToken.None);
+        running.Seeding = Task.Run(() => LongRunning.TryAsync("seeding friends' feeds", () => SeedHeldAsync(running, running.Token), _logger, running.Token), CancellationToken.None);
         return Task.CompletedTask;
     }
 
@@ -223,9 +248,10 @@ public sealed partial class SyncService : IAsyncDisposable
             }
         }
 
-        // Let a sync in progress finish before the network goes away.
-        await _gate.WaitAsync().ConfigureAwait(false);
-        _gate.Release();
+        // Let the syncs in progress finish before the network goes away.
+        await running.Runs.IdleAsync().ConfigureAwait(false);
+        await _small.EmptyAsync().ConfigureAwait(false);
+        await _large.EmptyAsync().ConfigureAwait(false);
         running.Stop.Dispose();
     }
 
@@ -233,7 +259,9 @@ public sealed partial class SyncService : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await StopAsync().ConfigureAwait(false);
-        _gate.Dispose();
+        _small.Dispose();
+        _large.Dispose();
+        _questions.Dispose();
     }
 
     /// <summary>
@@ -243,22 +271,31 @@ public sealed partial class SyncService : IAsyncDisposable
     /// here that holds something the current one lacks, whatever its age: once all devices took the winner, nobody serves
     /// the loser any more, and what only it named would be lost (TODO 5.39).
     /// </summary>
-    public async Task<IReadOnlyList<DeviceList>> RefreshOwnDevicesAsync(CancellationToken cancellationToken)
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <param name="revoking">
+    /// The device about to be revoked. It isn't asked, and the others get less time: whoever has it may send nothing, ever
+    /// so slowly, to stay an own device. What an own device couldn't say in time is merged later (SPEC §3.2 convergence).
+    /// </param>
+    public async Task<IReadOnlyList<DeviceList>> RefreshOwnDevicesAsync(CancellationToken cancellationToken, EndpointKey? revoking = null)
     {
         Running running = _running ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
+        using CancellationTokenSource limited = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, running.Token);
+        limited.CancelAfter(revoking is null ? _refreshTime : _refreshTimeRevoking);
+        EndpointKey[] asked = [.. OwnEndpoints(running).Where(e => e != revoking)];
         RoundUnreachable.Value = new ConcurrentDictionary<EndpointKey, byte>();
         byte[] query = new HeadsQuery(running.Identity, [FeedName.Main.FeedId(running.Identity)]).ToBytes();
-        foreach (EndpointKey endpoint in OwnEndpoints(running))
+        foreach (EndpointKey endpoint in asked)
         {
-            if (await RequestHeadsAsync(running, endpoint, query, running.Identity, running.Identity, null, cancellationToken).ConfigureAwait(false) is { } reply)
+            if (await RequestHeadsAsync(running, endpoint, query, running.Identity, running.Identity, null, limited.Token).ConfigureAwait(false) is { } reply)
             {
                 foreach (FeedHeads feed in reply.Feeds.Where(f => f.Name.Kind == FeedKind.Main))
                 {
-                    await SyncFeedAsync(running, running.Identity, feed.Name, feed.Heads, cancellationToken).ConfigureAwait(false);
+                    await SyncFeedAsync(running, running.Identity, feed.Name, feed.Heads, limited.Token).ConfigureAwait(false);
                 }
             }
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         _own.Reload();
         DeviceList current = _own.Current;
         HashValue held = Hashing.Blake3(current.StoredBytes.Span);
@@ -272,16 +309,16 @@ public sealed partial class SyncService : IAsyncDisposable
         {
             try
             {
-                byte[] bytes = await running.Network.FetchBytesAsync(version.Version.Hash, OwnEndpoints(running), Limits.MessageBytes, cancellationToken).ConfigureAwait(false);
+                byte[] bytes = await running.Network.FetchBytesAsync(version.Version.Hash, asked, Limits.MessageBytes, limited.Token).ConfigureAwait(false);
                 if (Hashing.Blake3(bytes) == version.Version.Hash && DeviceList.TryParse(bytes, out DeviceList? list, out _) && list.Identity == running.Identity && list.Seq == current.Seq
                     && rivals.All(r => r.PayloadHash != list.PayloadHash))
                 {
                     rivals.Add(list);
                 }
             }
-            catch (NetworkException)
+            catch (Exception e) when (e is NetworkException || (e is OperationCanceledException && !cancellationToken.IsCancellationRequested))
             {
-                // An older version nobody keeps any more, or an own device that's away: nothing to merge from it now.
+                // An older version nobody keeps any more, or an own device that's away or slow: nothing to merge from it now.
             }
         }
 
@@ -374,38 +411,61 @@ public sealed partial class SyncService : IAsyncDisposable
         return await SyncAllAsync(running, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// One round: own devices, then friends, all of them side by side. Each step gets <see cref="_roundPatience"/>; what
+    /// takes longer goes on by itself. Returns how many friends' feeds someone answered for.
+    /// </summary>
     private async Task<int> SyncAllAsync(Running running, CancellationToken cancellationToken)
     {
-        // One round: a device that doesn't answer (offline: a QUIC connection waits out its timeout) is asked once, not by
-        // every step of the round that would ask it (own feeds from friends, the friend's own feeds, mesh).
+        // A device that doesn't answer (offline: a QUIC connection waits out its timeout) is asked once in a round, not by
+        // every step that would ask it (own feeds from friends, the friend's own feeds, mesh).
         RoundUnreachable.Value = new ConcurrentDictionary<EndpointKey, byte>();
-        // Each step on its own: what fails for one friend (a file of theirs another program holds) mustn't cost the others.
-        await TryAsync("syncing with own devices", () => QueryOwnAsync(running, cancellationToken)).ConfigureAwait(false);
-        await TryAsync("calling own storage devices", () => CallStorageAsync(running, null, cancellationToken)).ConfigureAwait(false);
-        int reached = 0;
-        foreach (IdentityKey friend in _friends.AcceptedFriends())
+        long began = Stopwatch.GetTimestamp();
+        await WaitAsync(AskOwnAsync(running)).ConfigureAwait(false);
+        await WaitAsync(RunAsync(running, "storage", "calling own storage devices", ct => CallStorageAsync(running, null, ct))).ConfigureAwait(false);
+        IReadOnlyList<IdentityKey> friends = _friends.AcceptedFriends();
+        await WaitAsync(Task.WhenAll(friends.Select(friend => AskFriendAsync(running, friend)))).ConfigureAwait(false);
+        await WaitAsync(RunAsync(running, "unreached", "finding friends after a recovery", ct => FindUnreachedFriendsAsync(running, ct))).ConfigureAwait(false);
+        await WaitAsync(RunAsync(running, "addresses", "the addresses friends see", ct => _seen?.Expire() is { } advertise ? AdvertiseAsync(running, advertise, ct) : Task.CompletedTask)).ConfigureAwait(false);
+        await WaitAsync(RunAsync(running, "parts", "dropping old parts", ct => DropExpiredPartsAsync(running, ct))).ConfigureAwait(false);
+        await WaitAsync(running.Runs.WhenDoneAsync("large/")).ConfigureAwait(false);
+        return friends.Count(f => running.Answered.TryGetValue(f, out long at) && at >= began);
+
+        async Task WaitAsync(Task step)
         {
-            await TryAsync("syncing with a friend", async () =>
-            {
-                // A device list held in their main but not yet taken (stopped in between): their devices are known before
-                // asking, their storage devices too, however unreachable they themselves are.
-                await TakeDevicesAsync(running, friend, cancellationToken).ConfigureAwait(false);
-                reached += await QueryFriendAsync(running, friend, cancellationToken).ConfigureAwait(false) ? 1 : 0;
-            }).ConfigureAwait(false);
+            await Task.WhenAny(step, Task.Delay(_roundPatience, cancellationToken)).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
         }
+    }
 
-        await TryAsync("finding friends after a recovery", () => FindUnreachedFriendsAsync(running, cancellationToken)).ConfigureAwait(false);
-        await TryAsync("the addresses friends see", async () =>
+    /// <summary>Asks the other own devices for news, then friends for what they hold of this user's own feeds.</summary>
+    private async Task AskOwnAsync(Running running)
+    {
+        await RunAsync(running, "own", "syncing with own devices", ct => QueryOwnAsync(running, ct)).ConfigureAwait(false);
+        await RunAsync(running, "restore", "asking friends for own feeds", ct => RestoreFromFriendsAsync(running, MissesOwnChains(running), ct)).ConfigureAwait(false);
+    }
+
+    /// <summary>Asks for one friend's news.</summary>
+    private Task<bool> AskFriendAsync(Running running, IdentityKey friend)
+    {
+        return RunAsync(running, $"friend/{friend}", "syncing with a friend", async ct =>
         {
-            if (_seen?.Expire() is { } advertise)
-            {
-                await AdvertiseAsync(running, advertise, cancellationToken).ConfigureAwait(false);
-            }
-        }).ConfigureAwait(false);
-        await TryAsync("dropping old parts", () => DropExpiredPartsAsync(running, cancellationToken)).ConfigureAwait(false);
-        return reached;
+            // A device list held in their main but not yet taken (stopped in between): their devices are known before
+            // asking, their storage devices too, however unreachable they themselves are.
+            await TakeDevicesAsync(running, friend, ct).ConfigureAwait(false);
+            await QueryFriendAsync(running, friend, ct).ConfigureAwait(false);
+        });
+    }
 
-        Task TryAsync(string what, Func<Task> step) => LongRunning.TryAsync(what, step, _logger, cancellationToken);
+    /// <summary>
+    /// Runs a step for as long as the sync runs, whoever waits for it, once at a time (<see cref="SharedRuns"/>). Its
+    /// failure is logged and nobody else's problem: what fails for one friend mustn't cost the others.
+    /// </summary>
+    private Task<bool> RunAsync(Running running, string key, string what, Func<CancellationToken, Task> step)
+    {
+        return running.Stop.IsCancellationRequested
+            ? Task.FromResult(false)
+            : running.Runs.RunAsync(key, () => LongRunning.TryAsync(what, () => step(running.Token), _logger, running.Token));
     }
 
     /// <summary>
@@ -507,7 +567,7 @@ public sealed partial class SyncService : IAsyncDisposable
             {
                 // It moved, or it's new: its own chain says where it is now, and friends learn it from this device's main.
                 await running.Network.AddAddressHintsAsync(from, new AddressHints(_sightings.Of(from), null), cancellationToken).ConfigureAwait(false);
-                _ = Task.Run(() => CallStorageAsync(running, from, running.Stop.Token), CancellationToken.None);
+                _ = Task.Run(() => CallStorageAsync(running, from, running.Token), CancellationToken.None);
             }
 
             // An own storage device gets this identity's mirror feeds and nothing else: never plaintext (SPEC §11.4, §12.4).
@@ -698,8 +758,8 @@ public sealed partial class SyncService : IAsyncDisposable
             }
 
             LogReadingThroughStorage(_logger, friend, feed.Name, source.Index.Entries.Count, source.Heads.Count);
-            await using INetworkTransport mirror = running.Mirrors.Through(source, running.Network);
-            await SyncFeedAsync(running, friend, feed, source.Heads, cancellationToken, through: mirror).ConfigureAwait(false);
+            running.Answered[friend] = Stopwatch.GetTimestamp();
+            await SyncFeedAsync(running, friend, feed, source.Heads, cancellationToken, source: source).ConfigureAwait(false);
             read = true;
         }
 
@@ -775,10 +835,6 @@ public sealed partial class SyncService : IAsyncDisposable
             }
         }
 
-        // Friends' copies of own feeds: everything while chains of listed own devices are missing (a recovery), otherwise
-        // main only, where a copy of this device running elsewhere shows up as heads of its own chain (SPEC §3.7).
-        await RestoreFromFriendsAsync(running, MissesOwnChains(running), cancellationToken).ConfigureAwait(false);
-
         return reached;
     }
 
@@ -808,7 +864,7 @@ public sealed partial class SyncService : IAsyncDisposable
     /// </summary>
     public Task CallStorageAsync()
     {
-        return _running is { } running ? CallStorageAsync(running, null, running.Stop.Token) : Task.CompletedTask;
+        return _running is { } running ? CallStorageAsync(running, null, running.Token) : Task.CompletedTask;
     }
 
     /// <summary>Syncs own feeds from an own device's answer, <c>main</c> first (it carries <c>devices.json</c>).</summary>
@@ -886,7 +942,9 @@ public sealed partial class SyncService : IAsyncDisposable
 
         friends.AddRange(_sources.List().Where(s => friends.All(f => f.Friend != s.Identity)).Select(s => (s.Identity, s.Endpoints, s.Hints)));
         byte[] query = new HeadsQuery(running.Identity, everything ? null : [FeedName.Main.FeedId(running.Identity)]).ToBytes();
-        foreach ((IdentityKey friend, IReadOnlyList<EndpointKey> endpoints, AddressHints hints) in friends)
+        await Task.WhenAll(friends.Select(f => LongRunning.TryAsync("asking a friend for own feeds", () => RestoreFromAsync(f.Friend, f.Endpoints, f.Hints), _logger, cancellationToken))).ConfigureAwait(false);
+
+        async Task RestoreFromAsync(IdentityKey friend, IReadOnlyList<EndpointKey> endpoints, AddressHints hints)
         {
             foreach (EndpointKey endpoint in endpoints)
             {
@@ -939,14 +997,24 @@ public sealed partial class SyncService : IAsyncDisposable
         Running running, EndpointKey endpoint, byte[] query, IdentityKey owner, IdentityKey via, AddressHints? hints, CancellationToken cancellationToken)
     {
         ConcurrentDictionary<EndpointKey, byte>? unreachable = RoundUnreachable.Value;
-        if (unreachable?.ContainsKey(endpoint) == true)
-        {
-            return null;
-        }
-
         try
         {
-            byte[] bytes = await running.Network.RequestAsync(endpoint, query, hints, QueryTimeout, cancellationToken).ConfigureAwait(false);
+            byte[] bytes;
+            await _questions.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (unreachable?.ContainsKey(endpoint) == true)
+                {
+                    return null;
+                }
+
+                bytes = await running.Network.RequestAsync(endpoint, query, hints, QueryTimeout, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _questions.Release();
+            }
+
             HeadsReply? reply = Message.TryParse(bytes, out JsonObject? message, out string? type, out _) && type == HeadsReply.Type
                 && HeadsReply.TryRead(message, owner, out HeadsReply? parsed, out _) ? parsed : null;
             if (reply?.Seen is { } seen && _seen?.Report(endpoint, seen) is { } advertise)
@@ -1007,6 +1075,8 @@ public sealed partial class SyncService : IAsyncDisposable
 
                 continue;
             }
+
+            running.Answered[owner] = Stopwatch.GetTimestamp();
 
             // Their main and audience feeds, and their chat outbox to this user (SPEC §7.4); never someone else's chat.
             // Main first: it carries their devices.json, which the other feeds are verified with.
@@ -1129,7 +1199,7 @@ public sealed partial class SyncService : IAsyncDisposable
             _indexer.QueueOwner(owner);
             // The friend's new device may read own feeds and held ones (SPEC §11.2).
             await _access.GrantAsync(running.Network, running.Identity, null, cancellationToken).ConfigureAwait(false);
-            _ = Task.Run(() => GrantHeldAsync(running, running.Stop.Token), CancellationToken.None);
+            _ = Task.Run(() => GrantHeldAsync(running, running.Token), CancellationToken.None);
         }
     }
 
@@ -1219,6 +1289,10 @@ public sealed partial class SyncService : IAsyncDisposable
         await _access.GrantReceivedAsync(running.Network, running.Identity, owner, feed, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Brings a feed up to <paramref name="heads"/>, one sync at a time per owner. Its large files follow by themselves, so
+    /// neither this owner's other feeds nor whoever asked for the sync waits for them.
+    /// </summary>
     /// <param name="running">The running state.</param>
     /// <param name="owner">The feed's owner.</param>
     /// <param name="feed">The feed.</param>
@@ -1226,73 +1300,90 @@ public sealed partial class SyncService : IAsyncDisposable
     /// <param name="cancellationToken">Cancels the sync.</param>
     /// <param name="from">Devices that answered with these heads, so they hold the feed.</param>
     /// <param name="ownerServed">Whether <paramref name="from"/> are the owner's own devices (they may tell their device list).</param>
-    /// <param name="through">The network to fetch through instead of the real one (a storage device's mirror, decrypted).</param>
-    private async Task SyncFeedAsync(
+    /// <param name="source">A storage device's mirror to read through, decrypted, instead of asking who has the feed itself.</param>
+    private Task SyncFeedAsync(
         Running running, IdentityKey owner, FeedName feed, IReadOnlyList<Head> heads, CancellationToken cancellationToken, IReadOnlyList<EndpointKey>? from = null, bool ownerServed = false,
-        INetworkTransport? through = null)
+        Encryption.MirrorSource? source = null)
     {
-        try
+        return SyncGatedAsync(running, _small, owner, feed, source, async (network, room) =>
         {
-            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-
-        try
-        {
-            // Per-friend quotas (SPEC §16): past one, fetching from this feed pauses (the user is told once).
-            if (!_quotas.Allows(running.Layout, owner, feed, _quotaBytes, _quotaBatches))
+            List<EndpointKey>? bootstrapFrom = owner == running.Identity ? null : [.. OwnEndpoints(running), .. ownerServed ? from ?? [] : []];
+            bool full = false;
+            await foreach (SyncResult portion in _sync.SmallAsync(
+                network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, heads, running.Policy, room, Providers(running, owner, feed, from), bootstrapFrom, cancellationToken).ConfigureAwait(false))
             {
-                return;
-            }
-
-            bool own = owner == running.Identity;
-            IReadOnlyList<EndpointKey> ownDevices = OwnEndpoints(running);
-            List<EndpointKey> meshProviders = own ? [.. from ?? []] : [.. MeshPeers(running, owner, feed).SelectMany(p => _contacts.Get(p)?.Endpoints ?? []), .. ownDevices, .. from ?? []];
-            List<EndpointKey>? bootstrapFrom = own ? null : [.. ownDevices, .. ownerServed ? from ?? [] : []];
-            SyncResult result = await _sync.SyncAsync(
-                through ?? running.Network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, heads, running.Policy, cancellationToken, meshProviders, bootstrapFrom).ConfigureAwait(false);
-            if (result.Duplicate is string duplicate)
-            {
-                LogDuplicate(_logger, feed.Name, duplicate);
-                DuplicateDetected?.Invoke(this, duplicate);
-                return;
-            }
-
-            if (own)
-            {
-                // Seeding, grants, topics, the index and the self feed follow through the writer's observers.
-                return;
-            }
-
-            // Synced now: the held heads with the time, for the friend's "last synced".
-            _indexer.RecordSynced(owner, feed, _clock.GetUtcNow());
-            if (feed.Kind == FeedKind.Main)
-            {
-                await TakeDevicesAsync(running, owner, cancellationToken).ConfigureAwait(false);
-            }
-
-            if (!own)
-            {
-                _quotas.Arrived(owner, result.NewBatches);
-            }
-
-            if (result.Changed)
-            {
-                _indexer.Queue(owner, feed);
-                HashSet<string> closed = [.. result.Sequences.Where(s => !_seeding.Hold(Path.GetRelativePath(running.Layout.Root, s.Path), s.Hash, running.SeedingFor)).Select(s => s.Path)];
-                await SeedAsync(running, owner, feed, [.. result.Stored.Where(s => !closed.Contains(s.Path))], cancellationToken).ConfigureAwait(false);
-                await DropExpiredPartsAsync(running, cancellationToken).ConfigureAwait(false);
-                if (feed.Kind == FeedKind.ChatOutbox)
+                full |= portion.Full;
+                if (portion.Duplicate is string duplicate)
                 {
-                    // Comments and reactions on own posts arrive here (SPEC §6.4): copy them into the posts' feeds.
-                    await _copier.CopyFromAsync(owner, cancellationToken).ConfigureAwait(false);
+                    LogDuplicate(_logger, feed.Name, duplicate);
+                    DuplicateDetected?.Invoke(this, duplicate);
+                    return;
+                }
+
+                await TakeInAsync(running, owner, feed, portion, cancellationToken).ConfigureAwait(false);
+                if (portion.LargeWait && !running.Token.IsCancellationRequested)
+                {
+                    _ = running.Runs.RunAsync($"large/{owner}/{feed.Name}", async () =>
+                    {
+                        await SyncLargeAsync(running, owner, feed, from, source).ConfigureAwait(false);
+                        return true;
+                    });
                 }
             }
 
-            await FollowAsync(running, owner, feed, cancellationToken).ConfigureAwait(false);
+            if (owner != running.Identity)
+            {
+                _quotas.Synced(owner, feed, full, _quotaBytes);
+                await FollowAsync(running, owner, feed, cancellationToken).ConfigureAwait(false);
+            }
+        }, cancellationToken);
+    }
+
+    /// <summary>Fetches the large files a feed names and this device wants, one after the other.</summary>
+    private Task SyncLargeAsync(Running running, IdentityKey owner, FeedName feed, IReadOnlyList<EndpointKey>? from, Encryption.MirrorSource? source)
+    {
+        return SyncGatedAsync(running, _large, owner, feed, source, async (network, room) =>
+        {
+            await foreach (SyncResult portion in _sync.LargeAsync(network, running.Identity, owner, feed, _contacts.Get(owner)?.Devices, running.Policy, room, Providers(running, owner, feed, from), running.Token).ConfigureAwait(false))
+            {
+                if (portion.Full)
+                {
+                    _quotas.Synced(owner, feed, full: true, _quotaBytes);
+                }
+
+                await TakeInAsync(running, owner, feed, portion, running.Token).ConfigureAwait(false);
+            }
+        }, running.Token);
+    }
+
+    /// <summary>
+    /// Runs one sync of a feed when its owner's gate opens, within what the owner may still take here (SPEC §16: past a
+    /// quota, fetching pauses and the user is told once). A failure is logged: the next sync tries again.
+    /// </summary>
+    private async Task SyncGatedAsync(
+        Running running, Gates<IdentityKey> gates, IdentityKey owner, FeedName feed, Encryption.MirrorSource? source, Func<INetworkTransport, long, Task> sync, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using IDisposable passage = await gates.EnterAsync(owner, cancellationToken).ConfigureAwait(false);
+            long room = running.Token.IsCancellationRequested ? 0 : _quotas.Room(running.Layout, owner, feed, _quotaBytes, _quotaBatches);
+            if (room <= 0)
+            {
+                return;
+            }
+
+            INetworkTransport? mirror = source is null ? null : running.Mirrors.Through(source, running.Network);
+            try
+            {
+                await sync(mirror ?? running.Network, room).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (mirror is not null)
+                {
+                    await mirror.DisposeAsync().ConfigureAwait(false);
+                }
+            }
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or NetworkException or UnauthorizedAccessException)
         {
@@ -1302,9 +1393,48 @@ public sealed partial class SyncService : IAsyncDisposable
         {
             // Locked meanwhile.
         }
-        finally
+    }
+
+    /// <summary>Who else may have <paramref name="owner"/>'s feed: mutual friends in its audience, own devices, and whoever just answered.</summary>
+    private List<EndpointKey> Providers(Running running, IdentityKey owner, FeedName feed, IReadOnlyList<EndpointKey>? from)
+    {
+        return owner == running.Identity
+            ? [.. from ?? []]
+            : [.. MeshPeers(running, owner, feed).SelectMany(p => _contacts.Get(p)?.Endpoints ?? []), .. OwnEndpoints(running), .. from ?? []];
+    }
+
+    /// <summary>
+    /// What follows when a portion of a feed is in the folder: the friend's device list, the index, the blob store and the
+    /// grants. For own feeds it all follows through the writer's observers.
+    /// </summary>
+    private async Task TakeInAsync(Running running, IdentityKey owner, FeedName feed, SyncResult portion, CancellationToken cancellationToken)
+    {
+        if (owner == running.Identity)
         {
-            _gate.Release();
+            return;
+        }
+
+        // Synced now: the held heads with the time, for the friend's "last synced".
+        _quotas.Arrived(owner, portion.NewBatches);
+        _indexer.RecordSynced(owner, feed, _clock.GetUtcNow());
+        if (feed.Kind == FeedKind.Main)
+        {
+            await TakeDevicesAsync(running, owner, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!portion.Changed)
+        {
+            return;
+        }
+
+        _indexer.Queue(owner, feed);
+        HashSet<string> closed = [.. portion.Sequences.Where(s => !_seeding.Hold(Path.GetRelativePath(running.Layout.Root, s.Path), s.Hash, running.SeedingFor)).Select(s => s.Path)];
+        await SeedAsync(running, owner, feed, [.. portion.Stored.Where(s => !closed.Contains(s.Path))], cancellationToken).ConfigureAwait(false);
+        await DropExpiredPartsAsync(running, cancellationToken).ConfigureAwait(false);
+        if (feed.Kind == FeedKind.ChatOutbox)
+        {
+            // Comments and reactions on own posts arrive here (SPEC §6.4): copy them into the posts' feeds.
+            await _copier.CopyFromAsync(owner, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -1360,19 +1490,19 @@ public sealed partial class SyncService : IAsyncDisposable
                     OnGossip(running, gossip);
                     break;
                 case PeerConnected connected when _friends.FriendOf(connected.Endpoint) is IdentityKey friend:
-                    _ = Task.Run(() => QueryFriendAsync(running, friend, running.Stop.Token), CancellationToken.None);
+                    _ = AskFriendAsync(running, friend);
                     break;
                 case PeerConnected connected when OwnEndpoints(running).Contains(connected.Endpoint):
-                    _ = Task.Run(() => QueryOwnAsync(running, running.Stop.Token), CancellationToken.None);
+                    _ = AskOwnAsync(running);
                     break;
                 case NetworkRestarted:
                     // Events may have been missed: ask everyone again (SPEC §9.4).
-                    _ = Task.Run(() => SyncAllAsync(running, running.Stop.Token), CancellationToken.None);
+                    _ = Task.Run(() => SyncAllAsync(running, running.Token), CancellationToken.None);
                     break;
             }
 
             return Task.CompletedTask;
-        }, _logger, running.Stop.Token);
+        }, _logger, running.Token);
     }
 
     /// <summary>A verified <c>HEAD_ANNOUNCE</c> on a followed topic, for that topic's feed only, starts a sync.</summary>
@@ -1395,7 +1525,7 @@ public sealed partial class SyncService : IAsyncDisposable
             FeedName? own = FolderFeeds.Own(running.Layout).FirstOrDefault(n => n.FeedId(running.Identity) == announce.Head.Feed);
             if (own is not null)
             {
-                _ = Task.Run(() => SyncFeedAsync(running, running.Identity, own, [announce.Head], running.Stop.Token), CancellationToken.None);
+                OnAnnounced(running, running.Identity, own, announce.Head);
             }
 
             return;
@@ -1406,7 +1536,50 @@ public sealed partial class SyncService : IAsyncDisposable
             return;
         }
 
-        _ = Task.Run(() => SyncFeedAsync(running, f.Owner, f.Feed, [announce.Head], running.Stop.Token), CancellationToken.None);
+        OnAnnounced(running, f.Owner, f.Feed, announce.Head);
+    }
+
+    /// <summary>
+    /// Syncs a feed up to an announced head. Everyone in a feed's topic may announce, as often as they like (THREAT_MODEL
+    /// A7): while a sync runs, what's announced is collected for the next one, the newest head of each device.
+    /// </summary>
+    private void OnAnnounced(Running running, IdentityKey owner, FeedName feed, Head head)
+    {
+        string key = $"{owner}/{feed.Name}";
+        bool listed = (owner == running.Identity ? OwnListed(head.Signer) : _contacts.Get(owner)?.Devices.FindBySigning(head.Signer)) is not null;
+        lock (running.Announced)
+        {
+            Dictionary<SigningKey, Head> heads = running.Announced.TryGetValue(key, out Dictionary<SigningKey, Head>? known) ? known : running.Announced[key] = [];
+            if (heads.TryGetValue(head.Signer, out Head? newest) ? newest.Seq >= head.Seq : !listed && heads.Count >= UnlistedSigners)
+            {
+                return;
+            }
+
+            heads[head.Signer] = head;
+        }
+
+        _ = RunAsync(running, $"announced/{key}", "syncing what was announced", ct =>
+        {
+            Head[] heads;
+            lock (running.Announced)
+            {
+                heads = running.Announced.Remove(key, out Dictionary<SigningKey, Head>? announced) ? [.. announced.Values] : [];
+            }
+
+            return heads.Length == 0 ? Task.CompletedTask : SyncFeedAsync(running, owner, feed, heads, ct);
+        });
+    }
+
+    private DeviceEntry? OwnListed(SigningKey signer)
+    {
+        try
+        {
+            return _own.Current.FindBySigning(signer);
+        }
+        catch (InvalidOperationException)
+        {
+            return null; // locked meanwhile
+        }
     }
 
     private async Task AntiEntropyAsync(Running running, Task ready, CancellationToken cancellationToken)
@@ -1483,6 +1656,18 @@ public sealed partial class SyncService : IAsyncDisposable
         public Encryption.MirrorReader Mirrors { get; } = new(Layout.Root);
 
         public Dictionary<string, (Key32 Topic, IdentityKey Owner, FeedName Feed)> Topics { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Cancelled when syncing stops (usable even after that, unlike the source's).</summary>
+        public CancellationToken Token { get; } = Stop.Token;
+
+        /// <summary>What's being done now: each thing once at a time.</summary>
+        public SharedRuns Runs { get; } = new();
+
+        /// <summary>When someone last answered for a friend's feeds (<see cref="Stopwatch"/> time).</summary>
+        public ConcurrentDictionary<IdentityKey, long> Answered { get; } = new();
+
+        /// <summary>Heads announced and not synced yet: the newest of each device, by feed.</summary>
+        public Dictionary<string, Dictionary<SigningKey, Head>> Announced { get; } = new(StringComparer.Ordinal);
 
         public Task? Events { get; set; }
 

@@ -5,6 +5,7 @@ using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
+using BitBook.Core.Feeds;
 using BitBook.Core.Formats;
 using BitBook.Core.Keys;
 using BitBook.Core.Layout;
@@ -119,6 +120,89 @@ public sealed class FriendAdversaryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AFriendWhoSendsNothingHoldsUpNobodyElse()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice");
+        (RunningDaemon bob, _) = await _world.PersonAsync("bob", "Bob", timings: World.Fast with { RoundPatience = TimeSpan.FromSeconds(2) });
+        await World.MakeFriendsAsync(bob, alice, aliceStatus, ct);
+        (RunningDaemon mallory, Status malloryStatus) = await _world.PersonAsync("mallory", "Mallory");
+        await World.MakeFriendsAsync(bob, mallory, malloryStatus, ct);
+        IdentityKey m = IdentityKey.Parse(malloryStatus.Identity);
+        await World.EventuallyAsync(() => Task.FromResult(File.Exists(HeldMain(bob, m, "audience.json"))), ct, TimeSpan.FromSeconds(30));
+
+        // Mallory's device announces new posts and answers every question, but never sends what it announced.
+        _world.Network.Silent[EndpointKey.Parse(malloryStatus.Endpoint)] = true;
+        await mallory.Client.CreatePostAsync(new CreatePostRequest { Body = "Wait for it" }, cancellationToken: ct);
+        await Task.Delay(TimeSpan.FromSeconds(3), ct);
+
+        for (int i = 0; i < 3; i++)
+        {
+            CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = $"News {i.ToString(CultureInfo.InvariantCulture)}" }, cancellationToken: ct);
+            await SeesAsync(bob, post.Id, ct);
+        }
+
+        // Gossip alone brought those. Without it, the rounds do, and nobody asked to lock waits for Mallory either.
+        _world.Network.DropGossip = true;
+        CreatePostResponse quiet = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Said quietly" }, cancellationToken: ct);
+        await SeesAsync(bob, quiet.Id, ct);
+        await bob.Client.LockAsync(new LockRequest(), cancellationToken: ct).ResponseAsync.WaitAsync(TimeSpan.FromSeconds(10), ct);
+    }
+
+    [Fact]
+    public async Task AFriendsMessagesDontWaitForTheirVideo()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, _, RunningDaemon bob, _) = await _world.BefriendAsync(ct);
+        _world.Network.StallFetches = true;
+        string file = Path.Combine(_world.Root, "holiday.mp4");
+        await File.WriteAllBytesAsync(file, RandomNumberGenerator.GetBytes(2 * 1024 * 1024), ct);
+        CreatePostResponse video = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Holiday", AttachmentFiles = { file } }, cancellationToken: ct);
+        await SeesAsync(bob, video.Id, ct);
+        CreatePostResponse text = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Back home" }, cancellationToken: ct);
+        await SeesAsync(bob, text.Id, ct);
+    }
+
+    [Fact]
+    public async Task ALostDeviceCantPutOffItsOwnRevocation()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus) = await _world.PersonAsync("alice", "Alice", timings: World.Fast with { OwnListRefreshRevoking = TimeSpan.FromSeconds(3) });
+        (RunningDaemon phone, Status phoneStatus) = await _world.PairAsync(alice, "alice-phone", "Phone");
+        IdentityKey a = IdentityKey.Parse(aliceStatus.Identity);
+
+        // Whoever found the phone has it announce something, and never send it.
+        _world.Network.Silent[EndpointKey.Parse(phoneStatus.Endpoint)] = true;
+        await phone.Client.CreatePostAsync(new CreatePostRequest { Body = "Found a phone" }, cancellationToken: ct);
+        await Task.Delay(TimeSpan.FromSeconds(3), ct);
+        await alice.Client.RevokeDeviceAsync(new RevokeDeviceRequest { Endpoint = phoneStatus.Endpoint, Passphrase = World.Passphrase }, cancellationToken: ct).ResponseAsync.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        FolderLayout layout = new(alice.Options.Folder, a);
+        Assert.True(FeedLoader.TryLoadDevices(layout, a, out DeviceList? devices, out string? error), error);
+        Assert.True(devices.FindByEndpoint(EndpointKey.Parse(phoneStatus.Endpoint))!.IsRevoked);
+    }
+
+    [Fact]
+    public async Task WhatAnOwnDeviceFetchedItServesAtOnce()
+    {
+        // A photo reaches the laptop after the batch that names it: friends can have it from there all the same.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, _) = await _world.BefriendAsync(ct);
+        (RunningDaemon laptop, _) = await _world.PairAsync(alice, "alice-laptop", "Laptop");
+        IdentityKey a = IdentityKey.Parse(aliceStatus.Identity);
+        await bob.Client.LockAsync(new LockRequest(), cancellationToken: ct);
+        string file = Path.Combine(_world.Root, "photo.bin");
+        byte[] content = RandomNumberGenerator.GetBytes(2 * 1024 * 1024);
+        await File.WriteAllBytesAsync(file, content, ct);
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Photo", AttachmentFiles = { file } }, cancellationToken: ct);
+        string relative = FeedPaths.MediaPath(Ulid.Parse(post.Id), "photo.bin");
+        await World.EventuallyAsync(() => Task.FromResult(HasAll(InMain(laptop, a, relative), content)), ct, TimeSpan.FromSeconds(30));
+        await _world.StopAsync(alice);
+
+        await bob.Client.UnlockAsync(new UnlockRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
+        await World.EventuallyAsync(() => Task.FromResult(HasAll(HeldMain(bob, a, relative), content)), ct, TimeSpan.FromSeconds(60));
+    }
+
+    [Fact]
     public async Task AFriendsStorageDeviceCantEndTheFriendship()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -204,6 +288,11 @@ public sealed class FriendAdversaryTests : IAsyncLifetime
         World.EventuallyAsync(async () => (await who.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post), ct, TimeSpan.FromSeconds(30));
 
     private static string InMain(RunningDaemon daemon, IdentityKey owner, string path) => new FolderLayout(daemon.Options.Folder, owner).FileInFeed(owner, FeedName.Main, path);
+
+    private static string HeldMain(RunningDaemon daemon, IdentityKey friend, string path) =>
+        Path.Combine([daemon.Options.Folder, "feeds", "peers", friend.ToString(), "main", .. path.Split('/')]);
+
+    private static bool HasAll(string path, byte[] content) => File.Exists(path) && new FileInfo(path).Length == content.Length && File.ReadAllBytes(path).AsSpan().SequenceEqual(content);
 
     private static DeviceSecrets Unlock(RunningDaemon daemon)
     {

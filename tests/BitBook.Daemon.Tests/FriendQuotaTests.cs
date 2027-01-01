@@ -31,15 +31,36 @@ public sealed class FriendQuotaTests : IDisposable
         Write(layout, "media/2026/11/x/video.mp4", 600);
         Assert.Equal(1200, quotas.StoredBytes(layout, _friend, FeedName.Main));
 
-        Assert.False(quotas.Allows(layout, _friend, FeedName.Main, feedBytes: 1000));
-        Assert.False(quotas.Allows(layout, _friend, FeedName.Main, feedBytes: 1000));
+        Assert.Equal(0, quotas.Room(layout, _friend, FeedName.Main, feedBytes: 1000));
+        Assert.Equal(0, quotas.Room(layout, _friend, FeedName.Main, feedBytes: 1000));
         Assert.Single(told);
         Assert.Contains("paused", told[0], StringComparison.Ordinal);
-        Assert.True(quotas.Allows(layout, _me, FeedName.Main, feedBytes: 0), "own feeds have no quota");
+        Assert.Equal(long.MaxValue, quotas.Room(layout, _me, FeedName.Main, feedBytes: 0)); // own feeds have no quota
 
         quotas.Requested(_friend, FeedName.Main, "media/2026/11/x/video.mp4");
         Assert.Equal(600, New().StoredBytes(layout, _friend, FeedName.Main));
-        Assert.True(quotas.Allows(layout, _friend, FeedName.Main, feedBytes: 1000));
+        Assert.Equal(400, quotas.Room(layout, _friend, FeedName.Main, feedBytes: 1000));
+    }
+
+    [Fact]
+    public void AFeedThatDoesntFitStaysPausedUntilASyncThatFits()
+    {
+        FolderLayout layout = new(_root, _me);
+        FriendQuotas quotas = New();
+        List<string> told = [];
+        quotas.Paused += (_, p) => told.Add(p.Reason);
+
+        // Room is left, but not for what comes: one pause, told once, however often it's tried.
+        for (int sync = 0; sync < 3; sync++)
+        {
+            Assert.Equal(1000, quotas.Room(layout, _friend, FeedName.Main, feedBytes: 1000));
+            quotas.Synced(_friend, FeedName.Main, full: true, feedBytes: 1000);
+            Assert.Single(quotas.CurrentPauses());
+        }
+
+        Assert.Single(told);
+        quotas.Synced(_friend, FeedName.Main, full: false, feedBytes: 1000);
+        Assert.Empty(quotas.CurrentPauses());
     }
 
     [Fact]
@@ -49,12 +70,12 @@ public sealed class FriendQuotaTests : IDisposable
         FriendQuotas quotas = New();
         quotas.Arrived(_friend, 400);
         _clock.Now += TimeSpan.FromMinutes(30);
-        Assert.True(quotas.Allows(layout, _friend, FeedName.Main));
+        Assert.NotEqual(0, quotas.Room(layout, _friend, FeedName.Main));
         quotas.Arrived(_friend, 200);
-        Assert.False(quotas.Allows(layout, _friend, FeedName.Main));
+        Assert.Equal(0, quotas.Room(layout, _friend, FeedName.Main));
 
         _clock.Now += TimeSpan.FromMinutes(31);
-        Assert.True(quotas.Allows(layout, _friend, FeedName.Main));
+        Assert.NotEqual(0, quotas.Room(layout, _friend, FeedName.Main));
     }
 
     private FriendQuotas New()
