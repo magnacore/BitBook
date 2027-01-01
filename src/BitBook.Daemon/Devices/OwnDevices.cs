@@ -43,14 +43,14 @@ public sealed class OwnDevices
 
     /// <summary>
     /// What an identity-key holder signs on (SPEC §3.2 "Writers"): <see cref="Current"/> merged with every other version at
-    /// its <c>seq</c> (<paramref name="rivals"/>, which lost the tie-break): every entry, the tightest revocations, all
-    /// former primaries. The next version goes at <see cref="MergedDeviceList.HighestSeq"/> + 1.
+    /// its <c>seq</c> (<paramref name="rivals"/>, which lost the tie-break), and with an older one that holds something it
+    /// lacks (a list signed without the loser of an earlier tie): every entry, the tightest revocations, all former primaries. The next version goes at <see cref="MergedDeviceList.HighestSeq"/> + 1.
     /// </summary>
     public MergedDeviceList ToSign(IReadOnlyList<DeviceList> rivals)
     {
         ArgumentNullException.ThrowIfNull(rivals);
         DeviceList current = Current;
-        return DeviceListRules.Merge([current, .. rivals.Where(r => r.Identity == current.Identity && r.Seq == current.Seq)]);
+        return DeviceListRules.Merge([current, .. rivals.Where(r => r.Identity == current.Identity && (r.Seq == current.Seq || (r.Seq < current.Seq && DeviceListRules.Diverges(current, r))))]);
     }
 
     /// <summary>Loads the list of <paramref name="identity"/> at unlock.</summary>

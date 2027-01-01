@@ -53,7 +53,7 @@ public sealed partial class ContributionViewModel : PageViewModel, IFollowsEvent
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         ContributionList? list = null;
-        if (await RunAsync(async () => list = await Daemon.ListContributionsAsync(new ListContributionsRequest(), cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => list = await Daemon.ListContributionsAsync(new ListContributionsRequest(), cancellationToken: cancellationToken)))
         {
             if (list!.Contributions.FirstOrDefault(c => c.PluginId == Info.PluginId && c.Id == Info.Id) is { } now)
             {
@@ -182,7 +182,7 @@ public sealed partial class PluginsViewModel(PlatformServices services, IUiThrea
     {
         PluginList? plugins = null;
         ContributionList? contributions = null;
-        if (await RunAsync(async () =>
+        if (await RunLoadAsync(async () =>
         {
             plugins = await Daemon.ListPluginsAsync(new ListPluginsRequest(), cancellationToken: cancellationToken);
             contributions = await Daemon.ListContributionsAsync(new ListContributionsRequest(), cancellationToken: cancellationToken);
@@ -354,7 +354,7 @@ public sealed partial class PluginDetailViewModel(PlatformServices services, IUi
     {
         PluginList? list = null;
         ContributionList? contributions = null;
-        if (!await RunAsync(async () =>
+        if (!await RunLoadAsync(async () =>
         {
             list = await Daemon.ListPluginsAsync(new ListPluginsRequest(), cancellationToken: cancellationToken);
             contributions = await Daemon.ListContributionsAsync(new ListContributionsRequest(), cancellationToken: cancellationToken);
@@ -528,7 +528,7 @@ public sealed partial class ConsentViewModel(PlatformServices services, IUiThrea
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         PluginPreview? preview = null;
-        if (await RunAsync(async () => preview = await Daemon.PreviewPluginAsync(new PreviewPluginRequest { Path = path }, cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => preview = await Daemon.PreviewPluginAsync(new PreviewPluginRequest { Path = path }, cancellationToken: cancellationToken)))
         {
             Permissions.Clear();
             foreach (PluginPermission permission in preview!.Permissions)

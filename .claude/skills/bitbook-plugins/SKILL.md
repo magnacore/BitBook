@@ -12,6 +12,7 @@ Contracts: [docs/design/plugin-api.md](../../../docs/design/plugin-api.md), [src
 - Start from `plugins/template/MyPlugin` (copy, rename, edit `plugin.toml`). The `.csproj` imports `plugins/Plugin.targets`, which builds it and packs `bin/<config>/net10.0/<Name>.bbplugin`.
 - `plugin.toml`: contributions need `ui.contribute`, `[[commands]]` need `commands`; the parser refuses otherwise. `entry` is `lib/<Name>.dll`.
 - In the plugin: `Command("id", handler)`, `On("chat.received", handler)`, `Context.ShowAsync(id, UiKit.Panel(...))`, background work on `Stopping`. The UI builders are **`UiKit`**: a class named `Ui` clashes with the proto's `Ui` service whenever both namespaces are imported.
+- **Upload with `Context.Publishing.UploadAsync(name, stream, ct)`**, never by hand with `UploadMedia`: a client stream the host refuses early fails its write as `Cancelled` (about 1 in 8,000 under load, so a test for it plays the host: `UploadTests`), and only `ResponseAsync` says why (TODO 5.38). The same goes for any client-streaming call added later.
 - A post action invokes the command named by its **contribution id** (with the post); a switch field arrives as `"true"`/`"false"`.
 - `params UiElement[]` doesn't take a spread (`.. list`) among plain arguments: pass a collection expression `[a, .. list, b]`.
 

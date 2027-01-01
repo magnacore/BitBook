@@ -239,7 +239,9 @@ public sealed partial class SyncService : IAsyncDisposable
     /// <summary>
     /// Before an identity-key holder signs <c>devices.json</c> (SPEC §3.2 "Writers"): syncs the own <c>main</c> from every
     /// reachable own device, then returns every other verified version at the held <c>seq</c> (those that lost the
-    /// tie-break), fetched from own devices, for <see cref="Devices.OwnDevices.ToSign"/> to merge.
+    /// tie-break), fetched from own devices, for <see cref="Devices.OwnDevices.ToSign"/> to merge. And every list set aside
+    /// here that holds something the current one lacks, whatever its age: once all devices took the winner, nobody serves
+    /// the loser any more, and what only it named would be lost (TODO 5.39).
     /// </summary>
     public async Task<IReadOnlyList<DeviceList>> RefreshOwnDevicesAsync(CancellationToken cancellationToken)
     {
@@ -260,18 +262,19 @@ public sealed partial class SyncService : IAsyncDisposable
         _own.Reload();
         DeviceList current = _own.Current;
         HashValue held = Hashing.Blake3(current.StoredBytes.Span);
+        List<DeviceList> rivals = [.. _sync.SetAsideDeviceLists(running.Identity).Where(l => DeviceListRules.Diverges(current, l)).DistinctBy(l => l.PayloadHash)];
         if (!FeedChains.MergeOwn(running.Layout, FeedName.Main).StateCandidates.TryGetValue("devices.json", out IReadOnlyList<MergedFile>? versions))
         {
-            return [];
+            return rivals;
         }
 
-        List<DeviceList> rivals = [];
         foreach (MergedFile version in versions.Where(v => v.Version.Hash != held))
         {
             try
             {
                 byte[] bytes = await running.Network.FetchBytesAsync(version.Version.Hash, OwnEndpoints(running), Limits.MessageBytes, cancellationToken).ConfigureAwait(false);
-                if (Hashing.Blake3(bytes) == version.Version.Hash && DeviceList.TryParse(bytes, out DeviceList? list, out _) && list.Identity == running.Identity && list.Seq == current.Seq)
+                if (Hashing.Blake3(bytes) == version.Version.Hash && DeviceList.TryParse(bytes, out DeviceList? list, out _) && list.Identity == running.Identity && list.Seq == current.Seq
+                    && rivals.All(r => r.PayloadHash != list.PayloadHash))
                 {
                     rivals.Add(list);
                 }

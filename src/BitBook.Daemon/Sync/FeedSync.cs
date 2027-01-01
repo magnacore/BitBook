@@ -921,6 +921,14 @@ public sealed partial class FeedSync(
         return "no record lists this file yet";
     }
 
+    /// <summary>
+    /// The own device lists set aside when two disagreed (SPEC §3.2 convergence), each verified: after the devices agreed on
+    /// the winner, the quarantine may be the only place left that has the other one (TODO 5.39).
+    /// </summary>
+    public IReadOnlyList<DeviceList> SetAsideDeviceLists(IdentityKey self) =>
+        [.. (quarantine?.Evidence(SyncAlarmKind.DevicesDiverged, self, FeedName.Main) ?? [])
+            .Select(b => DeviceList.TryParse(b, out DeviceList? list, out _) && list.Identity == self ? list : null).OfType<DeviceList>()];
+
     /// <summary>Sets evidence aside and warns once (nothing happens without a quarantine, as in tests of other parts).</summary>
     private void Quarantine(SyncAlarm alarm, IReadOnlyList<(string Name, ReadOnlyMemory<byte>? Bytes, string? CopyFrom)> evidence)
     {
