@@ -337,7 +337,8 @@ public sealed partial class SyncService : IAsyncDisposable
                     throw;
                 }
 
-                fetched = await _sync.FetchOneAsync(source.Transport(running.Network), running.Identity, owner, feed, file, source.Storage, thisDevice, cancellationToken).ConfigureAwait(false);
+                await using INetworkTransport mirror = running.Mirrors.Through(source, running.Network);
+                fetched = await _sync.FetchOneAsync(mirror, running.Identity, owner, feed, file, source.Storage, thisDevice, cancellationToken).ConfigureAwait(false);
             }
 
             _indexer.Queue(owner, feed);
@@ -687,7 +688,9 @@ public sealed partial class SyncService : IAsyncDisposable
             }
 
             List<string> refusals = [];
-            Encryption.MirrorSource? source = await Encryption.MirrorSource.OpenAsync(running.Network, friend, feed, audience.Epoch, epochKey, contact.Devices, storage, cancellationToken, refusals).ConfigureAwait(false);
+            Encryption.MirrorSource? source = await running.Mirrors.OpenAsync(
+                running.Network, friend, feed, audience.Epoch, epochKey, contact.Devices, storage,
+                () => FeedChains.NamedHashes(running.Layout.FeedDirectory(friend, feed)), cancellationToken, refusals).ConfigureAwait(false);
             if (source is null)
             {
                 LogNoMirror(_logger, friend, feed.Name, refusals);
@@ -695,7 +698,8 @@ public sealed partial class SyncService : IAsyncDisposable
             }
 
             LogReadingThroughStorage(_logger, friend, feed.Name, source.Index.Entries.Count, source.Heads.Count);
-            await SyncFeedAsync(running, friend, feed, source.Heads, cancellationToken, through: source.Transport(running.Network)).ConfigureAwait(false);
+            await using INetworkTransport mirror = running.Mirrors.Through(source, running.Network);
+            await SyncFeedAsync(running, friend, feed, source.Heads, cancellationToken, through: mirror).ConfigureAwait(false);
             read = true;
         }
 
@@ -717,7 +721,7 @@ public sealed partial class SyncService : IAsyncDisposable
         for (long epoch = storage.Count == 0 ? 0 : audience.Epoch; epoch >= 1; epoch--)
         {
             if (_epochKeys.TryGet(running.Layout, friend, feed, epoch, out Key32 epochKey)
-                && await Encryption.MirrorSource.FindAsync(running.Network, friend, feed, epoch, epochKey, contact.Devices, storage, wanted, cancellationToken).ConfigureAwait(false) is { } source)
+                && await running.Mirrors.FindAsync(running.Network, friend, feed, epoch, epochKey, contact.Devices, storage, wanted, cancellationToken).ConfigureAwait(false) is { } source)
             {
                 return source;
             }
@@ -1473,6 +1477,9 @@ public sealed partial class SyncService : IAsyncDisposable
 
         /// <summary>How long a received large file's parts are served (SPEC §14, <c>media.seeding_window_days</c>).</summary>
         public TimeSpan SeedingFor { get; set; } = TimeSpan.FromDays(14);
+
+        /// <summary>Reads friends' feeds through their storage devices, and remembers what it read.</summary>
+        public Encryption.MirrorReader Mirrors { get; } = new(Layout.Root);
 
         public Dictionary<string, (Key32 Topic, IdentityKey Owner, FeedName Feed)> Topics { get; } = new(StringComparer.Ordinal);
 

@@ -184,7 +184,7 @@ public sealed class StorageAdversaryTests : IAsyncLifetime
 
             // Bob refuses it while opening the mirror, before the sync engine sees anything.
             List<string> refusals = [];
-            MirrorSource? source = await MirrorSource.OpenAsync(bob.Core.Network!, a, FeedName.Main, epoch, key, devices, [storageEndpoint], ct, refusals);
+            MirrorSource? source = await new MirrorReader(bob.Options.Folder).OpenAsync(bob.Core.Network!, a, FeedName.Main, epoch, key, devices, [storageEndpoint], null, ct, refusals);
             Assert.Null(source);
             Assert.Contains(refusals, r => r.Contains("doesn't verify", StringComparison.Ordinal));
         }
