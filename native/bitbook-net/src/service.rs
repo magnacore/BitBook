@@ -23,7 +23,7 @@ use crate::{BITBOOK_ALPN, FORMAT_VERSION};
 pub const TOKEN_METADATA: &str = "x-bitbook-sidecar-token";
 
 /// The pinned iroh version (root invariant 9), reported by `GetVersion`.
-pub const IROH_VERSION: &str = "1.2.0";
+pub const IROH_VERSION: &str = "1.7.0";
 
 /// The most hashes in one `KeptBlobs`: about 34 KiB.
 const BLOBS_PER_MESSAGE: usize = 1000;

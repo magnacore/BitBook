@@ -28,9 +28,9 @@ use iroh_blobs::store::GcConfig;
 use iroh_blobs::store::fs::FsStore;
 use iroh_blobs::store::fs::options::Options as StoreOptions;
 use iroh_blobs::{BlobFormat, BlobsProtocol, Hash, HashAndFormat};
-use iroh_gossip::api::{Event as GossipEvent, GossipSender};
-use iroh_gossip::net::Gossip;
-use iroh_gossip::proto::TopicId;
+use iroh_gossip::Gossip;
+use iroh_gossip::TopicId;
+use iroh_gossip::{Event as GossipEvent, GossipSender};
 use iroh_mainline_address_lookup::DhtAddressLookup;
 use iroh_mdns_address_lookup::MdnsAddressLookup;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1041,8 +1041,8 @@ impl Node {
                         endpoint_id: id.as_bytes().to_vec(),
                         up: false,
                     }),
-                    // A lagging receiver missed messages; anti-entropy catches up (SPEC §9.4).
-                    Ok(GossipEvent::Lagged) => continue,
+                    // A lagging receiver missed messages; anti-entropy catches up (SPEC §9.4). Later versions may add events.
+                    Ok(_) => continue,
                     Err(_) => break,
                 };
                 events.publish(kind);

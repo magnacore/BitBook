@@ -22,9 +22,9 @@ use futures_lite::StreamExt;
 use iroh::address_lookup::memory::MemoryLookup;
 use iroh::protocol::Router;
 use iroh::{EndpointId, SecretKey};
-use iroh_gossip::api::{Event, GossipSender};
-use iroh_gossip::net::Gossip;
-use iroh_gossip::proto::TopicId;
+use iroh_gossip::Gossip;
+use iroh_gossip::TopicId;
+use iroh_gossip::{Event, GossipSender};
 
 type AnyResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
