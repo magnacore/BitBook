@@ -43,7 +43,8 @@ public sealed record SyncAlarm(SyncAlarmKind Kind, IdentityKey Owner, FeedName F
 /// Keeps what a sync refused for good, and warns once (SPEC §7.1, §8.3, §8.4: quarantine and warn): the evidence goes to
 /// <c>.local/quarantine/sync/&lt;owner&gt;/&lt;feed&gt;/&lt;kind&gt;-&lt;hash&gt;/</c> with an <c>alarm.json</c> that says what it is, and
 /// <see cref="Raised"/> fires the first time only. The same evidence seen again (every sync round meets it) is
-/// recognised by its hash. Nothing here is ever read back by the sync: it's for the user. Thread-safe.
+/// recognised by its hash. It's for the user: only a merge of the own device lists reads any of it back
+/// (<see cref="Evidence"/>). Thread-safe.
 /// </summary>
 /// <param name="options">The daemon options (the folder).</param>
 /// <param name="clock">The clock, for <c>alarm.json</c>.</param>
@@ -130,6 +131,26 @@ public sealed class SyncQuarantine(DaemonOptions options, TimeProvider clock)
         }
 
         return [.. alarms.OrderByDescending(a => a.Time)];
+    }
+
+    /// <summary>
+    /// The files kept with every alarm of <paramref name="kind"/> about <paramref name="feed"/>, unchecked: whoever uses
+    /// them verifies them as if they had just arrived.
+    /// </summary>
+    public IReadOnlyList<byte[]> Evidence(SyncAlarmKind kind, IdentityKey owner, FeedName feed)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        string directory = Path.Combine(options.Folder, ".local", "quarantine", "sync", owner.ToString(), feed.Name);
+        lock (_lock)
+        {
+            return !Directory.Exists(directory)
+                ? []
+                : [.. Directory.EnumerateDirectories(directory, $"{kind.ToString().ToLowerInvariant()}-*").Order(StringComparer.Ordinal)
+                    .Where(d => !d.EndsWith(".new", StringComparison.Ordinal))
+                    .SelectMany(Directory.EnumerateFiles)
+                    .Where(f => Path.GetFileName(f) != "alarm.json" && new FileInfo(f).Length <= Core.Limits.MessageBytes)
+                    .Select(File.ReadAllBytes)];
+        }
     }
 
     /// <summary>The same alarm with the same evidence is the same entry, whichever order the evidence comes in.</summary>
