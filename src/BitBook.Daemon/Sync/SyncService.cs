@@ -65,6 +65,7 @@ public sealed partial class SyncService : IAsyncDisposable
     private readonly SeenAddresses? _seen;
     private readonly Introductions? _introductions;
     private readonly OwnSightings? _sightings;
+    private readonly Encryption.MirrorTakeover? _takeover;
     private readonly ConcurrentDictionary<IdentityKey, DateTimeOffset> _introduced = new();
 
     /// <summary>The least time between two introductions asked for the same friend.</summary>
@@ -106,8 +107,10 @@ public sealed partial class SyncService : IAsyncDisposable
     public SyncService(
         DaemonOptions options, FeedSync sync, FeedIndexer indexer, ContactStore contacts, FriendService friends, RequestRouter router, AccessControl access, Publishing.CommentCopier copier,
         Devices.OwnDevices own, Devices.RecoverySources sources, DaemonTimings timings, ILogger<SyncService> logger, SeedingWindow? seeding = null, Media.IDiskSpace? disk = null,
-        FriendQuotas? quotas = null, TimeProvider? clock = null, Encryption.EpochKeys? epochKeys = null, SeenAddresses? seen = null, Introductions? introductions = null, OwnSightings? sightings = null)
+        FriendQuotas? quotas = null, TimeProvider? clock = null, Encryption.EpochKeys? epochKeys = null, SeenAddresses? seen = null, Introductions? introductions = null, OwnSightings? sightings = null,
+        Encryption.MirrorTakeover? takeover = null)
     {
+        _takeover = takeover;
         _sightings = sightings;
         _epochKeys = epochKeys;
         _seen = seen;
@@ -570,6 +573,12 @@ public sealed partial class SyncService : IAsyncDisposable
                 _ = Task.Run(() => CallStorageAsync(running, from, running.Token), CancellationToken.None);
             }
 
+            if (_takeover?.IsAwaited == true)
+            {
+                // It can be reached now, and the mirrors wait for what it has (TODO 5.41).
+                _ = RunAsync(running, "storage", "calling own storage devices", ct => CallStorageAsync(running, null, ct));
+            }
+
             // An own storage device gets this identity's mirror feeds and nothing else: never plaintext (SPEC §11.4, §12.4).
             return query.Owner == running.Identity ? FittingReply(MirrorHeads(running.Layout, running.Identity, query.Feeds), _headsReplyBytes, seenAt) : FittingReply([], _headsReplyBytes, seenAt);
         }
@@ -841,11 +850,15 @@ public sealed partial class SyncService : IAsyncDisposable
     /// <summary>
     /// Asks the own <c>storage</c> devices (or only <paramref name="only"/>) for their chain in <c>main</c>, which holds
     /// nothing but their presence (SPEC §3.2, §10.3): that's how this device and, through its <c>main</c>, friends learn
-    /// where they are. Being asked also makes them fetch the mirrors at once (<see cref="Encryption.StorageNode"/>).
+    /// where they are. Being asked also makes them fetch the mirrors at once (<see cref="Encryption.StorageNode"/>). A new
+    /// primary also asks for its predecessor's mirrors (<see cref="Encryption.MirrorTakeover"/>).
     /// </summary>
     private async Task CallStorageAsync(Running running, EndpointKey? only, CancellationToken cancellationToken)
     {
-        byte[] query = new HeadsQuery(running.Identity, [FeedName.Main.FeedId(running.Identity)]).ToBytes();
+        IReadOnlyList<FeedName> mirrors = _takeover?.Wanted(running.Layout, running.Network.LocalEndpoint) ?? [];
+        byte[] query = new HeadsQuery(running.Identity, [FeedName.Main.FeedId(running.Identity), .. mirrors.Select(m => m.FeedId(running.Identity))]).ToBytes();
+        List<EndpointKey> answered = [];
+        HashSet<string> named = new(StringComparer.Ordinal);
         foreach (DeviceEntry storage in OwnDevicesWith(running, DeviceRole.Storage).Where(d => only is null || d.Endpoint == only))
         {
             HeadsReply? reply = await RequestHeadsAsync(running, storage.Endpoint, query, running.Identity, running.Identity, null, cancellationToken).ConfigureAwait(false);
@@ -855,6 +868,22 @@ public sealed partial class SyncService : IAsyncDisposable
             if (heads.Count > 0)
             {
                 await SyncFeedAsync(running, running.Identity, FeedName.Main, heads, cancellationToken, [storage.Endpoint]).ConfigureAwait(false);
+            }
+
+            if (reply is not null && mirrors.Count > 0)
+            {
+                answered.Add(storage.Endpoint);
+                named.UnionWith(reply.Feeds.Select(f => f.Name.Name));
+                await _takeover!.TakeListsAsync(running.Network, running.Layout, mirrors, reply.Feeds, storage.Endpoint, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (answered.Count > 0 && only is null)
+        {
+            _takeover!.Answered(running.Layout, mirrors, named);
+            if (named.Overlaps(mirrors.Select(m => m.Name)))
+            {
+                _ = RunAsync(running, "copies", "fetching the encrypted copies an earlier primary made", ct => _takeover.TakeCopiesAsync(running.Network, running.Layout, answered, ct));
             }
         }
     }

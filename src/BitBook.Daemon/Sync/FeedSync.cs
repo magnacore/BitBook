@@ -700,12 +700,13 @@ public sealed partial class FeedSync(
 
     /// <summary>
     /// Whether a file is fetched on its own. What BitBook is made of always is; media by the media policy, and so is whatever
-    /// else is no record: kinds this version doesn't know are kept (SPEC §17.1), but nobody's disk is filled with them.
+    /// else is no record: kinds this version doesn't know are kept (SPEC §17.1), but nobody's disk is filled with them. A
+    /// mirror's index is what makes its encrypted copies readable, so it comes even when there's no room for more of those.
     /// </summary>
     private static bool Wanted(MediaPolicy policy, IdentityKey owner, AddOp op) => op.Kind switch
     {
         "post" or "comment" or "reaction" or "edit" or "delete" or "chat" or "profile" or "event" or "thumb" or "state" => true,
-        "cipher" => policy.TakesCopy is not { } takes || takes(op.Size),
+        "cipher" => op.Path.StartsWith("index/", StringComparison.Ordinal) || policy.TakesCopy is not { } takes || takes(op.Size),
         "media" => policy.Downloads(owner, op.Size),
         _ => op.Size <= Limits.RecordFileBytes || policy.Downloads(owner, op.Size),
     };

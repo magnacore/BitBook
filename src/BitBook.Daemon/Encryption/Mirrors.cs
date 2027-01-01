@@ -4,6 +4,7 @@ using System.Globalization;
 using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
+using BitBook.Core.Feeds;
 using BitBook.Core.Keys;
 using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
@@ -31,7 +32,9 @@ namespace BitBook.Daemon.Encryption;
 /// <param name="contacts">Members' device lists.</param>
 /// <param name="own">The own device list.</param>
 /// <param name="logger">The log.</param>
-public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, EpochKeys epochKeys, ContactStore contacts, OwnDevices own, ILogger<Mirrors> logger) : IDisposable
+/// <param name="takeover">What an earlier primary mirrored already (TODO 5.41).</param>
+public sealed partial class Mirrors(
+    DaemonOptions options, FeedWriter writer, EpochKeys epochKeys, ContactStore contacts, OwnDevices own, ILogger<Mirrors> logger, MirrorTakeover? takeover = null) : IDisposable
 {
     /// <summary>The most ciphertext files one mirror batch adds.</summary>
     public const int FilesPerBatch = 64;
@@ -41,6 +44,12 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
 
     /// <summary>The largest file tried as a replaced head (a head is a few hundred bytes).</summary>
     private const long MaxHeadBytes = 4096;
+
+    /// <summary>
+    /// How far this device's first index in a mirror another primary wrote skips ahead: the other one may still write an
+    /// index until it hears that it isn't the primary any more, and two indexes of the same number would both be lost (SPEC §8.3).
+    /// </summary>
+    private const long TakeoverGap = 1_000_000;
 
     /// <summary>What a mirror's ciphertexts and indexes are in.</summary>
     private static readonly string[] MirrorFolders = ["c", "index"];
@@ -80,8 +89,13 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
                     return Task.CompletedTask;
                 });
                 own.Changed += (_, _) => Request();
+                if (takeover is not null)
+                {
+                    takeover.Arrived += (_, _) => Request();
+                }
             }
 
+            takeover?.Start();
             CancellationTokenSource stop = new();
             Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(secrets.SigningSeed);
             _running = (identity, signer, stop, Task.Run(() => WorkAsync(identity, signer, stop.Token), CancellationToken.None));
@@ -171,16 +185,32 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
             return null;
         }
 
+        // A device that just became the primary starts an epoch of its own first: the one before is its predecessor's.
+        if (audience.State.Signer != new SigningKey(signer.PublicKey))
+        {
+            return null;
+        }
+
         FeedName mirror = MirrorOf(feed, audience.Epoch);
         MirrorIndex? current = LatestIndex(layout, owner, feed, audience.Epoch, epochKey);
         HashSet<HashValue> mirrored = [.. current?.Entries.Select(e => e.Plain) ?? []];
         List<(MirrorIndex Index, Key32 Key)> before = [];
         for (long earlier = 1; earlier < audience.Epoch; earlier++)
         {
-            if (epochKeys.TryGet(layout, owner, feed, earlier, out Key32 earlierKey) && LatestIndex(layout, owner, feed, earlier, earlierKey) is { } old)
+            if (!epochKeys.TryGet(layout, owner, feed, earlier, out Key32 earlierKey))
+            {
+                continue;
+            }
+
+            if (LatestIndex(layout, owner, feed, earlier, earlierKey) is { } old)
             {
                 mirrored.UnionWith(old.Entries.Select(e => e.Plain));
                 before.Add((old, earlierKey));
+            }
+            else if (current is null && takeover?.Awaits(MirrorOf(feed, earlier)) == true)
+            {
+                // Another device may have mirrored most of this feed: first its list, from a storage device (TODO 5.41).
+                return null;
             }
         }
 
@@ -298,11 +328,13 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
         string directory = layout.FeedDirectory(owner, mirror);
         List<MirrorEntry> left = [.. (held?.Entries ?? []).Where(e => !HasLeft(e, content, directory, current, epochKey, feed.FeedId(owner)))];
         MirrorIndex? index = added.Count > 0 || left.Count < (held?.Entries.Count ?? 0)
-            ? MirrorIndex.Create(feed.FeedId(owner), epoch, (held?.Seq ?? 0) + 1, [.. left, .. added.Select(a => a.Entry)])
+            ? MirrorIndex.Create(feed.FeedId(owner), epoch, NextSeq(held, owner, mirror, directory, signer), [.. left, .. added.Select(a => a.Entry)])
             : held;
 
-        // Only what an index that opened doesn't name: without one, nothing says what these files are.
-        List<string> removals = held is null || index is null ? [] : Unnamed(directory, index);
+        // Only what an index that opened doesn't name: without one, nothing says what these files are. What left the index
+        // goes whether its copy is here or not: a predecessor's copies may still be on their way (TODO 5.41).
+        List<string> removals = held is null || index is null ? [] : [.. Unnamed(directory, index)
+            .Union(held.Entries.Except(left).Select(e => MirrorIndex.CipherPath(e.Cipher)), StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         List<StagedFile> staged = [.. added.Select(a => a.Staged).DistinctBy(s => s.Path)];
         if (state.Count == 0 && staged.Count == 0 && removals.Count == 0)
         {
@@ -327,6 +359,14 @@ public sealed partial class Mirrors(DaemonOptions options, FeedWriter writer, Ep
         }
 
         return true;
+    }
+
+    /// <summary>The number of the index after <paramref name="held"/>, well past it if another device wrote that one (<see cref="TakeoverGap"/>).</summary>
+    private static long NextSeq(MirrorIndex? held, IdentityKey owner, FeedName mirror, string directory, Ed25519KeyPair signer)
+    {
+        return held is null ? 1
+            : FeedChains.Merge(owner, mirror, FeedChains.ReadHeld(directory)).Files.TryGetValue(held.Path, out MergedFile? file) && file.Origin.Signer != new SigningKey(signer.PublicKey) ? held.Seq + TakeoverGap
+            : held.Seq + 1;
     }
 
     /// <summary>
