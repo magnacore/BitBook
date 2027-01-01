@@ -96,19 +96,96 @@ public sealed class MirrorFeedTests : IAsyncLifetime
         HashSet<HashValue> feedFiles = await FeedFileHashesAsync(aliceLayout.FeedDirectory(a, FeedName.Main), ct);
         Assert.Equal(feedFiles, recovered);
 
-        // Nothing new, nothing written; a new post adds only its own files, in a newer index with every entry.
+        // Nothing new, nothing written; a new post adds only its own files, in a newer index with every entry left.
         Assert.Null(await mirrors.MaintainAsync(aliceLayout, a, devices, FeedName.Main, signer, ct));
         await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "A second post." }, cancellationToken: ct);
         Assert.Equal(mirror.Name, await mirrors.MaintainAsync(aliceLayout, a, devices, FeedName.Main, signer, ct));
         MirrorIndex newer = Assert.IsType<MirrorIndex>(Mirrors.LatestIndex(aliceLayout, a, FeedName.Main, epoch, bobsKey));
         Assert.Equal(index.Seq + 1, newer.Seq);
-        Assert.Superset(index.Entries.Select(e => e.Plain).ToHashSet(), newer.Entries.Select(e => e.Plain).ToHashSet());
-        // Every file the feed holds now is in it; so are versions since replaced (a head, a state document): a mirror only grows.
-        Assert.Subset(newer.Entries.Select(e => e.Plain).ToHashSet(), await FeedFileHashesAsync(aliceLayout.FeedDirectory(a, FeedName.Main), ct));
+        // Exactly the files the feed holds now are in it: the head the post replaced has left, and so has the index before.
+        Assert.Equal(await FeedFileHashesAsync(aliceLayout.FeedDirectory(a, FeedName.Main), ct), newer.Entries.Select(e => e.Plain).ToHashSet());
+        Assert.Equal([newer.Path], Directory.EnumerateFiles(Path.Combine(mirrorDirectory, "index")).Select(f => $"index/{Path.GetFileName(f)}"));
+        Assert.Equal(newer.Entries.Select(e => MirrorIndex.CipherPath(e.Cipher)).Order(StringComparer.Ordinal), Directory.EnumerateFiles(Path.Combine(mirrorDirectory, "c")).Select(f => $"c/{Path.GetFileName(f)}").Order(StringComparer.Ordinal));
+        loaded = await FeedLoader.LoadAsync(aliceLayout, a, mirror, devices, null, ct);
+        Assert.Empty(loaded.Problems.Select(p => $"{p.Path}: {p.Reason}"));
 
         // Without a storage device the primary's own passes write nothing: no disk is spent on mirrors nobody holds.
         Assert.False(Mirrors.HasStorage(devices));
         Assert.Empty(await mirrors.MaintainAllAsync(a, signer, ct));
+    }
+
+    [Fact]
+    public async Task WhatIsDeletedLeavesEarlierEpochsMirrorsToo()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status status, _, Status bobStatus) = await _world.BefriendAsync(ct);
+        IdentityKey a = IdentityKey.Parse(status.Identity);
+        FolderLayout layout = new(alice.Options.Folder, a);
+        CreatePostResponse regretted = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Bob could read this." }, cancellationToken: ct);
+        CreatePostResponse kept = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "And this." }, cancellationToken: ct);
+        (HashValue gone, HashValue stays) = (await HashOfPostAsync(layout, regretted.Id, ct), await HashOfPostAsync(layout, kept.Id, ct));
+        long first = World.MainEpoch(alice, status);
+        MirrorIndex before = await MirrorAsync(alice, layout, first, ct);
+        Assert.Superset(new HashSet<HashValue> { gone, stays }, before.Entries.Select(e => e.Plain).ToHashSet());
+
+        // Without Bob a new epoch begins: its mirror holds only what's new, the earlier one the posts.
+        await alice.Client.RemoveFriendAsync(new FriendActionRequest { Identity = bobStatus.Identity }, cancellationToken: ct);
+        await World.EventuallyAsync(() => Task.FromResult(World.MainEpoch(alice, status) == first + 1), ct, TimeSpan.FromSeconds(30));
+        Assert.DoesNotContain(stays, (await MirrorAsync(alice, layout, first + 1, ct)).Entries.Select(e => e.Plain));
+        await alice.Client.DeleteRecordAsync(new DeleteRecordRequest { Id = regretted.Id }, cancellationToken: ct);
+        await MirrorAsync(alice, layout, first + 1, ct);
+
+        MirrorIndex after = Latest(alice, layout, first);
+        string directory = layout.FeedDirectory(a, Mirrors.MirrorOf(FeedName.Main, first));
+        Assert.Equal((false, true), (after.Entries.Any(e => e.Plain == gone), after.Entries.Any(e => e.Plain == stays)));
+        Assert.False(File.Exists(Path.Combine(directory, MirrorIndex.CipherPath(before.Entries.Single(e => e.Plain == gone).Cipher))));
+        Assert.True(File.Exists(Path.Combine(directory, MirrorIndex.CipherPath(before.Entries.Single(e => e.Plain == stays).Cipher))));
+        Assert.Equal([after.Path], Directory.EnumerateFiles(Path.Combine(directory, "index")).Select(f => $"index/{Path.GetFileName(f)}"));
+    }
+
+    [Fact]
+    public async Task AFileChangedByHandIsNeverCopiedAsTheSignedOne()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+
+        // The watcher looks only after an hour, so the change is still there when the mirror is written.
+        (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice", timings: World.Fast with { WatchQuiet = TimeSpan.FromHours(1), FullCheck = TimeSpan.FromHours(1) });
+        FolderLayout layout = new(alice.Options.Folder, IdentityKey.Parse(status.Identity));
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "As I wrote it." }, cancellationToken: ct);
+        long epoch = World.MainEpoch(alice, status);
+        HashValue signed = await HashOfPostAsync(layout, post.Id, ct);
+        string file = PostFile(layout, post.Id);
+        byte[] original = await File.ReadAllBytesAsync(file, ct);
+        await File.WriteAllTextAsync(file, "Changed by hand.", ct);
+
+        Assert.DoesNotContain(signed, (await MirrorAsync(alice, layout, epoch, ct)).Entries.Select(e => e.Plain));
+
+        // Once the signed text is back, it's copied.
+        await File.WriteAllBytesAsync(file, original, ct);
+        Assert.Contains(signed, (await MirrorAsync(alice, layout, epoch, ct)).Entries.Select(e => e.Plain));
+    }
+
+    private static string PostFile(FolderLayout layout, string id) =>
+        Directory.EnumerateFiles(Path.Combine(layout.FeedDirectory(layout.Owner, FeedName.Main), "posts"), $"{id}.md", SearchOption.AllDirectories).Single();
+
+    private static async Task<HashValue> HashOfPostAsync(FolderLayout layout, string id, CancellationToken ct) => await Hashing.Blake3FileAsync(PostFile(layout, id), ct);
+
+    /// <summary>Brings the mirrors of <c>main</c> up to date, as the primary does; the newest index of <paramref name="epoch"/>.</summary>
+    private static async Task<MirrorIndex> MirrorAsync(RunningDaemon daemon, FolderLayout layout, long epoch, CancellationToken ct)
+    {
+        await World.EventuallyAsync(() => Task.FromResult(daemon.App.Services.GetRequiredService<EpochKeys>().TryGet(layout, layout.Owner, FeedName.Main, epoch, out _)), ct, TimeSpan.FromSeconds(30));
+        Assert.True(daemon.App.Services.GetRequiredService<KeyStore>().TryUnlock(World.Passphrase, out DeviceSecrets? secrets, out _));
+        using DeviceSecrets keys = secrets!;
+        using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(keys.SigningSeed);
+        Assert.True(FeedLoader.TryLoadDevices(layout, layout.Owner, out DeviceList? devices, out string? error), error);
+        await daemon.App.Services.GetRequiredService<Mirrors>().MaintainAsync(layout, layout.Owner, devices, FeedName.Main, signer, ct);
+        return Latest(daemon, layout, epoch);
+    }
+
+    private static MirrorIndex Latest(RunningDaemon daemon, FolderLayout layout, long epoch)
+    {
+        Assert.True(daemon.App.Services.GetRequiredService<EpochKeys>().TryGet(layout, layout.Owner, FeedName.Main, epoch, out Key32 key));
+        return Assert.IsType<MirrorIndex>(Mirrors.LatestIndex(layout, layout.Owner, FeedName.Main, epoch, key));
     }
 
     private static IEnumerable<EndpointKey> Endpoints(RunningDaemon daemon, IdentityKey identity)

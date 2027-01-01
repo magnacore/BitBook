@@ -24,4 +24,4 @@ Plugins add features to BitBook. Each runs as a separate program with only the p
 
 ## Storage devices
 
-A storage device (a rented server, or a friend's always-on [box](box.md)) keeps copies of your posts so friends receive them while your computers are off. It only ever holds encrypted copies it can't read, and never your private messages. It does see how much you post and when, and it can delete its copies; friends then wait for your own devices.
+A storage device (a rented server, or a friend's always-on [box](box.md)) keeps copies of your posts so friends receive them while your computers are off. It only ever holds encrypted copies it can't read, and never your private messages. It does see how much you post and when, and it can delete its copies; friends then wait for your own devices. When you delete a post, its copies leave the storage device too, once it hears from your [primary device](backups-and-recovery.md#the-primary-device).

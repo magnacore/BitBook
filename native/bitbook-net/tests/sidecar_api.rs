@@ -570,6 +570,32 @@ async fn large_files_travel_as_hash_sequences_into_staging() -> TestResult {
     Ok(())
 }
 
+/// Nobody having a large file is the daemon's cue to ask elsewhere: it must read as that, not as an internal error, and
+/// leave nothing in staging (TODO 5.32).
+#[tokio::test]
+async fn a_large_file_nobody_has_is_not_found() -> TestResult {
+    let dir = scratch("chunked-none");
+    let mut alice = Sidecar::spawn(&dir, "a").await?;
+    let mut bob = Sidecar::spawn(&dir, "b").await?;
+    alice.befriend(&mut bob).await?;
+    bob.befriend(&mut alice).await?;
+    let refused = run_fetch(
+        &mut bob.client,
+        v1::FetchRequest {
+            hash: vec![5u8; 32],
+            format: v1::BlobFormat::HashSeq.into(),
+            providers: vec![alice.id.clone()],
+            split: true,
+            destination: Some(v1::fetch_request::Destination::StagingName("none.part".into())),
+            expected_size: 40 * 1024 * 1024,
+        },
+    )
+    .await
+    .expect_err("nobody has it");
+    assert_eq!(refused.code(), Code::NotFound, "{refused}");
+    Ok(())
+}
+
 #[tokio::test]
 async fn gossip_events_and_unfriending() -> TestResult {
     let dir = scratch("gossip");

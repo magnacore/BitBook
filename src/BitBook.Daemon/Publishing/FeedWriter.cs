@@ -352,10 +352,11 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         try
         {
             DateTimeOffset now = clock.GetUtcNow();
+            IReadOnlyList<HashValue> released = own ? Released(layout, feed, removals) : [];
             foreach (FileWrite file in files)
             {
                 WriteAtomically(layout.FileInFeed(owner, feed, file.Path), file.Content.Span, replace: true);
-                if (own)
+                if (own && file.Kind != "cipher")
                 {
                     KeepOriginal(file.Content.Span);
                 }
@@ -404,6 +405,11 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 }
 
                 WriteAtomically(Path.Combine(directory, "head.json"), chain.Head.StoredBytes, replace: true);
+            }
+
+            if (stored.Count > 0)
+            {
+                stored[^1] = stored[^1] with { Released = released };
             }
 
             // Own devices' batches: when this device got them, for revocation (SPEC §3.2).
@@ -503,7 +509,12 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 bool replaceable = file.Kind is "state" or "profile";
                 RefuseExistingContent(path, file.Path, replaceable);
                 WriteAtomically(path, file.Content.Span, replaceable);
-                KeepOriginal(file.Content.Span);
+                if (file.Kind != "cipher")
+                {
+                    // Nobody edits a ciphertext by hand, and a mirror's indexes are its largest small files.
+                    KeepOriginal(file.Content.Span);
+                }
+
                 if (!replaceable)
                 {
                     created.Add(path);
@@ -621,9 +632,18 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         }
     }
 
-    /// <summary>Moves a removed file to <c>.local/trash/&lt;time&gt;/&lt;feed&gt;/&lt;path&gt;</c>: removed from the feed, not lost.</summary>
+    /// <summary>
+    /// Moves a removed file to <c>.local/trash/&lt;time&gt;/&lt;feed&gt;/&lt;path&gt;</c>: removed from the feed, not lost. A mirror's
+    /// file is deleted at once: it's a ciphertext of a file that's in the trash itself, or replaced (SPEC §12.4).
+    /// </summary>
     private void Trash(string path, FeedName feed, string feedPath, DateTimeOffset now)
     {
+        if (feed.Kind == FeedKind.Mirror)
+        {
+            PatientFile.Delete(path);
+            return;
+        }
+
         if (!File.Exists(path))
         {
             return;
