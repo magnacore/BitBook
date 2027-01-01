@@ -915,7 +915,7 @@ topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id (32) || topic_ke
 - **News (1.6):** a reader can't be in a topic it doesn't know: that of a feed that's new to it (a first chat message or comment starts an outbox, §7.4; an audience it was added to) or of a feed whose `topic_key` changed. Without more, it would find out in its next round.
   - The device that publishes such an `audience.json` SHOULD send every reading device (`full`, `node`) of those readers, and the owner's other reading devices if the topic is new, a `HEADS_QUERY` with `news: true` (`feeds` MAY be empty), after the batch can be fetched. It SHOULD do the same for a new friend once it lets them in (§9.3).
   - A device that gets `news: true` from a friend's or an own device answers as usual and SHOULD then send that same device a `HEADS_QUERY` with `feeds: null`. It MUST bound how often: one question to a device at a time is enough. Any other value than `true` counts as absent.
-  - A device that joined a topic SHOULD ask the feed's owner once more when its first neighbour there appears: what was published between its last question and then was announced to others only.
+  - **Neighbours:** when a device of a feed's owner becomes a gossip neighbour in that feed's topic (also again, after a restart), the reader SHOULD ask that device once more, and when the first neighbour in a topic it just joined is someone else's, the owner. What was published between its last question and then was announced to others only.
 
 
 ### 9.5 Seen addresses and introductions (1.3)
@@ -1388,4 +1388,4 @@ From BitBook's own security pass (TODO 5.43). All of it is each node's own choic
 
 | Section | Change | Compatible because |
 |---|---|---|
-| §9.3, §9.4 | `HEADS_QUERY` MAY carry `news`: the sender has something the receiver can't have heard of by gossip, so it's asked at once (TODO 5.46). | An optional field of a message: earlier nodes ignore unknown fields (§17.1) and answer the question. They learn of it in their next round, as before. |
+| §9.3, §9.4 | `HEADS_QUERY` MAY carry `news`: the sender has something the receiver can't have heard of by gossip, so it's asked at once (TODO 5.46). Readers ask once more when they become neighbours in a topic. | An optional field of a message: earlier nodes ignore unknown fields (§17.1) and answer the question. They learn of it in their next round, as before. |

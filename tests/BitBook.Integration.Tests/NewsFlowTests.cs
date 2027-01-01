@@ -64,6 +64,25 @@ public sealed class NewsFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OverRealSidecarsAPostRightAfterARestartArrivesAtOnce()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using World real = new(realNetwork: true) { KeepPorts = true };
+        await real.InitializeAsync();
+        (RunningDaemon alice, _, RunningDaemon bob, _) = await FriendsAsync(real, ct);
+
+        // Bob asks when Alice is back, and hears her announcements only once they're neighbours in her topic again. What she
+        // posts in between is announced to nobody. At different moments, as the gap is short.
+        foreach (int wait in new[] { 0, 100, 300 })
+        {
+            alice = await real.RestartAsync(alice, "alice");
+            await Task.Delay(wait, ct);
+            CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Back again" }, cancellationToken: ct);
+            await World.EventuallyAsync(async () => await HasAsync(bob, post.Id, ct), ct, TimeSpan.FromSeconds(30));
+        }
+    }
+
+    [Fact]
     public async Task OnesOtherDeviceSeesAConversationBegunElsewhereAtOnce()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

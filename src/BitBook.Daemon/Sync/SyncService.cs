@@ -976,29 +976,37 @@ public sealed partial class SyncService : IAsyncDisposable
     }
 
     /// <summary>
-    /// A neighbour in a topic: from now on announcements arrive. What was published between the last question and now was
-    /// announced to others only, so the feed's owner is asked once more: a friend for the first neighbour in a topic of theirs
-    /// (that very device, if it's the friend's), an own device whenever it becomes one in an own feed's (the publisher joins those).
+    /// A neighbour in a topic: from now on its announcements arrive. What it published between the last question and now (a
+    /// post right after it started, a second chat message) was announced to others only, so it's asked once more if the feed
+    /// is its own. In a friend's topic just joined, the first neighbour may be someone else: then the friend is asked.
     /// </summary>
     private void OnNeighbour(Running running, Key32 topic, EndpointKey neighbour)
     {
-        if (running.Joining.TryRemove(topic, out IdentityKey owner))
-        {
-            _ = _friends.FriendOf(neighbour) == owner ? AskFriendsDeviceAsync(running, owner, neighbour) : AskFriendAsync(running, owner);
-            return;
-        }
-
+        IdentityKey? owner = null;
         lock (running.Topics)
         {
-            if (running.Topics.Values.Any(t => t.Topic == topic))
+            foreach ((Key32 followed, IdentityKey theirs, _) in running.Topics.Values)
             {
-                return;
+                owner = followed == topic ? theirs : owner;
             }
         }
 
-        if (OwnEndpoints(running).Contains(neighbour))
+        bool first = running.Joining.TryRemove(topic, out _);
+        if (owner is not IdentityKey friend)
         {
-            _ = AskOwnDevicesAsync(running);
+            // An own feed's topic, which the publisher joined.
+            if (OwnEndpoints(running).Contains(neighbour))
+            {
+                _ = AskOwnDevicesAsync(running);
+            }
+        }
+        else if (_friends.FriendOf(neighbour) == friend)
+        {
+            _ = AskFriendsDeviceAsync(running, friend, neighbour);
+        }
+        else if (first)
+        {
+            _ = AskFriendAsync(running, friend);
         }
     }
 
@@ -1603,7 +1611,7 @@ public sealed partial class SyncService : IAsyncDisposable
             running.Topics[key] = (topic, owner, feed);
         }
 
-        running.Joining[topic] = owner;
+        running.Joining[topic] = true;
         if (previous is Key32 old)
         {
             running.Joining.TryRemove(old, out _);
@@ -1800,8 +1808,8 @@ public sealed partial class SyncService : IAsyncDisposable
         /// <summary>Own feeds' audiences as their readers were last told of them, by feed name.</summary>
         public ConcurrentDictionary<string, AudienceDocument> Audiences { get; } = new(StringComparer.Ordinal);
 
-        /// <summary>Friends' topics joined lately, with no neighbour in them yet, and whose feed each is.</summary>
-        public ConcurrentDictionary<Key32, IdentityKey> Joining { get; } = new();
+        /// <summary>Friends' topics joined lately, with no neighbour in them yet.</summary>
+        public ConcurrentDictionary<Key32, bool> Joining { get; } = new();
 
         /// <summary>Cancelled when syncing stops (usable even after that, unlike the source's).</summary>
         public CancellationToken Token { get; } = Stop.Token;
