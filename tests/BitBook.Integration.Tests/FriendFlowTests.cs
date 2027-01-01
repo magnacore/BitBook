@@ -44,6 +44,7 @@ public sealed class FriendFlowTests : IAsyncLifetime
         (RunningDaemon bob, Status bobStatus) = await _world.PersonAsync("bob", "Bob");
         using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
         AsyncServerStreamingCall<DaemonEvent> events = alice.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        Assert.True(await events.ResponseStream.MoveNext(ct)); // the current status: from here on, nothing is missed
 
         // Alice shows her invite; Bob scans it and both compare the code.
         InviteInfo invite = await alice.Client.CreateInviteAsync(new CreateInviteRequest(), cancellationToken: ct);

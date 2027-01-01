@@ -27,7 +27,7 @@ signature.json              # optional author signature (§2.1)
 ```
 
 - Plugins are **framework-dependent .NET 10** assemblies, run with the .NET runtime that BitBook ships. One package works on every OS.
-- Maximum package size is 50 MiB. Paths use `/`, with no `..` and no absolute paths, and no symlinks.
+- Maximum package size is 50 MiB. Paths use `/`, with no `..` and no absolute paths, and no symlinks. The manifest's texts hold no control characters.
 
 ### 2.1 Author signature
 
@@ -91,9 +91,9 @@ Permissions are **denied by default**, shown in plain language at install, and r
 
 There's **deliberately no permission** for keys, raw folder access, the network identity, device management, pairing, friend requests, or settings outside the plugin's own.
 
-**Rate limits** apply per plugin: at most 60 posts per hour (edits count), 300 chat messages per hour, 500 MiB of media uploads per day and 10 updates per second to one UI contribution. They're fixed in v1.0 (making them adjustable is a later setting). This stops a plugin from flooding friends, independently of the per-friend quotas on receivers (SPEC §16).
+**Rate limits** apply per plugin: at most 60 posts per hour (edits count), 300 chat messages per hour, 60 notifications per hour, 500 MiB of media uploads per day, 10 updates per second to one UI contribution and 120 printed lines per minute (each cut at 500 characters). At most 64 uploads wait to be posted, each for an hour. A restart doesn't start them again: the host counts per plugin, not per process (TODO 5.43). They're fixed in v1.0 (making them adjustable is a later setting). This stops a plugin from flooding friends, independently of the per-friend quotas on receivers (SPEC §16).
 
-**Provenance:** records a plugin creates carry the front-matter field **`generator: <plugin id>/<version>`** (SPEC §6.1), and the GUI shows "via Importer". Every plugin action is logged locally to `.local/logs/plugins.log`.
+**Provenance:** records a plugin creates carry the front-matter field **`generator: <plugin id>/<version>`** (SPEC §6.1), and the GUI shows "via Importer". Every plugin action is logged locally to `.local/logs/plugins.log`, which starts a new file at 4 MiB and keeps one older one (`plugins.old.log`). A plugin's notification is shown with its name: "Reminders (plugin): …".
 
 ## 5. Transport and API
 
@@ -158,7 +158,7 @@ A contribution is a tree of nodes, as JSON on the wire inside `Contribution`, re
 1. **Install:** verify the package (layout, manifest, license, optional signature), then show the **consent dialog** (DESIGN.md §9): name, author and signature, license, package hash, permissions in plain language, and **confinement level** (§8). Then copy to `.local/plugins/<id>/<version>/`.
 2. **Start:** when the daemon is unlocked and running, or when the plugin is enabled, the host starts it confined (§8), with its socket and token. It counts as **running once it has opened its channel**; until then it's "starting", and its commands and contributions aren't offered. Locking the daemon stops every plugin.
 3. **Supervise:** health pings every 30 s; a plugin that leaves pings unanswered for 90 s is killed, which counts as a crash. A crashing plugin is restarted with backoff (1 s, 5 s, 30 s), and **turned off after 3 crashes in 10 minutes**, with a notification; the user may turn it on again. A command waits at most 30 s for its answer. A plugin crash never affects the daemon. What a plugin prints goes to `plugins.log`, a line at a time.
-4. **Update:** a new version is verified again. If it asks for **new permissions, the user must consent again**, and the old version keeps running until they do.
+4. **Update:** a new version is verified again. If it asks for **new permissions, the user must consent again**, and the old version keeps running until they do. What was refused before stays refused unless the user ticks it. An update that isn't signed by the installed version's author (another author, or no signature where there was one) may be somebody else's under the same id, and would get that plugin's data: the consent dialog says so, asks for the extra confirmation and starts with nothing ticked (TODO 5.43).
 5. **Remove:** stop the plugin, delete its code and its grants, and move its private data directory to `.local/trash/plugin-<id>-<time>/` (it's never deleted outright: ADR-0015).
 
 Plugins persist data only in their private directory, `.local/plugins-data/<id>/`, which is the only writable path inside the sandbox. It's excluded from sync.
@@ -180,6 +180,7 @@ A future `network` permission (explicit consent, and a list of hostnames) is **o
 - **`BitBook.Plugins.Sdk`** (NuGet, GPL-3.0-or-later): derive from `BitBookPlugin` and start it from `Main` with `return await BitBookPlugin.RunAsync(args, new MyPlugin());`. It reads the socket and data arguments, the token from stdin and `../plugin.toml`, says Hello, answers pings, and runs until the host shuts it down.
   - `Command("id", handler)` registers what a command or UI action does; `On("chat.received", handler)` subscribes to an event (the host sends only kinds the permissions cover); `Stopping` is cancelled when the plugin stops, for background work.
   - `Context` holds a typed client per service (`Timeline`, `Publishing`, `Chats`, `Friends`, `Events`, `Notifications`, `Ui`), what was granted, and `DataDirectory`. `Context.ShowAsync(id, tree)` sets a contribution.
+  - `Context.Publishing.UploadAsync(name, stream, cancellationToken)` uploads a file in chunks and returns its handle. Use it instead of `UploadMedia`: when the host refuses an upload that's still being written, only the call's answer has the reason, and a write may wait forever.
   - `UiKit` builds §6 trees: `Panel`, `Card`, `Text`, `Button`, `Chip`, `TextField`, `Switch`, `Dropdown`, `Progress`, `List`, `SettingsPage`.
   - A refused call (`PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`…) in a command handler becomes that command's failed answer, with the host's reason. One in `StartAsync` is written to the log and the plugin runs on, so a permission taken back never makes it crash at every start until it's turned off; a plugin should then say in its UI what it needs.
 - **`BitBook.Plugins.Testing`** (NuGet, GPL-3.0-or-later): `PluginTestHost.StartAsync(plugin, manifest, grants)` runs the plugin in the test process against BitBook's **real** host (tokens, permissions, limits, UI checks) over a `FakeBitBook` (posts, friends, chats, notifications, attachments, events to raise). `InvokeAsync` plays the GUI; `Contribution(id)` returns the current tree.

@@ -19,10 +19,31 @@ namespace BitBook.Daemon.Publishing;
 /// <c>authors/&lt;friend&gt;.json</c> in <c>main</c>, so audience members who aren't the friend's friends can verify them.
 /// Their edits and deletes of what was copied follow the same way. Only records the loader verified are copied, only
 /// onto own posts, only from friends in the target feed's audience, and never over a removal (tombstone).
+/// <para>
+/// A friend isn't trusted with this feed (THREAT_MODEL A7): an edit or delete counts only for a copied record <b>they</b>
+/// wrote, which the record here says, not the ID they name. And what one friend brings in an hour is limited
+/// (<see cref="CopiesPerHour"/>, <see cref="CopyBytesPerHour"/>), as own feeds are never thinned out; the rest waits for
+/// <see cref="CopyWaitingAsync"/>.
+/// </para>
 /// </summary>
-public sealed partial class CommentCopier(DaemonOptions options, FeedWriter writer, ILogger<CommentCopier> logger) : IDisposable
+/// <param name="options">The folder.</param>
+/// <param name="writer">The single writer.</param>
+/// <param name="clock">The clock the hourly limit goes by.</param>
+/// <param name="logger">The log.</param>
+public sealed partial class CommentCopier(DaemonOptions options, FeedWriter writer, TimeProvider clock, ILogger<CommentCopier> logger) : IDisposable
 {
+    /// <summary>The most records copied from one friend in an hour. Deletes aren't counted: each needs a copy to remove.</summary>
+    public const int CopiesPerHour = 500;
+
+    /// <summary>The most bytes of them.</summary>
+    public const long CopyBytesPerHour = 8 * 1024 * 1024;
+
+    /// <summary>The most copies in one batch, far below a batch's 1 MiB (SPEC §16).</summary>
+    private const int CopiesPerBatch = 250;
+
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Dictionary<IdentityKey, List<(DateTimeOffset At, int Count, long Bytes)>> _copied = [];
+    private readonly HashSet<IdentityKey> _waiting = [];
     private (IdentityKey Identity, Ed25519KeyPair Signer)? _running;
 
     /// <summary>Starts copying with an unlocked device.</summary>
@@ -67,7 +88,7 @@ public sealed partial class CommentCopier(DaemonOptions options, FeedWriter writ
 
             return await CopyAsync(running.Identity, running.Signer, friend, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
         {
             LogCopyFailed(logger, friend, e);
             return 0;
@@ -75,6 +96,21 @@ public sealed partial class CommentCopier(DaemonOptions options, FeedWriter writ
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>Copies what waited for the next hour (once every sync round).</summary>
+    public async Task CopyWaitingAsync(CancellationToken cancellationToken)
+    {
+        IdentityKey[] waiting;
+        lock (_waiting)
+        {
+            waiting = [.. _waiting];
+        }
+
+        foreach (IdentityKey friend in waiting)
+        {
+            await CopyFromAsync(friend, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -104,7 +140,9 @@ public sealed partial class CommentCopier(DaemonOptions options, FeedWriter writ
         // Comments and reactions first, so an edit or delete in the same round finds what it changes.
         Dictionary<FeedName, FeedMergeResult> feeds = [];
         Dictionary<FeedName, List<FileWrite>> copies = [];
-        Dictionary<FeedName, List<string>> removals = [];
+        Dictionary<FeedName, List<(FileWrite Delete, List<string> Gone)>> deletes = [];
+        (int room, long bytesLeft) = Allowance(friend);
+        bool left = false;
         foreach ((CoreRecord record, string path, byte[] bytes, Origin origin) in candidates.OrderBy(c => c.Record is EditRecord or DeleteRecord ? 1 : 0).ThenBy(c => c.Record.Id))
         {
             RecordTarget? target = record switch
@@ -127,7 +165,7 @@ public sealed partial class CommentCopier(DaemonOptions options, FeedWriter writ
                 FeedMergeResult merged = feeds.TryGetValue(feed, out FeedMergeResult? m) ? m : feeds[feed] = FeedChains.MergeOwn(layout, feed);
                 bool holds = record is CommentRecord or ReactionRecord
                     ? merged.Files.ContainsKey(RecordValidator.ExpectedPath(RecordKind.Post, target.Id)!)
-                    : HoldsCopy(merged, copies.GetValueOrDefault(feed), target.Id);
+                    : HoldsCopyOf(friend, layout, feed, merged, copies.GetValueOrDefault(feed), target.Id);
                 if (holds)
                 {
                     home = feed;
@@ -141,27 +179,37 @@ public sealed partial class CommentCopier(DaemonOptions options, FeedWriter writ
             }
 
             List<FileWrite> list = copies.TryGetValue(home, out List<FileWrite>? l) ? l : copies[home] = [];
-            if (list.All(c => c.Path != path))
-            {
-                list.Add(new FileWrite(path, PathKind(record), bytes, origin));
-            }
-
-            // A deleted comment leaves the feed too (SPEC §6.6): removed if it's here, never copied if it was about to be.
+            FileWrite copy = new(path, PathKind(record), bytes, origin);
             if (record is DeleteRecord)
             {
-                foreach (string copied in new[] { RecordKind.Comment, RecordKind.Reaction }.Select(k => RecordValidator.ExpectedPath(k, target.Id)!))
+                // A deleted comment leaves the feed too (SPEC §6.6): removed if it's here, never copied if it was about to be,
+                // and then its delete isn't either (it would delete nothing).
+                string[] copied = [.. CopyPaths(target.Id)];
+                list.RemoveAll(c => copied.Contains(c.Path));
+                List<string> gone = [.. copied.Where(feeds[home].Files.ContainsKey)];
+                if (gone.Count > 0)
                 {
-                    list.RemoveAll(c => c.Path == copied);
-                    if (feeds[home].Files.ContainsKey(copied))
-                    {
-                        List<string> gone = removals.TryGetValue(home, out List<string>? r) ? r : removals[home] = [];
-                        gone.Add(copied);
-                    }
+                    (deletes.TryGetValue(home, out List<(FileWrite, List<string>)>? d) ? d : deletes[home] = []).Add((copy, gone));
                 }
+            }
+            else if (list.Any(c => c.Path == path))
+            {
+                continue;
+            }
+            else if (room > 0 && bytesLeft >= bytes.Length)
+            {
+                room--;
+                bytesLeft -= bytes.Length;
+                list.Add(copy);
+            }
+            else
+            {
+                left = true;
             }
         }
 
-        if (copies.Count == 0)
+        Wait(friend, left);
+        if (copies.Values.All(c => c.Count == 0) && deletes.Count == 0)
         {
             return 0;
         }
@@ -176,21 +224,82 @@ public sealed partial class CommentCopier(DaemonOptions options, FeedWriter writ
             await writer.PublishAsync(self, FeedName.Main, signer, [new FileWrite(authorsPath, "state", friendDevices.StoredBytes)], cancellationToken).ConfigureAwait(false);
         }
 
-        foreach ((FeedName feed, List<FileWrite> files) in copies)
+        int count = 0;
+        foreach (FeedName feed in copies.Keys.Union(deletes.Keys))
         {
-            await writer.PublishAsync(self, feed, signer, files, cancellationToken, removals: removals.GetValueOrDefault(feed)).ConfigureAwait(false);
+            // Deletes first: each goes in one batch with the removal it's for.
+            foreach ((FileWrite Delete, List<string> Gone)[] some in (deletes.GetValueOrDefault(feed) ?? []).Chunk(CopiesPerBatch))
+            {
+                await writer.PublishAsync(self, feed, signer, [.. some.Select(d => d.Delete)], cancellationToken, removals: [.. some.SelectMany(d => d.Gone).Distinct()]).ConfigureAwait(false);
+                count += some.Length;
+            }
+
+            foreach (FileWrite[] some in (copies.GetValueOrDefault(feed) ?? []).Chunk(CopiesPerBatch))
+            {
+                await writer.PublishAsync(self, feed, signer, some, cancellationToken).ConfigureAwait(false);
+                Count(friend, some.Length, some.Sum(f => (long)f.Content.Length));
+                count += some.Length;
+            }
         }
 
-        int count = copies.Values.Sum(c => c.Count);
         LogCopied(logger, count, friend);
         return count;
     }
 
-    private static bool HoldsCopy(FeedMergeResult merged, List<FileWrite>? planned, Ulid id)
+    /// <summary>Where a copied comment or reaction with this ID would be.</summary>
+    private static IEnumerable<string> CopyPaths(Ulid id) => new[] { RecordKind.Comment, RecordKind.Reaction }.Select(k => RecordValidator.ExpectedPath(k, id)!);
+
+    /// <summary>
+    /// Whether the feed holds (or is about to get) a copied comment or reaction with this ID <b>that
+    /// <paramref name="friend"/> wrote</b>. Anyone who sees the post can read everyone's IDs, so an ID alone proves nothing.
+    /// A copy whose file isn't here yet (another own device made it) is looked at again with the next copying.
+    /// </summary>
+    private static bool HoldsCopyOf(IdentityKey friend, FolderLayout layout, FeedName feed, FeedMergeResult merged, List<FileWrite>? planned, Ulid id)
     {
-        string comment = RecordValidator.ExpectedPath(RecordKind.Comment, id)!;
-        string reaction = RecordValidator.ExpectedPath(RecordKind.Reaction, id)!;
-        return merged.Files.ContainsKey(comment) || merged.Files.ContainsKey(reaction) || planned?.Any(p => p.Path == comment || p.Path == reaction) == true;
+        foreach (string path in CopyPaths(id))
+        {
+            if (planned?.Any(p => p.Path == path) == true)
+            {
+                return true;
+            }
+
+            string file = layout.FileInFeed(layout.Owner, feed, path);
+            if (merged.Files.ContainsKey(path) && File.Exists(file) && RecordReader.TryRead(File.ReadAllBytes(file), out CoreRecord? held, out _) && held.Author == friend)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>How much more may be copied from a friend this hour.</summary>
+    private (int Records, long Bytes) Allowance(IdentityKey friend)
+    {
+        if (!_copied.TryGetValue(friend, out List<(DateTimeOffset At, int Count, long Bytes)>? made))
+        {
+            return (CopiesPerHour, CopyBytesPerHour);
+        }
+
+        made.RemoveAll(m => clock.GetUtcNow() - m.At >= TimeSpan.FromHours(1));
+        return (CopiesPerHour - made.Sum(m => m.Count), CopyBytesPerHour - made.Sum(m => m.Bytes));
+    }
+
+    private void Count(IdentityKey friend, int records, long bytes) =>
+        (_copied.TryGetValue(friend, out List<(DateTimeOffset, int, long)>? made) ? made : _copied[friend] = []).Add((clock.GetUtcNow(), records, bytes));
+
+    private void Wait(IdentityKey friend, bool left)
+    {
+        bool first;
+        lock (_waiting)
+        {
+            first = left ? _waiting.Add(friend) : _waiting.Remove(friend) && false;
+        }
+
+        if (first)
+        {
+            LogWaits(logger, friend, CopiesPerHour);
+        }
     }
 
     /// <summary>Whether the friend may see the feed at all (its current <c>audience.json</c>).</summary>
@@ -213,6 +322,9 @@ public sealed partial class CommentCopier(DaemonOptions options, FeedWriter writ
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Copied {Count} comments, reactions or changes from {Friend}.")]
     private static partial void LogCopied(ILogger logger, int count, IdentityKey friend);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Friend} sent more comments than are taken in an hour ({Limit}): the rest waits.")]
+    private static partial void LogWaits(ILogger logger, IdentityKey friend, int limit);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Copying from {Friend}'s outbox failed.")]
     private static partial void LogCopyFailed(ILogger logger, IdentityKey friend, Exception exception);

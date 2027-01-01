@@ -27,6 +27,20 @@ public sealed class EpochKeysTests
         Assert.Equal([.. new[] { full.Kem, node.Kem }.OrderBy(k => k.ToString(), StringComparer.Ordinal)], readers);
     }
 
+    /// <summary>A friend can put any 32 bytes into their list as a device's KEM key (TODO 5.43).</summary>
+    [Fact]
+    public void AKeyNothingCanBeEncryptedToDoesntKeepTheOthersFromTheirs()
+    {
+        using Ed25519KeyPair identity = Ed25519KeyPair.Generate();
+        IdentityKey owner = new(identity.PublicKey);
+        DeviceEntry laptop = Entry(owner, DeviceRole.Full);
+        byte[] one = new byte[32];
+        one[0] = 1;
+        IReadOnlyList<KemKey> readers = EpochKeys.ReaderKems([laptop, Entry(owner, DeviceRole.Full) with { Kem = new KemKey(new Key32(new byte[32])) }, Entry(owner, DeviceRole.Full) with { Kem = new KemKey(new Key32(one)) }]);
+        Assert.Equal([laptop.Kem], readers);
+        Assert.Single(EpochKeysDocument.Create("main", owner, 1, 1, new Key32(new byte[32]), readers, identity).Recipients);
+    }
+
     [Fact]
     public void ARevokedDeviceThatHoldsTheKeyCallsForANewEpochAndOthersDont()
     {

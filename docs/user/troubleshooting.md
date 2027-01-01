@@ -2,7 +2,7 @@
 
 ## A friend's posts don't arrive
 
-- **Is either of you online?** Posts travel between running devices. If your friend's computers are all off, their posts arrive when one is back, or through a mutual friend, or through their storage device if they have one.
+- **Is either of you online?** Posts travel between running devices. If your friend's computers are all off, their posts arrive when one is back, or through a mutual friend, or through their [box](box.md) if they have one.
 - **Sync now:** choose **Sync now** under **Sync status** (or run `bitbook sync`). **Last synced** next to each friend shows when you last heard from them.
 - **Is a relay set?** Without one, friends behind strict networks can't reach you (the app shows **No relay**). See [Relays](relays.md).
 - **Was the audience right?** A post to an audience only reaches its members.
@@ -12,9 +12,13 @@
 
 Large files download on their own only up to a limit (50 MB by default; 500 MB for close friends). Tap the file to download it anyway, or change the limits in **Settings** (`media.auto_download_mb`). `bitbook sync transfers` shows downloads in progress.
 
+## A file only shows its folder, and doesn't open
+
+BitBook opens pictures, videos, music and documents. Anything that could be a program (`.exe`, scripts, unknown types) is only shown in its folder, because running a program is the easiest way to harm your computer. If a friend sent one, ask them about it first, on a call or in person; then you can start it from there yourself. Windows and macOS may warn you as well.
+
 ## "Disk nearly full"
 
-BitBook always leaves 1 GB free and stops downloading before that. In **Me**, **Settings**, lower **Retention · Months** (how many months of friends' posts are kept, 6 by default) or the disk cap under **Storage**, or free some space. Your own posts are never removed automatically.
+BitBook always leaves 1 GB free and stops downloading before that. In **Me**, **Settings**, lower **Retention · Months** (how many months of friends' posts are kept, 6 by default) or the disk cap under **Storage**, or free some space. Over the cap, the oldest photos and videos of the friend whose files take the most space go first. Your own posts are never removed automatically.
 
 ## BitBook won't unlock
 

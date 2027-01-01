@@ -5,7 +5,8 @@
 // The sidecar is thin: it moves bytes and enforces the access lists the daemon gives it. Every social and
 // sync decision is the daemon's. Versioning: this package is v1 and only grows by adding fields, RPCs and
 // enum values; GetVersion's api_version says which revision a sidecar speaks.
-// Revisions: 1 (TODO 2.1); 2 (TODO 5.15): IncomingRequest.seen_at, RequestReply.seen_at, SetExternalAddresses.
+// Revisions: 1 (TODO 2.1); 2 (TODO 5.15): IncomingRequest.seen_at, RequestReply.seen_at, SetExternalAddresses;
+// 3 (TODO 5.34): StartRequest.preferred_port, Addresses.port; 4 (TODO 5.42): ListBlobs.
 //
 // LAUNCH AND AUTHENTICATION (SPEC §11.5, THREAT_MODEL A10)
 // - The daemon starts the sidecar as a child process: `bitbook-net serve --socket <path>` (a Unix domain
@@ -93,10 +94,12 @@ service Sidecar {
   // feeds it belongs to grants that endpoint (OWN_DEVICE endpoints may fetch every blob).
   rpc UpdateFeedBlobs(UpdateFeedBlobsRequest) returns (UpdateFeedBlobsResponse);
 
-  // Where a peer may be reached: direct addresses and a relay, from presence, invites or pairing (SPEC §10.2).
+  // Where a peer may be reached: direct addresses and a relay, from presence, invites or pairing (SPEC §10.2). What
+  // can't be used is left out, and the rest counts: a friend wrote it.
   rpc AddAddressHints(AddAddressHintsRequest) returns (AddAddressHintsResponse);
 
-  // Replaces the relay set: the user's relays plus friends' relays (SPEC §10.1). Never n0's.
+  // Replaces the relay set: the user's relays plus friends' relays (SPEC §10.1). Never n0's: those, and any that can't
+  // be used, are left out, and the rest counts.
   rpc SetRelays(SetRelaysRequest) returns (SetRelaysResponse);
 
   // Changes the mDNS mode and the trusted-network fingerprints (SPEC §10.1, §15), re-evaluated at once.
@@ -136,6 +139,10 @@ service Sidecar {
 
   // Stops storing and serving blobs (retention, seeding window): removes their store tags and grants.
   rpc Drop(DropRequest) returns (DropResponse);
+
+  // The blobs the store keeps until Drop, in any order and in several messages: what was added and what was fetched.
+  // A hash sequence is one blob here, its parts aren't named. The daemon compares them with the folder (TODO 5.42).
+  rpc ListBlobs(ListBlobsRequest) returns (stream KeptBlobs);
 
   // ---- Gossip (SPEC §9.4) ----
 
@@ -196,6 +203,9 @@ message StartRequest {
   repeated string mdns_trusted = 7;
   // Bind only to these "ip:port" addresses (tests, restricted setups). Empty uses iroh's defaults.
   repeated string bind_addrs = 8;
+  // The UDP port to listen on if it's free (0: any), for every address bound without a port of its own. If it's taken,
+  // another free one: the device's address then changes, as it did at every start before revision 3.
+  uint32 preferred_port = 9;
 }
 
 message StartResponse {
@@ -214,6 +224,8 @@ message Addresses {
   // The DHT node's UDP port on this device's IPv4 addresses, or 0 when no DHT runs (SPEC §10.3 `dht`, E10). Shared
   // only with friends, like `direct`.
   uint32 dht_port = 3;
+  // The UDP port this device listens on (IPv4, or IPv6 without one): the next start's preferred_port.
+  uint32 port = 4;
 }
 
 message SetExternalAddressesRequest {
@@ -398,7 +410,8 @@ message FetchRequest {
     string folder_path = 5;
     string staging_name = 7;
   }
-  // The expected total size: the download stops with RESOURCE_EXHAUSTED once more arrives. 0 means no check.
+  // The size the feed declares, always checked: the download stops with RESOURCE_EXHAUSTED once more arrives, and a
+  // HASH_SEQ must list exactly the parts of a file of this size (each at most 32 MiB). 0 is an empty file.
   uint64 expected_size = 6;
 }
 
@@ -438,6 +451,13 @@ message DropRequest {
 }
 
 message DropResponse {}
+
+message ListBlobsRequest {}
+
+message KeptBlobs {
+  // At most 1000 in one message.
+  repeated bytes hashes = 1;
+}
 
 // ---------------- Gossip ----------------
 

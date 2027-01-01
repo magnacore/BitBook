@@ -20,7 +20,10 @@ public sealed class FakeDaemon : CallInvoker
     /// <summary>The calls made: method name and request, in order.</summary>
     public ConcurrentQueue<(string Method, object Request)> Calls { get; } = new();
 
-    /// <summary>Answers <paramref name="method"/> (the RPC's name, <c>Timeline</c>) with <paramref name="handler"/>.</summary>
+    /// <summary>
+    /// Answers <paramref name="method"/> (the RPC's name, <c>Timeline</c>) with <paramref name="handler"/>: the response, or a
+    /// task of it for an answer that takes its time.
+    /// </summary>
     public FakeDaemon On<TRequest>(string method, Func<TRequest, object> handler)
     {
         _handlers[method] = request => handler((TRequest)request);
@@ -36,7 +39,7 @@ public sealed class FakeDaemon : CallInvoker
     /// <inheritdoc />
     public override TResponse BlockingUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string? host, CallOptions options, TRequest request)
     {
-        return Answer(method, request);
+        return (TResponse)Answer(method, request);
     }
 
     /// <inheritdoc />
@@ -45,7 +48,8 @@ public sealed class FakeDaemon : CallInvoker
         Task<TResponse> response;
         try
         {
-            response = Task.FromResult(Answer(method, request));
+            object answer = Answer(method, request);
+            response = answer as Task<TResponse> ?? Task.FromResult((TResponse)answer);
         }
         catch (RpcException e)
         {
@@ -73,13 +77,13 @@ public sealed class FakeDaemon : CallInvoker
         throw new RpcException(new Grpc.Core.Status(StatusCode.Unimplemented, "no streams in the fake daemon"));
     }
 
-    private TResponse Answer<TRequest, TResponse>(Method<TRequest, TResponse> method, TRequest request)
+    private object Answer<TRequest, TResponse>(Method<TRequest, TResponse> method, TRequest request)
         where TRequest : class
         where TResponse : class
     {
         Calls.Enqueue((method.Name, request));
         return _handlers.TryGetValue(method.Name, out Func<object, object>? handler)
-            ? (TResponse)handler(request)
+            ? handler(request)
             : Activator.CreateInstance<TResponse>();
     }
 }
@@ -195,6 +199,16 @@ public sealed class FakePlatform : IQrScanner, IFilePicker, INotifications, IBac
     public Task<bool> OpenFileAsync(string path, CancellationToken cancellationToken)
     {
         Opened.Add(path);
+        return Task.FromResult(true);
+    }
+
+    /// <summary>Files shown in their folder.</summary>
+    public List<string> Revealed { get; } = [];
+
+    /// <inheritdoc />
+    public Task<bool> ShowInFolderAsync(string path, CancellationToken cancellationToken)
+    {
+        Revealed.Add(path);
         return Task.FromResult(true);
     }
 

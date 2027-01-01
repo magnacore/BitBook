@@ -49,6 +49,27 @@ public sealed class DevicesTests
         Assert.Equal(string.Empty, sent.RecoveryPhrase);
     }
 
+    [Fact]
+    public async Task OneKindOfDeviceIsChosenAndTheNextOneStartsAsYourOwnComputer()
+    {
+        TestRig rig = LayoutTests.Populated();
+        rig.Daemon.On<AddDeviceRequest>("AddDevice", r => new AddDeviceResponse { Device = new DeviceInfo { Name = "Box", Role = r.Role } });
+        InlineUiThread ui = new();
+        DevicesViewModel page = new(rig.Services, ui, new ShellViewModel(rig.Services, ui));
+        await page.LoadAsync(CancellationToken.None);
+        Assert.Equal((true, false, false), (page.AsOwn, page.AsNode, page.AsStorage));
+
+        page.AsNode = true;
+        Assert.Equal((false, true, false), (page.AsOwn, page.AsNode, page.AsStorage));
+        page.AsStorage = true;
+        Assert.Equal((false, false, true), (page.AsOwn, page.AsNode, page.AsStorage));
+        await page.AddAsync();
+        Assert.Equal((true, false, false), (page.AsOwn, page.AsNode, page.AsStorage));
+        await page.AddAsync();
+
+        Assert.Equal([DeviceRole.Storage, DeviceRole.Full], rig.Daemon.RequestsTo<AddDeviceRequest>("AddDevice").Select(r => r.Role));
+    }
+
     [Theory]
     [MemberData(nameof(LayoutTests.Widths), MemberType = typeof(LayoutTests))]
     public Task ThePhraseFieldRendersAtEveryWidth(int width, SizeClass size)

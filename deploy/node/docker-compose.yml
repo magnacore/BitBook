@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# A box for a circle of friends (TODO 5.10b): `docker compose up -d --build` in this folder, then README.md.
+name: bitbook-box
+services:
+  box:
+    build:
+      context: ../..
+      dockerfile: deploy/node/Dockerfile
+    image: bitbook-box
+    restart: unless-stopped            # also after a power cut
+    init: true
+    network_mode: host                 # Docker's own network would keep friends' devices from connecting directly
+    stop_grace_period: 40s             # each device on the box finishes what it's writing
+    # It needs nothing of the computer but the network and its own folder.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp
+      - /run/bitbook:uid=1654,gid=1654,mode=0700
+    volumes:
+      - box:/box
+      - computer:/home/app/.config/bitbook
+volumes:
+  # Both stay when the box is updated or taken down. `docker compose down -v` deletes them.
+  box:                                 # the friends' encrypted copies and the box's keys
+  computer:                            # which computer this is: a copy of the box started elsewhere stops by itself

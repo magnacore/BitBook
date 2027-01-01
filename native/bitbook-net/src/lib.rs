@@ -13,6 +13,7 @@ pub mod blob_access;
 pub mod bootstrap;
 pub mod endpoint;
 pub mod events;
+pub mod fetcher;
 pub mod framing;
 pub mod lan;
 pub mod node;

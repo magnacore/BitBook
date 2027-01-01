@@ -197,9 +197,9 @@ public sealed partial record PluginManifest(
             return [];
         }
 
-        if (value is not TomlArray array || array.Any(i => i is not string s || s.Length == 0 || s.Length > 256) || array.Count > 64)
+        if (value is not TomlArray array || array.Any(i => i is not string s || s.Length == 0 || s.Length > 256 || s.Any(char.IsControl)) || array.Count > 64)
         {
-            problems.Add($"{key}: must be a list of up to 64 strings");
+            problems.Add($"{key}: must be a list of up to 64 strings without control characters");
             return [];
         }
 

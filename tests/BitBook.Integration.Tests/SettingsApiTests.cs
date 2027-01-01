@@ -34,6 +34,7 @@ public sealed class SettingsApiTests : IAsyncLifetime
         // Media settings apply at once: a lower attachment limit refuses the next post.
         using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
         AsyncServerStreamingCall<DaemonEvent> events = laptop.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        Assert.True(await events.ResponseStream.MoveNext(ct)); // the current status: from here on, nothing is missed
         SetSettingResponse limited = await laptop.Client.SetSettingAsync(new SetSettingRequest { Key = "media.max_attachment_mb", Value = new SettingValue { Integer = 1 } }, cancellationToken: ct);
         Assert.Equal((1L, true), (limited.Setting.Value.Integer, limited.AppliesNow));
         string photo = Path.Combine(_world.Root, "photo.jpg");

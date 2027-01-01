@@ -10,7 +10,6 @@ namespace BitBook.Cli;
 internal static class AccountCommands
 {
     /// <summary>How long <c>init --join</c> waits for the existing device and for the account to arrive.</summary>
-    private static readonly TimeSpan PairingWait = TimeSpan.FromMinutes(10);
 
     public static IEnumerable<Command> Build(CliSession s)
     {
@@ -135,46 +134,14 @@ internal static class AccountCommands
         return command;
     }
 
-    /// <summary><c>init --join</c>: shows the pairing code, waits for the existing device, compares codes, waits for the account.</summary>
+    /// <summary><c>init --join</c>: joins an existing account with a passphrase the user chooses.</summary>
     private static async Task<int> JoinAsync(CliSession s, ParseResult parse, Daemon.DaemonClient client, string deviceName, CancellationToken ct)
     {
         string passphrase = s.Passphrase("Choose a passphrase for this device", confirm: true);
-        Status status = await client.StartJoinAsync(new StartJoinRequest { Passphrase = passphrase, DeviceName = deviceName }, cancellationToken: ct);
-        s.Terminal.Out.WriteLine("On a device of your account, scan this code (or run: bitbook devices pair <code>):");
-        s.Terminal.Out.WriteLine(QrText.Render(status.Pairing.Uri));
-        s.Terminal.Out.WriteLine(status.Pairing.Uri);
-        DateTime deadline = DateTime.UtcNow + PairingWait;
-        while (status.Pairing is not { Code.Length: > 0 } && status.State == DaemonState.Pairing)
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                await client.CancelJoinAsync(new CancelJoinRequest(), cancellationToken: ct);
-                s.Terminal.Err.WriteLine("bitbook: no device scanned the code in time.");
-                return ExitCodes.Refused;
-            }
-
-            await Task.Delay(500, ct);
-            status = await client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct);
-        }
-
-        s.Terminal.Out.WriteLine($"Account: {status.Pairing.Identity}");
-        s.Terminal.Out.WriteLine($"Code: {status.Pairing.Code}");
-        bool match = s.Confirm("Does the other device show the same code?");
-        status = await client.ConfirmJoinAsync(new ConfirmJoinRequest { CodesMatch = match }, cancellationToken: ct);
-        if (!match)
-        {
-            s.Terminal.Err.WriteLine("bitbook: pairing cancelled.");
-            return ExitCodes.Refused;
-        }
-
-        // Paired, the daemon passes through STARTING on its way to RUNNING.
-        while (status.State is DaemonState.Pairing or DaemonState.Starting && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(500, ct);
-            status = await client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct);
-        }
-
-        return Status(s, parse, status);
+        Status? joined = await Joining.RunAsync(
+            s, client, new StartJoinRequest { Passphrase = passphrase, DeviceName = deviceName },
+            "On a device of your account, scan this code (or run: bitbook devices pair <code>):", "Does the other device show the same code?", ct);
+        return joined is null ? ExitCodes.Refused : Status(s, parse, joined);
     }
 
     private static Command Export(CliSession s)
@@ -192,11 +159,27 @@ internal static class AccountCommands
 
     private static Command Config(CliSession s)
     {
-        Argument<string?> key = new("key") { Description = "One setting, for example retention.months.", Arity = ArgumentArity.ZeroOrOne };
-        Command show = new("config", "Show the settings, or one of them; change one with: bitbook config set <key> <value>.") { key };
-        show.SetAction((parse, ct) => s.CallAsync(parse, async client =>
+        return Config(
+            s,
+            "Show the settings, or one of them; change one with: bitbook config set <key> <value>.",
+            "Change one setting. Shared ones also change on your other devices.",
+            (parse, call) => s.CallAsync(parse, client => call(new SettingsCalls(
+                async ct => await client.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: ct),
+                async (request, ct) => await client.SetSettingAsync(request, cancellationToken: ct)))));
+    }
+
+    /// <summary>The <c>config</c> command over whoever has the settings: a folder's daemon, or a box.</summary>
+    /// <param name="s">The session.</param>
+    /// <param name="describeShow">What <c>config</c> does.</param>
+    /// <param name="describeSet">What <c>config set</c> does.</param>
+    /// <param name="on">Connects, runs what it's given with the calls, and returns its exit code.</param>
+    public static Command Config(CliSession s, string describeShow, string describeSet, Func<ParseResult, Func<SettingsCalls, Task<int>>, Task<int>> on)
+    {
+        Argument<string?> key = new("key") { Description = "One setting, for example storage.disk_cap_gb.", Arity = ArgumentArity.ZeroOrOne };
+        Command show = new("config", describeShow) { key };
+        show.SetAction((parse, ct) => on(parse, async calls =>
         {
-            SettingsResponse all = await client.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: ct);
+            SettingsResponse all = await calls.Get(ct);
             string? wanted = parse.GetValue(key);
             if (wanted is not null && all.Settings.All(x => x.Key != wanted))
             {
@@ -223,11 +206,11 @@ internal static class AccountCommands
 
         Argument<string> setKey = new("key") { Description = "The setting." };
         Argument<string> value = new("value") { Description = "Its new value. Lists are comma-separated (an empty value is an empty list)." };
-        Command set = new("set", "Change one setting. Shared ones also change on your other devices.") { setKey, value };
-        set.SetAction((parse, ct) => s.CallAsync(parse, async client =>
+        Command set = new("set", describeSet) { setKey, value };
+        set.SetAction((parse, ct) => on(parse, async calls =>
         {
             string name = parse.GetValue(setKey)!;
-            Setting? current = (await client.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: ct)).Settings.FirstOrDefault(x => x.Key == name);
+            Setting? current = (await calls.Get(ct)).Settings.FirstOrDefault(x => x.Key == name);
             if (current is null)
             {
                 s.Terminal.Err.WriteLine($"bitbook: {name} is an unknown setting.");
@@ -240,7 +223,7 @@ internal static class AccountCommands
                 return ExitCodes.Usage;
             }
 
-            SetSettingResponse changed = await client.SetSettingAsync(new SetSettingRequest { Key = name, Value = parsed }, cancellationToken: ct);
+            SetSettingResponse changed = await calls.Set(new SetSettingRequest { Key = name, Value = parsed }, ct);
             s.Print(parse, changed, o => o.WriteLine($"{name} = {Text(changed.Setting.Value)}{(changed.AppliesNow ? string.Empty : "    (takes effect at the next unlock)")}"));
             return ExitCodes.Ok;
         }));
@@ -298,3 +281,8 @@ internal static class AccountCommands
         return command;
     }
 }
+
+/// <summary>Reads and changes the settings of a daemon, or of a box.</summary>
+/// <param name="Get">Every setting.</param>
+/// <param name="Set">Changes one.</param>
+internal sealed record SettingsCalls(Func<CancellationToken, Task<SettingsResponse>> Get, Func<SetSettingRequest, CancellationToken, Task<SetSettingResponse>> Set);

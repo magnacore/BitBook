@@ -117,6 +117,9 @@ public sealed class BubblewrapConfinement(string bwrap) : IConfinement
             "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
             "--setenv", "DOTNET_CLI_TELEMETRY_OPTOUT", "1", "--setenv", "DOTNET_NOLOGO", "1", "--setenv", "HOME", "/data", "--setenv", "DOTNET_ROOT", dotnetRoot,
             "--ro-bind", "/usr", "/usr",
+
+            // Before everything bound over it: an AppImage's runtime is mounted under /tmp, and would be hidden by it.
+            "--tmpfs", "/tmp",
         ];
         foreach (string system in new[] { "/lib", "/lib64", "/bin" })
         {
@@ -133,7 +136,7 @@ public sealed class BubblewrapConfinement(string bwrap) : IConfinement
             "--ro-bind", launch.Code, "/plugin",
             "--bind", launch.Data, "/data",
             "--bind", launch.Socket, "/run/bitbook.sock",
-            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--chdir", "/data",
+            "--proc", "/proc", "--dev", "/dev", "--chdir", "/data",
             "--", launch.Dotnet, "exec", "/plugin/" + launch.Entry, "--bitbook-socket", "/run/bitbook.sock", "--bitbook-data", "/data",
         ]);
         foreach (string arg in args)

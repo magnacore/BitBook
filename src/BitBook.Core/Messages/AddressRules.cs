@@ -18,6 +18,19 @@ public static class AddressRules
             : $"'{address}' isn't an ip:port address";
     }
 
+    /// <summary>
+    /// Whether a relay is one of n0's, who make iroh: BitBook never contacts any n0 service (SPEC §10.1), even if a user or
+    /// a friend names one. The sidecar refuses them too.
+    /// </summary>
+    public static bool IsN0(Uri relay)
+    {
+        ArgumentNullException.ThrowIfNull(relay);
+        string host = relay.IdnHost.TrimEnd('.');
+        return N0Domains.Any(d => host.Equals(d, StringComparison.OrdinalIgnoreCase) || host.EndsWith($".{d}", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static readonly string[] N0Domains = ["iroh.link", "iroh.network", "n0.computer", "iroh.computer"];
+
     /// <summary>Why a relay isn't a plain <c>https://</c> URL, or <see langword="null"/>.</summary>
     public static string? CheckRelay(string text)
     {

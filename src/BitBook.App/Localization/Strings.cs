@@ -532,6 +532,12 @@ public static class Strings
     /// <summary>"Appearance"</summary>
     public static string SettingsAppearance => Get(nameof(SettingsAppearance));
 
+    /// <summary>"Show in folder"</summary>
+    public static string ShowInFolder => Get(nameof(ShowInFolder));
+
+    /// <summary>"Show in folder. BitBook doesn't open this kind of file, because it could be a program."</summary>
+    public static string ShowInFolderHint => Get(nameof(ShowInFolderHint));
+
     /// <summary>"Show my code"</summary>
     public static string ShowMyCode => Get(nameof(ShowMyCode));
 
@@ -766,8 +772,20 @@ public static class Strings
     /// <summary>"Your recovery phrase. Write it on paper and keep it safe: it's the only way back if you lose every device. It's shown once."</summary>
     public static string YourRecoveryPhraseWriteItOn => Get(nameof(YourRecoveryPhraseWriteItOn));
 
-    /// <summary>"It's an always-on node (a home server: it keeps and serves your posts, and can unlock by itself)"</summary>
+    /// <summary>"What are you adding?"</summary>
+    public static string WhatAreYouAdding => Get(nameof(WhatAreYouAdding));
+
+    /// <summary>"One of your computers"</summary>
+    public static string AddAsOwn => Get(nameof(AddAsOwn));
+
+    /// <summary>"You post and read on it, as on this one."</summary>
+    public static string AddAsOwnMore => Get(nameof(AddAsOwnMore));
+
+    /// <summary>"An always-on computer of your own"</summary>
     public static string AddAsNode => Get(nameof(AddAsNode));
+
+    /// <summary>"A home server. It keeps and serves your posts, and can unlock by itself, so anyone who has it can read them."</summary>
+    public static string AddAsNodeMore => Get(nameof(AddAsNodeMore));
 
     /// <summary>"{0}%"</summary>
     public static string ZoomPercent => Get(nameof(ZoomPercent));
@@ -892,6 +910,15 @@ public static class Strings
     /// <summary>"Updates version {0}"</summary>
     public static string UpdatesVersion => Get(nameof(UpdatesVersion));
 
+    /// <summary>"The version you have isn't signed, so nobody can tell whether this one is by the same author. …"</summary>
+    public static string PluginOtherAuthorUnsignedWarning => Get(nameof(PluginOtherAuthorUnsignedWarning));
+
+    /// <summary>"The version you have is signed by {0}. This one isn't: it may be by someone else, …"</summary>
+    public static string PluginOtherAuthorWarning => Get(nameof(PluginOtherAuthorWarning));
+
+    /// <summary>"{0} (plugin): {1}"</summary>
+    public static string PluginSays => Get(nameof(PluginSays));
+
     /// <summary>"This plugin is unsigned: nobody vouches for who made it. Install it only if you trust where it came from."</summary>
     public static string PluginUnsignedWarning => Get(nameof(PluginUnsignedWarning));
 
@@ -934,8 +961,11 @@ public static class Strings
     /// <summary>"From {0}"</summary>
     public static string FromPlugin => Get(nameof(FromPlugin));
 
-    /// <summary>"It's a storage device: it keeps encrypted copies of your posts, which it can't read, reachable while your devices are off"</summary>
+    /// <summary>"A storage device: a friend's box, or a rented server"</summary>
     public static string AddAsStorage => Get(nameof(AddAsStorage));
+
+    /// <summary>"It keeps encrypted copies of your posts and photos, and passes them to your friends while your computers are off. It can't read them. Whoever looks after it can see how much you post, and when. Private messages don't go there."</summary>
+    public static string AddAsStorageMore => Get(nameof(AddAsStorageMore));
 
     /// <summary>"Most people can skip this. If a friend runs a relay, BitBook picks it up when you become friends."</summary>
     public static string MostPeopleCanSkipThis => Get(nameof(MostPeopleCanSkipThis));

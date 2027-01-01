@@ -16,8 +16,14 @@ namespace BitBook.Daemon.Sync;
 /// feed only own <c>full</c> and <c>node</c> devices (SPEC §11.4). Granted at unlock and again whenever an
 /// <c>audience.json</c> is published, so a removed friend loses access with the new audience.
 /// </summary>
-public sealed partial class AccessControl
+public sealed partial class AccessControl : IDisposable
 {
+    /// <summary>
+    /// Who may read a feed is worked out and handed to the network one at a time: otherwise a grant worked out just before
+    /// someone left an audience could arrive after the one without them, and stand.
+    /// </summary>
+    private readonly SemaphoreSlim _granting = new(1, 1);
+
     private readonly DaemonOptions _options;
     private readonly ContactStore _contacts;
     private readonly FriendService _friends;
@@ -53,10 +59,29 @@ public sealed partial class AccessControl
         _running = null;
     }
 
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _granting.Dispose();
+    }
+
     /// <summary>Grants one feed, or every own feed when <paramref name="only"/> is <see langword="null"/>.</summary>
     public async Task GrantAsync(INetworkTransport network, IdentityKey identity, FeedName? only, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(network);
+        await _granting.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await GrantOwnAsync(network, identity, only, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _granting.Release();
+        }
+    }
+
+    private async Task GrantOwnAsync(INetworkTransport network, IdentityKey identity, FeedName? only, CancellationToken cancellationToken)
+    {
         FolderLayout layout = new(_options.Folder, identity);
         if (!FeedLoader.TryLoadDevices(layout, identity, out DeviceList? own, out _))
         {
@@ -112,6 +137,19 @@ public sealed partial class AccessControl
     {
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(feed);
+        await _granting.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await GrantHeldAsync(network, self, owner, feed, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _granting.Release();
+        }
+    }
+
+    private async Task GrantHeldAsync(INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, CancellationToken cancellationToken)
+    {
         FolderLayout layout = new(_options.Folder, self);
         if (!FeedLoader.TryLoadDevices(layout, self, out DeviceList? own, out _))
         {

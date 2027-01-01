@@ -36,14 +36,15 @@ public static class QrDecoder
     /// <summary>The QR code in a picture (PNG, JPEG, BMP…), or <see langword="null"/> if it isn't one or holds none.</summary>
     public static string? FromImage(ReadOnlyMemory<byte> image)
     {
-        if (!PictureFormat.IsPicture(image.Span))
+        using MemoryStream stream = new(image.ToArray(), writable: false);
+        if (!PictureFormat.CanDecode(stream))
         {
             return null;
         }
 
         try
         {
-            using MemoryStream stream = new(image.ToArray(), writable: false);
+            stream.Position = 0;
             using Bitmap bitmap = Bitmap.DecodeToWidth(stream, 1600);
             PixelSize size = bitmap.PixelSize;
             RGBLuminanceSource.BitmapFormat format = bitmap.Format == PixelFormat.Rgba8888 ? RGBLuminanceSource.BitmapFormat.RGBA32

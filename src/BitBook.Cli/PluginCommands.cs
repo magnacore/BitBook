@@ -78,9 +78,10 @@ internal static class PluginCommands
                 }
 
                 bool confirmed = parse.GetValue(yes);
-                if (!confirmed && (!preview.Sandboxed || preview.Signature == "unsigned"))
+                if (!confirmed && (!preview.Sandboxed || preview.Signature == "unsigned" || preview.AuthorChanged))
                 {
-                    if (!s.Confirm(preview.Sandboxed ? "It's unsigned: nobody vouches for who made it. Install anyway?" : "It isn't sandboxed here (see above). Install anyway?"))
+                    if (!s.Confirm(preview.AuthorChanged ? "It may be by someone else than the version you have (see above). Replace that one anyway?"
+                        : preview.Sandboxed ? "It's unsigned: nobody vouches for who made it. Install anyway?" : "It isn't sandboxed here (see above). Install anyway?"))
                     {
                         s.Terminal.Err.WriteLine("bitbook: not installed.");
                         return ExitCodes.Refused;
@@ -111,6 +112,11 @@ internal static class PluginCommands
         o.WriteLine($"  {preview.Description}");
         o.WriteLine($"  By:        {string.Join(", ", preview.Authors)}");
         o.WriteLine($"  Signature: {(preview.Signature == "signed" ? $"signed by {preview.Author}" : preview.Signature == "invalid" ? $"INVALID: {preview.SignatureProblem}" : "unsigned")}");
+        if (preview.AuthorChanged)
+        {
+            o.WriteLine($"  WARNING:   the installed version is {(preview.InstalledAuthor.Length > 0 ? $"signed by {preview.InstalledAuthor}" : "unsigned")}: this one may be by someone else, and would get that one's data.");
+        }
+
         o.WriteLine($"  License:   {preview.License}");
         if (preview.Homepage.Length > 0)
         {

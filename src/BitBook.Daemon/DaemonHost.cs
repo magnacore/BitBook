@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using BitBook.Contracts;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
 
 namespace BitBook.Daemon;
 
@@ -19,25 +17,8 @@ public static class DaemonHost
         FolderLock folderLock = FolderLock.Acquire(options.Folder);
         try
         {
-            PrepareSocket(options);
-            // No configuration file is watched: the daemon is configured by its options and bitbook.toml only, and a watched
-            // appsettings.json would hold an inotify instance (a per-user limit of 128 on Linux) for nothing.
-            WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
-            {
-                ContentRootPath = AppContext.BaseDirectory,
-                Args = ["--hostBuilder:reloadConfigOnChange=false"],
-            });
-            // The API's local endpoint (SPEC §11.5): a Unix socket, or on Windows a named pipe only this user can open.
-            if (OperatingSystem.IsWindows())
-            {
-                builder.WebHost.UseNamedPipes(pipes => pipes.CurrentUserOnly = true);
-                builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenNamedPipe(LocalSocket.PipeName(options.SocketPath), listen => listen.Protocols = HttpProtocols.Http2));
-            }
-            else
-            {
-                builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(options.SocketPath, listen => listen.Protocols = HttpProtocols.Http2));
-            }
-
+            LocalApi.Prepare(options.RuntimeDirectory, options.SocketPath);
+            WebApplicationBuilder builder = LocalApi.CreateBuilder(options.SocketPath);
             builder.Services.AddSingleton(options);
             builder.Services.AddSingleton(folderLock);
             builder.Services.AddSingleton<IKeyring, SecretToolKeyring>();
@@ -48,6 +29,7 @@ public static class DaemonHost
             builder.Services.AddSingleton(sp => new Publishing.FeedWriter(options.Folder, sp.GetRequiredService<TimeProvider>()));
             builder.Services.AddSingleton(new Friends.ContactStore(options.Folder));
             builder.Services.AddSingleton<Encryption.EpochKeys>();
+            builder.Services.AddSingleton<Encryption.MirrorTakeover>();
             builder.Services.AddSingleton<Encryption.Mirrors>();
             builder.Services.AddSingleton<Encryption.StorageNode>();
             builder.Services.AddSingleton<Friends.FriendService>();
@@ -63,11 +45,13 @@ public static class DaemonHost
             builder.Services.AddSingleton<Sync.SeedingWindow>();
             builder.Services.AddSingleton<Sync.FriendQuotas>();
             builder.Services.AddSingleton<Sync.Retention>();
+            builder.Services.AddSingleton<Sync.BlobSweep>();
             builder.Services.AddSingleton<Publishing.AuthorSnapshots>();
             builder.Services.AddSingleton<Media.IDiskSpace, Media.DriveSpace>();
             builder.Services.AddSingleton<Sync.Transfers>();
             builder.Services.AddSingleton<Sync.FeedSync>();
             builder.Services.AddSingleton<Sync.SeenAddresses>();
+            builder.Services.AddSingleton<Sync.OwnSightings>();
             builder.Services.AddSingleton<Sync.Introductions>();
             builder.Services.AddSingleton<Sync.SyncService>();
             builder.Services.AddSingleton<Networking.RelayRegistry>();
@@ -105,11 +89,7 @@ public static class DaemonHost
             app.MapGrpcService<DaemonGrpcService>();
             app.Lifetime.ApplicationStarted.Register(() =>
             {
-                if (!OperatingSystem.IsWindows())
-                {
-                    File.SetUnixFileMode(options.SocketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                }
-
+                LocalApi.MakePrivate(options.SocketPath);
                 if (options.Headless)
                 {
                     // A headless node unlocks itself, if its key allows (TODO 4.10); the API answers meanwhile.
@@ -124,34 +104,5 @@ public static class DaemonHost
             folderLock.Dispose();
             throw;
         }
-    }
-
-    /// <summary>
-    /// Private directories (0700) and no stale socket. The socket lives in the daemon's own directory for this
-    /// folder, and this process holds the folder lock, so anything left there is a crashed run's leftover.
-    /// </summary>
-    private static void PrepareSocket(DaemonOptions options)
-    {
-        string own = Path.GetDirectoryName(options.SocketPath)!;
-        if (OperatingSystem.IsWindows())
-        {
-            // The API is a named pipe that grants only this user (Kestrel's CurrentUserOnly): the directories hold plugins'
-            // pipes' names only, under the user's own profile (TODO 2.4b).
-            Directory.CreateDirectory(own);
-            return;
-        }
-
-        foreach (string directory in new[] { options.RuntimeDirectory, own })
-        {
-            Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            UnixFileMode others = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-            if ((File.GetUnixFileMode(directory) & others) != 0)
-            {
-                throw new InvalidOperationException($"{directory} must be private to this user (mode 0700).");
-            }
-        }
-
-        // File.Delete removes a leftover socket (or a link itself, never its target).
-        PatientFile.Delete(options.SocketPath);
     }
 }

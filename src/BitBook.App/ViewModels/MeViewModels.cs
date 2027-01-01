@@ -43,7 +43,7 @@ public sealed partial class MeViewModel(PlatformServices services, IUiThread ui,
         Identity = Services.Daemon.Status?.Identity ?? string.Empty;
         Avatar = Identity.Length > 0 ? Services.Avatars.For(Identity, Name) : null;
         Profile? profile = null;
-        if (Identity.Length > 0 && await RunAsync(async () => profile = await Daemon.GetProfileAsync(new GetProfileRequest { Identity = Identity }, cancellationToken: cancellationToken)))
+        if (Identity.Length > 0 && await RunLoadAsync(async () => profile = await Daemon.GetProfileAsync(new GetProfileRequest { Identity = Identity }, cancellationToken: cancellationToken)))
         {
             Name = profile!.Name;
             Bio = profile.Bio;
@@ -148,7 +148,7 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
         DeviceListResponse? devices = null;
         DeviceRequestList? requests = null;
         Status? status = null;
-        if (await RunAsync(async () =>
+        if (await RunLoadAsync(async () =>
         {
             devices = await Daemon.ListDevicesAsync(new ListDevicesRequest(), cancellationToken: cancellationToken);
             requests = await Daemon.ListDeviceRequestsAsync(new ListDeviceRequestsRequest(), cancellationToken: cancellationToken);
@@ -178,6 +178,10 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     [ObservableProperty]
     public partial bool AfterRestore { get; set; }
 
+    /// <summary>Whether the new device is one more of your own computers: the usual choice. Exactly one of the three is chosen.</summary>
+    [ObservableProperty]
+    public partial bool AsOwn { get; set; } = true;
+
     /// <summary>
     /// Whether the new device is an always-on node (a home server: it serves and stores, doesn't post, and may unlock by
     /// itself, TODO 4.10), not a full device.
@@ -192,11 +196,19 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     [ObservableProperty]
     public partial bool AsStorage { get; set; }
 
+    partial void OnAsOwnChanged(bool value)
+    {
+        if (value)
+        {
+            AsNode = AsStorage = false;
+        }
+    }
+
     partial void OnAsNodeChanged(bool value)
     {
         if (value)
         {
-            AsStorage = false;
+            AsOwn = AsStorage = false;
         }
     }
 
@@ -204,7 +216,7 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
     {
         if (value)
         {
-            AsNode = false;
+            AsOwn = AsNode = false;
         }
     }
 
@@ -244,6 +256,7 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
         {
             Preview = null;
             PairingCode = Passphrase = RecoveryPhrase = string.Empty;
+            AsOwn = true;
             navigator.Notify(Strings.DeviceAdded);
             await LoadAsync(CancellationToken.None);
         }
@@ -263,11 +276,11 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
 
     /// <summary>Approves a friend's new devices.</summary>
     [RelayCommand]
-    public Task ApproveAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = true }).ResponseAsync, Strings.Approved);
+    public Task ApproveAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = true, List = request.List }).ResponseAsync, Strings.Approved);
 
     /// <summary>Refuses a friend's new devices.</summary>
     [RelayCommand]
-    public Task DenyAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = false }).ResponseAsync, Strings.Refused);
+    public Task DenyAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = false, List = request.List }).ResponseAsync, Strings.Refused);
 
     /// <summary>What a request carries to open the identity key: the passphrase, or (without the key) the phrase.</summary>
     private string UnlockPassphrase => HoldsIdentityKey ? Passphrase : string.Empty;
@@ -392,7 +405,7 @@ public sealed partial class SettingsViewModel(PlatformServices services, IUiThre
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         SettingsResponse? all = null;
-        if (await RunAsync(async () => all = await Daemon.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => all = await Daemon.GetSettingsAsync(new GetSettingsRequest(), cancellationToken: cancellationToken)))
         {
             Settings.Clear();
             foreach (Setting s in all!.Settings)

@@ -44,6 +44,9 @@ public sealed class CliSession(ITerminal terminal, Func<string, GrpcChannel> con
     /// <summary><c>--json</c>: print responses as JSON (one object per line) instead of text.</summary>
     public Option<bool> AsJson { get; } = new("--json") { Description = "Print the daemon's answers as JSON, one object per line.", Recursive = true };
 
+    /// <summary>Opens a channel to what answers at <paramref name="folder"/>.</summary>
+    public GrpcChannel Connect(string folder) => connect(folder);
+
     /// <summary>The folder a command line names.</summary>
     public string FolderOf(ParseResult parse)
     {
@@ -62,14 +65,24 @@ public sealed class CliSession(ITerminal terminal, Func<string, GrpcChannel> con
         ArgumentNullException.ThrowIfNull(parse);
         ArgumentNullException.ThrowIfNull(call);
         string folder = FolderOf(parse);
+        return await CallAsync(folder, channel => call(new Daemon.DaemonClient(channel)), $"no daemon runs for {folder}. Start it with: bitbookd --folder \"{folder}\"").ConfigureAwait(false);
+    }
+
+    /// <summary>Runs calls against what answers at <paramref name="folder"/>: its daemon, or a box (TODO 5.10a).</summary>
+    /// <param name="folder">The BitBook folder, or the box's.</param>
+    /// <param name="call">The calls.</param>
+    /// <param name="nobody">What to say when nothing answers there.</param>
+    public async Task<int> CallAsync(string folder, Func<GrpcChannel, Task<int>> call, string nobody)
+    {
+        ArgumentNullException.ThrowIfNull(call);
         using GrpcChannel channel = connect(folder);
         try
         {
-            return await call(new Daemon.DaemonClient(channel)).ConfigureAwait(false);
+            return await call(channel).ConfigureAwait(false);
         }
-        catch (RpcException e) when (e.StatusCode == StatusCode.Unavailable && e.Status.DebugException is HttpRequestException)
+        catch (RpcException e) when (NothingAnswers(e))
         {
-            await Terminal.Err.WriteLineAsync($"bitbook: no daemon runs for {folder}. Start it with: bitbookd --folder \"{folder}\"").ConfigureAwait(false);
+            await Terminal.Err.WriteLineAsync($"bitbook: {nobody}").ConfigureAwait(false);
             return ExitCodes.NoDaemon;
         }
         catch (RpcException e) when (e.StatusCode != StatusCode.Cancelled)
@@ -82,6 +95,13 @@ public sealed class CliSession(ITerminal terminal, Func<string, GrpcChannel> con
             await Terminal.Err.WriteLineAsync($"bitbook: {e.Message}").ConfigureAwait(false);
             return ExitCodes.Usage;
         }
+    }
+
+    /// <summary>Whether a call failed because nothing listens there (and not because a daemon said so).</summary>
+    public static bool NothingAnswers(RpcException e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        return e.StatusCode == StatusCode.Unavailable && e.Status.DebugException is HttpRequestException;
     }
 
     /// <summary>Prints a response: as one JSON line with <c>--json</c>, otherwise as <paramref name="text"/> writes it.</summary>

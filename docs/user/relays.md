@@ -26,6 +26,7 @@ Friends also help each other through home routers, without a relay:
 
 - When your computer talks to a friend's, the friend's tells it the address the internet sees it at. Your computer shares that address with your friends only, so they can reach you.
 - When two friends can't reach each other, a **mutual friend** whose computer both can reach introduces them: it tells each where the other is, and both computers try at the same moment, which most home routers let through. A computer that's always on in your circle (a friend's home server, for example) makes this work best.
+- **Everyone was offline for a while?** Your computer keeps listening at the same place, so your friends look for you where you were. If your internet provider gave you another address meanwhile, a friend who is online and knows both of you, or a relay, brings you together again.
 
 This works with most home routers. Some mobile and office networks change their address for every computer they talk to; behind those, only a relay helps.
 

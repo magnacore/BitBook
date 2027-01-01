@@ -32,6 +32,9 @@ internal sealed class World : IAsyncDisposable
     private readonly Dictionary<string, DaemonTimings> _timings = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _phrases = new(StringComparer.Ordinal);
 
+    /// <summary>Every daemon running now.</summary>
+    public IReadOnlyList<RunningDaemon> Daemons => _daemons;
+
     /// <summary>
     /// How long to wait for an answer that's repeated every 100 ms: a stranger may knock five times a minute (SPEC §9.3), so
     /// on a machine slow to unlock the other side, the tries are used up before it listens, and the next comes a minute later.
@@ -62,6 +65,12 @@ internal sealed class World : IAsyncDisposable
     }
 
     public bool RealNetwork { get; }
+
+    /// <summary>
+    /// Whether a restarted device asks for its last port, as BitBook does (TODO 5.34). Off: every restart is a new address,
+    /// so the tests also cover a device whose port was taken, or that moved to another network.
+    /// </summary>
+    public bool KeepPorts { get; init; }
 
     /// <summary>Whether daemons make real thumbnails with FFmpeg (TODO 3.1); off unless a test needs them.</summary>
     public bool Thumbnails { get; init; }
@@ -226,6 +235,12 @@ internal sealed class World : IAsyncDisposable
             Headless = headless,
         };
         string settings = Path.Combine(folder, "bitbook.toml");
+        string port = Path.Combine(folder, ".local", "port");
+        if (!KeepPorts && File.Exists(port))
+        {
+            File.Delete(port);
+        }
+
         if (RealNetwork && !File.Exists(settings))
         {
             // Nothing leaves the machine: no relays, no DHT, no mDNS (invariant 7).
@@ -268,15 +283,37 @@ internal sealed class World : IAsyncDisposable
         return daemon;
     }
 
+    /// <summary>
+    /// The audience of <c>main</c>, once the whole feed verifies: while the daemon writes, a file can be in place a moment
+    /// before its batch.
+    /// </summary>
     public static async Task<AudienceDocument> MainAudienceAsync(RunningDaemon daemon, Status status, CancellationToken ct)
     {
         IdentityKey identity = IdentityKey.Parse(status.Identity);
         FolderLayout layout = new(daemon.Options.Folder, identity);
         Assert.True(FeedLoader.TryLoadDevices(layout, identity, out DeviceList? devices, out string? error), error);
         LoadedFeed main = await FeedLoader.LoadAsync(layout, identity, FeedName.Main, devices, null, ct);
+        for (int tries = 1; main.Problems.Count > 0 && tries < 50; tries++)
+        {
+            await Task.Delay(100, ct);
+            main = await FeedLoader.LoadAsync(layout, identity, FeedName.Main, devices, null, ct);
+        }
+
         Assert.Empty(main.Problems.Select(p => $"{p.Path}: {p.Reason}"));
         Assert.True(AudienceDocument.TryParse(await File.ReadAllBytesAsync(layout.FileInFeed(identity, FeedName.Main, "audience.json"), ct), out AudienceDocument? audience, out error), error);
         return audience;
+    }
+
+    /// <summary>
+    /// The epoch of <c>main</c>, from its <c>audience.json</c> alone (replaced atomically, so always whole). Unlike
+    /// <see cref="MainAudienceAsync"/> it doesn't verify the feed, so it's quick to ask again and again.
+    /// </summary>
+    public static long MainEpoch(RunningDaemon daemon, Status status)
+    {
+        IdentityKey identity = IdentityKey.Parse(status.Identity);
+        string path = new FolderLayout(daemon.Options.Folder, identity).FileInFeed(identity, FeedName.Main, "audience.json");
+        Assert.True(AudienceDocument.TryParse(File.ReadAllBytes(path), out AudienceDocument? audience, out string? error), error);
+        return audience.Epoch;
     }
 
     public static Introduction Introduce(RunningDaemon daemon, Status status)

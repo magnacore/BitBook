@@ -31,6 +31,10 @@
 //   device without the identity key signs with the 24 words instead), `Status.holds_identity_key`.
 // - 6 (TODO 5.18): profile photos, `SetProfileRequest.avatar_file` and `remove_avatar`.
 // - 7 (TODO 5.24): the user's own reactions, `TimelinePost.own_reactions` and `PostReaction.own`; Unreact.
+// - 8 (TODO 5.10a): `StartJoinRequest.only_role`; `Status.copies_waiting`, on a storage device that's full.
+//   WatchEvents begins with the current status (TODO 5.37).
+// - 9 (TODO 5.43): `PendingDeviceList.list` and `DecideDeviceRequestRequest.list`, `PluginPreview.author_changed` and
+//   `installed_author`, and `PluginNotification.plugin_name`.
 //
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
@@ -61,7 +65,8 @@ service Daemon {
   // Stops the daemon.
   rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
 
-  // Events from now on: state changes and network events. Nothing is replayed; call GetStatus after subscribing.
+  // Events from now on: state changes and network events. Nothing is replayed, but since version 8 the first event is
+  // `status_changed` with where the daemon stands now, so no change can fall between subscribing and a GetStatus.
   rpc WatchEvents(WatchEventsRequest) returns (stream DaemonEvent);
 
   // ---- Invites (SPEC §9.2, TODO 2.5) ----
@@ -340,13 +345,17 @@ message PluginPreview {
   string confinement = 14;
   // The version installed now, if any.
   string installed_version = 15;
+  // It replaces a plugin without showing that it's by the same author: installing needs the extra confirmation (API 9).
+  bool author_changed = 16;
+  // Who signed the installed version (bech32m), or empty (API 9).
+  string installed_author = 17;
 }
 
 message InstallPluginRequest {
   string path = 1;
   string package_hash = 2;
   repeated string grants = 3;
-  // The user confirmed the extra warning (not sandboxed here, or unsigned).
+  // The user confirmed the extra warning (not sandboxed here, unsigned, or another author's).
   bool confirmed = 4;
 }
 
@@ -434,6 +443,9 @@ message PluginNotification {
   string plugin_id = 1;
   string title = 2;
   string body = 3;
+  // The plugin's name when these are its own words: show it with them. Empty when BitBook itself says it, about the
+  // plugin (API 9).
+  string plugin_name = 4;
 }
 
 enum DaemonState {
@@ -485,6 +497,8 @@ message Status {
   // Whether this device keeps the identity key (opened with the passphrase). Without it ("identity offline"), adding,
   // revoking, merging and changing the primary need the recovery phrase instead.
   bool holds_identity_key = 12;
+  // On a storage device: how many encrypted copies wait because they don't fit in `storage.disk_cap_gb` or on the disk.
+  uint32 copies_waiting = 13;
 }
 
 message Pairing {
@@ -513,6 +527,10 @@ message StartJoinRequest {
   string passphrase = 1;
   // This device's name in devices.json (for example "Work laptop"). Defaults to "This computer".
   string device_name = 2;
+  // Join only in this role: the existing device is refused if its user chose another (they can choose again). A box
+  // joins a friend's account only as a storage device, so it never gets readable copies by mistake (TODO 5.10a).
+  // Unspecified: whatever the existing device's user chooses.
+  DeviceRole only_role = 3;
 }
 
 message ConfirmJoinRequest {
@@ -666,6 +684,8 @@ message PendingDeviceList {
   uint64 seq = 2;
   // The devices it adds.
   repeated DeviceInfo new_devices = 3;
+  // Names this very list; give it back in the decision (API 9).
+  string list = 4;
 }
 
 message DeviceRequestList {
@@ -675,6 +695,9 @@ message DeviceRequestList {
 message DecideDeviceRequestRequest {
   string identity = 1;
   bool approve = 2;
+  // The list the user saw (PendingDeviceList.list): if another one came meanwhile, nothing is decided, and it's shown
+  // first. Empty: whichever waits (API 9).
+  string list = 3;
 }
 
 message DecideDeviceRequestResponse {

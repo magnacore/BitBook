@@ -68,12 +68,12 @@ public sealed class SampleTests
         await File.WriteAllTextAsync(Path.Combine(archive, "outbox.json"), Outbox(count: 70), TestContext.Current.CancellationToken);
 
         InvokeResult first = await host.InvokeAsync("import", fields: new Dictionary<string, string> { ["media"] = "false" }, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.StartsWith($"Imported {PluginSession.PostsPerHour}; 10 wait.", first.Message, StringComparison.Ordinal);
-        Assert.Equal(PluginSession.PostsPerHour, host.Backend.Posts.Count);
+        Assert.StartsWith($"Imported {PluginLimits.PostsPerHour}; 10 wait.", first.Message, StringComparison.Ordinal);
+        Assert.Equal(PluginLimits.PostsPerHour, host.Backend.Posts.Count);
 
         clock.Advance(TimeSpan.FromMinutes(61));
         InvokeResult second = await host.InvokeAsync("import", cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal($"Imported 10 posts ({PluginSession.PostsPerHour} were imported before).", second.Message);
+        Assert.Equal($"Imported 10 posts ({PluginLimits.PostsPerHour} were imported before).", second.Message);
         Assert.Equal(70, host.Backend.Posts.Select(p => p.Body).Distinct().Count());
     }
 
@@ -134,7 +134,7 @@ public sealed class SampleTests
             Assert.StartsWith("You have 1 reminder;", (await again.InvokeAsync("list", cancellationToken: TestContext.Current.CancellationToken)).Message, StringComparison.Ordinal);
             clock.Advance(TimeSpan.FromMinutes(61));
             await PluginFixtures.EventuallyAsync(() => bitbook.Notifications.Any(), what: "the notification");
-            Assert.Equal(new ShownNotification("org.bitbook.samples.reminders", "Reminder", "water the plants"), Assert.Single(bitbook.Notifications));
+            Assert.Equal(new ShownNotification("org.bitbook.samples.reminders", "Reminder", "water the plants", "Reminders"), Assert.Single(bitbook.Notifications));
             await PluginFixtures.EventuallyAsync(() => (again.Contribution("reminders") ?? string.Empty).Contains("No reminders.", StringComparison.Ordinal), what: "the empty panel");
         }
         finally
@@ -187,7 +187,7 @@ public sealed class SampleTests
 
         Assert.True((await host.InvokeAsync("save", fields: new Dictionary<string, string> { ["notify"] = "true", ["speed"] = "fast (300 words a minute)" }, cancellationToken: TestContext.Current.CancellationToken)).Ok);
         await host.InvokeAsync("count", post: friends, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal(new ShownNotification("org.bitbook.samples.ui-example", "Word count", "3 words, about 1 min to read."), Assert.Single(bitbook.Notifications));
+        Assert.Equal(new ShownNotification("org.bitbook.samples.ui-example", "Word count", "3 words, about 1 min to read.", "Writing stats"), Assert.Single(bitbook.Notifications));
         Assert.Contains("fast (300 words a minute)", host.Contribution("settings"), StringComparison.Ordinal);
     }
 

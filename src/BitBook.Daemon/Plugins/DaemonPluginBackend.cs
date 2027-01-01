@@ -104,9 +104,9 @@ public sealed class DaemonPluginBackend(DaemonCore core) : IPluginBackend
     }
 
     /// <inheritdoc />
-    public void Notify(string pluginId, string title, string body)
+    public void Notify(string pluginId, string title, string body, string? pluginName = null)
     {
-        core.Announce(new DaemonEvent { PluginNotification = new PluginNotification { PluginId = pluginId, Title = title, Body = body } });
+        core.Announce(new DaemonEvent { PluginNotification = new PluginNotification { PluginId = pluginId, Title = title, Body = body, PluginName = pluginName ?? string.Empty } });
     }
 
     /// <summary>

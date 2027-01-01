@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Only what the image is built from: sources, never build outputs, test folders or anyone's data.
+*
+!Directory.Build.props
+!Directory.Packages.props
+!global.json
+!nuget.config
+!.editorconfig
+!LICENSE
+!src
+!native/bitbook-net
+**/bin
+**/obj
+**/target

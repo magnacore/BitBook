@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-using BitBook.Contracts;
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using BitBook.Contracts;
 using BitBook.Core;
 using BitBook.Core.Crypto;
 using BitBook.Core.Devices;
@@ -8,9 +10,11 @@ using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
 using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
+using BitBook.Core.Mirrors;
 using BitBook.Core.Records;
 using BitBook.Core.SelfFeed;
 using BitBook.Core.State;
+using BitBook.Daemon.Media;
 using BitBook.Daemon.Publishing;
 using BitBook.Daemon.Watching;
 using BitBook.Net;
@@ -30,10 +34,25 @@ public sealed record MediaPolicy(long AutoBytes, long CloseFriendsBytes, Func<Id
     /// <summary>The free bytes on the folder's disk, if known (the daemon's <see cref="Media.IDiskSpace"/>).</summary>
     public Func<long>? FreeBytes { get; init; }
 
+    /// <summary>Takes the space for an encrypted copy of this size, if there's room (a <c>storage</c> device, TODO 5.10a); <see langword="null"/> for no limit.</summary>
+    public Func<long, bool>? TakesCopy { get; init; }
+
     /// <summary>Whether a media file of <paramref name="size"/> from <paramref name="owner"/> downloads on its own.</summary>
     public bool Downloads(IdentityKey owner, long size)
     {
         return size <= (IsCloseFriend(owner) ? Math.Max(AutoBytes, CloseFriendsBytes) : AutoBytes) && Fits(size);
+    }
+
+    /// <summary>
+    /// What friends' posts and the other small files never take. Far less than <see cref="ReserveBytes"/>: text still
+    /// arrives when there's no room for media, but friends can't fill the disk with it (THREAT_MODEL A7).
+    /// </summary>
+    public const long LastBytes = 128L * 1024 * 1024;
+
+    /// <summary>How many more bytes of a friend's small files the disk takes.</summary>
+    public long DiskRoom()
+    {
+        return FreeBytes is { } free ? Math.Max(free() - LastBytes, 0) : long.MaxValue;
     }
 
     /// <summary>Whether <paramref name="size"/> more bytes leave the reserve free.</summary>
@@ -57,6 +76,18 @@ public sealed record SyncResult(int NewBatches, int Files, int Waiting, IReadOnl
     /// <summary>Whether the folder changed.</summary>
     public bool Changed => NewBatches > 0 || Files > 0;
 
+    /// <summary>Whether a portion ended before everything was here: ask again with the same heads.</summary>
+    public bool More { get; init; }
+
+    /// <summary>Whether the feed has large files to fetch, now that its batches and small files are here (<see cref="FeedSync.LargeAsync"/>).</summary>
+    public bool LargeWait { get; init; }
+
+    /// <summary>Whether something was left out because the friend's share of the disk is used up (SPEC §16).</summary>
+    public bool Full { get; init; }
+
+    /// <summary>The bytes this portion fetched.</summary>
+    public long Bytes { get; init; }
+
     /// <summary>Set when a batch in this device's own chain came from elsewhere: its keys run on another machine (SPEC §3.7).</summary>
     public string? Duplicate { get; init; }
 }
@@ -78,7 +109,7 @@ public sealed record SyncResult(int NewBatches, int Files, int Waiting, IReadOnl
 /// <param name="quarantine">Where forks and conflicts are set aside, and the user warned (SPEC §7.1, §8.3, §8.4).</param>
 /// <param name="transfers">Where each file download reports its progress (TODO 3.7).</param>
 public sealed partial class FeedSync(
-    DaemonOptions options, FeedWriter writer, PurgeList purged, ILogger<FeedSync> logger, FeedIndexer? indexer = null, SyncQuarantine? quarantine = null, Transfers? transfers = null)
+    DaemonOptions options, FeedWriter writer, PurgeList purged, ILogger<FeedSync> logger, FeedIndexer? indexer = null, SyncQuarantine? quarantine = null, Transfers? transfers = null) : IDisposable
 {
     /// <summary>
     /// How long a file download may go without moving <see cref="StallBytes"/> before it's stopped: a provider that stopped
@@ -90,13 +121,86 @@ public sealed partial class FeedSync(
     /// <summary>What a download must move within <see cref="StallTimeout"/> to count as moving (1 MiB, about 8.5 KiB/s).</summary>
     public long StallBytes { get; init; } = 1024 * 1024;
 
+    /// <summary>
+    /// How much of a feed's small files one portion holds in memory before they're stored. A friend's feed may bring any
+    /// number of them (THREAT_MODEL A7).
+    /// </summary>
+    public long PortionBytes { get; init; } = 16L * 1024 * 1024;
+
+    /// <summary>The most batches of a friend's feed held in memory to follow a chain back to what's here, in bytes.</summary>
+    public long ChainBytes { get; init; } = 128L * 1024 * 1024;
+
+    /// <summary>Files from this size on that were checked once aren't read again until they change.</summary>
+    private const long RememberedFrom = 16 * 1024;
+
+    /// <summary>How many feeds may hold a portion in memory at once; the others wait their turn.</summary>
+    private const int PortionsAtOnce = 16;
+
+    /// <summary>How many of one device's versions of a state document are looked at, newest first. All but the newest are superseded.</summary>
+    private const int VersionsPerDevice = 8;
+
+    /// <summary>The larger files found right, by path: their hash, size and time of change then.</summary>
+    private readonly ConcurrentDictionary<string, (HashValue Hash, long Size, DateTime Changed)> _checked = new(StringComparer.Ordinal);
+
+    /// <summary>Taken while a device list is compared with everyone else's and stored: two arriving at once could both name one device.</summary>
+    private readonly SemaphoreSlim _lists = new(1, 1);
+
+    private readonly SemaphoreSlim _portions = new(PortionsAtOnce, PortionsAtOnce);
+
     /// <summary>A copied record whose author has no device list here yet (SPEC §6.4).</summary>
     private const string AuthorUnknown = "no device list for the author (SPEC §6.4)";
 
     /// <summary>How far back a chain is walked for its newest <c>devices.json</c> (a bound against endless chains).</summary>
     private const int MaxBootstrapBatches = 100_000;
 
-    /// <summary>Syncs <paramref name="owner"/>'s <paramref name="feed"/> up to <paramref name="heads"/>.</summary>
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _lists.Dispose();
+        _portions.Dispose();
+    }
+
+    /// <summary>
+    /// Syncs all of <paramref name="owner"/>'s <paramref name="feed"/> up to <paramref name="heads"/>: the small portions
+    /// (<see cref="SmallAsync"/>), then the large files (<see cref="LargeAsync"/>).
+    /// </summary>
+    public async Task<SyncResult> SyncAsync(
+        INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, DeviceList? knownDevices, IReadOnlyList<Head> heads, MediaPolicy policy, CancellationToken cancellationToken,
+        IReadOnlyList<EndpointKey>? meshProviders = null, IReadOnlyList<EndpointKey>? bootstrapFrom = null)
+    {
+        SyncResult all = new(0, 0, 0, [], []);
+        await foreach (SyncResult portion in SmallAsync(network, self, owner, feed, knownDevices, heads, policy, long.MaxValue, meshProviders, bootstrapFrom, cancellationToken).ConfigureAwait(false))
+        {
+            Add(portion);
+        }
+
+        if (all.LargeWait)
+        {
+            await foreach (SyncResult portion in LargeAsync(network, self, owner, feed, knownDevices, policy, long.MaxValue, meshProviders, cancellationToken).ConfigureAwait(false))
+            {
+                Add(portion);
+            }
+        }
+
+        return all;
+
+        void Add(SyncResult portion) => all = portion with
+        {
+            NewBatches = all.NewBatches + portion.NewBatches,
+            Files = all.Files + portion.Files,
+            Problems = [.. all.Problems.Union(portion.Problems)],
+            Stored = [.. all.Stored, .. portion.Stored],
+            Sequences = [.. all.Sequences, .. portion.Sequences],
+            Bytes = all.Bytes + portion.Bytes,
+        };
+    }
+
+    /// <summary>
+    /// Brings <paramref name="owner"/>'s <paramref name="feed"/> up to <paramref name="heads"/>, without its large files: the
+    /// missing batches, then the records, state documents and thumbnails, as many at a time as fit in memory
+    /// (<see cref="PortionBytes"/>). Each result is stored already. The last one's <see cref="SyncResult.LargeWait"/> says
+    /// whether <see cref="LargeAsync"/> has something to do.
+    /// </summary>
     /// <param name="network">The network.</param>
     /// <param name="self">This identity (the folder's owner).</param>
     /// <param name="owner">The friend.</param>
@@ -107,15 +211,62 @@ public sealed partial class FeedSync(
     /// </param>
     /// <param name="heads">The heads to reach.</param>
     /// <param name="policy">The media policy.</param>
-    /// <param name="cancellationToken">Cancels the sync.</param>
+    /// <param name="room">How many more bytes the feed may take here (SPEC §16 quota).</param>
     /// <param name="meshProviders">Mutual friends' or own devices that may serve this feed too (SPEC §11.3), tried after the owner's.</param>
     /// <param name="bootstrapFrom">
     /// Own devices, or the owner's own, to find an unknown owner's device list in <c>main</c> with. Nobody else: a
     /// third party could serve an older, validly signed list from before a revocation.
     /// </param>
-    public async Task<SyncResult> SyncAsync(
-        INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, DeviceList? knownDevices, IReadOnlyList<Head> heads, MediaPolicy policy, CancellationToken cancellationToken,
-        IReadOnlyList<EndpointKey>? meshProviders = null, IReadOnlyList<EndpointKey>? bootstrapFrom = null)
+    /// <param name="cancellationToken">Cancels the sync.</param>
+    public async IAsyncEnumerable<SyncResult> SmallAsync(
+        INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, DeviceList? knownDevices, IReadOnlyList<Head> heads, MediaPolicy policy, long room,
+        IReadOnlyList<EndpointKey>? meshProviders, IReadOnlyList<EndpointKey>? bootstrapFrom, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        bool more = true;
+        while (more)
+        {
+            SyncResult portion;
+            await _portions.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                portion = await PortionAsync(network, self, owner, feed, knownDevices, heads, policy, false, room, meshProviders, bootstrapFrom, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _portions.Release();
+            }
+
+            // A portion that brought nothing new means the rest can't be had now: the next sync tries again.
+            room -= portion.Bytes;
+            int known = seen.Count;
+            seen.UnionWith(portion.Stored.Select(f => f.Path));
+            more = portion.More && seen.Count > known;
+            yield return portion;
+        }
+    }
+
+    /// <summary>
+    /// Fetches the large files of <paramref name="owner"/>'s <paramref name="feed"/> as held here, those the media policy
+    /// wants. Each result is stored already. It may take hours, and holds next to nothing in memory.
+    /// </summary>
+    public async IAsyncEnumerable<SyncResult> LargeAsync(
+        INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, DeviceList? knownDevices, MediaPolicy policy, long room, IReadOnlyList<EndpointKey>? meshProviders,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        bool more = true;
+        while (more)
+        {
+            SyncResult portion = await PortionAsync(network, self, owner, feed, knownDevices, [], policy, true, room, meshProviders, null, cancellationToken).ConfigureAwait(false);
+            room -= portion.Bytes;
+            more = portion.More;
+            yield return portion;
+        }
+    }
+
+    private async Task<SyncResult> PortionAsync(
+        INetworkTransport network, IdentityKey self, IdentityKey owner, FeedName feed, DeviceList? knownDevices, IReadOnlyList<Head> heads, MediaPolicy policy, bool large, long room,
+        IReadOnlyList<EndpointKey>? meshProviders, IReadOnlyList<EndpointKey>? bootstrapFrom, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(feed);
@@ -142,8 +293,10 @@ public sealed partial class FeedSync(
             return new SyncResult(0, 0, 0, ["this device isn't in its own device list"], []);
         }
 
-        IReadOnlyList<EndpointKey> providers = [.. devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint), .. meshProviders ?? []];
-        providers = [.. providers.Where(e => e != here).Distinct()];
+        // For an own feed, whoever just answered comes first (an own storage device, a friend after a recovery): the other
+        // own devices may well be off, and waiting for each of them would hold up every file.
+        IEnumerable<EndpointKey> owners = devices.Devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Endpoint);
+        IReadOnlyList<EndpointKey> providers = [.. (owner == self ? (meshProviders ?? []).Concat(owners) : owners.Concat(meshProviders ?? [])).Where(e => e != here).Distinct()];
         Key32 feedId = feed.FeedId(owner);
         string directory = layout.FeedDirectory(owner, feed);
 
@@ -180,6 +333,10 @@ public sealed partial class FeedSync(
         }
 
         List<ReceivedChain> received = [];
+        long roomBefore = room;
+        bool full = false;
+        long disk = owner == self ? long.MaxValue : policy.DiskRoom();
+        long chainRoom = Math.Min(ChainBytes, Math.Min(room, disk));
         foreach (Head head in heads.Where(h => h.Signer != thisDevice))
         {
             string? refused = CheckHead(head, feedId, owner, devices);
@@ -196,17 +353,22 @@ public sealed partial class FeedSync(
                 if (chain.At(head.Seq) is Batch ours && ours.Hash != head.BatchHash)
                 {
                     problems.Add($"a head of {head.Signer} at {head.Seq} forks the held chain");
-                    Quarantine(new SyncAlarm(SyncAlarmKind.Fork, owner, feed, head.Signer, $"batch {head.Seq} of this device exists twice: this device wrote two histories (its keys may run on two machines)"),
+                    Quarantine(owner != self, new SyncAlarm(SyncAlarmKind.Fork, owner, feed, head.Signer, $"batch {head.Seq} of this device exists twice: this device wrote two histories (its keys may run on two machines)"),
                         [($"held-batch-{head.Seq}.json", ours.StoredBytes, null), ($"other-head-{head.Seq}.json", head.StoredBytes, null)]);
                 }
 
                 continue;
             }
 
-            (List<Batch>? fresh, Batch? fork, List<SnapshotManifest> manifests) = await FetchChainAsync(network, providers, head, chain, feed, devices, problems, cancellationToken).ConfigureAwait(false);
+            (List<Batch>? fresh, Batch? fork, List<SnapshotManifest> manifests, long taken) =
+                await FetchChainAsync(network, providers, head, chain, feed, devices, problems, chainRoom, cancellationToken).ConfigureAwait(false);
+            chainRoom -= taken;
+            room -= taken;
+            disk -= taken;
+            full |= taken > 0 && room <= 0;
             if (fork is not null && fork.Feed == feedId && fork.Owner == owner && chain.At(chain.Tip) is Batch tip)
             {
-                Quarantine(new SyncAlarm(SyncAlarmKind.Fork, owner, feed, head.Signer, $"batch {fork.Seq} of this device follows another history than the one held: this device wrote two histories (its keys may run on two machines)"),
+                Quarantine(owner != self, new SyncAlarm(SyncAlarmKind.Fork, owner, feed, head.Signer, $"batch {fork.Seq} of this device follows another history than the one held: this device wrote two histories (its keys may run on two machines)"),
                     [($"held-batch-{tip.Seq}.json", tip.StoredBytes, null), ($"other-batch-{fork.Seq}.json", fork.StoredBytes, null), ($"other-head-{head.Seq}.json", head.StoredBytes, null)]);
             }
 
@@ -228,14 +390,85 @@ public sealed partial class FeedSync(
         // against the commenter's authors/ device list when the feed is loaded.
         FeedMergeResult merged = merge.Build(o => o.Feed is not null || devices.IsChainSeqValid(o.Signer, feedId, o.Seq));
         List<FileWrite> small = [];
-        List<(AddOp Op, IReadOnlyList<Origin> Origins, byte[] Bytes)> deferred = [];
         Dictionary<IdentityKey, DeviceList> authors = FeedLoader.KnownAuthors(layout, owner);
         List<StagedFile> staged = [];
-        List<string> placedPaths = [];
-        int placed = 0;
+        List<AddOp> placedOps = [];
         int waiting = 0;
+        long smallBytes = 0;
+        bool more = false;
+        bool largeWait = false;
+        bool diskFull = false;
         HashSet<string> wasHere = indexer is null ? [] : [.. (await indexer.FilesAsync(owner, feed, cancellationToken).ConfigureAwait(false) ?? []).Select(f => f.Path)];
-        foreach (MergedFile file in merged.Files.Values.OrderBy(f => f.Path, StringComparer.Ordinal))
+
+        IReadOnlyList<DeviceList> heldLists = merged.StateCandidates.Keys.Any(k => k == "devices.json" || k.StartsWith("authors/", StringComparison.Ordinal))
+            ? FeedLoader.HeldLists(layout)
+            : [];
+
+        // State documents: the current version, if it isn't the one held. Before everything else: who may read the feed, and
+        // which devices are revoked, mustn't wait behind any number of files. devices.json goes first of all, so a primary
+        // change in this round already decides whose shared state counts, and then the authors' lists that copied records
+        // are verified with (SPEC §6.4).
+        foreach ((string path, IReadOnlyList<MergedFile> versions) in merged.StateCandidates.Where(_ => !large).OrderBy(c => c.Key == "devices.json" ? 0 : 1).ThenBy(c => c.Key, StringComparer.Ordinal))
+        {
+            if (smallBytes >= PortionBytes)
+            {
+                more = true;
+                break;
+            }
+
+            if (room <= 0 || disk <= 0)
+            {
+                full |= room <= 0;
+                diskFull |= disk <= 0;
+                break;
+            }
+
+            long? removedUpTo = merged.StateRemovedUpTo.TryGetValue(path, out long r) ? r : null;
+            (FileWrite? newer, string? invalid, IReadOnlyList<StateVersion<byte[]>> forked, IReadOnlyList<(byte[] Bytes, string Reason)> clashes, IReadOnlyList<byte[]> diverged) =
+                await FetchNewestStateAsync(network, providers, layout, owner, feed, path, versions, removedUpTo, devices, heldLists, cancellationToken).ConfigureAwait(false);
+            if (diverged.Count > 0)
+            {
+                Quarantine(owner != self, new SyncAlarm(SyncAlarmKind.DevicesDiverged, owner, feed, null,
+                    "Two versions of your device list disagree. On a device that can add devices, confirm with your passphrase to merge them (MergeDevices)."),
+                    [.. diverged.Select(d => ($"devices-{Hashing.Blake3(d).ToHex()[..16]}.json", (ReadOnlyMemory<byte>?)d, (string?)null))]);
+            }
+
+            foreach ((byte[] bytes, string reason) in clashes)
+            {
+                problems.Add($"{path}: {reason}");
+                Quarantine(owner != self, new SyncAlarm(SyncAlarmKind.KeyClash, owner, feed, null, $"{path}: {reason}"), [($"{path}-{Hashing.Blake3(bytes).ToHex()[..16]}", bytes, null)]);
+            }
+
+            foreach (IGrouping<(long Seq, SigningKey? Signer), StateVersion<byte[]>> fork in forked.GroupBy(f => (f.Seq, f.Signer)))
+            {
+                Quarantine(owner != self, new SyncAlarm(SyncAlarmKind.StateFork, owner, feed, fork.Key.Signer, $"{path}: two versions with seq {fork.Key.Seq}, both signed by this device (its keys may run on two machines)"),
+                    [.. fork.Select(f => ($"{path}-{f.File.Version.Hash.ToHex()[..16]}", (ReadOnlyMemory<byte>?)f.Document, (string?)null))]);
+            }
+
+            if (newer is not null)
+            {
+                small.Add(newer);
+                smallBytes += newer.Content.Length;
+                room -= newer.Content.Length;
+                disk -= newer.Content.Length;
+                if (path == "devices.json" && DeviceList.TryParse(newer.Content.Span, out DeviceList? updated, out _))
+                {
+                    devices = updated;
+                }
+                else if (path.StartsWith("authors/", StringComparison.Ordinal) && DeviceList.TryParse(newer.Content.Span, out DeviceList? author, out _)
+                    && (!authors.TryGetValue(author.Identity, out DeviceList? known) || DeviceListRules.Replaces(known, author)))
+                {
+                    authors[author.Identity] = author;
+                }
+            }
+
+            if (invalid is not null)
+            {
+                problems.Add($"{path}: {invalid}");
+            }
+        }
+
+        foreach (MergedFile file in merged.Files.Values.Where(f => !large || IsLarge(f.Version)).OrderBy(f => f.Path, StringComparer.Ordinal))
         {
             string path = layout.FileInFeed(owner, feed, file.Path);
             if (purged.IsPurged(owner, feed, file.Path) || (wasHere.Contains(file.Path) && !File.Exists(path))
@@ -259,16 +492,50 @@ public sealed partial class FeedSync(
             }
 
             AddOp op = file.Version;
-            if (op.Kind == "thumb" && op.Size > Limits.ThumbBytes)
+            if (TooLarge(op) is string tooLarge)
             {
-                // Thumbnails are always fetched (SPEC §14), so their limit is checked before anything is fetched (SPEC §6.8).
-                problems.Add($"{op.Path}: a thumbnail is at most 256 KiB (SPEC §6.8)");
+                // Said before anything is fetched: what isn't media has its own limits (SPEC §6.8, §16).
+                problems.Add($"{op.Path}: {tooLarge}");
                 continue;
             }
 
-            if (op.Kind is "media" && !policy.Downloads(owner, op.Size))
+            // Whether there's room for an encrypted copy is asked last: asking takes it.
+            bool asks = op.Kind == "cipher";
+            if (!asks && !Wanted(policy, owner, op))
             {
                 waiting++;
+                continue;
+            }
+
+            if (op.Size > room)
+            {
+                waiting++;
+                full = true;
+                continue;
+            }
+
+            if (!large && IsLarge(op))
+            {
+                largeWait = true;
+                continue;
+            }
+
+            if (large ? staged.Count > 0 : smallBytes >= PortionBytes)
+            {
+                more = true;
+                break;
+            }
+
+            if (asks && !Wanted(policy, owner, op))
+            {
+                waiting++;
+                continue;
+            }
+
+            if (!large && op.Size > disk)
+            {
+                waiting++;
+                diskFull = true;
                 continue;
             }
 
@@ -276,9 +543,24 @@ public sealed partial class FeedSync(
             {
                 if (op.PartSize is not null)
                 {
-                    staged.Add(await FetchSequenceAsync(network, providers, owner, feed, op, cancellationToken).ConfigureAwait(false));
+                    if (Refused(op, layout, owner, feed) is string refused)
+                    {
+                        problems.Add($"{op.Path}: {refused}");
+                        continue;
+                    }
+
+                    // A reassembled hash sequence must be the file its record describes (SPEC §6.8, §8.4 step 5: `file_hash` before writing).
+                    StagedFile fetched = await FetchSequenceAsync(network, providers, owner, feed, op, cancellationToken).ConfigureAwait(false);
+                    if (CheckAttachment(fetched, layout, owner, feed) is string wrong)
+                    {
+                        PatientFile.Delete(fetched.Source);
+                        problems.Add($"{op.Path}: {wrong}");
+                        continue;
+                    }
+
+                    staged.Add(fetched);
                 }
-                else if (op.Kind is "media" || op.Size > Limits.MessageBytes)
+                else if (large)
                 {
                     // Raw media goes straight to its new file: the sidecar verifies it as it streams (V7). It makes no
                     // directories in the folder, so the file's is made here.
@@ -286,27 +568,31 @@ public sealed partial class FeedSync(
                     using Transfer? transfer = transfers?.Start(owner, feed, op.Path, op.Size);
                     await TrackedFetchAsync(network, new FetchRequest(op.Hash, BlobKind.Raw, providers, path, op.Size), transfer, cancellationToken).ConfigureAwait(false);
                     transfer?.Complete();
-                    placed++;
-                    placedPaths.Add(path);
+                    if (owner != self)
+                    {
+                        DownloadMark.Set(path);
+                    }
+
+                    placedOps.Add(op);
                 }
                 else
                 {
                     byte[] bytes = await network.FetchBytesAsync(op.Hash, providers, (int)Math.Max(op.Size, 1), cancellationToken).ConfigureAwait(false);
-                    string? invalid = Hashing.Blake3(bytes) != op.Hash ? "the bytes don't match the batch" : CheckContent(op, file.Origins, bytes, owner, feed, devices, authors, merged);
-                    if (invalid is null)
-                    {
-                        small.Add(new FileWrite(op.Path, op.Kind, bytes));
-                    }
-                    else if (invalid == AuthorUnknown)
-                    {
-                        // A copied comment whose author's list may arrive with this round's authors/ (below).
-                        deferred.Add((op, file.Origins, bytes));
-                    }
-                    else
+                    string? invalid = bytes.Length != op.Size || Hashing.Blake3(bytes) != op.Hash
+                        ? "the bytes don't match the batch"
+                        : CheckContent(op, file.Origins, bytes, owner, feed, devices, authors, merged);
+                    if (invalid is not null)
                     {
                         problems.Add($"{op.Path}: {invalid}");
+                        continue;
                     }
+
+                    small.Add(new FileWrite(op.Path, op.Kind, bytes));
+                    smallBytes += bytes.Length;
                 }
+
+                room -= op.Size;
+                disk -= op.Size;
             }
             catch (NetworkException e)
             {
@@ -314,98 +600,66 @@ public sealed partial class FeedSync(
             }
         }
 
-        IReadOnlyList<DeviceList> heldLists = merged.StateCandidates.Keys.Any(k => k == "devices.json" || k.StartsWith("authors/", StringComparison.Ordinal))
-            ? FeedLoader.HeldLists(layout)
-            : [];
-
-        // State documents: the current version, if it isn't the one held. devices.json goes first, so a primary change in
-        // this round already decides whose shared state counts.
-        foreach ((string path, IReadOnlyList<MergedFile> versions) in merged.StateCandidates.OrderBy(c => c.Key == "devices.json" ? 0 : 1).ThenBy(c => c.Key, StringComparer.Ordinal))
+        if (diskFull)
         {
-            long? removedUpTo = merged.StateRemovedUpTo.TryGetValue(path, out long r) ? r : null;
-            (FileWrite? newer, string? invalid, IReadOnlyList<StateVersion<byte[]>> forked, IReadOnlyList<(byte[] Bytes, string Reason)> clashes, IReadOnlyList<byte[]> diverged) =
-                await FetchNewestStateAsync(network, providers, layout, owner, feed, path, versions, removedUpTo, devices, heldLists, cancellationToken).ConfigureAwait(false);
-            if (diverged.Count > 0)
-            {
-                Quarantine(new SyncAlarm(SyncAlarmKind.DevicesDiverged, owner, feed, null,
-                    "Two versions of your device list disagree. On a device that can add devices, confirm with your passphrase to merge them (MergeDevices)."),
-                    [.. diverged.Select(d => ($"devices-{Hashing.Blake3(d).ToHex()[..16]}.json", (ReadOnlyMemory<byte>?)d, (string?)null))]);
-            }
-
-            foreach ((byte[] bytes, string reason) in clashes)
-            {
-                problems.Add($"{path}: {reason}");
-                Quarantine(new SyncAlarm(SyncAlarmKind.KeyClash, owner, feed, null, $"{path}: {reason}"), [($"{path}-{Hashing.Blake3(bytes).ToHex()[..16]}", bytes, null)]);
-            }
-
-            foreach (IGrouping<(long Seq, SigningKey? Signer), StateVersion<byte[]>> fork in forked.GroupBy(f => (f.Seq, f.Signer)))
-            {
-                Quarantine(new SyncAlarm(SyncAlarmKind.StateFork, owner, feed, fork.Key.Signer, $"{path}: two versions with seq {fork.Key.Seq}, both signed by this device (its keys may run on two machines)"),
-                    [.. fork.Select(f => ($"{path}-{f.File.Version.Hash.ToHex()[..16]}", (ReadOnlyMemory<byte>?)f.Document, (string?)null))]);
-            }
-
-            if (newer is not null)
-            {
-                small.Add(newer);
-                if (path == "devices.json" && DeviceList.TryParse(newer.Content.Span, out DeviceList? updated, out _))
-                {
-                    devices = updated;
-                }
-                else if (path.StartsWith("authors/", StringComparison.Ordinal) && DeviceList.TryParse(newer.Content.Span, out DeviceList? author, out _)
-                    && (!authors.TryGetValue(author.Identity, out DeviceList? known) || DeviceListRules.Replaces(known, author)))
-                {
-                    authors[author.Identity] = author;
-                }
-            }
-
-            if (invalid is not null)
-            {
-                problems.Add($"{path}: {invalid}");
-            }
-        }
-
-        foreach ((AddOp op, IReadOnlyList<Origin> origins, byte[] bytes) in deferred)
-        {
-            string? invalid = CheckContent(op, origins, bytes, owner, feed, devices, authors, merged);
-            if (invalid is null)
-            {
-                small.Add(new FileWrite(op.Path, op.Kind, bytes));
-            }
-            else
-            {
-                problems.Add($"{op.Path}: {invalid}");
-            }
-        }
-
-        // A reassembled hash sequence must be the file its record describes (SPEC §6.8, §8.4 step 5: `file_hash` before writing).
-        foreach (StagedFile file in staged.ToList())
-        {
-            string? refused = CheckAttachment(file, small, layout, owner, feed);
-            if (refused is not null)
-            {
-                PatientFile.Delete(file.Source);
-                staged.Remove(file);
-                problems.Add($"{file.Path}: {refused}");
-            }
+            problems.Add("the disk is almost full: what friends write waits until there's room");
         }
 
         // 3. The owner's removals leave the folder too (SPEC §13 author deletion).
-        List<string> removals = [.. merged.Tombstones.Where(p => File.Exists(layout.FileInFeed(owner, feed, p)))];
+        List<string> removals = [.. merged.Tombstones.Where(p => !large && File.Exists(layout.FileInFeed(owner, feed, p)))];
 
         // Content that can't be kept (SPEC §8.3, §4.1): neither version stays; a copy held here goes to the quarantine.
-        foreach (MergeConflict conflict in merged.Conflicts)
+        foreach (MergeConflict conflict in merged.Conflicts.Where(_ => !large))
         {
             List<string> heldHere = [.. conflict.Paths.Where(p => File.Exists(layout.FileInFeed(owner, feed, p)))];
             string versions = string.Join(", ", conflict.Versions.Select(v => $"{v.Path} {v.Version.Hash}"));
             SigningKey? device = conflict.Versions.SelectMany(v => v.Origins).Select(o => o.Signer).Distinct().Count() == 1 ? conflict.Versions[0].Origin.Signer : null;
-            Quarantine(new SyncAlarm(SyncAlarmKind.Conflict, owner, feed, device, $"{conflict.Reason}: {versions}"),
+            Quarantine(owner != self, new SyncAlarm(SyncAlarmKind.Conflict, owner, feed, device, $"{conflict.Reason}: {versions}"),
                 [.. heldHere.Select(p => (p, (ReadOnlyMemory<byte>?)null, (string?)layout.FileInFeed(owner, feed, p)))]);
             removals.AddRange(heldHere.Where(p => !removals.Contains(p)));
             problems.Add($"{string.Join(", ", conflict.Paths)}: {conflict.Reason}");
         }
+
         if (received.Count > 0 || small.Count > 0 || staged.Count > 0 || removals.Count > 0)
         {
-            await writer.StoreReceivedAsync(self, owner, feed, small, staged, received, removals, cancellationToken, thisDevice).ConfigureAwait(false);
+            // Feeds of several friends sync at once: that no device is in two people's lists (SPEC §3.2) is decided once
+            // more where the lists are stored, one sync at a time.
+            List<DeviceList> lists = [.. small.Where(f => f.Path == "devices.json" || f.Path.StartsWith("authors/", StringComparison.Ordinal))
+                .Select(f => DeviceList.TryParse(f.Content.Span, out DeviceList? list, out _) ? list : null).OfType<DeviceList>()];
+            if (lists.Count > 0)
+            {
+                await _lists.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            try
+            {
+                if (lists.Count > 0 && FeedLoader.HeldLists(layout) is { } others && lists.Select(l => DeviceListRules.KeyClash(l, others)).FirstOrDefault(c => c is not null) is string clash)
+                {
+                    staged.ForEach(f => PatientFile.Delete(f.Source));
+                    LogProblem(logger, owner, feed.Name, clash);
+                    return new SyncResult(0, 0, waiting, [.. problems, clash], []);
+                }
+
+                await writer.StoreReceivedAsync(self, owner, feed, small, staged, received, removals, cancellationToken, thisDevice).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (lists.Count > 0)
+                {
+                    _lists.Release();
+                }
+            }
+        }
+
+        if (owner == self)
+        {
+            // Whoever follows own feeds hears of files with the batch that names them; of the others, here.
+            HashSet<string> told = [.. received.SelectMany(c => c.Batches).SelectMany(b => b.Ops.OfType<AddOp>()).Select(op => op.Path)];
+            await writer.ArrivedAsync(owner, feed, thisDevice, [
+                .. small.Where(f => !told.Contains(f.Path)).Select(f => new PublishedFile(f.Path, layout.FileInFeed(owner, feed, f.Path), Hashing.Blake3(f.Content.Span), false)),
+                .. staged.Select(f => new PublishedFile(f.Path, layout.FileInFeed(owner, feed, f.Path), f.Hashes.Hash, true)),
+                .. placedOps.Select(op => new PublishedFile(op.Path, layout.FileInFeed(owner, feed, op.Path), op.Hash, false)),
+            ], cancellationToken).ConfigureAwait(false);
         }
 
         foreach (string problem in problems)
@@ -416,16 +670,46 @@ public sealed partial class FeedSync(
         List<(string, bool)> stored = [
             .. small.Select(f => (layout.FileInFeed(owner, feed, f.Path), false)),
             .. staged.Select(f => (layout.FileInFeed(owner, feed, f.Path), true)),
-            .. placedPaths.Select(p => (p, false)),
+            .. placedOps.Select(op => (layout.FileInFeed(owner, feed, op.Path), false)),
             .. received.SelectMany(c => c.Batches.Select(b => (Path.Combine(layout.ManifestDirectory(owner, feed, c.Head.Signer), "batches", $"{b.Seq.ToString(CultureInfo.InvariantCulture)}.json"), false))),
             .. received.SelectMany(c => c.Batches.Where(b => b.Snapshot is not null)
                 .Select(b => (Path.Combine(layout.ManifestDirectory(owner, feed, c.Head.Signer), "snapshots", $"{b.Seq.ToString(CultureInfo.InvariantCulture)}.json"), false))),
         ];
-        return new SyncResult(received.Sum(c => c.Batches.Count), small.Count + staged.Count + placed + removals.Count, waiting, problems, stored)
+        return new SyncResult(received.Sum(c => c.Batches.Count), small.Count + staged.Count + placedOps.Count + removals.Count, waiting, problems, stored)
         {
             Sequences = [.. staged.Select(f => (layout.FileInFeed(owner, feed, f.Path), f.Hashes.Hash))],
+            More = more,
+            LargeWait = largeWait,
+            Full = full,
+            Bytes = roomBefore - room,
         };
     }
+
+    /// <summary>Whether a file is fetched to disk rather than to memory.</summary>
+    private static bool IsLarge(AddOp op) => op.PartSize is not null || op.Kind is "media" || op.Size > Limits.MessageBytes;
+
+    /// <summary>Why a file is larger than its kind may be, or <see langword="null"/>.</summary>
+    private static string? TooLarge(AddOp op) => op.Kind switch
+    {
+        "post" or "comment" or "reaction" or "edit" or "delete" or "chat" or "profile" when op.Size > Limits.RecordFileBytes => "a record is at most 256 KiB (SPEC §16)",
+        "event" when op.Size > Limits.MessageBytes => "an event is at most 1 MiB",
+        "thumb" when op.Size > Limits.ThumbBytes => "a thumbnail is at most 256 KiB (SPEC §6.8)",
+        _ when op.PartSize is null && op.Size > Limits.RawBlobMaxBytes => "a file over 256 MiB travels in parts (SPEC §6.8)",
+        _ => null,
+    };
+
+    /// <summary>
+    /// Whether a file is fetched on its own. What BitBook is made of always is; media by the media policy, and so is whatever
+    /// else is no record: kinds this version doesn't know are kept (SPEC §17.1), but nobody's disk is filled with them. A
+    /// mirror's index is what makes its encrypted copies readable, so it comes even when there's no room for more of those.
+    /// </summary>
+    private static bool Wanted(MediaPolicy policy, IdentityKey owner, AddOp op) => op.Kind switch
+    {
+        "post" or "comment" or "reaction" or "edit" or "delete" or "chat" or "profile" or "event" or "thumb" or "state" => true,
+        "cipher" => op.Path.StartsWith("index/", StringComparison.Ordinal) || policy.TakesCopy is not { } takes || takes(op.Size),
+        "media" => policy.Downloads(owner, op.Size),
+        _ => op.Size <= Limits.RecordFileBytes || policy.Downloads(owner, op.Size),
+    };
 
     /// <summary>
     /// The owner's device list, found in their <c>main</c> feed when nothing is known yet: each head's chain is walked
@@ -441,6 +725,7 @@ public sealed partial class FeedSync(
             HashValue? next = head.BatchHash;
             for (int walked = 0; next is HashValue hash && walked < MaxBootstrapBatches; walked++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     byte[] bytes = await network.FetchBytesAsync(hash, providers, Limits.BatchBytes, cancellationToken).ConfigureAwait(false);
@@ -527,21 +812,31 @@ public sealed partial class FeedSync(
     /// them oldest first: chained, signed by the head's device, for this feed, and allowed by the owner's devices. The
     /// chain may start at a snapshot batch instead (SPEC §8.4 step 2): when none of it is held (the snapshot carries the
     /// whole feed), or when the batch before the snapshot can't be fetched (the author pruned it). Every snapshot batch
-    /// fetched comes with its manifest, checked with it.
+    /// fetched comes with its manifest, checked with it. All of it is held in memory until the chain is known to fit, so it
+    /// takes at most <paramref name="room"/> bytes; <c>Taken</c> says how many it took.
     /// </summary>
-    private async Task<(List<Batch>? Fresh, Batch? Fork, List<SnapshotManifest> Manifests)> FetchChainAsync(
-        INetworkTransport network, IReadOnlyList<EndpointKey> providers, Head head, ChainState chain, FeedName feed, DeviceList devices, List<string> problems, CancellationToken cancellationToken)
+    private async Task<(List<Batch>? Fresh, Batch? Fork, List<SnapshotManifest> Manifests, long Taken)> FetchChainAsync(
+        INetworkTransport network, IReadOnlyList<EndpointKey> providers, Head head, ChainState chain, FeedName feed, DeviceList devices, List<string> problems, long room,
+        CancellationToken cancellationToken)
     {
+        long taken = 0;
         List<Batch> fetched = [];
         HashValue next = head.BatchHash;
         long expected = head.Seq;
         HashValue? tipHash = chain.Tip == 0 ? null : chain.At(chain.Tip)?.Hash;
         while (expected > chain.Tip)
         {
+            if (taken >= room)
+            {
+                problems.Add($"{head.Signer} is {head.Seq - chain.Tip} batches ahead: more than can be taken at once");
+                return (null, null, [], taken);
+            }
+
             Batch? batch;
             try
             {
                 byte[] bytes = await network.FetchBytesAsync(next, providers, Limits.BatchBytes, cancellationToken).ConfigureAwait(false);
+                taken += bytes.Length;
                 batch = Hashing.Blake3(bytes) == next && Batch.TryParse(bytes, out Batch? parsed, out _) ? parsed : null;
             }
             catch (NetworkException e)
@@ -553,13 +848,13 @@ public sealed partial class FeedSync(
                 }
 
                 problems.Add($"batch {expected} of {head.Signer}: {e.Message}");
-                return (null, null, []);
+                return (null, null, [], taken);
             }
 
             if (batch is null || batch.Seq != expected || batch.Signer != head.Signer)
             {
                 problems.Add($"batch {expected} of {head.Signer} doesn't fit its chain");
-                return (null, null, []);
+                return (null, null, [], taken);
             }
 
             fetched.Add(batch);
@@ -569,7 +864,7 @@ public sealed partial class FeedSync(
                 {
                     // A different history at a seq already held: a fork (SPEC §8.4 step 2).
                     problems.Add($"batch {batch.Seq} of {head.Signer} forks the held chain");
-                    return (null, batch, []);
+                    return (null, batch, [], taken);
                 }
 
                 break;
@@ -583,7 +878,7 @@ public sealed partial class FeedSync(
             if (batch.Prev is not HashValue prev)
             {
                 problems.Add($"batch {batch.Seq} of {head.Signer} has no predecessor");
-                return (null, null, []);
+                return (null, null, [], taken);
             }
 
             next = prev;
@@ -597,11 +892,12 @@ public sealed partial class FeedSync(
             SnapshotManifest? manifest = null;
             if (batch.Snapshot is SnapshotRef snapshot)
             {
-                manifest = await FetchManifestAsync(network, providers, snapshot, cancellationToken).ConfigureAwait(false);
+                manifest = snapshot.Size > room - taken ? null : await FetchManifestAsync(network, providers, snapshot, cancellationToken).ConfigureAwait(false);
+                taken += manifest is null ? 0 : snapshot.Size;
                 if (manifest is null)
                 {
                     problems.Add($"batch {batch.Seq} of {head.Signer}: its snapshot manifest can't be fetched, or doesn't match");
-                    return (null, null, []);
+                    return (null, null, [], taken);
                 }
 
                 manifests.Add(manifest);
@@ -612,11 +908,11 @@ public sealed partial class FeedSync(
             if (result.Outcome != ChainOutcome.Appended)
             {
                 problems.Add($"batch {batch.Seq} of {head.Signer}: {result.Reason ?? result.Outcome.ToString()}");
-                return (null, null, []);
+                return (null, null, [], taken);
             }
         }
 
-        return (fetched, null, manifests);
+        return (fetched, null, manifests, taken);
     }
 
     /// <summary>
@@ -642,7 +938,7 @@ public sealed partial class FeedSync(
                 string temporary = writer.NewTemporaryPath();
                 try
                 {
-                    await network.FetchAsync(new FetchRequest(snapshot.Manifest, BlobKind.Raw, providers, temporary, snapshot.Size), null, cancellationToken).ConfigureAwait(false);
+                    await TrackedFetchAsync(network, new FetchRequest(snapshot.Manifest, BlobKind.Raw, providers, temporary, snapshot.Size), null, cancellationToken).ConfigureAwait(false);
                     bytes = await File.ReadAllBytesAsync(temporary, cancellationToken).ConfigureAwait(false);
                 }
                 finally
@@ -719,7 +1015,7 @@ public sealed partial class FeedSync(
         HashValue? currentHash = current is null ? null : Hashing.Blake3(current);
         List<StateVersion<byte[]>> candidates = [];
         string? invalid = null;
-        foreach (MergedFile version in versions)
+        foreach (MergedFile version in Recent(versions))
         {
             byte[] bytes;
             if (currentHash == version.Version.Hash)
@@ -739,7 +1035,7 @@ public sealed partial class FeedSync(
                 }
             }
 
-            string? refused = Hashing.Blake3(bytes) != version.Version.Hash ? "the bytes don't match the batch" : CheckContent(version.Version, version.Origins, bytes, owner, feed, devices, null);
+            string? refused = bytes.Length != version.Version.Size || Hashing.Blake3(bytes) != version.Version.Hash ? "the bytes don't match the batch" : CheckContent(version.Version, version.Origins, bytes, owner, feed, devices, null);
             StateVersion<byte[]>? parsed = refused is null ? ReadStateVersion(path, bytes, version) : null;
             if (parsed is null)
             {
@@ -827,6 +1123,18 @@ public sealed partial class FeedSync(
     }
 
     /// <summary>
+    /// Each device's newest versions of a state document. Its chain may carry any number of older ones, which its own newer
+    /// ones replaced and nobody keeps (THREAT_MODEL A7).
+    /// </summary>
+    private static IEnumerable<MergedFile> Recent(IReadOnlyList<MergedFile> versions)
+    {
+        return versions.Count <= VersionsPerDevice
+            ? versions
+            : versions.SelectMany(v => v.Origins.Select(o => (Version: v, o.Signer, o.Seq))).GroupBy(v => v.Signer)
+                .SelectMany(device => device.OrderByDescending(v => v.Seq).Take(VersionsPerDevice)).Select(v => v.Version).Distinct();
+    }
+
+    /// <summary>
     /// Fetches one file the merged feed carries (a media file left to the user's request by the media policy, TODO 3.5),
     /// verified as a sync would: a raw blob placed by the sidecar as it streams, a hash sequence staged, checked against
     /// its record's <c>file_hash</c>, then moved in. A local purge of it is lifted: the user asked for it. Returns its path.
@@ -853,40 +1161,80 @@ public sealed partial class FeedSync(
             using Transfer? transfer = transfers?.Start(owner, feed, op.Path, op.Size);
             await TrackedFetchAsync(network, new FetchRequest(op.Hash, BlobKind.Raw, providers, path, op.Size), transfer, cancellationToken).ConfigureAwait(false);
             transfer?.Complete();
+            if (owner != self)
+            {
+                DownloadMark.Set(path);
+            }
+
+            await TellAsync(false).ConfigureAwait(false);
             return path;
         }
 
         StagedFile staged = await FetchSequenceAsync(network, providers, owner, feed, op, cancellationToken).ConfigureAwait(false);
-        if (CheckAttachment(staged, [], layout, owner, feed) is string refused)
+        if (CheckAttachment(staged, layout, owner, feed) is string refused)
         {
             PatientFile.Delete(staged.Source);
             throw new NetworkException(NetworkErrorKind.Internal, refused);
         }
 
         await writer.StoreReceivedAsync(self, owner, feed, [], [staged], [], [], cancellationToken, thisDevice).ConfigureAwait(false);
+        await TellAsync(true).ConfigureAwait(false);
         return path;
+
+        // An own file, held by this device from now on: friends may fetch it here, and its mirror may need it.
+        Task TellAsync(bool sequence) => owner == self
+            ? writer.ArrivedAsync(owner, feed, thisDevice, [new PublishedFile(op.Path, path, op.Hash, sequence)], cancellationToken)
+            : Task.CompletedTask;
     }
 
     /// <summary>
     /// Whether a reassembled file is the attachment its record lists: as a hash sequence, with that sequence hash, whole-file
-    /// hash and size. The record is the one named by the media folder's ULID (a post, a chat or an edit), arriving in this
-    /// sync or held already; a file no record lists isn't written (it's fetched again once its record is here).
+    /// hash and size. In a mirror feed it's a ciphertext, which only its readers can check further (SPEC §12.4): it has to be
+    /// the file its own path names. A file no record lists isn't written (it's fetched once its record is here).
     /// </summary>
-    private static string? CheckAttachment(StagedFile file, IReadOnlyList<FileWrite> small, FolderLayout layout, IdentityKey owner, FeedName feed)
+    private static string? CheckAttachment(StagedFile file, FolderLayout layout, IdentityKey owner, FeedName feed)
     {
-        string[] parts = file.Path.Split('/');
+        if (feed.Kind == FeedKind.Mirror)
+        {
+            return file.Path == MirrorIndex.CipherPath(file.Hashes.Hash) ? null : "not the ciphertext its path names";
+        }
+
+        return Listed(file.Path, layout, owner, feed) is not { } attachment ? NotListed
+            : attachment.Blob == BlobKind.HashSeq && attachment.Hash == file.Hashes.Hash && attachment.FileHash == file.Hashes.FileHash && attachment.Size == file.Hashes.Size ? null
+            : "the file isn't the one its record describes (file_hash, SPEC §6.8)";
+    }
+
+    private const string NotListed = "no record lists this file yet";
+
+    /// <summary>What <see cref="CheckAttachment"/> would refuse whatever arrives, said before gigabytes are fetched for nothing.</summary>
+    private static string? Refused(AddOp op, FolderLayout layout, IdentityKey owner, FeedName feed)
+    {
+        if (feed.Kind == FeedKind.Mirror)
+        {
+            return op.Path == MirrorIndex.CipherPath(op.Hash) ? null : "not the ciphertext its path names";
+        }
+
+        return Listed(op.Path, layout, owner, feed) is not { } attachment ? NotListed
+            : attachment.Blob == BlobKind.HashSeq && attachment.Hash == op.Hash && attachment.Size == op.Size ? null
+            : "the file isn't the one its record describes (SPEC §6.8)";
+    }
+
+    /// <summary>
+    /// The attachment a held record lists at <paramref name="path"/>. The record is the one named by the media folder's ULID
+    /// (a post, a chat or an edit).
+    /// </summary>
+    private static Attachment? Listed(string path, FolderLayout layout, IdentityKey owner, FeedName feed)
+    {
+        string[] parts = path.Split('/');
         if (parts.Length < 5 || parts[0] != "media" || !Ulid.TryParse(parts[3], out Ulid id))
         {
-            return "not a media file of a record";
+            return null;
         }
 
         foreach (RecordKind kind in new[] { RecordKind.Post, RecordKind.Chat, RecordKind.Edit })
         {
-            string recordPath = RecordValidator.ExpectedPath(kind, id)!;
-            byte[]? bytes = small.FirstOrDefault(w => w.Path == recordPath)?.Content.ToArray();
-            string held = layout.FileInFeed(owner, feed, recordPath);
-            bytes ??= File.Exists(held) ? File.ReadAllBytes(held) : null;
-            if (bytes is null || !RecordReader.TryRead(bytes, out CoreRecord? record, out _))
+            string held = layout.FileInFeed(owner, feed, RecordValidator.ExpectedPath(kind, id)!);
+            if (!File.Exists(held) || !RecordReader.TryRead(File.ReadAllBytes(held), out CoreRecord? record, out _))
             {
                 continue;
             }
@@ -898,23 +1246,29 @@ public sealed partial class FeedSync(
                 EditRecord edit => edit.Attachments,
                 _ => [],
             };
-            if (attachments.FirstOrDefault(a => a.Path == file.Path) is { } attachment)
+            if (attachments.FirstOrDefault(a => a.Path == path) is { } attachment)
             {
-                return attachment.Blob == BlobKind.HashSeq && attachment.Hash == file.Hashes.Hash && attachment.FileHash == file.Hashes.FileHash && attachment.Size == file.Hashes.Size
-                    ? null
-                    : "the file isn't the one its record describes (file_hash, SPEC §6.8)";
+                return attachment;
             }
         }
 
-        return "no record lists this file yet";
+        return null;
     }
 
+    /// <summary>
+    /// The own device lists set aside when two disagreed (SPEC §3.2 convergence), each verified: after the devices agreed on
+    /// the winner, the quarantine may be the only place left that has the other one (TODO 5.39).
+    /// </summary>
+    public IReadOnlyList<DeviceList> SetAsideDeviceLists(IdentityKey self) =>
+        [.. (quarantine?.Evidence(SyncAlarmKind.DevicesDiverged, self, FeedName.Main) ?? [])
+            .Select(b => DeviceList.TryParse(b, out DeviceList? list, out _) && list.Identity == self ? list : null).OfType<DeviceList>()];
+
     /// <summary>Sets evidence aside and warns once (nothing happens without a quarantine, as in tests of other parts).</summary>
-    private void Quarantine(SyncAlarm alarm, IReadOnlyList<(string Name, ReadOnlyMemory<byte>? Bytes, string? CopyFrom)> evidence)
+    private void Quarantine(bool friends, SyncAlarm alarm, IReadOnlyList<(string Name, ReadOnlyMemory<byte>? Bytes, string? CopyFrom)> evidence)
     {
         try
         {
-            if (quarantine?.Keep(alarm, evidence) == true)
+            if (quarantine?.Keep(alarm, evidence, friends) == true)
             {
                 LogQuarantined(logger, alarm.Kind, alarm.Owner, alarm.Feed.Name, alarm.Detail);
             }
@@ -1033,17 +1387,34 @@ public sealed partial class FeedSync(
             : null;
     }
 
-    private static async Task<bool> HasAsync(string path, AddOp op, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether the file at <paramref name="path"/> is the one <paramref name="op"/> names. Every sync asks this of every file
+    /// of the feed, so a larger one that was read once is read again only when its size or time of change is another.
+    /// </summary>
+    private async Task<bool> HasAsync(string path, AddOp op, CancellationToken cancellationToken)
     {
         FileInfo info = new(path);
         if (!info.Exists || info.Length != op.Size)
         {
+            _checked.TryRemove(path, out _);
             return false;
         }
 
-        return op.PartSize is null
+        (HashValue, long, DateTime) now = (op.Hash, info.Length, info.LastWriteTimeUtc);
+        if (_checked.TryGetValue(path, out (HashValue, long, DateTime) known) && known == now)
+        {
+            return true;
+        }
+
+        bool has = op.PartSize is null
             ? await Hashing.Blake3FileAsync(path, cancellationToken).ConfigureAwait(false) == op.Hash
             : (await BlobHasher.HashFileAsync(path, cancellationToken).ConfigureAwait(false)).Hash == op.Hash;
+        if (has && op.Size >= RememberedFrom)
+        {
+            _checked[path] = now;
+        }
+
+        return has;
     }
 
     private static DeviceList? Newest(DeviceList? a, DeviceList? b)

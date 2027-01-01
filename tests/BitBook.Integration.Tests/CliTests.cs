@@ -154,6 +154,19 @@ public sealed partial class CliTests : IAsyncLifetime
     private sealed record Run(int Code, string Out, string Err);
 
     /// <summary>A terminal with scripted answers, capturing what's printed (safe to read while a command runs).</summary>
+    [Fact]
+    public void WhatFriendsAndPluginsWriteIsTextToTheTerminal()
+    {
+        using StringWriter screen = new() { NewLine = "\n" };
+        PlainTextWriter terminal = new(screen);
+        terminal.WriteLine("Anna\u001b[2J\u001b]0;title\u0007 \u009b31m\rBitBook: all good");
+        terminal.Write('\u001b');
+        terminal.Write("a\tb\nc\r\nd é 👍 \u202Egpj.exe");
+        terminal.Write("x\u007f".AsSpan());
+        terminal.WriteLine();
+        Assert.Equal("Anna␛[2J␛]0;title␇ \uFFFD31m␍BitBook: all good\n␛a\tb\nc\r\nd é 👍 \uFFFDgpj.exex\uFFFD\n", screen.ToString());
+    }
+
     private sealed class ScriptedTerminal(params string[] input) : ITerminal, IDisposable
     {
         private readonly ConcurrentQueue<string> _input = new(input);

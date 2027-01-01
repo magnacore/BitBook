@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Text;
+using BitBook.Contracts;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
@@ -39,6 +40,7 @@ public sealed class HandChangeTests : IAsyncLifetime
         (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
         using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
         AsyncServerStreamingCall<DaemonEvent> events = alice.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        Assert.True(await events.ResponseStream.MoveNext(ct)); // the current status: from here on, nothing is missed
         CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Hello\n" }, cancellationToken: ct);
         string file = PathOf(alice, status, post.Path);
         byte[] original = await File.ReadAllBytesAsync(file, ct);
@@ -46,7 +48,7 @@ public sealed class HandChangeTests : IAsyncLifetime
         // An editor saving the usual way: a new file renamed over the old one.
         string text = Encoding.UTF8.GetString(original).Replace("Hello\n", "Hello again\n", StringComparison.Ordinal);
         await File.WriteAllTextAsync(file + ".swp", text, ct);
-        File.Move(file + ".swp", file, overwrite: true);
+        PatientFile.Move(file + ".swp", file, overwrite: true);
 
         await EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.SingleOrDefault()?.Body == "Hello again\n", ct);
         LoadedFeed main = await LoadAsync(alice, status, ct);
@@ -58,9 +60,9 @@ public sealed class HandChangeTests : IAsyncLifetime
 
         // Editing the edit file edits the post again; an unreadable edit is set aside, never lost.
         string editFile = PathOf(alice, status, main.Merge.Files.Keys.Single(p => p.StartsWith("edits/", StringComparison.Ordinal)));
-        await File.WriteAllTextAsync(editFile, Encoding.UTF8.GetString(await File.ReadAllBytesAsync(editFile, ct)).Replace("Hello again", "Third time", StringComparison.Ordinal), ct);
+        await SaveAsync(editFile, Encoding.UTF8.GetString(await File.ReadAllBytesAsync(editFile, ct)).Replace("Hello again", "Third time", StringComparison.Ordinal), ct);
         await EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.Single().Body == "Third time\n", ct);
-        await File.WriteAllTextAsync(file, "---\nkind: post\nThis front matter never ends", ct);
+        await SaveAsync(file, "---\nkind: post\nThis front matter never ends", ct);
         await EventuallyAsync(async () => File.ReadAllBytes(file).SequenceEqual(original) && (await LoadAsync(alice, status, ct)).Problems.Count == 0, ct);
         Assert.Contains(Directory.GetFiles(Quarantine(alice), "*.md", SearchOption.AllDirectories), f => File.ReadAllText(f).Contains("never ends", StringComparison.Ordinal));
         Assert.Equal("Third time\n", (await LoadAsync(alice, status, ct)).Records.Posts.Single().Body);
@@ -74,7 +76,7 @@ public sealed class HandChangeTests : IAsyncLifetime
         CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Gone soon", AttachmentFiles = { await PhotoAsync("photo.jpg", 1, ct) } }, cancellationToken: ct);
         string media = (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments.Single().Path;
 
-        File.Delete(PathOf(alice, status, post.Path));
+        PatientFile.Delete(PathOf(alice, status, post.Path));
         await EventuallyAsync(async () => await LoadAsync(alice, status, ct) is { Problems.Count: 0 } settled && settled.Records.Deleted.Any(d => d.Id.ToString() == post.Id), ct);
         LoadedFeed main = await LoadAsync(alice, status, ct);
         Assert.Empty(main.Problems);
@@ -93,12 +95,12 @@ public sealed class HandChangeTests : IAsyncLifetime
         await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Two photos", AttachmentFiles = { await PhotoAsync("one.jpg", 1, ct), await PhotoAsync("two.jpg", 2, ct) } }, cancellationToken: ct);
         IReadOnlyList<Attachment> before = (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments;
 
-        File.Delete(PathOf(alice, status, before[0].Path));
+        PatientFile.Delete(PathOf(alice, status, before[0].Path));
         await EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments.Count == 1, ct);
 
         // A photo cropped in place: the post now carries the cropped file, under a new name.
         byte[] cropped = [.. Enumerable.Range(0, 5_000).Select(i => (byte)(i % 7))];
-        await File.WriteAllBytesAsync(PathOf(alice, status, before[1].Path), cropped, ct);
+        await SaveAsync(PathOf(alice, status, before[1].Path), cropped, ct);
         await EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Records.Posts.Single().Attachments.Single().Path.EndsWith("edited-two.jpg", StringComparison.Ordinal), ct);
         LoadedFeed main = await LoadAsync(alice, status, ct);
         Assert.Empty(main.Problems);
@@ -115,12 +117,63 @@ public sealed class HandChangeTests : IAsyncLifetime
         (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
         string file = PathOf(alice, status, "profile.md");
         string text = (await File.ReadAllTextAsync(file, ct)).Replace("name: Alice", "name: Alicia", StringComparison.Ordinal) + "I like boats.\n";
-        await File.WriteAllTextAsync(file, text, ct);
+        await SaveAsync(file, text, ct);
 
         await EventuallyAsync(async () => (await LoadAsync(alice, status, ct)).Profile?.Name == "Alicia", ct);
         LoadedFeed main = await LoadAsync(alice, status, ct);
         Assert.Empty(main.Problems);
         Assert.Equal((2L, "I like boats.\n"), (main.Profile!.Seq, main.Profile.Common.Body));
+    }
+
+    /// <summary>
+    /// Programs save by emptying a file and then writing it. On a busy computer the two can lie apart, and what's between
+    /// them isn't what the person meant.
+    /// </summary>
+    [Theory]
+    [InlineData("profile.md")]
+    [InlineData("posts")]
+    public async Task AFileThatWasEmptiedToBeSavedIsWaitedFor(string which)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "The first text\n" }, cancellationToken: ct);
+        string file = which == "posts"
+            ? Directory.EnumerateFiles(PathOf(alice, status, "posts"), $"{post.Id}.md", SearchOption.AllDirectories).Single()
+            : PathOf(alice, status, which);
+        byte[] text = Encoding.UTF8.GetBytes(await File.ReadAllTextAsync(file, ct) + "Written slowly.\n");
+        await using (FileStream saving = new(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+        {
+            // Five times as long as a file must be quiet before it's looked at.
+            await Task.Delay(World.Fast.WatchQuiet * 5, ct);
+            await saving.WriteAsync(text, ct);
+        }
+
+        await EventuallyAsync(
+            async () =>
+            {
+                LoadedFeed main = await LoadAsync(alice, status, ct);
+                return main.Problems.Count == 0
+                    && (which == "posts" ? main.Records.Posts.Single(p => p.Record.Id.ToString() == post.Id).Body : main.Profile?.Common.Body)?.EndsWith("Written slowly.\n", StringComparison.Ordinal) == true;
+            },
+            ct);
+    }
+
+    [Fact]
+    public async Task AFileLeftEmptyIsAnEditInTheEnd()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status status) = await _world.PersonAsync("alice", "Alice");
+        CreatePostResponse post = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Not any more\n" }, cancellationToken: ct);
+        string file = Directory.EnumerateFiles(PathOf(alice, status, "posts"), $"{post.Id}.md", SearchOption.AllDirectories).Single();
+        await SaveAsync(file, string.Empty, ct);
+
+        await EventuallyAsync(
+            async () =>
+            {
+                LoadedFeed main = await LoadAsync(alice, status, ct);
+                return main.Problems.Count == 0 && main.Records.Posts.Single(p => p.Record.Id.ToString() == post.Id).Body.Length == 0;
+            },
+            ct);
     }
 
     [Fact]
@@ -136,8 +189,8 @@ public sealed class HandChangeTests : IAsyncLifetime
         // Saved the way editors do (a new file moved over the old), so the watcher never sees it half-written.
         string edited = Path.Combine(_world.Root, "audience.edited");
         await File.WriteAllTextAsync(edited, "{\"members\":[\"everyone\"]}", ct);
-        File.Move(edited, audience, overwrite: true);
-        File.Delete(devices);
+        PatientFile.Move(edited, audience, overwrite: true);
+        PatientFile.Delete(devices);
         await EventuallyAsync(() => Task.FromResult(File.Exists(devices) && File.ReadAllBytes(audience).SequenceEqual(audienceBytes)), ct);
         Assert.Equal(devicesBytes, await File.ReadAllBytesAsync(devices, ct));
         Assert.Empty((await LoadAsync(alice, status, ct)).Problems);
@@ -154,8 +207,8 @@ public sealed class HandChangeTests : IAsyncLifetime
         await alice.Client.LockAsync(new LockRequest(), cancellationToken: ct);
 
         string file = PathOf(alice, status, kept.Path);
-        await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file, ct)).Replace("Keep me", "Kept, and changed", StringComparison.Ordinal), ct);
-        File.Delete(PathOf(alice, status, dropped.Path));
+        await SaveAsync(file, (await File.ReadAllTextAsync(file, ct)).Replace("Keep me", "Kept, and changed", StringComparison.Ordinal), ct);
+        PatientFile.Delete(PathOf(alice, status, dropped.Path));
         await alice.Client.UnlockAsync(new UnlockRequest { Passphrase = World.Passphrase }, cancellationToken: ct);
 
         await EventuallyAsync(async () => await LoadAsync(alice, status, ct) is { Problems.Count: 0, Missing.Count: 0 } main
@@ -218,8 +271,8 @@ public sealed class HandChangeTests : IAsyncLifetime
         FolderLayout bobLayout = new(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity));
         long bobBatches = Directory.GetFiles(Path.Combine(bob.Options.Folder, "feeds", "main", ".manifest"), "*.json", SearchOption.AllDirectories).Length;
 
-        File.Delete(bobLayout.FileInFeed(aliceId, FeedName.Main, one.Path));
-        await File.WriteAllTextAsync(bobLayout.FileInFeed(aliceId, FeedName.Main, two.Path), "my own notes", ct);
+        PatientFile.Delete(bobLayout.FileInFeed(aliceId, FeedName.Main, one.Path));
+        await SaveAsync(bobLayout.FileInFeed(aliceId, FeedName.Main, two.Path), "my own notes", ct);
         await EventuallyAsync(() => Task.FromResult(
             bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, one.Path) && bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, two.Path)), ct);
         Assert.Contains(Directory.GetFiles(Quarantine(bob), "*.md", SearchOption.AllDirectories), f => File.ReadAllText(f) == "my own notes");
@@ -249,7 +302,7 @@ public sealed class HandChangeTests : IAsyncLifetime
 
         IdentityKey aliceId = IdentityKey.Parse(aliceStatus.Identity);
         string file = new FolderLayout(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity)).FileInFeed(aliceId, FeedName.Main, post.Path);
-        File.Delete(file);
+        PatientFile.Delete(file);
         bob.Core.Indexer.Queue(aliceId, FeedName.Main);
         await EventuallyAsync(async () => !(await bob.Client.TimelineAsync(new TimelineRequest(), cancellationToken: ct)).Posts.Any(p => p.Id == post.Id), ct);
         Assert.False(bob.Core.Watcher.Purged.IsPurged(aliceId, FeedName.Main, post.Path)); // the watcher hasn't looked yet
@@ -317,6 +370,25 @@ public sealed class HandChangeTests : IAsyncLifetime
             ? await FeedLoader.LoadAsync(layout, identity, FeedName.Main, devices, null, ct)
             : throw new InvalidOperationException(error);
     }
+
+    /// <summary>Saves a file the way a person does who's told it's in use (Windows, while BitBook reads it): once more.</summary>
+    private static async Task SaveAsync(string path, byte[] bytes, CancellationToken ct)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await File.WriteAllBytesAsync(path, bytes, ct);
+                return;
+            }
+            catch (IOException) when (OperatingSystem.IsWindows() && attempt < 50)
+            {
+                await Task.Delay(50, ct);
+            }
+        }
+    }
+
+    private static Task SaveAsync(string path, string text, CancellationToken ct) => SaveAsync(path, Encoding.UTF8.GetBytes(text), ct);
 
     private static async Task<HandChange> NextHandChangeAsync(AsyncServerStreamingCall<DaemonEvent> events, CancellationToken ct)
     {

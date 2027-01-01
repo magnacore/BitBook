@@ -59,6 +59,7 @@ public sealed class RealRestartTests : IAsyncLifetime
         AddedBlob added = await alice.AddFileAsync(photo, feed, ct);
         await alice.SetFeedAccessAsync(feed, [bob.LocalEndpoint], ct);
         EndpointKey before = alice.LocalEndpoint;
+        NetworkAddresses where = await alice.GetAddressesAsync(ct);
 
         using EventLog events = new(alice);
         alice.CurrentInstance!.Kill();
@@ -71,8 +72,12 @@ public sealed class RealRestartTests : IAsyncLifetime
         Assert.True(events.Any<NetworkRestarted>(_ => true), $"the killed sidecar wasn't restarted: {said}");
         Assert.Equal(before, alice.LocalEndpoint);
 
-        // Bob needs Alice's new address (a new process binds a new port); her grants and peers came back by replay.
-        await bob.AddAddressHintsAsync(alice.LocalEndpoint, ToHints(await alice.GetAddressesAsync(ct)), ct);
+        // She's where Bob knew her: the new process listens at the same port (TODO 5.34). Her grants and peers came back by
+        // replay.
+        Assert.NotEqual(0, where.Port);
+        NetworkAddresses now = await alice.GetAddressesAsync(ct);
+        Assert.Equal(where.Port, now.Port);
+        Assert.Equal(where.Direct, now.Direct);
         string target = Path.Combine(bobFolder, "media", "p.jpg");
         // One attempt, no retries: the blob must have survived the kill (the store commits before AddFile returns).
         await bob.FetchAsync(new FetchRequest(added.Hash, BlobKind.Raw, [alice.LocalEndpoint], target, 5), null, ct);

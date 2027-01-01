@@ -373,15 +373,7 @@ public sealed class FeedSyncTests : IAsyncLifetime
     public async Task ADownloadWithoutProgressIsStoppedAndTheNextRoundFetchesIt()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        Ulid id = Ulid.New(Now);
-        string temporary = _aliceWriter.NewTemporaryPath();
-        await File.WriteAllBytesAsync(temporary, new byte[4096], ct);
-        BlobHashes hashes = await BlobHasher.HashFileAsync(temporary, ct);
-        string media = FeedPaths.MediaPath(id, "photo.jpg");
-        Attachment attachment = new(media, null, "image/jpeg", hashes.Size, hashes.FileHash, BlobKind.Raw, hashes.Hash, null);
-        byte[] record = RecordWriter.Post(new RecordHeader(id, _alice.Identity, Now), "main", [attachment], "Photo", _aliceSigner);
-        await _aliceWriter.PublishAsync(
-            _alice.Identity, FeedName.Main, _aliceSigner, [new FileWrite(RecordValidator.ExpectedPath(RecordKind.Post, id)!, "post", record)], ct, [new StagedFile(media, "media", temporary, hashes)]);
+        (string media, string post) = await PostPhotoAsync(new byte[4096], ct);
         DaemonOptions bobOptions = new(BobFolder, _root, "bitbook-net", Path.Combine(_root, "b.id"), new KdfSettings(2, 65536));
         FeedSync sync = new(bobOptions, _bobWriter, _purged, NullLogger<FeedSync>.Instance) { StallTimeout = TimeSpan.FromMilliseconds(300) };
         Head head = await ServeAndHeadAsync(FeedName.Main, ct);
@@ -390,6 +382,7 @@ public sealed class FeedSyncTests : IAsyncLifetime
         SyncResult stalled = await sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, [head], _policy, ct);
         Assert.Contains(stalled.Problems, p => p.StartsWith(media, StringComparison.Ordinal) && p.Contains("no progress", StringComparison.Ordinal));
         Assert.False(File.Exists(Path.Combine(CopyDirectory(), media)));
+        Assert.True(File.Exists(Path.Combine(CopyDirectory(), post)), "the post came first");
 
         // A provider that trickles a byte at a time is stopped just the same (THREAT_MODEL A7).
         _network.StallFetches = false;
@@ -401,6 +394,126 @@ public sealed class FeedSyncTests : IAsyncLifetime
         SyncResult result = await sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, [head], _policy, ct);
         Assert.Empty(result.Problems);
         Assert.True(File.Exists(Path.Combine(CopyDirectory(), media)));
+    }
+
+    [Fact]
+    public async Task ManyFilesArriveInPortionsEachStoredBeforeTheNext()
+    {
+        // A friend's feed may bring any number of files: only so many are held in memory at once (THREAT_MODEL A7).
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        for (int i = 0; i < 5; i++)
+        {
+            await PostAsync($"Post {i}", ct);
+        }
+
+        using FeedSync sync = BobSync(portionBytes: 1);
+        List<SyncResult> portions = await SmallAsync(sync, [await ServeAndHeadAsync(FeedName.Main, ct)], _policy, long.MaxValue, ct);
+        Assert.True(portions.Count >= 5, $"{portions.Count} portions");
+        Assert.All(portions.SelectMany(p => p.Stored), f => Assert.True(File.Exists(f.Path)));
+        Assert.Empty(portions.SelectMany(p => p.Problems));
+        LoadedFeed loaded = await LoadCopyAsync(ct);
+        Assert.Empty(loaded.Problems);
+        Assert.Equal(5, loaded.Records.Posts.Count);
+    }
+
+    [Fact]
+    public async Task AFeedTakesNoMoreThanItsRoom()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Head head = await ServeAndHeadAsync(FeedName.Main, ct);
+        Assert.Empty((await SyncAsync([head], ct)).Problems);
+        for (int i = 0; i < 20; i++)
+        {
+            await PostAsync(new string('x', 10_000), ct);
+        }
+
+        // All of it is a few hundred KB; the friend has 60 KB left (SPEC §16).
+        head = await ServeAndHeadAsync(FeedName.Main, ct);
+        List<SyncResult> portions = await SmallAsync(_sync, [head], _policy, 60_000, ct);
+        Assert.Contains(portions, p => p.Full);
+        Assert.InRange(portions.Sum(p => p.Bytes), 1, 60_000);
+        Assert.InRange((await LoadCopyAsync(ct)).Records.Posts.Count, 1, 5);
+    }
+
+    [Fact]
+    public async Task AChainTooLongForMemoryIsLeftAlone()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        for (int i = 0; i < 10; i++)
+        {
+            await PostAsync($"Post {i}", ct);
+        }
+
+        using FeedSync sync = BobSync(chainBytes: 1000);
+        SyncResult result = Assert.Single(await SmallAsync(sync, [await ServeAndHeadAsync(FeedName.Main, ct)], _policy, long.MaxValue, ct));
+        Assert.Contains(result.Problems, p => p.Contains("more than can be taken at once", StringComparison.Ordinal));
+        Assert.Equal(0, result.NewBatches);
+        Assert.InRange(result.Bytes, 1, 1000 + Limits.BatchBytes);
+    }
+
+    [Fact]
+    public async Task FriendsDontFillTheLastOfTheDisk()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await PostAsync("Hello", ct);
+        Head head = await ServeAndHeadAsync(FeedName.Main, ct);
+        MediaPolicy full = _policy with { FreeBytes = () => MediaPolicy.LastBytes };
+        SyncResult result = await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, [head], full, ct);
+        Assert.Equal(0, result.Files);
+
+        // Text still comes when there's no room for media any more.
+        MediaPolicy little = _policy with { FreeBytes = () => MediaPolicy.LastBytes + (1024 * 1024) };
+        result = await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, [head], little, ct);
+        Assert.Empty(result.Problems);
+        Assert.Single((await LoadCopyAsync(ct)).Records.Posts);
+    }
+
+    [Fact]
+    public async Task WhatIsntMediaHasItsOwnLimits()
+    {
+        // A friend names their files as they like. A "record" of many megabytes isn't one, and a kind this version doesn't
+        // know downloads by itself only as media would (SPEC §17.1: it's kept, if the user wants it).
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        List<StagedFile> staged = [];
+        string record = RecordValidator.ExpectedPath(RecordKind.Post, Ulid.New(Now))!;
+        foreach ((string path, string kind, int size) in new[] { (record, "post", Limits.RecordFileBytes + 1), ("x/poll/large.bin", "poll", 2_000_000), ("x/poll/small.bin", "poll", 2_000) })
+        {
+            string temporary = _aliceWriter.NewTemporaryPath();
+            await File.WriteAllBytesAsync(temporary, new byte[size], ct);
+            staged.Add(new StagedFile(path, kind, temporary, await BlobHasher.HashFileAsync(temporary, ct)));
+        }
+
+        await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner, [], ct, staged);
+        Head head = await ServeAndHeadAsync(FeedName.Main, ct);
+        SyncResult result = await _sync.SyncAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, [head], _policy with { AutoBytes = 1_000_000 }, ct);
+        Assert.True(result.Problems.Any(p => p.StartsWith(record, StringComparison.Ordinal) && p.Contains("256 KiB", StringComparison.Ordinal)), string.Join("; ", result.Problems));
+        Assert.Equal((false, false, true), (Held(record), Held("x/poll/large.bin"), Held("x/poll/small.bin")));
+
+        await SyncAsync([head], ct);
+        Assert.True(Held("x/poll/large.bin"));
+        bool Held(string path) => File.Exists(Path.Combine(CopyDirectory(), path));
+    }
+
+    [Fact]
+    public async Task AFileOnceCheckedIsReadAgainOnlyWhenItChanged()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (string media, _) = await PostPhotoAsync(new byte[100_000], ct);
+        Head head = await ServeAndHeadAsync(FeedName.Main, ct);
+        await SyncAsync([head], ct);
+        string held = Path.Combine(CopyDirectory(), media);
+        await SyncAsync([head], ct);
+
+        // Locked against reading, so a sync that read it would say so.
+        await using (FileStream locked = new(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Empty((await SyncAsync([head], ct)).Problems);
+        }
+
+        await File.WriteAllBytesAsync(held, new byte[100_001], ct);
+        Assert.Equal(0, (await SyncAsync([head], ct)).Files); // a hand change: the watcher's to settle, never overwritten
+        File.Delete(held);
+        Assert.Equal(1, (await SyncAsync([head], ct)).Files);
     }
 
     [Fact]
@@ -820,6 +933,38 @@ public sealed class FeedSyncTests : IAsyncLifetime
         string path = Path.Combine(new FolderLayout(BobFolder, _bob).ManifestDirectory(_alice.Identity, FeedName.Main, head.Signer), "batches", $"{head.Seq}.json");
         Assert.True(Batch.TryParse(File.ReadAllBytes(path), out Batch? batch, out string? error), error);
         return batch;
+    }
+
+    /// <summary>Alice posts one photo. Returns its path, and the post's.</summary>
+    private async Task<(string Media, string Post)> PostPhotoAsync(byte[] content, CancellationToken ct)
+    {
+        Ulid id = Ulid.New(Now);
+        string temporary = _aliceWriter.NewTemporaryPath();
+        await File.WriteAllBytesAsync(temporary, content, ct);
+        BlobHashes hashes = await BlobHasher.HashFileAsync(temporary, ct);
+        string media = FeedPaths.MediaPath(id, "photo.jpg");
+        string post = RecordValidator.ExpectedPath(RecordKind.Post, id)!;
+        Attachment attachment = new(media, null, "image/jpeg", hashes.Size, hashes.FileHash, BlobKind.Raw, hashes.Hash, null);
+        byte[] record = RecordWriter.Post(new RecordHeader(id, _alice.Identity, Now), "main", [attachment], "Photo", _aliceSigner);
+        await _aliceWriter.PublishAsync(_alice.Identity, FeedName.Main, _aliceSigner, [new FileWrite(post, "post", record)], ct, [new StagedFile(media, "media", temporary, hashes)]);
+        return (media, post);
+    }
+
+    private FeedSync BobSync(long portionBytes = 16 * 1024 * 1024, long chainBytes = 128 * 1024 * 1024)
+    {
+        DaemonOptions options = new(BobFolder, _root, "bitbook-net", Path.Combine(_root, "b.id"), new KdfSettings(2, 65536));
+        return new FeedSync(options, _bobWriter, _purged, NullLogger<FeedSync>.Instance) { PortionBytes = portionBytes, ChainBytes = chainBytes };
+    }
+
+    private async Task<List<SyncResult>> SmallAsync(FeedSync sync, IReadOnlyList<Head> heads, MediaPolicy policy, long room, CancellationToken ct)
+    {
+        List<SyncResult> portions = [];
+        await foreach (SyncResult portion in sync.SmallAsync(_bobNet, _bob, _alice.Identity, FeedName.Main, _aliceDevices, heads, policy, room, null, null, ct))
+        {
+            portions.Add(portion);
+        }
+
+        return portions;
     }
 
     private Task<SyncResult> SyncAsync(IReadOnlyList<Head> heads, CancellationToken ct)

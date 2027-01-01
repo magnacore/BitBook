@@ -31,7 +31,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: try-${{ github.ref }}-${{ inputs.os }}-${{ inputs.project }}
+  group: try-${{ github.ref }}-${{ inputs.os }}-${{ inputs.project }}-${{ inputs.only }}
   cancel-in-progress: true
 
 env:
@@ -60,11 +60,9 @@ jobs:
       - name: Sidecar
         if: inputs.sidecar
         run: |
-          case "${RUNNER_OS}" in
-            Windows) choco install protoc --no-progress -y ;;
-            macOS) brew install protobuf ;;
-            *) sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler ;;
-          esac
+          dotnet restore BitBook.slnx --locked-mode
+          PROTOC="$(packaging/protoc.sh)"
+          export PROTOC
           rustup toolchain install "${RUST_VERSION}" --profile minimal
           rustup default "${RUST_VERSION}"
           cargo build --manifest-path native/bitbook-net/Cargo.toml --locked

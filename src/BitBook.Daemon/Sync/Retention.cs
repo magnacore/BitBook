@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Globalization;
+using BitBook.Contracts;
 using BitBook.Core.Encodings;
 using BitBook.Core.Layout;
 using BitBook.Core.Records;
@@ -10,7 +11,7 @@ namespace BitBook.Daemon.Sync;
 
 /// <summary>What a retention run removed.</summary>
 /// <param name="Expired">Records and media older than <c>retention.months</c>.</param>
-/// <param name="Evicted">Media removed, oldest first, to bring friends' media under <c>storage.disk_cap_gb</c>.</param>
+/// <param name="Evicted">Media removed, from whoever takes most, to bring friends' media under <c>storage.disk_cap_gb</c>.</param>
 /// <param name="Emptied">Folders of <c>.local/trash/</c> deleted for good, older than <c>storage.trash_months</c>.</param>
 public sealed record RetentionResult(int Expired, int Evicted, int Emptied = 0);
 
@@ -19,7 +20,8 @@ public sealed record RetentionResult(int Expired, int Evicted, int Emptied = 0);
 /// included), never in own ones:
 /// <list type="bullet">
 /// <item>records and their media older than <c>retention.months</c> (by their ULID time) are deleted;</item>
-/// <item>then, while friends' media take more than <c>storage.disk_cap_gb</c>, the oldest media go;</item>
+/// <item>then, while friends' media take more than <c>storage.disk_cap_gb</c>, the oldest media of the friend whose media
+/// take most go: whoever posts more than the others pays for it themselves (THREAT_MODEL A7);</item>
 /// <item>and what waited in <c>.local/trash/</c> longer than <c>storage.trash_months</c> is deleted for good (SPEC 1.4
 /// §15, TODO 5.19): removed files (deleted posts, removed attachments, replaced photos, removed plugins' data) aren't
 /// lost at once, but don't fill the disk either.</item>
@@ -118,22 +120,8 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
             media.AddRange(files.Where(f => f.IsMedia && f.Time >= cutoff));
         }
 
-        // Over the cap: the oldest media first, never records (they're small, and they're what the user reads).
-        long total = media.Sum(m => m.Size);
-        List<Held> evict = [];
-        foreach (Held file in media.OrderBy(m => m.Time).ThenBy(m => m.Path, StringComparer.Ordinal))
-        {
-            if (total <= capBytes)
-            {
-                break;
-            }
-
-            evict.Add(file);
-            total -= file.Size;
-        }
-
         int evicted = 0;
-        foreach (IGrouping<(IdentityKey Owner, FeedName Feed), Held> group in evict.GroupBy(f => (f.Owner, f.Feed)))
+        foreach (IGrouping<(IdentityKey Owner, FeedName Feed), Held> group in OverTheCap(media, capBytes).GroupBy(f => (f.Owner, f.Feed)))
         {
             evicted += await PruneAsync(self, group.Key.Owner, group.Key.Feed, [.. group.Select(f => f.Path)], cancellationToken).ConfigureAwait(false);
         }
@@ -145,6 +133,34 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
 
         int emptied = trashMonths is int keep ? EmptyTrash(keep) : 0;
         return new RetentionResult(expired, evicted, emptied);
+    }
+
+    /// <summary>
+    /// The media to remove so that the rest fits in <paramref name="capBytes"/>: again and again the oldest of the friend
+    /// whose media take most. Never records (they're small, and they're what the user reads).
+    /// </summary>
+    private static List<Held> OverTheCap(List<Held> media, long capBytes)
+    {
+        long total = media.Sum(m => m.Size);
+        PriorityQueue<Queue<Held>, long> owners = new();
+        foreach (IGrouping<IdentityKey, Held> owner in media.GroupBy(m => m.Owner))
+        {
+            owners.Enqueue(new Queue<Held>(owner.OrderBy(m => m.Time).ThenBy(m => m.Path, StringComparer.Ordinal)), -owner.Sum(m => m.Size));
+        }
+
+        List<Held> evict = [];
+        while (total > capBytes && owners.TryDequeue(out Queue<Held>? most, out long takes))
+        {
+            Held oldest = most.Dequeue();
+            evict.Add(oldest);
+            total -= oldest.Size;
+            if (most.Count > 0)
+            {
+                owners.Enqueue(most, takes + oldest.Size);
+            }
+        }
+
+        return evict;
     }
 
     /// <summary>
@@ -169,7 +185,7 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
                 && DateTimeOffset.TryParseExact(name[^TrashTime.Length..], TrashTimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset at)
                 && (months == 0 || at < cutoff))
             {
-                Directory.Delete(directory, recursive: true);
+                PatientFile.DeleteDirectory(directory);
                 emptied++;
             }
         }
@@ -207,7 +223,9 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
 
     /// <summary>
     /// The dated files of a feed: records (<c>&lt;kind&gt;/YYYY/MM/&lt;ULID&gt;.md</c>) and media and thumbnails
-    /// (<c>media/YYYY/MM/&lt;ULID&gt;/…</c>), each with its record's ULID time. State documents have none and stay.
+    /// (<c>media/YYYY/MM/&lt;ULID&gt;/…</c>), each with its record's ULID time, and files of kinds this version doesn't know
+    /// (<c>x/…</c>, SPEC §17.1), treated as media. State documents stay. The author chose the ULID, so nothing counts as newer
+    /// than it arrived: a post from the year 2100 would never go.
     /// </summary>
     private static IEnumerable<Held> Scan(FolderLayout layout, IdentityKey owner, FeedName feed)
     {
@@ -221,26 +239,30 @@ public sealed partial class Retention(DaemonOptions options, FeedWriter writer, 
         {
             string path = Path.GetRelativePath(directory, file).Replace(Path.DirectorySeparatorChar, '/');
             string[] parts = path.Split('/');
-            if (parts[0] == ".manifest" || parts.Length < 4)
+            bool unknown = parts[0] == "x";
+            if (parts[0] == ".manifest" || (!unknown && parts.Length < 4))
             {
                 continue;
             }
 
             bool isMedia = parts[0] == "media";
-            string ulid = isMedia ? parts[3] : Path.GetFileNameWithoutExtension(parts[3]);
-            if ((isMedia ? parts.Length >= 5 : parts.Length == 4 && parts[3].EndsWith(".md", StringComparison.Ordinal)) && Ulid.TryParse(ulid, out Ulid id))
+            string ulid = unknown ? string.Empty : isMedia ? parts[3] : Path.GetFileNameWithoutExtension(parts[3]);
+            Ulid id = default;
+            if (unknown || ((isMedia ? parts.Length >= 5 : parts.Length == 4 && parts[3].EndsWith(".md", StringComparison.Ordinal)) && Ulid.TryParse(ulid, out id)))
             {
                 long size;
+                DateTimeOffset arrived;
                 try
                 {
-                    size = new FileInfo(file).Length;
+                    FileInfo info = new(file);
+                    (size, arrived) = (info.Length, info.LastWriteTimeUtc);
                 }
                 catch (FileNotFoundException)
                 {
                     continue;
                 }
 
-                yield return new Held(owner, feed, path, id.Time, isMedia, size);
+                yield return new Held(owner, feed, path, unknown || id.Time > arrived ? arrived : id.Time, isMedia || unknown, size);
             }
         }
     }

@@ -11,7 +11,7 @@ Contract: [src/BitBook.App/AGENTS.md](../../../src/BitBook.App/AGENTS.md). Desig
 
 Texts: add each to `Localization/Strings.resx` **and** a property line to `Localization/Strings.cs` (`StringsTests` fails on a mismatch); views use `{x:Static l:Strings.Key}`, code `Strings.Key` or `Loc.Format(...)`. Don't use the SDK's typed-resource generation: `dotnet format` (in `build.sh`) doesn't see build-generated classes and reports their `using`s as unnecessary.
 
-1. A view model deriving from `PageViewModel` (takes `PlatformServices`, `IUiThread`; `RunAsync` turns an `RpcException` into `Error`). Implement `IFollowsEvents` if it reacts to daemon events.
+1. A view model deriving from `PageViewModel` (takes `PlatformServices`, `IUiThread`; `RunAsync` turns an `RpcException` into `Error`; `LoadAsync` uses `RunLoadAsync`, which also drops an answer older than the one shown, because reloads overlap). Implement `IFollowsEvents` if it reacts to daemon events.
 2. A view `Views/<Name>View.axaml` with `x:DataType="vm:<Name>ViewModel"` (compiled bindings are on), and a code-behind that only calls `InitializeComponent()`.
 3. Register the pair in `Views/ViewLocator.cs` (a table, no reflection).
 4. Only token resources and classes: `{StaticResource PadPage}`, `Classes="TitleMedium"`, `{DynamicResource OnSurfaceVariant}`. `UiRulesTests` fails on `#hex`, literal `FontSize`, or literal brushes outside `Theme/`.
@@ -35,7 +35,7 @@ Texts: add each to `Localization/Strings.resx` **and** a property line to `Local
 - **Styles beat the Fluent `ControlTheme`'s state selectors**, whatever their specificity: one `ListBox.Navigation ListBoxItem /template/ ContentPresenter#PART_ContentPresenter` setter clears every selected/pointer-over background Fluent draws.
 - **A `MenuFlyout`'s items can bind `$parent[UserControl]`** from a row's `DataTemplate` (checked by opening the menu headless and running the item's command, `LayoutTests.ARowsSecondaryActionsWaitInItsMoreMenuAndWork`): open it with `flyout.ShowAt(button)` and `HeadlessUi.Settle()`.
 
-- **The image decoder throws `NullReferenceException`** (in `Avalonia.Skia.ImmutableBitmap`) on bytes that aren't a picture. Check the signature first: `PictureFormat.IsPicture` / `IsPictureFile`.
+- **The image decoder throws `NullReferenceException`** (in `Avalonia.Skia.ImmutableBitmap`) on bytes that aren't a picture. Check the signature first: `PictureFormat.IsPicture` / `IsPictureFile`. And the size before decoding: `PictureFormat.CanDecode` (a 41 KB PNG of 12,000×12,000 took 775 MB).
 - `Bitmap.CopyPixels` has only the buffer overload `(PixelRect, nint, int bufferSize, int stride)`, in the bitmap's own `Format` (`Rgba8888` or `Bgra8888`): use `Marshal.AllocHGlobal` + `Marshal.Copy` (no `unsafe`).
 - `Bitmap.Save(path)` with a quality int is obsolete (warnings are errors): `Save(path, PngBitmapEncoderOptions.Default)`.
 - **Don't set `Foreground` in the base `TextBlock` style**: it overrides inheritance, so text inside `Button.Filled` or a banner turns `OnSurface`. Colour comes from the window, and components set their on-colour.
@@ -49,6 +49,7 @@ Texts: add each to `Localization/Strings.resx` **and** a property line to `Local
 ## Headless tests
 
 - Avalonia.Headless.XUnit 12.1.3 needs xunit.v3 3.x; the repo runs 4.0, so `HeadlessUi` starts one `HeadlessUnitTestSession` (entry type with a static `BuildAvaloniaApp()` using `UseSkia()` and `UseHeadless(new() { UseHeadlessDrawing = false })` so frames can be captured).
+- An answer that takes its time: a `FakeDaemon.On` handler may return a `Task<TResponse>`, so a test decides which of two calls is answered last (`LoadOrderTests`).
 - Control tests: `HeadlessUi.RunAsync(() => …)`; call `HeadlessUi.Settle()` after changes (runs jobs and render ticks); `window.CaptureRenderedFrame()`.
 - **Any test that creates an Avalonia object (a `Control`, even a `Border` from a fake) must run inside `HeadlessUi.RunAsync`**: the first thread to touch Avalonia claims its dispatcher, and other tests then fail at random with "a different thread owns it" (seen under stress with the fake video surface).
 - View-model tests need no Avalonia: `TestRig` (a `FakeDaemon` `CallInvoker` answering RPCs by name, `FakeConnection.Set(state)` / `Raise(event)`, `FakePlatform`) and `InlineUiThread`.

@@ -218,6 +218,47 @@ async fn the_dht_nodes_port_is_reported_for_friends_only_when_it_runs() -> TestR
 }
 
 #[tokio::test]
+async fn a_restarted_node_listens_where_it_did_unless_someone_else_does() -> TestResult {
+    // TODO 5.34: friends know this device by its address, so it keeps its port while it can.
+    let dir = scratch("kept-port");
+    let at = |port: u32| v1::StartRequest {
+        bind_addrs: vec!["127.0.0.1:0".into()],
+        mdns: v1::MdnsMode::Off.into(),
+        preferred_port: port,
+        ..Default::default()
+    };
+    let taken = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let port = u32::from(taken.local_addr()?.port());
+
+    // Someone else has the port: a free one instead of an error.
+    let mut elsewhere = Sidecar::spawn_with(&dir, "elsewhere", at(port)).await?;
+    let addresses = elsewhere
+        .client
+        .get_addresses(v1::GetAddressesRequest {})
+        .await?
+        .into_inner();
+    assert_ne!(addresses.port, 0);
+    assert_ne!(addresses.port, port);
+    assert_eq!(addresses.direct, vec![format!("127.0.0.1:{}", addresses.port)]);
+
+    // It's free again only a moment after the node starts: worth another try.
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        drop(taken);
+    });
+    let mut back = Sidecar::spawn_with(&dir, "back", at(port)).await?;
+    release.await?;
+    let addresses = back
+        .client
+        .get_addresses(v1::GetAddressesRequest {})
+        .await?
+        .into_inner();
+    assert_eq!(addresses.port, port, "the same port once it's free");
+    assert_eq!(addresses.direct, vec![format!("127.0.0.1:{port}")]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn calls_without_the_session_token_are_refused() -> TestResult {
     let dir = scratch("token");
     let node = Sidecar::spawn(&dir, "a").await?;
@@ -393,6 +434,7 @@ async fn blobs_flow_only_through_feed_grants_and_are_placed_safely() -> TestResu
         destination: Some(v1::fetch_request::Destination::FolderPath(
             path.to_string_lossy().into_owned(),
         )),
+        expected_size: content.len() as u64,
         ..Default::default()
     };
     // No grant yet: the feed's blobs are closed to Bob.
@@ -461,15 +503,28 @@ async fn blobs_flow_only_through_feed_grants_and_are_placed_safely() -> TestResu
         Code::ResourceExhausted
     );
 
-    // Dropping the blob keeps Alice's own file (it was only referenced).
+    // Dropping the blob keeps Alice's own file (it was only referenced); until then, it's listed.
+    assert_eq!(kept(&mut alice.client).await?, vec![added.hash.clone()]);
+    assert!(kept(&mut bob.client).await?.contains(&added.hash));
     alice
         .client
         .drop(v1::DropRequest {
             hashes: vec![added.hash.clone()],
         })
         .await?;
+    assert!(kept(&mut alice.client).await?.is_empty());
     assert_eq!(std::fs::read(&original)?, content);
     Ok(())
+}
+
+/// Everything the store keeps.
+async fn kept(client: &mut Client) -> Result<Vec<Vec<u8>>, Status> {
+    let mut messages = client.list_blobs(v1::ListBlobsRequest {}).await?.into_inner();
+    let mut hashes = Vec::new();
+    while let Some(some) = messages.message().await? {
+        hashes.extend(some.hashes);
+    }
+    Ok(hashes)
 }
 
 #[tokio::test]
@@ -526,6 +581,32 @@ async fn large_files_travel_as_hash_sequences_into_staging() -> TestResult {
         blake3::hash(&std::fs::read(&done.path)?).as_bytes().to_vec(),
         added.file_hash
     );
+    Ok(())
+}
+
+/// Nobody having a large file is the daemon's cue to ask elsewhere: it must read as that, not as an internal error, and
+/// leave nothing in staging (TODO 5.32).
+#[tokio::test]
+async fn a_large_file_nobody_has_is_not_found() -> TestResult {
+    let dir = scratch("chunked-none");
+    let mut alice = Sidecar::spawn(&dir, "a").await?;
+    let mut bob = Sidecar::spawn(&dir, "b").await?;
+    alice.befriend(&mut bob).await?;
+    bob.befriend(&mut alice).await?;
+    let refused = run_fetch(
+        &mut bob.client,
+        v1::FetchRequest {
+            hash: vec![5u8; 32],
+            format: v1::BlobFormat::HashSeq.into(),
+            providers: vec![alice.id.clone()],
+            split: true,
+            destination: Some(v1::fetch_request::Destination::StagingName("none.part".into())),
+            expected_size: 40 * 1024 * 1024,
+        },
+    )
+    .await
+    .expect_err("nobody has it");
+    assert_eq!(refused.code(), Code::NotFound, "{refused}");
     Ok(())
 }
 

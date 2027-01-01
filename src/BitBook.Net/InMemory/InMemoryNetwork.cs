@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using BitBook.Core.Crypto;
@@ -240,6 +241,12 @@ public sealed class InMemoryNetwork(int seed = 1)
 
     /// <summary>Makes every blob download crawl a byte every 20 ms until cancelled (a provider that trickles).</summary>
     public bool TrickleFetches { get; set; }
+
+    /// <summary>
+    /// Devices that announce and answer as usual, but never send a byte of any blob: who downloads from one waits until it
+    /// gives up by itself (THREAT_MODEL A7).
+    /// </summary>
+    public ConcurrentDictionary<EndpointKey, bool> Silent { get; } = new();
 
     internal void Gossip(InMemoryTransport from, Key32 topic, byte[] message)
     {
@@ -679,7 +686,7 @@ public sealed class InMemoryTransport : INetworkTransport
         ArgumentNullException.ThrowIfNull(request);
         string target = request.Format == BlobKind.Raw ? NewFileInFolder(request.Destination) : NewFileInStaging(request.Destination);
         (StoredBlob blob, EndpointKey provider) = Download(request.Hash, request.Providers);
-        if (_network.StallFetches)
+        if (_network.StallFetches || _network.Silent.ContainsKey(provider))
         {
             await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
         }
@@ -710,14 +717,19 @@ public sealed class InMemoryTransport : INetworkTransport
     }
 
     /// <inheritdoc />
-    public Task<byte[]> FetchBytesAsync(HashValue hash, IReadOnlyList<EndpointKey> providers, int limit, CancellationToken cancellationToken)
+    public async Task<byte[]> FetchBytesAsync(HashValue hash, IReadOnlyList<EndpointKey> providers, int limit, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, TransportLimits.FetchBytesMax);
-        (StoredBlob blob, EndpointKey _) = Download(hash, providers);
+        (StoredBlob blob, EndpointKey provider) = Download(hash, providers);
+        if (_network.Silent.ContainsKey(provider))
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+        }
+
         return blob.Data.Length > limit
             ? throw new NetworkException(NetworkErrorKind.TooLarge, "the blob is larger than the limit")
-            : Task.FromResult(blob.Data.ToArray());
+            : blob.Data.ToArray();
     }
 
     /// <inheritdoc />
@@ -734,6 +746,16 @@ public sealed class InMemoryTransport : INetworkTransport
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<HashValue>> ListBlobsAsync(CancellationToken cancellationToken)
+    {
+        RequireStarted();
+        lock (_network.Sync)
+        {
+            return Task.FromResult<IReadOnlyList<HashValue>>([.. _store.Keys]);
+        }
     }
 
     /// <inheritdoc />

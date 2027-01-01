@@ -429,9 +429,11 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
 
         if (item.PluginNotification is { } shown)
         {
-            // A plugin's notification (with the notifications permission): the system's, and the snackbar.
-            _services.Notifications.Show(shown.Title, shown.Body);
-            Notify(shown.Body.Length > 0 ? $"{shown.Title}: {shown.Body}" : shown.Title);
+            // A plugin's notification (with the notifications permission): the system's, and the snackbar. It always says
+            // that a plugin is speaking, so none can pass for BitBook or a friend.
+            string title = shown.PluginName.Length > 0 ? Loc.Format(Strings.PluginSays, shown.PluginName, shown.Title) : shown.Title;
+            _services.Notifications.Show(title, shown.Body);
+            Notify(shown.Body.Length > 0 ? $"{title}: {shown.Body}" : title);
         }
     }
 }

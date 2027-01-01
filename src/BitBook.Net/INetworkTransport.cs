@@ -94,6 +94,9 @@ public interface INetworkTransport : IAsyncDisposable
     /// <summary>Stops keeping and serving blobs (retention, seeding window).</summary>
     public Task DropAsync(IReadOnlyCollection<HashValue> hashes, CancellationToken cancellationToken);
 
+    /// <summary>The blobs kept until <see cref="DropAsync"/>: what was added and what was fetched, a hash sequence by its own hash.</summary>
+    public Task<IReadOnlyList<HashValue>> ListBlobsAsync(CancellationToken cancellationToken);
+
     /// <summary>Joins a gossip topic with bootstrap peers (SPEC §9.4). Idempotent.</summary>
     public Task JoinTopicAsync(Key32 topicId, IReadOnlyCollection<EndpointKey> bootstrap, CancellationToken cancellationToken);
 
@@ -129,6 +132,12 @@ public sealed record NetworkOptions(
     IReadOnlyList<string> MdnsTrusted,
     IReadOnlyList<string> BindAddresses)
 {
+    /// <summary>
+    /// The UDP port to listen on if it's free, 0 for any (TODO 5.34): with the last run's, friends find this device where
+    /// it was.
+    /// </summary>
+    public int PreferredPort { get; init; }
+
     /// <summary>The network settings of <c>bitbook.toml</c>.</summary>
     public static NetworkOptions From(NetworkSettings settings)
     {
@@ -171,6 +180,9 @@ public sealed record NetworkAddresses(IReadOnlyList<string> Direct, Uri? Relay)
 {
     /// <summary>The DHT node's UDP port on this device's IPv4 addresses, or 0 when no DHT runs (SPEC §10.3 <c>dht</c>, E10).</summary>
     public int DhtPort { get; init; }
+
+    /// <summary>The UDP port this device listens on, or 0 if unknown: the next start's <see cref="NetworkOptions.PreferredPort"/>.</summary>
+    public int Port { get; init; }
 }
 
 /// <summary>How a connection travels.</summary>
@@ -219,7 +231,7 @@ public sealed record AddedBlob(HashValue Hash, BlobKind Format, long Size, HashV
 /// <param name="Format">Raw or hash sequence.</param>
 /// <param name="Providers">Who to fetch from, in order of preference.</param>
 /// <param name="Destination">For raw blobs, the new file in the folder (absolute); for hash sequences, a name in staging.</param>
-/// <param name="ExpectedSize">The size the feed declares; more stops the download. 0 for no check.</param>
+/// <param name="ExpectedSize">The size the feed declares; more stops the download. An empty file is 0.</param>
 /// <param name="Split">Fetch hash-sequence parts from several providers at once.</param>
 public sealed record FetchRequest(HashValue Hash, BlobKind Format, IReadOnlyList<EndpointKey> Providers, string Destination, long ExpectedSize, bool Split = false);
 

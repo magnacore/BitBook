@@ -53,7 +53,7 @@ public sealed partial class ContributionViewModel : PageViewModel, IFollowsEvent
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         ContributionList? list = null;
-        if (await RunAsync(async () => list = await Daemon.ListContributionsAsync(new ListContributionsRequest(), cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => list = await Daemon.ListContributionsAsync(new ListContributionsRequest(), cancellationToken: cancellationToken)))
         {
             if (list!.Contributions.FirstOrDefault(c => c.PluginId == Info.PluginId && c.Id == Info.Id) is { } now)
             {
@@ -182,7 +182,7 @@ public sealed partial class PluginsViewModel(PlatformServices services, IUiThrea
     {
         PluginList? plugins = null;
         ContributionList? contributions = null;
-        if (await RunAsync(async () =>
+        if (await RunLoadAsync(async () =>
         {
             plugins = await Daemon.ListPluginsAsync(new ListPluginsRequest(), cancellationToken: cancellationToken);
             contributions = await Daemon.ListContributionsAsync(new ListContributionsRequest(), cancellationToken: cancellationToken);
@@ -354,7 +354,7 @@ public sealed partial class PluginDetailViewModel(PlatformServices services, IUi
     {
         PluginList? list = null;
         ContributionList? contributions = null;
-        if (!await RunAsync(async () =>
+        if (!await RunLoadAsync(async () =>
         {
             list = await Daemon.ListPluginsAsync(new ListPluginsRequest(), cancellationToken: cancellationToken);
             contributions = await Daemon.ListContributionsAsync(new ListContributionsRequest(), cancellationToken: cancellationToken);
@@ -468,7 +468,7 @@ public sealed partial class PluginDetailViewModel(PlatformServices services, IUi
 /// The consent dialog (TODO 4.17, DESIGN.md §9, docs/design/plugin-api.md §7.1): before anything is installed, who made
 /// the plugin and whether that's signed, its license and package hash, how it's confined here, and each permission in
 /// plain words, each one the user may leave unticked. Where the OS can't confine it, or it's unsigned, installing needs
-/// one more tick.
+/// one more tick, as it does when an update may be another author's.
 /// </summary>
 /// <param name="services">The platform services.</param>
 /// <param name="ui">The UI thread.</param>
@@ -514,10 +514,11 @@ public sealed partial class ConsentViewModel(PlatformServices services, IUiThrea
     public string UpdateText => IsUpdate ? Loc.Format(Strings.UpdatesVersion, Preview!.InstalledVersion) : string.Empty;
 
     /// <summary>Whether installing needs the extra confirmation.</summary>
-    public bool NeedsConfirmation => Preview is { } p && (!p.Sandboxed || p.Signature == "unsigned");
+    public bool NeedsConfirmation => Preview is { } p && (!p.Sandboxed || p.Signature == "unsigned" || p.AuthorChanged);
 
     /// <summary>What the extra confirmation is about.</summary>
     public string WarningText => Preview is not { } p ? string.Empty
+        : p.AuthorChanged ? string.Join("\n\n", new[] { p.InstalledAuthor.Length > 0 ? Loc.Format(Strings.PluginOtherAuthorWarning, p.InstalledAuthor) : Strings.PluginOtherAuthorUnsignedWarning, p.Sandboxed ? string.Empty : p.Confinement }.Where(t => t.Length > 0))
         : !p.Sandboxed ? p.Confinement
         : Strings.PluginUnsignedWarning;
 
@@ -528,13 +529,15 @@ public sealed partial class ConsentViewModel(PlatformServices services, IUiThrea
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         PluginPreview? preview = null;
-        if (await RunAsync(async () => preview = await Daemon.PreviewPluginAsync(new PreviewPluginRequest { Path = path }, cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => preview = await Daemon.PreviewPluginAsync(new PreviewPluginRequest { Path = path }, cancellationToken: cancellationToken)))
         {
             Permissions.Clear();
             foreach (PluginPermission permission in preview!.Permissions)
             {
-                // Ticked: the user reviews each one, and may untick any; nothing unticked is granted.
-                Permissions.Add(new PermissionItem(new PluginPermission(permission) { Granted = true }, null));
+                // For a first install, ticked: the user reviews each one, and may untick any; nothing unticked is granted.
+                // An update keeps what they chose (what it newly asks for is theirs to tick), and another author starts at nothing.
+                bool ticked = preview.InstalledVersion.Length == 0 || (permission.Granted && !preview.AuthorChanged);
+                Permissions.Add(new PermissionItem(new PluginPermission(permission) { Granted = ticked }, null));
             }
 
             Preview = preview;

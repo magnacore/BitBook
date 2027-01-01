@@ -29,6 +29,22 @@ internal sealed class MisbehavingPlugin : BitBookPlugin
             return PluginResult.Failed("unreachable");
         });
         Command("flood", FloodAsync);
+        Command("shout", async (_, _) =>
+        {
+            // One endless line, then thousands.
+            string much = new('x', 64 * 1024);
+            for (int i = 0; i < 200; i++)
+            {
+                await Console.Out.WriteAsync(much).ConfigureAwait(false);
+            }
+
+            for (int i = 0; i < 5000; i++)
+            {
+                await Console.Out.WriteLineAsync($"line {i}").ConfigureAwait(false);
+            }
+
+            return PluginResult.Done("shouted");
+        });
         Command("try", TryAsync);
         Command("probe", ProbeAsync);
     }
@@ -112,10 +128,8 @@ internal sealed class MisbehavingPlugin : BitBookPlugin
 
     private async Task UploadAsync(CancellationToken cancellationToken)
     {
-        using AsyncClientStreamingCall<MediaChunk, MediaHandle> upload = Context.Publishing.UploadMedia(cancellationToken: cancellationToken);
-        await upload.RequestStream.WriteAsync(new MediaChunk { Name = "../../escape.txt", Data = Google.Protobuf.ByteString.CopyFromUtf8("x") }, cancellationToken).ConfigureAwait(false);
-        await upload.RequestStream.CompleteAsync().ConfigureAwait(false);
-        await upload.ResponseAsync.ConfigureAwait(false);
+        using MemoryStream content = new("x"u8.ToArray());
+        await Context.Publishing.UploadAsync("../../escape.txt", content, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Tries to leave the sandbox: read a file, connect to a loopback port, write its own code; reports each.</summary>

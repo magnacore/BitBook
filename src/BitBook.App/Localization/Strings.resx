@@ -351,6 +351,12 @@
   <data name="Settings" xml:space="preserve">
     <value>Settings</value>
   </data>
+  <data name="ShowInFolder" xml:space="preserve">
+    <value>Show in folder</value>
+  </data>
+  <data name="ShowInFolderHint" xml:space="preserve">
+    <value>Show in folder. BitBook doesn't open this kind of file, because it could be a program.</value>
+  </data>
   <data name="ShowMyCode" xml:space="preserve">
     <value>Show my code</value>
   </data>
@@ -765,8 +771,20 @@
   <data name="Quit" xml:space="preserve">
     <value>Quit</value>
   </data>
+  <data name="WhatAreYouAdding" xml:space="preserve">
+    <value>What are you adding?</value>
+  </data>
+  <data name="AddAsOwn" xml:space="preserve">
+    <value>One of your computers</value>
+  </data>
+  <data name="AddAsOwnMore" xml:space="preserve">
+    <value>You post and read on it, as on this one.</value>
+  </data>
   <data name="AddAsNode" xml:space="preserve">
-    <value>It's an always-on node (a home server: it keeps and serves your posts, and can unlock by itself)</value>
+    <value>An always-on computer of your own</value>
+  </data>
+  <data name="AddAsNodeMore" xml:space="preserve">
+    <value>A home server. It keeps and serves your posts, and can unlock by itself, so anyone who has it can read them.</value>
   </data>
   <data name="ZoomPercent" xml:space="preserve">
     <value>{0}%</value>
@@ -891,6 +909,15 @@
   <data name="UpdatesVersion" xml:space="preserve">
     <value>Updates version {0}</value>
   </data>
+  <data name="PluginOtherAuthorUnsignedWarning" xml:space="preserve">
+    <value>The version you have isn't signed, so nobody can tell whether this one is by the same author. It would get that plugin's data. Install it only if you trust where it came from.</value>
+  </data>
+  <data name="PluginOtherAuthorWarning" xml:space="preserve">
+    <value>The version you have is signed by {0}. This one isn't: it may be by someone else, and it would get that plugin's data. Install it only if you know why the author changed.</value>
+  </data>
+  <data name="PluginSays" xml:space="preserve">
+    <value>{0} (plugin): {1}</value>
+  </data>
   <data name="PluginUnsignedWarning" xml:space="preserve">
     <value>This plugin is unsigned: nobody vouches for who made it. Install it only if you trust where it came from.</value>
   </data>
@@ -934,7 +961,10 @@
     <value>From {0}</value>
   </data>
   <data name="AddAsStorage" xml:space="preserve">
-    <value>It's a storage device: it keeps encrypted copies of your posts, which it can't read, reachable while your devices are off</value>
+    <value>A storage device: a friend's box, or a rented server</value>
+  </data>
+  <data name="AddAsStorageMore" xml:space="preserve">
+    <value>It keeps encrypted copies of your posts and photos, and passes them to your friends while your computers are off. It can't read them. Whoever looks after it can see how much you post, and when. Private messages don't go there.</value>
   </data>
   <data name="MostPeopleCanSkipThis" xml:space="preserve">
     <value>Most people can skip this. If a friend runs a relay, BitBook picks it up when you become friends.</value>

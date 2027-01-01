@@ -52,6 +52,27 @@ public sealed class RealNetworkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TwoFriendsWhoBothRestartedFindEachOtherAgain()
+    {
+        // TODO 5.34: with no relay, DHT or mDNS, each knows only where the other was before. They were both off at the
+        // same time, so neither could tell the other anything: it works because both listen where they did.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using World world = new(realNetwork: true) { KeepPorts = true };
+        await world.InitializeAsync();
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await world.BefriendAsync(ct);
+        CreatePostResponse before = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Before the night" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => await HasAsync(bob, ct, before.Id), ct, Patience);
+        await world.StopAsync(alice);
+        await world.StopAsync(bob);
+        alice = await world.StartAgainAsync("alice");
+        bob = await world.StartAgainAsync("bob");
+        CreatePostResponse after = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "In the morning" }, cancellationToken: ct);
+        await bob.Client.SendChatAsync(new SendChatRequest { Friend = aliceStatus.Identity, Body = "Morning!" }, cancellationToken: ct);
+        await World.EventuallyAsync(async () => await HasAsync(bob, ct, after.Id), ct, Patience);
+        await World.EventuallyAsync(async () => (await ChatAsync(alice, bobStatus, ct)).Contains("Morning!"), ct, Patience);
+    }
+
+    [Fact]
     public async Task ALargeFileTravelsAsAHashSequenceBetweenRealSidecars()
     {
         // TODO 3.3, SPEC §6.8: over 256 MiB, the daemon adds the file as 32 MiB parts, the friend's sidecar fetches them
@@ -64,6 +85,7 @@ public sealed class RealNetworkTests : IAsyncLifetime
         bob = await _world.RestartAsync(bob, "bob");
         using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Grpc.Core.AsyncServerStreamingCall<DaemonEvent> events = bob.Client.WatchEvents(new WatchEventsRequest(), cancellationToken: watching.Token);
+        Assert.True(await events.ResponseStream.MoveNext(ct)); // the current status: from here on, nothing is missed
         List<TransferProgress> transfers = [];
         Task listening = Task.Run(async () =>
         {
@@ -243,6 +265,40 @@ public sealed class RealNetworkTests : IAsyncLifetime
 
         alice = await _world.StartAgainAsync("alice");
         await World.EventuallyAsync(async () => (await alice.Client.GetStatusAsync(new GetStatusRequest(), cancellationToken: ct)).State == DaemonState.DuplicateDevice, ct, Patience);
+    }
+
+    [Fact]
+    public async Task AStorageDeviceKeepsFindingItsOwnerAndAFriendReadsThroughItWhileSheIsAway()
+    {
+        // TODO 5.10a, found by trying a box with real programs: with no relay, DHT or mDNS, a storage device lost its
+        // owner as soon as the pairing's connection closed, and got no copies at all.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (RunningDaemon alice, Status aliceStatus, RunningDaemon bob, Status bobStatus) = await _world.BefriendAsync(ct);
+        (RunningDaemon storage, Status storageStatus) = await _world.PairAsync(alice, "alice-store", "Home storage", role: DeviceRole.Storage);
+        Core.Encodings.IdentityKey a = Core.Encodings.IdentityKey.Parse(aliceStatus.Identity);
+        CreatePostResponse first = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "Before anything restarts" }, cancellationToken: ct);
+        await World.EventuallyAsync(() => Task.FromResult(StorageNodeTests.StorageHolds(alice, aliceStatus, storage, first.Id)), ct, Patience);
+
+        // Restarted, it's at another port: it asks Alice where it last saw her, and she learns where it is now.
+        storage = await _world.RestartAsync(storage, "alice-store");
+        CreatePostResponse second = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "After the box restarted" }, cancellationToken: ct);
+        await World.EventuallyAsync(() => Task.FromResult(StorageNodeTests.StorageHolds(alice, aliceStatus, storage, second.Id)), ct, Patience);
+
+        // Alice restarted, she's at another port: she knows where the box is, and calls it.
+        alice = await _world.RestartAsync(alice, "alice");
+        string where = $"presence/{storageStatus.Endpoint}.json";
+        Core.Layout.FolderLayout bobs = new(bob.Options.Folder, Core.Encodings.IdentityKey.Parse(bobStatus.Identity));
+        string known = new Core.Layout.FolderLayout(alice.Options.Folder, a).FileInFeed(a, Core.Layout.FeedName.Main, where);
+        await World.EventuallyAsync(
+            () => Task.FromResult(File.Exists(bobs.FileInFeed(a, Core.Layout.FeedName.Main, where)) && File.ReadAllBytes(bobs.FileInFeed(a, Core.Layout.FeedName.Main, where)).AsSpan().SequenceEqual(File.ReadAllBytes(known))), ct, Patience);
+        await _world.StopAsync(bob);
+        CreatePostResponse third = await alice.Client.CreatePostAsync(new CreatePostRequest { Body = "While Bob was away" }, cancellationToken: ct);
+        await World.EventuallyAsync(() => Task.FromResult(StorageNodeTests.StorageHolds(alice, aliceStatus, storage, third.Id)), ct, Patience);
+
+        // And now she's away: Bob comes back, and reads it through her box.
+        await _world.StopAsync(alice);
+        bob = await _world.StartAgainAsync("bob");
+        await World.EventuallyAsync(async () => await HasAsync(bob, ct, first.Id, second.Id, third.Id), ct, Patience);
     }
 
     private static async Task<IReadOnlyList<string>> ChatAsync(RunningDaemon device, Status friend, CancellationToken ct)

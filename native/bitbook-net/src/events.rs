@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use iroh::EndpointId;
-use iroh::endpoint::{Connection, VarInt};
+use iroh::endpoint::{Connection, VarInt, WeakConnectionHandle};
 use tokio::sync::broadcast;
 use tokio_stream::StreamExt;
 
@@ -47,7 +47,8 @@ impl EventBus {
 
 #[derive(Debug)]
 struct PeerState {
-    connections: HashMap<usize, Connection>,
+    /// Only watched, never kept open: a connection its user gave up (a request that timed out) closes.
+    connections: HashMap<usize, WeakConnectionHandle>,
     kind: v1::ConnectionType,
     rtt_ms: u32,
 }
@@ -81,7 +82,7 @@ impl ConnectionTracker {
                 kind,
                 rtt_ms,
             });
-            state.connections.insert(id, connection.clone());
+            state.connections.insert(id, connection.weak_handle());
             state.connections.len() == 1
         };
         if first {
@@ -91,21 +92,20 @@ impl ConnectionTracker {
             }));
         }
         let tracker = self.clone();
-        let connection = connection.clone();
+        let weak = connection.weak_handle();
+        let closed = weak.closed();
+        let mut paths = connection.path_events();
         tokio::spawn(async move {
-            let closed = connection.closed();
-            let mut paths = connection.paths_stream();
             tokio::pin!(closed);
             loop {
                 tokio::select! {
                     _ = &mut closed => break,
-                    next = paths.next() => match next {
-                        Some(_) => tracker.update(remote, path_summary(&connection)),
-                        None => break,
+                    next = paths.next() => match (next, weak.upgrade()) {
+                        (Some(_), Some(connection)) => tracker.update(remote, path_summary(&connection)),
+                        _ => break,
                     },
                 }
             }
-            drop(paths);
             tracker.closed(remote, id);
         });
     }
@@ -153,7 +153,13 @@ impl ConnectionTracker {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(remote)
-            .map(|state| state.connections.values().cloned().collect())
+            .map(|state| {
+                state
+                    .connections
+                    .values()
+                    .filter_map(WeakConnectionHandle::upgrade)
+                    .collect()
+            })
             .unwrap_or_default();
         for connection in &connections {
             connection.close(VarInt::from_u32(code), reason);

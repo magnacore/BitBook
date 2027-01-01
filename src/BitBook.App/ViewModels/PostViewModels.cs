@@ -33,6 +33,7 @@ public sealed partial class AttachmentViewModel : ObservableObject, IAsyncDispos
     private readonly PlatformServices _services;
     private readonly IUiThread _ui;
     private MediaViewModel? _media;
+    private bool _isPicture;
 
     /// <summary>Creates it from the daemon's description.</summary>
     public AttachmentViewModel(PlatformServices services, IUiThread ui, string feedOwner, string feed, AttachmentInfo info)
@@ -83,7 +84,7 @@ public sealed partial class AttachmentViewModel : ObservableObject, IAsyncDispos
 
     /// <summary>The state.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Label), nameof(IsReady), nameof(ShowPicture), nameof(ShowPlayer), nameof(ShowFileRow), nameof(Media))]
+    [NotifyPropertyChangedFor(nameof(Label), nameof(IsReady), nameof(ShowPicture), nameof(ShowPlayer), nameof(ShowFileRow), nameof(Media), nameof(CanOpen), nameof(CanOnlyShow))]
     public partial AttachmentState State { get; set; }
 
     /// <summary>How far a download is (0 to 1).</summary>
@@ -98,14 +99,20 @@ public sealed partial class AttachmentViewModel : ObservableObject, IAsyncDispos
 
     /// <summary>Its full path in the folder, once here.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowPicture), nameof(ShowPlayer), nameof(ShowFileRow), nameof(Media))]
+    [NotifyPropertyChangedFor(nameof(ShowPicture), nameof(ShowPlayer), nameof(ShowFileRow), nameof(Media), nameof(CanOpen), nameof(CanOnlyShow))]
     public partial string LocalPath { get; set; } = string.Empty;
 
     /// <summary>Whether it's here.</summary>
     public bool IsReady => State == AttachmentState.Ready;
 
-    /// <summary>A picture that's here: shown inline, opened in the viewer when tapped.</summary>
-    public bool ShowPicture => IsReady && IsImage && LocalPath.Length > 0;
+    /// <summary>A picture that's here: shown inline, opened in the viewer when tapped. One that can't be shown gets the file's row.</summary>
+    public bool ShowPicture => IsReady && IsImage && _isPicture;
+
+    /// <summary>Whether it's here, and of a kind the system may open (<see cref="OpenRules"/>).</summary>
+    public bool CanOpen => IsReady && OpenRules.MayOpen(Path);
+
+    /// <summary>Whether it's here, but could be a program: BitBook only shows where it is.</summary>
+    public bool CanOnlyShow => IsReady && !OpenRules.MayOpen(Path);
 
     /// <summary>Video or audio that's here, with an engine to play it: the in-app player (DESIGN.md §7).</summary>
     public bool ShowPlayer => Media is not null;
@@ -137,6 +144,9 @@ public sealed partial class AttachmentViewModel : ObservableObject, IAsyncDispos
         _ => Loc.Format(Strings.AttachmentReady, FileName, Display.Size(Size)),
     };
 
+    // Before the change is announced: what shows depends on it.
+    partial void OnLocalPathChanging(string value) => _isPicture = IsImage && value.Length > 0 && PictureFormat.IsPictureFile(value);
+
     /// <summary>Downloads it (the media policy left it for the user to ask for).</summary>
     [RelayCommand]
     public async Task DownloadAsync()
@@ -155,8 +165,8 @@ public sealed partial class AttachmentViewModel : ObservableObject, IAsyncDispos
     }
 
     /// <summary>
-    /// Opens it: a picture in the viewer, video or audio in the app's player (when there's an engine), anything else
-    /// with the system.
+    /// Opens it: a picture in the viewer, video or audio in the app's player (when there's an engine), a document with the
+    /// system. What could be a program is never opened, only shown in its folder.
     /// </summary>
     [RelayCommand]
     public Task OpenAsync()
@@ -178,7 +188,7 @@ public sealed partial class AttachmentViewModel : ObservableObject, IAsyncDispos
             return Task.CompletedTask;
         }
 
-        return _services.Launcher.OpenFileAsync(LocalPath, CancellationToken.None);
+        return CanOpen ? _services.Launcher.OpenFileAsync(LocalPath, CancellationToken.None) : _services.Launcher.ShowInFolderAsync(LocalPath, CancellationToken.None);
     }
 
     /// <summary>
@@ -193,7 +203,7 @@ public sealed partial class AttachmentViewModel : ObservableObject, IAsyncDispos
         }
     }
 
-    /// <summary>Releases the players of <paramref name="attachments"/> (a list being reloaded).</summary>
+    /// <summary>Releases the players of <paramref name="attachments"/> (a list that was replaced).</summary>
     public static async Task ReleaseAsync(IEnumerable<AttachmentViewModel> attachments)
     {
         ArgumentNullException.ThrowIfNull(attachments);
@@ -424,10 +434,10 @@ public sealed partial class TimelineViewModel(PlatformServices services, IUiThre
     {
         string self = Services.Daemon.Status?.Identity ?? string.Empty;
         TimelineResponse? timeline = null;
-        if (await RunAsync(async () => timeline = await Daemon.TimelineAsync(new TimelineRequest { Limit = PageSize }, cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => timeline = await Daemon.TimelineAsync(new TimelineRequest { Limit = PageSize }, cancellationToken: cancellationToken)))
         {
             Me = self.Length > 0 ? Services.Avatars.For(self, string.Empty) : null;
-            await AttachmentViewModel.ReleaseAsync(Posts.SelectMany(p => p.Attachments));
+            List<AttachmentViewModel> replaced = [.. Posts.SelectMany(p => p.Attachments)];
             Posts.Clear();
             foreach (TimelinePost post in timeline!.Posts)
             {
@@ -437,6 +447,7 @@ public sealed partial class TimelineViewModel(PlatformServices services, IUiThre
             HasNewPosts = false;
             IsEmpty = Posts.Count == 0;
             HasOlder = timeline.Posts.Count >= PageSize;
+            await AttachmentViewModel.ReleaseAsync(replaced);
             await MarkReadAsync(cancellationToken);
         }
     }
@@ -600,7 +611,7 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
         string self = Services.Daemon.Status?.Identity ?? string.Empty;
         TimelinePost? post = null;
         CommentsResponse? comments = null;
-        if (await RunAsync(async () =>
+        if (await RunLoadAsync(async () =>
         {
             post = await Daemon.GetRecordAsync(new GetRecordRequest { Author = author, Id = id }, cancellationToken: cancellationToken);
             comments = await Daemon.CommentsAsync(new CommentsRequest { PostAuthor = author, PostId = id }, cancellationToken: cancellationToken);
@@ -748,7 +759,7 @@ public sealed partial class ComposeViewModel(PlatformServices services, IUiThrea
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         AudienceList? list = null;
-        if (await RunAsync(async () => list = await Daemon.ListAudiencesAsync(new ListAudiencesRequest(), cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => list = await Daemon.ListAudiencesAsync(new ListAudiencesRequest(), cancellationToken: cancellationToken)))
         {
             Audiences.Clear();
             foreach (AudienceInfo a in list!.Audiences)

@@ -34,52 +34,73 @@ public sealed class FriendQuotas(DaemonOptions options, TimeProvider clock)
     public event EventHandler<(IdentityKey Owner, FeedName Feed, string Reason)>? Paused;
 
     /// <summary>
-    /// Whether <paramref name="owner"/>'s <paramref name="feed"/> may be fetched now (always, for own feeds). Raises
-    /// <see cref="Paused"/> when a pause starts.
+    /// How many more bytes of <paramref name="owner"/>'s <paramref name="feed"/> may be fetched now: 0 while it's paused,
+    /// no limit for own feeds. Raises <see cref="Paused"/> when a pause starts.
     /// </summary>
-    public bool Allows(FolderLayout layout, IdentityKey owner, FeedName feed, long feedBytes = FeedBytes, int batchesPerHour = BatchesPerHour)
+    public long Room(FolderLayout layout, IdentityKey owner, FeedName feed, long feedBytes = FeedBytes, int batchesPerHour = BatchesPerHour)
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(feed);
         if (owner == layout.Owner)
         {
-            return true;
+            return long.MaxValue;
         }
 
-        string? reason = null;
+        int lastHour;
         lock (_lock)
         {
-            int lastHour = Arrivals(owner).Sum(a => a.Batches);
-            if (lastHour >= batchesPerHour)
-            {
-                reason = $"{lastHour} new batches in the last hour, more than {batchesPerHour}";
-            }
+            lastHour = Arrivals(owner).Sum(a => a.Batches);
         }
 
-        long stored = reason is null ? StoredBytes(layout, owner, feed) : 0;
-        if (reason is null && stored >= feedBytes)
+        if (lastHour >= batchesPerHour)
         {
-            reason = $"it takes {stored / 1024 / 1024} MiB here, more than {feedBytes / 1024 / 1024} MiB";
+            Pause(owner, feed, $"{lastHour} new batches in the last hour, more than {batchesPerHour}");
+            return 0;
         }
 
-        string key = $"{owner}/{feed.Name}";
+        long stored = StoredBytes(layout, owner, feed);
+        if (stored >= feedBytes)
+        {
+            Pause(owner, feed, TooMuch(feedBytes));
+            return 0;
+        }
+
+        return feedBytes - stored;
+    }
+
+    /// <summary>
+    /// After a sync that had <see cref="Room"/>: if something of the feed didn't fit in it (<paramref name="full"/>), the
+    /// feed is paused as far as that goes, and the user is told; otherwise a pause is over.
+    /// </summary>
+    public void Synced(IdentityKey owner, FeedName feed, bool full, long feedBytes = FeedBytes)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        if (full)
+        {
+            Pause(owner, feed, TooMuch(feedBytes));
+            return;
+        }
+
+        lock (_lock)
+        {
+            _paused.Remove($"{owner}/{feed.Name}");
+        }
+    }
+
+    private static string TooMuch(long feedBytes) => $"it would take more than {feedBytes / 1024 / 1024} MiB here";
+
+    private void Pause(IdentityKey owner, FeedName feed, string reason)
+    {
         string message = $"Fetching from {owner}'s {feed.Name} is paused: {reason} (SPEC §16).";
         lock (_lock)
         {
-            if (reason is null)
+            if (!_paused.TryAdd($"{owner}/{feed.Name}", (owner, feed, message, clock.GetUtcNow())))
             {
-                _paused.Remove(key);
-                return true;
-            }
-
-            if (!_paused.TryAdd(key, (owner, feed, message, clock.GetUtcNow())))
-            {
-                return false;
+                return;
             }
         }
 
         Paused?.Invoke(this, (owner, feed, message));
-        return false;
     }
 
     /// <summary>The pauses in effect now: whose feed, why, and since when.</summary>

@@ -2,7 +2,8 @@
 //! Friends-only access control at the connection level (SPEC §9.3, §11.1).
 //!
 //! One iroh [`EndpointHooks::after_handshake`] hook decides every incoming and outgoing connection
-//! once the remote's endpoint ID and ALPN are known:
+//! once the remote's endpoint ID and ALPN are known, and [`EndpointHooks::before_connect`] stops an
+//! outgoing one it would refuse before a packet leaves:
 //!
 //! - an endpoint on the allowlist (own devices and accepted friends) may use any BitBook ALPN;
 //! - an **unknown** endpoint may only use `bitbook/1`, where the protocol handler accepts at most one
@@ -13,8 +14,8 @@ use std::collections::HashSet;
 use std::future::Future;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use iroh::EndpointId;
-use iroh::endpoint::{AfterHandshakeOutcome, Connection, EndpointHooks, VarInt};
+use iroh::endpoint::{AfterHandshakeOutcome, BeforeConnectOutcome, Connection, EndpointHooks, VarInt};
+use iroh::{EndpointAddr, EndpointId};
 
 use crate::BITBOOK_ALPN;
 use crate::events::ConnectionTracker;
@@ -122,13 +123,30 @@ impl FriendsOnlyHooks {
 }
 
 impl EndpointHooks for FriendsOnlyHooks {
+    fn before_connect<'a>(
+        &'a self,
+        remote_addr: &'a EndpointAddr,
+        alpn: &'a [u8],
+    ) -> impl Future<Output = BeforeConnectOutcome> + Send + 'a {
+        let decision = decide(&self.allowlist, &remote_addr.id, alpn);
+        async move {
+            match decision {
+                Decision::Allow | Decision::AllowRestricted => BeforeConnectOutcome::Accept,
+                Decision::Deny => BeforeConnectOutcome::Reject,
+            }
+        }
+    }
+
     fn after_handshake<'a>(
         &'a self,
         conn: &'a Connection,
     ) -> impl Future<Output = AfterHandshakeOutcome> + Send + 'a {
-        let decision = decide(&self.allowlist, &conn.remote_id(), conn.alpn());
+        let mut decision = decide(&self.allowlist, &conn.remote_id(), conn.alpn());
         if let (Decision::Allow, Some(tracker)) = (decision, &self.tracker) {
             tracker.track(conn);
+            // Decided again once it's tracked: an endpoint removed in between was either closed with the others it had,
+            // or is refused here.
+            decision = decide(&self.allowlist, &conn.remote_id(), conn.alpn());
         }
         async move {
             match decision {

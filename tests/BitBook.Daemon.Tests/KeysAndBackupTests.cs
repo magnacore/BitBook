@@ -60,6 +60,15 @@ public sealed class KeysAndBackupTests : IDisposable
         string[] copied = [.. Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(backup, f).Replace(Path.DirectorySeparatorChar, '/')).Order(StringComparer.Ordinal)];
         Assert.Equal([".local/contacts/bob.json", "bitbook.toml", "feeds/main/posts/2026/11/a.md"], copied);
         Assert.Equal((3L, 23L), (result.Files, result.Bytes));
+        if (!OperatingSystem.IsWindows())
+        {
+            // Nobody else on this computer may read what friends wrote.
+            const UnixFileMode mine = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            foreach (string directory in Directory.EnumerateDirectories(backup, "*", SearchOption.AllDirectories).Append(backup))
+            {
+                Assert.Equal(mine, File.GetUnixFileMode(directory));
+            }
+        }
 
         // Never into the folder, nor over anything, nor at a relative path.
         await Assert.ThrowsAsync<ArgumentException>(() => FolderBackup.ExportAsync(folder, Path.Combine(folder, "inside"), ct));
@@ -67,6 +76,29 @@ public sealed class KeysAndBackupTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => FolderBackup.ExportAsync(folder, "relative", ct));
         await Assert.ThrowsAsync<ArgumentException>(() => FolderBackup.ExportAsync(folder, _root, ct));
         Assert.False(Directory.Exists(Path.Combine(folder, "inside")));
+    }
+
+    [Fact]
+    public void ANewFolderIsForItsUserAloneAndAnExistingOneStaysAsItIs()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "On Windows the user's profile folder keeps others out.");
+        if (!OperatingSystem.IsWindows())
+        {
+            const UnixFileMode mine = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            string made = Path.Combine(_root, "made");
+            using (FolderLock.Acquire(made))
+            {
+                Assert.Equal(mine, File.GetUnixFileMode(made));
+                Assert.Equal(mine, File.GetUnixFileMode(Path.Combine(made, ".local")));
+            }
+
+            string shared = Path.Combine(_root, "shared");
+            Directory.CreateDirectory(shared, mine | UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
+            using (FolderLock.Acquire(shared))
+            {
+                Assert.Equal(mine | UnixFileMode.GroupRead | UnixFileMode.GroupExecute, File.GetUnixFileMode(shared));
+            }
+        }
     }
 
     private DaemonOptions Options(string name)

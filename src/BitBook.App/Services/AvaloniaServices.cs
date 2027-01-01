@@ -54,7 +54,7 @@ public sealed class AvaloniaFilePicker(Func<TopLevel?> topLevel) : IFilePicker
     }
 }
 
-/// <summary>Opens files with the system's default app (Avalonia's launcher).</summary>
+/// <summary>Opens files with the system's default app, and folders (Avalonia's launcher).</summary>
 /// <param name="topLevel">Finds the top level.</param>
 public sealed class AvaloniaLauncher(Func<TopLevel?> topLevel) : ILauncher
 {
@@ -62,7 +62,16 @@ public sealed class AvaloniaLauncher(Func<TopLevel?> topLevel) : ILauncher
     public async Task<bool> OpenFileAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        return topLevel()?.Launcher is { } launcher && File.Exists(path) && await launcher.LaunchFileInfoAsync(new FileInfo(path));
+        return OpenRules.MayOpen(path)
+            ? topLevel()?.Launcher is { } launcher && File.Exists(path) && await launcher.LaunchFileInfoAsync(new FileInfo(path))
+            : await ShowInFolderAsync(path, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> ShowInFolderAsync(string path, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        return topLevel()?.Launcher is { } launcher && new FileInfo(path).Directory is { Exists: true } folder && await launcher.LaunchDirectoryInfoAsync(folder);
     }
 }
 
