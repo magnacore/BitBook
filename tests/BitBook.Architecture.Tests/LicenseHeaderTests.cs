@@ -17,6 +17,9 @@ public sealed class LicenseHeaderTests
     {
         // Build output, and test scratch (generated user files, not source).
         "bin", "obj", "target", ".git", ".run",
+
+        // Changed copies of other people's libraries, under their own licenses (native/bitbook-net/vendor/README.md).
+        "vendor",
     };
 
     [Fact]

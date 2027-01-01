@@ -315,6 +315,11 @@ impl Node {
                 .relay_mode(RelayMode::custom(config.relays.iter().cloned()))
                 .dns_resolver(system_dns())
                 .hooks(FriendsOnlyHooks::new(peers.clone()).with_tracker(tracker.clone()))
+                .tell_addresses_to({
+                    // Before the hook could refuse anyone: only friends and own devices learn where this one is.
+                    let peers = peers.clone();
+                    move |remote| peers.contains(remote)
+                })
         };
         let endpoint = bind(builder, &config).await?;
 

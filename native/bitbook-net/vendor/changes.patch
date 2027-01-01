@@ -1,0 +1,109 @@
+diff -ru a/iroh/src/endpoint.rs b/iroh/src/endpoint.rs
+--- a/iroh/src/endpoint.rs
++++ b/iroh/src/endpoint.rs
+@@ -885,6 +885,19 @@
+         self
+     }
+ 
++    /// BitBook: tells this endpoint's direct addresses only to the remotes `allowed` lets through, asked anew for every
++    /// connection and every change of the addresses. Set it after [`Self::path_selector`], which would replace it.
++    pub fn tell_addresses_to(
++        mut self,
++        allowed: impl Fn(&EndpointId) -> bool + Send + Sync + 'static,
++    ) -> Self {
++        self.path_selector = Arc::new(Telling {
++            inner: self.path_selector,
++            allowed: Box::new(allowed),
++        });
++        self
++    }
++
+     /// Sets a custom [`PathSelector`] for this endpoint.
+     ///
+     /// The path selector decides which path to use among the candidate paths to a
+@@ -4399,3 +4412,28 @@
+         Ok(())
+     }
+ }
++
++/// BitBook: a path selector that also says who may be told this endpoint's direct addresses.
++struct Telling {
++    inner: Arc<dyn PathSelector>,
++    allowed: Box<dyn Fn(&EndpointId) -> bool + Send + Sync>,
++}
++
++impl std::fmt::Debug for Telling {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_tuple("Telling").field(&self.inner).finish()
++    }
++}
++
++impl PathSelector for Telling {
++    fn select(
++        &self,
++        ctx: &crate::socket::remote_map::PathSelectionContext<'_>,
++    ) -> crate::socket::remote_map::PathSelection {
++        self.inner.select(ctx)
++    }
++
++    fn tells_addresses_to(&self, remote: &EndpointId) -> bool {
++        (self.allowed)(remote)
++    }
++}
+diff -ru a/iroh/src/socket/remote_map/remote_state.rs b/iroh/src/socket/remote_map/remote_state.rs
+--- a/iroh/src/socket/remote_map/remote_state.rs
++++ b/iroh/src/socket/remote_map/remote_state.rs
+@@ -1108,6 +1108,10 @@
+ 
+     /// Returns the current set of local direct addresses.
+     fn local_candidates(&mut self) -> BTreeSet<SocketAddr> {
++        // BitBook: none for who mayn't know them. Without any, noq-proto doesn't answer that remote's REACH_OUT either.
++        if !self.path_selector.tells_addresses_to(&self.endpoint_id) {
++            return BTreeSet::new();
++        }
+         self.local_direct_addrs
+             .get()
+             .iter()
+@@ -1472,6 +1476,11 @@
+     ///
+     /// Returning an empty [`PathSelection`] keeps the current selection unchanged.
+     fn select(&self, ctx: &PathSelectionContext<'_>) -> PathSelection;
++
++    /// BitBook: whether `remote` may be told this endpoint's direct addresses.
++    fn tells_addresses_to(&self, _remote: &EndpointId) -> bool {
++        true
++    }
+ }
+ 
+ /// The set of paths a [`PathSelector`] has chosen.
+diff -ru a/iroh-gossip/src/net/actor.rs b/iroh-gossip/src/net/actor.rs
+--- a/iroh-gossip/src/net/actor.rs
++++ b/iroh-gossip/src/net/actor.rs
+@@ -317,7 +317,9 @@
+     }
+ 
+     fn on_addr_update(&mut self, endpoint_addr: EndpointAddr) {
+-        let peer_data = encode_peer_data(&endpoint_addr.into());
++        // BitBook: who this endpoint is, not where. Peer data is passed on to everyone on the topic, and who may know
++        // the addresses is decided per friend (presence documents). Every member finds its friends by itself.
++        let peer_data = encode_peer_data(&EndpointAddr::new(endpoint_addr.id).into());
+         self.handle_in_event(InEvent::UpdatePeerData(peer_data), Instant::now());
+     }
+ 
+diff -ru a/noq-proto/src/n0_nat_traversal.rs b/noq-proto/src/n0_nat_traversal.rs
+--- a/noq-proto/src/n0_nat_traversal.rs
++++ b/noq-proto/src/n0_nat_traversal.rs
+@@ -793,6 +793,13 @@
+     ) -> Result<(), Error> {
+         let ReachOut { round, ip, port } = reach_out;
+ 
++        // BitBook: who wasn't offered an address here isn't contacted either, or what arrives there would tell it ours.
++        // Once it's offered one, it starts a new round.
++        if self.local_addresses.is_empty() {
++            trace!("ignoring REACH_OUT: no address was offered");
++            return Ok(());
++        }
++
+         if round < self.round {
+             trace!(current_round=%self.round, "ignoring REACH_OUT for previous round");
+             return Ok(());

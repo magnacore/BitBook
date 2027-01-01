@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! TODO V5: iroh-blobs 0.103 soak tests on real endpoints (localhost, no relays, no lookups).
+//! TODO V5: iroh-blobs soak tests on real endpoints (localhost, no relays, no lookups).
 //!
 //! These tests are heavy and ignored by default. Run them with:
 //!

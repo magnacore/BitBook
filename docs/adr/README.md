@@ -19,3 +19,4 @@ Each ADR records one significant decision: its context, the alternatives and the
 | [0013](0013-custom-material-3-theme.md) | A custom Material 3 theme instead of Material.Avalonia (V14) | Accepted |
 | [0014](0014-sidecar-launch-and-access-boundary.md) | The sidecar is a token-authenticated child that holds no access state | Accepted |
 | [0015](0015-plugin-host.md) | The plugin host: one server per plugin, its token on stdin, bubblewrap on Linux | Accepted |
+| [0016](0016-changed-library-copies.md) | Changed copies of iroh, noq-proto and iroh-gossip: only friends learn this device's addresses | Accepted |

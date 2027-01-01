@@ -45,6 +45,13 @@ futures-lite = "=2.6.1"
 hyper-util = { version = "=0.1.20", features = ["tokio"] }
 tower = "=0.5.3"
 
+# Changed copies of three libraries, at the versions above (TODO 5.43b, vendor/README.md): only friends are told this
+# device's addresses.
+[patch.crates-io]
+iroh = { path = "vendor/iroh" }
+iroh-gossip = { path = "vendor/iroh-gossip" }
+noq-proto = { path = "vendor/noq-proto" }
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"

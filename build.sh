@@ -85,7 +85,7 @@ build_rust() {
     step "Rust format check"
     cargo fmt --manifest-path "${SIDECAR_MANIFEST}" --check
     step "Rust clippy (warnings are errors)"
-    cargo clippy --manifest-path "${SIDECAR_MANIFEST}" --all-targets --locked -- -D warnings
+    cargo clippy --manifest-path "${SIDECAR_MANIFEST}" --all-targets --locked --no-deps -- -D warnings  # not vendor/
     step "Rust tests"
     cargo test --manifest-path "${SIDECAR_MANIFEST}" --locked
     step "Rust build"

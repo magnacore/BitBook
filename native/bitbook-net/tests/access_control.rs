@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! TODO V1: friends-only access control, end to end over real iroh 1.2.0 endpoints on localhost.
+//! TODO V1: friends-only access control, end to end over real iroh endpoints on localhost.
 //!
 //! No relays and no address lookup services are used. Addresses are supplied through an in-memory
 //! lookup, exactly as the daemon will supply presence hints.
