@@ -532,6 +532,12 @@ public static class Strings
     /// <summary>"Appearance"</summary>
     public static string SettingsAppearance => Get(nameof(SettingsAppearance));
 
+    /// <summary>"Show in folder"</summary>
+    public static string ShowInFolder => Get(nameof(ShowInFolder));
+
+    /// <summary>"Show in folder. BitBook doesn't open this kind of file, because it could be a program."</summary>
+    public static string ShowInFolderHint => Get(nameof(ShowInFolderHint));
+
     /// <summary>"Show my code"</summary>
     public static string ShowMyCode => Get(nameof(ShowMyCode));
 

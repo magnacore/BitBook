@@ -351,6 +351,12 @@
   <data name="Settings" xml:space="preserve">
     <value>Settings</value>
   </data>
+  <data name="ShowInFolder" xml:space="preserve">
+    <value>Show in folder</value>
+  </data>
+  <data name="ShowInFolderHint" xml:space="preserve">
+    <value>Show in folder. BitBook doesn't open this kind of file, because it could be a program.</value>
+  </data>
   <data name="ShowMyCode" xml:space="preserve">
     <value>Show my code</value>
   </data>

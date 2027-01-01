@@ -7,6 +7,10 @@
     <PackageReference Include="Avalonia.Fonts.Inter" />
   </ItemGroup>
   <ItemGroup>
+    <!-- One small picture of each kind the app shows (PictureBombTests). -->
+    <None Include="pictures/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/BitBook.App/BitBook.App.csproj" />
     <ProjectReference Include="../../src/BitBook.Contracts/BitBook.Contracts.csproj" />
     <ProjectReference Include="../../src/BitBook.Desktop/BitBook.Desktop.csproj" />

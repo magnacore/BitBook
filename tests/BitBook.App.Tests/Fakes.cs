@@ -202,6 +202,16 @@ public sealed class FakePlatform : IQrScanner, IFilePicker, INotifications, IBac
         return Task.FromResult(true);
     }
 
+    /// <summary>Files shown in their folder.</summary>
+    public List<string> Revealed { get; } = [];
+
+    /// <inheritdoc />
+    public Task<bool> ShowInFolderAsync(string path, CancellationToken cancellationToken)
+    {
+        Revealed.Add(path);
+        return Task.FromResult(true);
+    }
+
     /// <inheritdoc />
     public Task SetTextAsync(string text, CancellationToken cancellationToken)
     {

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- One attachment (DESIGN.md §7.1): a ready picture shows inline and opens in the viewer when tapped; ready video or
      audio gets the in-app player (nothing plays until asked); anything else shows its state, with the one action that
-     state allows (download, retry, open with the system). -->
+     state allows (download, retry, open with the system, or show in its folder what could be a program). -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:l="using:BitBook.App.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -24,7 +24,9 @@
           <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding DownloadCommand}" AutomationProperties.Name="{x:Static l:Strings.Download}"
                   IsVisible="{Binding !IsReady}"><PathIcon Data="{StaticResource IconDownload}" /></Button>
           <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding OpenCommand}" AutomationProperties.Name="{x:Static l:Strings.Open}"
-                  IsVisible="{Binding IsReady}"><PathIcon Data="{StaticResource IconPlay}" /></Button>
+                  IsVisible="{Binding CanOpen}"><PathIcon Data="{StaticResource IconPlay}" /></Button>
+          <Button DockPanel.Dock="Right" Classes="Text" Command="{Binding OpenCommand}" AutomationProperties.Name="{x:Static l:Strings.ShowInFolder}"
+                  ToolTip.Tip="{x:Static l:Strings.ShowInFolderHint}" IsVisible="{Binding CanOnlyShow}"><PathIcon Data="{StaticResource IconFolder}" /></Button>
           <PathIcon DockPanel.Dock="Left" Classes="Leading" Margin="8,0,12,0" Data="{StaticResource IconFile}" />
           <TextBlock Classes="BodyMedium" Text="{Binding Label}" VerticalAlignment="Center" />
         </DockPanel>

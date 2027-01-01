@@ -63,6 +63,39 @@ public sealed class SupervisionTests : IAsyncLifetime
         Assert.Equal("stopped", installed.State);
     }
 
+    /// <summary>An AppImage is mounted under <c>/tmp</c>, with the .NET its plugins run on (TODO 5.43).</summary>
+    [Fact(Timeout = PluginFixtures.TestTimeout)]
+    public async Task APluginStartsWhenItsRuntimeIsUnderTmp()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Assert.SkipUnless(_confinement is BubblewrapConfinement && Path.GetTempPath().StartsWith("/tmp/", StringComparison.Ordinal), "Needs bubblewrap, and temporary files under /tmp.");
+        DirectoryInfo mount = Directory.CreateTempSubdirectory("bbt-");
+        try
+        {
+            string data = Directory.CreateDirectory(Path.Combine(_folder, "data")).FullName;
+            string code = Directory.CreateDirectory(Path.Combine(_folder, "code")).FullName;
+            string socket = Path.Combine(_folder, "s");
+            await File.WriteAllTextAsync(socket, string.Empty, ct);
+
+            // Stands in for the .NET host.
+            string dotnet = Path.Combine(mount.FullName, "dotnet");
+            await File.WriteAllTextAsync(dotnet, "#!/bin/sh\necho started; ls /tmp\n", ct);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(dotnet, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            }
+
+            using PluginProcess plugin = _confinement.Start(new PluginLaunch(dotnet, code, "lib/P.dll", data, socket));
+            string[] said = (await plugin.Output.ReadToEndAsync(ct)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            string problems = await plugin.Error.ReadToEndAsync(ct);
+            Assert.True(said is ["started", _], $"{string.Join(' ', said)} {problems}");
+        }
+        finally
+        {
+            mount.Delete(recursive: true);
+        }
+    }
+
     [Fact(Timeout = PluginFixtures.TestTimeout)]
     public async Task APluginRunsConfinedToItsCodeDataAndSocket()
     {

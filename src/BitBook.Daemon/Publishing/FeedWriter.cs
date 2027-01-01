@@ -7,6 +7,7 @@ using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
 using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
+using BitBook.Daemon.Media;
 
 namespace BitBook.Daemon.Publishing;
 
@@ -360,6 +361,10 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 {
                     KeepOriginal(file.Content.Span);
                 }
+                else if (!own && IsAnyFile(file.Kind))
+                {
+                    DownloadMark.Set(layout.FileInFeed(owner, feed, file.Path));
+                }
             }
 
             foreach (StagedFile file in staged)
@@ -367,6 +372,10 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 string path = layout.FileInFeed(owner, feed, file.Path);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 PatientFile.Move(file.Source, path, overwrite: true);
+                if (!own && IsAnyFile(file.Kind))
+                {
+                    DownloadMark.Set(path);
+                }
             }
 
             List<(Key32 Feed, SigningKey Signer, long Seq)> receipts = [];
@@ -742,6 +751,12 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
     private static long? ReadLastSnapshot(string headPath)
     {
         return File.Exists(headPath) && Head.TryParse(File.ReadAllBytes(headPath), out Head? head, out _) ? head.LastSnapshot : null;
+    }
+
+    /// <summary>Whether a file of this kind may be anything its author attached, and not one of BitBook's own.</summary>
+    private static bool IsAnyFile(string kind)
+    {
+        return kind is not ("post" or "comment" or "reaction" or "edit" or "delete" or "chat" or "profile" or "event" or "thumb" or "state" or "cipher");
     }
 
     /// <summary>

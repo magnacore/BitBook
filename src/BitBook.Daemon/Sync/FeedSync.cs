@@ -14,6 +14,7 @@ using BitBook.Core.Mirrors;
 using BitBook.Core.Records;
 using BitBook.Core.SelfFeed;
 using BitBook.Core.State;
+using BitBook.Daemon.Media;
 using BitBook.Daemon.Publishing;
 using BitBook.Daemon.Watching;
 using BitBook.Net;
@@ -567,6 +568,11 @@ public sealed partial class FeedSync(
                     using Transfer? transfer = transfers?.Start(owner, feed, op.Path, op.Size);
                     await TrackedFetchAsync(network, new FetchRequest(op.Hash, BlobKind.Raw, providers, path, op.Size), transfer, cancellationToken).ConfigureAwait(false);
                     transfer?.Complete();
+                    if (owner != self)
+                    {
+                        DownloadMark.Set(path);
+                    }
+
                     placedOps.Add(op);
                 }
                 else
@@ -1154,6 +1160,11 @@ public sealed partial class FeedSync(
             using Transfer? transfer = transfers?.Start(owner, feed, op.Path, op.Size);
             await TrackedFetchAsync(network, new FetchRequest(op.Hash, BlobKind.Raw, providers, path, op.Size), transfer, cancellationToken).ConfigureAwait(false);
             transfer?.Complete();
+            if (owner != self)
+            {
+                DownloadMark.Set(path);
+            }
+
             await TellAsync(false).ConfigureAwait(false);
             return path;
         }

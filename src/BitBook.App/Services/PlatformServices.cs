@@ -63,8 +63,14 @@ public interface IFolderLocation
 /// <summary>Opens files and links with the system.</summary>
 public interface ILauncher
 {
-    /// <summary>Opens a local file (a downloaded attachment) with its default app.</summary>
+    /// <summary>
+    /// Opens a local file (a downloaded attachment) with its default app; one that could be a program is shown in its folder
+    /// instead (<see cref="OpenRules"/>).
+    /// </summary>
     public Task<bool> OpenFileAsync(string path, CancellationToken cancellationToken);
+
+    /// <summary>Opens the folder a local file is in.</summary>
+    public Task<bool> ShowInFolderAsync(string path, CancellationToken cancellationToken);
 }
 
 /// <summary>The clipboard.</summary>
