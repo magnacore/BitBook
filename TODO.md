@@ -638,6 +638,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
   - **Found on the way:** no plugin could start from the AppImage (the sandbox's empty `/tmp` hid the .NET inside it), and a large file that took more than about 5 minutes to fetch lost its finished parts.
   - What stays possible is in THREAT_MODEL A5, A7, A11. SPEC 1.5.1; daemon API 9, sidecar API 5.
 - [ ] 5.43b The remaining three findings of the security pass. They wait for the owner's decision and are described here together with their fix (SECURITY.md).
+- [x] 5.44 ✅ 2027-01-01 **A storage device follows its owner's device list** (found while testing 5.41; in test7 and earlier). It kept the list it was paired with for good, although the newer ones lie in the mirrors it holds. So a computer paired later was a stranger to it, a **revoked** device could still fetch mirrors, and after a change of primary it refused everything the new primary wrote, without a word to the user: friends got nothing new through it. Now it takes a newer valid list from each mirror it syncs (`StorageNode.FollowDeviceList`), and reads a new primary's list on its own before its chain (`LearnNewPrimaryAsync`, with `FeedSync.BootstrapDevicesAsync`), because the old list would refuse that chain. Only a valid successor signed by the identity key counts (SPEC §3.2, §12.4, 1.5.2). Tests: `StorageDeviceListTests`; each fails without its half of the fix.
 
 **Exit criterion:** the security review is closed, installers work on all platforms, and the recipes have been verified by non-developers.
 
@@ -782,6 +783,7 @@ Goal: prove the risky assumptions in running code, resolve SPEC §17.2, and free
 
 | Date | Entry |
 |---|---|
+| 2027-01-01 | 5.44 ✅ A storage device (the box) now follows your list of devices. It used to keep the list from the day it was paired: a computer added later couldn't use it, one you had removed still could, and after you made another computer the main one it took nothing new any more. test7 and earlier have this fault. |
 | 2027-01-01 | 5.43 ✅ BitBook's own security check is done, and what it found is fixed except for three points that wait for a decision. No stranger could read your posts, but a hostile friend could stop your syncing, fill your disk or delete other people's comments on your posts, and a program sent as a document would have run when opened. All of this is in test7 and earlier. Also fixed: plugins start from the AppImage again, and large downloads over about 5 minutes no longer start over. |
 | 2027-01-01 | 5.7d ✅ test7 is out for Linux, Windows and the Mac. |
 | 2027-01-01 | 5.42 ✅ What a friend deletes is now deleted from BitBook's own store too. The post left your folder, but a copy of its text stayed in `.local/` for good; it's now deleted while BitBook runs, within a few hours (sooner after a start), along with leftovers from earlier versions. As with any deleted file, the disk may hold the bytes until they're overwritten. |

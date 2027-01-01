@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.5.1** (2027-01-01), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10, 1.5: §17.11, 1.5.1: §17.12).
+**Version:** **1.5.2** (2027-01-01), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10, 1.5: §17.11, 1.5.1: §17.12, 1.5.2: §17.13).
 - 1.0 is 1.0-rc1 plus errata E1–E18 (§17.4). E12–E18 come from the review of this text against the implementation (TODO 2.18, `docs/validation/spec-1.0-review.md`), which also lists the parts not implemented yet.
 - 1.0-rc1 was draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
@@ -1099,6 +1099,7 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
   - It publishes its own presence document in its presence-only chain of `main` (§3.2, §10.3), and serves that chain **only to the owner's `full` and `node` devices**: heads in answer to a `HEADS_QUERY` that covers `main`, and the blobs behind them.
   - The owner's devices SHOULD send `HEADS_QUERY` for `main` to each of the owner's non-revoked storage nodes at least with every anti-entropy round (§9.4), and after writing mirror batches. They take only that device's own chain from the answer. Their `main` then carries the presence document to friends, who read through the node.
   - A storage node SHOULD remember the address such a query came from as a place to reach that device, and SHOULD then fetch the mirrors at once: behind a home router the way back is often open only for a moment.
+- **Following the owner's device list (1.5.2).** A storage node sees its owner's `devices.json` only in the mirrors. It MUST take a newer valid one from there as its own (§3.2), so that a device paired since may ask it, and a revoked one no longer may. A mirror signed by a device that isn't a primary in the list it holds may come from a new primary: the node then reads the `devices.json` that this chain carries on its own, and takes the chain only if that list is a valid successor and says so.
 - A member reading through a storage node:
   1. fetches the mirror head and index
   2. decrypts it with `EK`
@@ -1363,3 +1364,9 @@ From BitBook's own security pass (TODO 5.43). All of it is each node's own choic
 | §10.1 | A friend's relay or address that can't be used is left out alone; n0's relays are never used, whoever names them. | Wording: "no n0 relays" already held for the node's own list. |
 | §12.2 | A device whose KEM key nothing can be encrypted to gets no epoch key. | HPKE already refuses such a key; now the others' keys are written all the same. |
 | §13, §14, §16 | Retention doesn't trust a time later than the arrival; files of unknown kinds follow the media policy; quotas stop before they're passed; portions, providers that stall, and limits on warnings. | Local policy, never signalled: no node can tell the difference. |
+
+### 17.13 Version 1.5.2 (2027-01-01, PATCH)
+
+| Section | Change | Compatible because |
+|---|---|---|
+| §12.4 | How a storage node follows its owner's device list (TODO 5.44). | Wording: §3.2 already says which list a receiver takes, and the mirrors already carried it. |
