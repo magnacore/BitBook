@@ -25,6 +25,9 @@ pub const TOKEN_METADATA: &str = "x-bitbook-sidecar-token";
 /// The pinned iroh version (root invariant 9), reported by `GetVersion`.
 pub const IROH_VERSION: &str = "1.2.0";
 
+/// The most hashes in one `KeptBlobs`: about 34 KiB.
+const BLOBS_PER_MESSAGE: usize = 1000;
+
 type BoxStream<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
 
 /// Checks the session token in `metadata` in constant time.
@@ -118,6 +121,7 @@ impl Sidecar for SidecarService {
     type ServeStream = BoxStream<v1::IncomingRequest>;
     type FetchStream = BoxStream<v1::FetchProgress>;
     type EventsStream = BoxStream<v1::Event>;
+    type ListBlobsStream = BoxStream<v1::KeptBlobs>;
 
     async fn get_version(
         &self,
@@ -316,6 +320,22 @@ impl Sidecar for SidecarService {
     async fn drop(&self, request: Request<v1::DropRequest>) -> Result<Response<v1::DropResponse>, Status> {
         self.node().await?.drop_blobs(&request.get_ref().hashes).await?;
         Ok(Response::new(v1::DropResponse {}))
+    }
+
+    async fn list_blobs(
+        &self,
+        _request: Request<v1::ListBlobsRequest>,
+    ) -> Result<Response<Self::ListBlobsStream>, Status> {
+        let kept = self.node().await?.list_blobs().await?;
+        let messages: Vec<Result<v1::KeptBlobs, Status>> = kept
+            .chunks(BLOBS_PER_MESSAGE)
+            .map(|some| {
+                Ok(v1::KeptBlobs {
+                    hashes: some.iter().map(|hash| hash.as_bytes().to_vec()).collect(),
+                })
+            })
+            .collect();
+        Ok(Response::new(Box::pin(tokio_stream::iter(messages))))
     }
 
     async fn join_topic(

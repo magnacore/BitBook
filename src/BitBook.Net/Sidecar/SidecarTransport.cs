@@ -289,6 +289,27 @@ public sealed partial class SidecarTransport : INetworkTransport
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<HashValue>> ListBlobsAsync(CancellationToken cancellationToken)
+    {
+        Live live = await ReadyAsync(cancellationToken).ConfigureAwait(false);
+        List<HashValue> kept = [];
+        using AsyncServerStreamingCall<V1.KeptBlobs> call = live.Instance.Client.ListBlobs(new V1.ListBlobsRequest(), cancellationToken: cancellationToken);
+        try
+        {
+            await foreach (V1.KeptBlobs some in call.ResponseStream.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            {
+                kept.AddRange(some.Hashes.Select(h => new HashValue(new Key32(h.Span))));
+            }
+        }
+        catch (RpcException e)
+        {
+            throw ProtoMapping.Error(e);
+        }
+
+        return kept;
+    }
+
+    /// <inheritdoc />
     public Task JoinTopicAsync(Key32 topicId, IReadOnlyCollection<EndpointKey> bootstrap, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(bootstrap);

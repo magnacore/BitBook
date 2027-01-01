@@ -67,10 +67,13 @@ pub const MONITOR_INTERVAL: Duration = Duration::from_secs(10);
 /// How often the blob store collects untagged blobs.
 pub const GC_INTERVAL: Duration = Duration::from_mins(5);
 
+/// What the names of BitBook's own tags begin with.
+const TAG_PREFIX: &str = "bb/";
+
 /// The tag that keeps a blob in the store until `Drop` (`bb/<hash hex>`).
 #[must_use]
 pub fn tag_name(hash: &Hash) -> String {
-    format!("bb/{}", hash.to_hex())
+    format!("{TAG_PREFIX}{}", hash.to_hex())
 }
 
 /// The parsed `StartRequest`.
@@ -788,6 +791,25 @@ impl Node {
                 .map_err(internal)?;
         }
         Ok(())
+    }
+
+    /// The blobs kept until `Drop`: every one added or fetched, a hash sequence by its root.
+    ///
+    /// # Errors
+    ///
+    /// `INTERNAL` for store errors.
+    pub async fn list_blobs(&self) -> Result<Vec<Hash>, Status> {
+        let mut tags = self
+            .store
+            .tags()
+            .list_prefix(TAG_PREFIX)
+            .await
+            .map_err(internal)?;
+        let mut kept = Vec::new();
+        while let Some(tag) = tags.next().await {
+            kept.push(tag.map_err(internal)?.hash);
+        }
+        Ok(kept)
     }
 
     /// Tags a blob so it stays until `Drop`, and commits the store before returning: the store batches its

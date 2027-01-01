@@ -737,6 +737,16 @@ public sealed class InMemoryTransport : INetworkTransport
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<HashValue>> ListBlobsAsync(CancellationToken cancellationToken)
+    {
+        RequireStarted();
+        lock (_network.Sync)
+        {
+            return Task.FromResult<IReadOnlyList<HashValue>>([.. _store.Keys]);
+        }
+    }
+
+    /// <inheritdoc />
     public Task JoinTopicAsync(Key32 topicId, IReadOnlyCollection<EndpointKey> bootstrap, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(bootstrap);

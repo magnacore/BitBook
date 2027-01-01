@@ -120,6 +120,13 @@ public abstract class TransportContractTests : IAsyncLifetime
         Assert.False(System.IO.Directory.Exists(Path.GetDirectoryName(unmade)));
         Assert.Equal(NetworkErrorKind.TooLarge, (await Assert.ThrowsAsync<NetworkException>(() => bob.Transport.FetchBytesAsync(added.Hash, [alice.Transport.LocalEndpoint], 100, ct))).Kind);
         Assert.Equal(content, await bob.Transport.FetchBytesAsync(added.Hash, [alice.Transport.LocalEndpoint], content.Length, ct));
+
+        // Both keep it, and say so, until they're told to drop it. The files stay.
+        Assert.Equal([added.Hash], await alice.Transport.ListBlobsAsync(ct));
+        Assert.Equal([added.Hash], await bob.Transport.ListBlobsAsync(ct));
+        await bob.Transport.DropAsync([added.Hash], ct);
+        Assert.Empty(await bob.Transport.ListBlobsAsync(ct));
+        Assert.Equal(content, await File.ReadAllBytesAsync(fetch.Destination, ct));
     }
 
     [Fact]
