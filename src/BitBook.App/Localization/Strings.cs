@@ -910,6 +910,15 @@ public static class Strings
     /// <summary>"Updates version {0}"</summary>
     public static string UpdatesVersion => Get(nameof(UpdatesVersion));
 
+    /// <summary>"The version you have isn't signed, so nobody can tell whether this one is by the same author. …"</summary>
+    public static string PluginOtherAuthorUnsignedWarning => Get(nameof(PluginOtherAuthorUnsignedWarning));
+
+    /// <summary>"The version you have is signed by {0}. This one isn't: it may be by someone else, …"</summary>
+    public static string PluginOtherAuthorWarning => Get(nameof(PluginOtherAuthorWarning));
+
+    /// <summary>"{0} (plugin): {1}"</summary>
+    public static string PluginSays => Get(nameof(PluginSays));
+
     /// <summary>"This plugin is unsigned: nobody vouches for who made it. Install it only if you trust where it came from."</summary>
     public static string PluginUnsignedWarning => Get(nameof(PluginUnsignedWarning));
 

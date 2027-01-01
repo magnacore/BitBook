@@ -135,6 +135,23 @@ public sealed class RecordTests
         Assert.True(RecordReader.TryRead(RecordWriter.Post(header, "main", [good], "x", signer), out _, out string? error), error);
     }
 
+    [Theory]
+    [InlineData("media/2026/11/01JC0000000000000000000000/avatar.webp", true)]
+    [InlineData("media/../../../../.ssh/id.png", false)]
+    [InlineData("media//x.png", false)]
+    [InlineData("media/a\\..\\x.png", false)]
+    [InlineData("posts/x.png", false)]
+    public void AnAvatarIsAPathInsideTheFeed(string avatar, bool valid)
+    {
+        using Ed25519KeyPair signer = Ed25519KeyPair.FromSeed(new byte[32]);
+        DateTimeOffset now = Rfc3339.Parse("2026-09-25T12:00:00Z");
+        RecordHeader header = new(Ulid.FromParts(now.ToUnixTimeMilliseconds(), new byte[10]), Alice, now);
+        byte[] file = RecordWriter.Profile(header, 1, "Alice", "media/AVATAR", string.Empty, signer);
+        string with = System.Text.Encoding.UTF8.GetString(file).Replace("media/AVATAR", avatar, StringComparison.Ordinal);
+        Assert.True(RecordReader.TryRead(System.Text.Encoding.UTF8.GetBytes(with), out Record? record, out string? error) == valid, error);
+        Assert.Equal(valid ? avatar : null, (record as ProfileRecord)?.Avatar);
+    }
+
     [Fact]
     public void AttachmentsMustLiveUnderTheirRecordsMediaFolder()
     {

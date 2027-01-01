@@ -34,6 +34,8 @@ public sealed partial class DaemonGrpcService
                 Sandboxed = preview.Confinement.Sandboxed,
                 Confinement = preview.Confinement.Description,
                 InstalledVersion = preview.Installed?.Version ?? string.Empty,
+                AuthorChanged = preview.AuthorChanged,
+                InstalledAuthor = preview.Installed?.Author ?? string.Empty,
             };
             reply.Permissions.AddRange(manifest.Permissions.Select(p => new PluginPermission
             {

@@ -259,16 +259,16 @@ public sealed class HostSecurityTests
         await using PluginTestHost host = await StartAsync(["posts.write:main", "chats.write", "ui.contribute"], bitbook, clock);
         CallInvoker api = host.Connect(host.Session.Token);
         Publishing.PublishingClient publishing = new(api);
-        for (int i = 0; i < PluginSession.PostsPerHour; i++)
+        for (int i = 0; i < PluginLimits.PostsPerHour; i++)
         {
             await publishing.CreatePostAsync(new CreatePostRequest { Body = $"{i}" }, cancellationToken: ct);
         }
 
         Assert.Equal(StatusCode.ResourceExhausted, (await Assert.ThrowsAsync<RpcException>(async () => await publishing.CreatePostAsync(new CreatePostRequest { Body = "one more" }, cancellationToken: ct))).StatusCode);
-        Assert.Equal(PluginSession.PostsPerHour, bitbook.Posts.Count);
+        Assert.Equal(PluginLimits.PostsPerHour, bitbook.Posts.Count);
 
         Chats.ChatsClient chats = new(api);
-        for (int i = 0; i < PluginSession.ChatsPerHour; i++)
+        for (int i = 0; i < PluginLimits.ChatsPerHour; i++)
         {
             await chats.SendMessageAsync(new SendMessageRequest { Friend = Anna, Body = $"{i}" }, cancellationToken: ct);
         }
@@ -290,12 +290,97 @@ public sealed class HostSecurityTests
         await ui.SetContributionAsync(tree, cancellationToken: ct);
     }
 
+    [Fact(Timeout = PluginFixtures.TestTimeout)]
+    public async Task UploadsNobodyAttachesDontPileUp()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using PluginTestHost host = await StartAsync(["media.write", "posts.write:main"]);
+        CallInvoker api = host.Connect(host.Session.Token);
+        Assert.Equal(StatusCode.InvalidArgument, (await Assert.ThrowsAsync<RpcException>(() => UploadAsync(api, "empty.jpg", []))).StatusCode);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(host.Session.StagingDirectory));
+
+        string first = await UploadAsync(api, "a.jpg", [1]);
+        for (int i = 1; i < PublishingService.MaxWaiting; i++)
+        {
+            await UploadAsync(api, "a.jpg", [1]);
+        }
+
+        Assert.Equal(StatusCode.ResourceExhausted, (await Assert.ThrowsAsync<RpcException>(() => UploadAsync(api, "a.jpg", [1]))).StatusCode);
+
+        // One attached makes room for one more; one forgotten for an hour goes away.
+        await new Publishing.PublishingClient(api).CreatePostAsync(new CreatePostRequest { Body = "x", Media = { first } }, cancellationToken: ct);
+        string forgotten = await UploadAsync(api, "a.jpg", [1]);
+        Directory.SetLastWriteTimeUtc(Path.Combine(host.Session.StagingDirectory, forgotten), DateTime.UtcNow - TimeSpan.FromMinutes(61));
+        await UploadAsync(api, "a.jpg", [1]);
+        Assert.False(Directory.Exists(Path.Combine(host.Session.StagingDirectory, forgotten)));
+    }
+
+    [Fact(Timeout = PluginFixtures.TestTimeout)]
+    public async Task NotificationsAreLimitedAndNameThePlugin()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        FakeBitBook bitbook = new();
+        await using PluginTestHost host = await StartAsync(["notifications"], bitbook);
+        Notifications.NotificationsClient notifications = new(host.Connect(host.Session.Token));
+        for (int i = 0; i < PluginLimits.NotificationsPerHour; i++)
+        {
+            await notifications.NotifyAsync(new NotifyRequest { Title = "Look" }, cancellationToken: ct);
+        }
+
+        Assert.Equal(StatusCode.ResourceExhausted, (await Assert.ThrowsAsync<RpcException>(async () => await notifications.NotifyAsync(new NotifyRequest { Title = "Look" }, cancellationToken: ct))).StatusCode);
+        Assert.Equal(PluginLimits.NotificationsPerHour, bitbook.Notifications.Count);
+        Assert.All(bitbook.Notifications, n => Assert.Equal(host.Session.Manifest.Name, n.PluginName));
+    }
+
+    [Theory]
+    [InlineData(SignatureState.Verified, "bb1anna", SignatureState.Verified, "bb1anna", false)]
+    [InlineData(SignatureState.Verified, "bb1anna", SignatureState.Verified, "bb1mallory", true)]
+    [InlineData(SignatureState.Verified, "bb1anna", SignatureState.None, null, true)]
+    [InlineData(SignatureState.None, null, SignatureState.Verified, "bb1mallory", true)]
+    [InlineData(SignatureState.None, null, SignatureState.None, null, false)] // unsigned asks for a confirmation anyway
+    public void AnUpdateIsTheSameAuthorsOnlyWhenTheSignaturesSaySo(SignatureState before, string? author, SignatureState now, string? by, bool another)
+    {
+        InstalledPlugin installed = new(Id, "1.0.0", true, [], "blake3:x", before, author);
+        Assert.Equal(another, PluginManager.IsAnotherAuthor(installed, new SignatureCheck(now, by, null)));
+        Assert.False(PluginManager.IsAnotherAuthor(null, new SignatureCheck(now, by, null)));
+    }
+
+    [Fact]
+    public void ManySmallUploadsCountOnceAMinute()
+    {
+        ManualClock clock = new(DateTimeOffset.UtcNow);
+        PluginLimits limits = new(clock);
+        for (int i = 0; i < 1000; i++)
+        {
+            Assert.True(limits.TryMedia(PluginLimits.MediaBytesPerDay / 1000));
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Assert.False(limits.TryMedia(PluginLimits.MediaBytesPerDay / 1000));
+        clock.Advance(TimeSpan.FromHours(24));
+        Assert.True(limits.TryMedia(PluginLimits.MediaBytesPerDay / 1000));
+    }
+
+    [Fact]
+    public async Task TheLogStaysSmallAndOneLineEach()
+    {
+        string path = Path.Combine(PluginFixtures.NewScratch(), "plugins.log");
+        PluginLog log = new(path, TimeProvider.System);
+        log.Write(Id, "says: one\ntwo\u001b[2J\rthree");
+        Assert.EndsWith(" says: one two [2J three\n", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        await File.AppendAllTextAsync(path, new string('x', (int)PluginLog.MaxBytes), TestContext.Current.CancellationToken);
+        log.Write(Id, "posted");
+        Assert.Single(await File.ReadAllLinesAsync(path, TestContext.Current.CancellationToken));
+        Assert.True(File.Exists(Path.ChangeExtension(path, ".old.log")));
+        Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+    }
+
     [Fact]
     public void TheDailyMediaLimitCounts()
     {
         ManualClock clock = new(DateTimeOffset.UtcNow);
         PluginSession session = new(Manifest(["media.write"]), [new PluginScope(PluginScopeKind.MediaWrite)], new FakeBitBook(), "staging", new PluginLog(Path.Combine(AppContext.BaseDirectory, "media-limit.log"), clock), clock);
-        session.CountMedia(PluginSession.MediaBytesPerDay - 1);
+        session.CountMedia(PluginLimits.MediaBytesPerDay - 1);
         session.CountMedia(1);
         Assert.Equal(StatusCode.ResourceExhausted, Assert.Throws<RpcException>(() => session.CountMedia(1)).StatusCode);
         clock.Advance(TimeSpan.FromHours(25));

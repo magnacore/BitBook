@@ -33,7 +33,8 @@
 // - 7 (TODO 5.24): the user's own reactions, `TimelinePost.own_reactions` and `PostReaction.own`; Unreact.
 // - 8 (TODO 5.10a): `StartJoinRequest.only_role`; `Status.copies_waiting`, on a storage device that's full.
 //   WatchEvents begins with the current status (TODO 5.37).
-// - 9 (TODO 5.43): `PendingDeviceList.list` and `DecideDeviceRequestRequest.list`.
+// - 9 (TODO 5.43): `PendingDeviceList.list` and `DecideDeviceRequestRequest.list`, `PluginPreview.author_changed` and
+//   `installed_author`, and `PluginNotification.plugin_name`.
 //
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
@@ -344,13 +345,17 @@ message PluginPreview {
   string confinement = 14;
   // The version installed now, if any.
   string installed_version = 15;
+  // It replaces a plugin without showing that it's by the same author: installing needs the extra confirmation (API 9).
+  bool author_changed = 16;
+  // Who signed the installed version (bech32m), or empty (API 9).
+  string installed_author = 17;
 }
 
 message InstallPluginRequest {
   string path = 1;
   string package_hash = 2;
   repeated string grants = 3;
-  // The user confirmed the extra warning (not sandboxed here, or unsigned).
+  // The user confirmed the extra warning (not sandboxed here, unsigned, or another author's).
   bool confirmed = 4;
 }
 
@@ -438,6 +443,9 @@ message PluginNotification {
   string plugin_id = 1;
   string title = 2;
   string body = 3;
+  // The plugin's name when these are its own words: show it with them. Empty when BitBook itself says it, about the
+  // plugin (API 9).
+  string plugin_name = 4;
 }
 
 enum DaemonState {

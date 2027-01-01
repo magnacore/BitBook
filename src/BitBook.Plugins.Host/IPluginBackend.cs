@@ -49,8 +49,11 @@ public interface IPluginBackend
     /// <summary>The friends: names, identities and audiences (never addresses or devices).</summary>
     public Task<IReadOnlyList<Friend>> FriendsAsync(CancellationToken cancellationToken);
 
-    /// <summary>Shows a notification from a plugin.</summary>
-    public void Notify(string pluginId, string title, string body);
+    /// <summary>
+    /// Shows a notification from a plugin, which <paramref name="pluginName"/> names; without one it's BitBook's own, about
+    /// the plugin.
+    /// </summary>
+    public void Notify(string pluginId, string title, string body, string? pluginName = null);
 
     /// <summary>What happens.</summary>
     public event EventHandler<PluginEvent>? Happened;

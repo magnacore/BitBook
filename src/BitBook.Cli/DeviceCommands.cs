@@ -114,7 +114,7 @@ internal static class DeviceCommands
             {
                 foreach (PendingDeviceList r in list.Requests)
                 {
-                    o.WriteLine($"{r.Identity}: {string.Join(", ", r.NewDevices.Select(d => d.Name))}  (bitbook devices approve|deny {r.Identity})");
+                    o.WriteLine($"{r.Identity}: {string.Join(", ", r.NewDevices.Select(d => d.Name))}  (bitbook devices approve|deny {r.Identity} --list {r.List})");
                 }
 
                 if (list.Requests.Count == 0)
@@ -169,10 +169,24 @@ internal static class DeviceCommands
     private static Command Decide(CliSession s, string verb, string description, bool approve)
     {
         Argument<string> identity = new("identity") { Description = "The friend (bb1…)." };
-        Command command = new(verb, description) { identity };
+        Option<string> shown = new("--list") { Description = "The list bitbook devices requests showed: if another one came meanwhile, nothing is decided." };
+        Command command = new(verb, description) { identity, shown };
         command.SetAction((parse, ct) => s.CallAsync(parse, async client =>
         {
-            DecideDeviceRequestResponse decided = await client.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = parse.GetValue(identity)!, Approve = approve }, cancellationToken: ct);
+            string friend = parse.GetValue(identity)!;
+            string? list = parse.GetValue(shown);
+            if (list is null)
+            {
+                // Show what it's about first, and decide only that.
+                DeviceRequestList waiting = await client.ListDeviceRequestsAsync(new ListDeviceRequestsRequest(), cancellationToken: ct);
+                if (waiting.Requests.FirstOrDefault(r => r.Identity == friend) is { } request)
+                {
+                    s.Terminal.Err.WriteLine($"New devices of {friend}: {string.Join(", ", request.NewDevices.Select(d => $"{d.Name} ({d.Endpoint})"))}");
+                    list = request.List;
+                }
+            }
+
+            DecideDeviceRequestResponse decided = await client.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = friend, Approve = approve, List = list ?? string.Empty }, cancellationToken: ct);
             s.Print(parse, decided, o => o.WriteLine(decided.Decided ? "Decided." : "Nothing was waiting."));
             return ExitCodes.Ok;
         }));

@@ -11,7 +11,8 @@ namespace BitBook.Plugins.Testing;
 /// <param name="PluginId">Whose.</param>
 /// <param name="Title">Its title.</param>
 /// <param name="Body">Its text.</param>
-public sealed record ShownNotification(string PluginId, string Title, string Body);
+/// <param name="PluginName">The plugin's name when it's the plugin speaking; null when it's BitBook, about the plugin.</param>
+public sealed record ShownNotification(string PluginId, string Title, string Body, string? PluginName = null);
 
 /// <summary>A file a plugin attached, as the daemon would have copied it.</summary>
 /// <param name="RecordId">The post or message.</param>
@@ -229,7 +230,7 @@ public sealed class FakeBitBook : IPluginBackend
     }
 
     /// <inheritdoc />
-    public void Notify(string pluginId, string title, string body) => _notifications.Enqueue(new ShownNotification(pluginId, title, body));
+    public void Notify(string pluginId, string title, string body, string? pluginName = null) => _notifications.Enqueue(new ShownNotification(pluginId, title, body, pluginName));
 
     private List<ChatMessage> Conversation(string friendIdentity)
     {

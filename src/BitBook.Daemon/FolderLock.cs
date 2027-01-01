@@ -20,7 +20,8 @@ public sealed class FolderLock : IDisposable
     public static FolderLock Acquire(string folder)
     {
         string local = Path.Combine(folder, ".local");
-        Directory.CreateDirectory(local);
+        PrivateDirectory.Create(folder);
+        PrivateDirectory.Create(local);
         string path = Path.Combine(local, "daemon.lock");
         try
         {

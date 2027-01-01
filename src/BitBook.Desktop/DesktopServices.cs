@@ -48,9 +48,10 @@ public sealed class DesktopNotifications : INotifications
         }
         else
         {
-            start.ArgumentList.Add("--app-name=BitBook");
-            start.ArgumentList.Add(title);
-            start.ArgumentList.Add(body);
+            foreach (string argument in NotifySendArguments(title, body))
+            {
+                start.ArgumentList.Add(argument);
+            }
         }
 
         try
@@ -61,6 +62,18 @@ public sealed class DesktopNotifications : INotifications
         {
             // No notification; the app shows the news anyway.
         }
+    }
+
+    /// <summary>
+    /// The arguments for <c>notify-send</c>: a title or body that begins with <c>-</c> isn't an option, and the body is text,
+    /// not the markup (links, pictures) notification servers understand.
+    /// </summary>
+    public static IReadOnlyList<string> NotifySendArguments(string title, string body)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(body);
+        string text = body.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
+        return ["--app-name=BitBook", "--", title, text];
     }
 
     /// <summary>A text as an AppleScript string literal (quotes and backslashes escaped).</summary>

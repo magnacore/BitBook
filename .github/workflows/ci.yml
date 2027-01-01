@@ -92,13 +92,11 @@ jobs:
         include:
           - name: Windows x64
             os: windows-2025
-            protoc: choco install protoc --no-progress -y
             extra-target: ""
             media: win-x64
             libmpv: libmpv-2.dll
           - name: macOS (arm64, and the x64 sidecar)
             os: macos-15
-            protoc: brew install protobuf
             extra-target: x86_64-apple-darwin
             media: osx-arm64
             libmpv: libmpv.2.dylib
@@ -117,8 +115,6 @@ jobs:
           rustup toolchain install "${RUST_VERSION}" --profile minimal --component clippy
           rustup default "${RUST_VERSION}"
           if [[ -n "${{ matrix.extra-target }}" ]]; then rustup target add "${{ matrix.extra-target }}"; fi
-      - name: protoc
-        run: ${{ matrix.protoc }}
       - name: Media libraries (built by media.yml), so that no test about photos or videos is skipped
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -136,6 +132,7 @@ jobs:
         run: |
           dotnet restore BitBook.slnx --locked-mode
           dotnet build BitBook.slnx --no-restore -nologo
+          echo "PROTOC=$(packaging/protoc.sh)" >> "${GITHUB_ENV}"
       - name: Sidecar lint (this platform's code too)
         run: cargo clippy --manifest-path native/bitbook-net/Cargo.toml --all-targets --locked -- -D warnings
       - name: Sidecar build

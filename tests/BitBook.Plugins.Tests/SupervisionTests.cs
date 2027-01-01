@@ -151,13 +151,31 @@ public sealed class SupervisionTests : IAsyncLifetime
         Assert.Equal("PermissionDenied", (await InvokeAsync("try", new() { ["call"] = "delete", ["id"] = users.Id })).Message);
         Assert.Equal("InvalidArgument", (await InvokeAsync("try", new() { ["call"] = "undeclared-ui" })).Message);
         Assert.Equal("InvalidArgument", (await InvokeAsync("try", new() { ["call"] = "bad-tree" })).Message);
-        Assert.Equal($"posted {PluginSession.PostsPerHour}, then ResourceExhausted", (await InvokeAsync("flood")).Message);
+        Assert.Equal($"posted {PluginLimits.PostsPerHour}, then ResourceExhausted", (await InvokeAsync("flood")).Message);
+
+        // Ending and starting again doesn't give it another sixty.
+        await _plugins.InvokeAsync(Id, new Invoke { Command = "crash" }, ct);
+        await WaitAnswersAsync();
+        Assert.Equal("posted 0, then ResourceExhausted", (await InvokeAsync("flood")).Message);
 
         Assert.Equal("the user's own post", Assert.Single(_bitbook.Posts, p => p.Id == users.Id).Body);
         Assert.All(_bitbook.Posts.Where(p => p.Id != users.Id), p => Assert.Equal(Id + "/1.0.0", p.Generator));
         string log = await File.ReadAllTextAsync(Path.Combine(_folder, ".local", "logs", "plugins.log"), ct);
         Assert.Contains($"{Id} installed 1.0.0", log, StringComparison.Ordinal);
         Assert.Contains($"{Id} posted ", log, StringComparison.Ordinal);
+    }
+
+    [Fact(Timeout = PluginFixtures.TestTimeout)]
+    public async Task WhatAPluginPrintsNeitherFillsTheMemoryNorTheLog()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await InstallAndStartAsync(["commands"]);
+        Assert.Equal("shouted", (await InvokeAsync("shout")).Message);
+        string log = Path.Combine(_folder, ".local", "logs", "plugins.log");
+        await PluginFixtures.EventuallyAsync(() => Log().Contains("says more than is logged", StringComparison.Ordinal), what: "the host to stop logging it");
+        string[] lines = await File.ReadAllLinesAsync(log, ct);
+        Assert.InRange(lines.Length, PluginLimits.LinesPerMinute, PluginLimits.LinesPerMinute + 50);
+        Assert.All(lines, l => Assert.InRange(l.Length, 1, 700));
     }
 
     [Fact(Timeout = PluginFixtures.TestTimeout)]
