@@ -27,7 +27,7 @@ signature.json              # optional author signature (§2.1)
 ```
 
 - Plugins are **framework-dependent .NET 10** assemblies, run with the .NET runtime that BitBook ships. One package works on every OS.
-- Maximum package size is 50 MiB. Paths use `/`, with no `..` and no absolute paths, and no symlinks.
+- Maximum package size is 50 MiB. Paths use `/`, with no `..` and no absolute paths, and no symlinks. The manifest's texts hold no control characters.
 
 ### 2.1 Author signature
 
@@ -91,9 +91,9 @@ Permissions are **denied by default**, shown in plain language at install, and r
 
 There's **deliberately no permission** for keys, raw folder access, the network identity, device management, pairing, friend requests, or settings outside the plugin's own.
 
-**Rate limits** apply per plugin: at most 60 posts per hour (edits count), 300 chat messages per hour, 500 MiB of media uploads per day and 10 updates per second to one UI contribution. They're fixed in v1.0 (making them adjustable is a later setting). This stops a plugin from flooding friends, independently of the per-friend quotas on receivers (SPEC §16).
+**Rate limits** apply per plugin: at most 60 posts per hour (edits count), 300 chat messages per hour, 60 notifications per hour, 500 MiB of media uploads per day, 10 updates per second to one UI contribution and 120 printed lines per minute (each cut at 500 characters). At most 64 uploads wait to be posted, each for an hour. A restart doesn't start them again: the host counts per plugin, not per process (TODO 5.43). They're fixed in v1.0 (making them adjustable is a later setting). This stops a plugin from flooding friends, independently of the per-friend quotas on receivers (SPEC §16).
 
-**Provenance:** records a plugin creates carry the front-matter field **`generator: <plugin id>/<version>`** (SPEC §6.1), and the GUI shows "via Importer". Every plugin action is logged locally to `.local/logs/plugins.log`.
+**Provenance:** records a plugin creates carry the front-matter field **`generator: <plugin id>/<version>`** (SPEC §6.1), and the GUI shows "via Importer". Every plugin action is logged locally to `.local/logs/plugins.log`, which starts a new file at 4 MiB and keeps one older one (`plugins.old.log`). A plugin's notification is shown with its name: "Reminders (plugin): …".
 
 ## 5. Transport and API
 
@@ -158,7 +158,7 @@ A contribution is a tree of nodes, as JSON on the wire inside `Contribution`, re
 1. **Install:** verify the package (layout, manifest, license, optional signature), then show the **consent dialog** (DESIGN.md §9): name, author and signature, license, package hash, permissions in plain language, and **confinement level** (§8). Then copy to `.local/plugins/<id>/<version>/`.
 2. **Start:** when the daemon is unlocked and running, or when the plugin is enabled, the host starts it confined (§8), with its socket and token. It counts as **running once it has opened its channel**; until then it's "starting", and its commands and contributions aren't offered. Locking the daemon stops every plugin.
 3. **Supervise:** health pings every 30 s; a plugin that leaves pings unanswered for 90 s is killed, which counts as a crash. A crashing plugin is restarted with backoff (1 s, 5 s, 30 s), and **turned off after 3 crashes in 10 minutes**, with a notification; the user may turn it on again. A command waits at most 30 s for its answer. A plugin crash never affects the daemon. What a plugin prints goes to `plugins.log`, a line at a time.
-4. **Update:** a new version is verified again. If it asks for **new permissions, the user must consent again**, and the old version keeps running until they do.
+4. **Update:** a new version is verified again. If it asks for **new permissions, the user must consent again**, and the old version keeps running until they do. What was refused before stays refused unless the user ticks it. An update that isn't signed by the installed version's author (another author, or no signature where there was one) may be somebody else's under the same id, and would get that plugin's data: the consent dialog says so, asks for the extra confirmation and starts with nothing ticked (TODO 5.43).
 5. **Remove:** stop the plugin, delete its code and its grants, and move its private data directory to `.local/trash/plugin-<id>-<time>/` (it's never deleted outright: ADR-0015).
 
 Plugins persist data only in their private directory, `.local/plugins-data/<id>/`, which is the only writable path inside the sandbox. It's excluded from sync.

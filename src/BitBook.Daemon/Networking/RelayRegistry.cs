@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Core.Messages;
 using BitBook.Net;
 
 namespace BitBook.Daemon.Networking;
@@ -6,10 +7,17 @@ namespace BitBook.Daemon.Networking;
 /// <summary>
 /// The network's relays (SPEC §10.1: the user's own, plus friends' from the friend flow and from presence), merged from
 /// every source, so no component overwrites another's. The network gets the union, own relays first, whenever it
-/// changes.
+/// changes. iroh measures the way to every relay it's given, so friends can't name them without end: each counts with a
+/// few, and never with one of n0's (<see cref="AddressRules.IsN0"/>).
 /// </summary>
 public sealed class RelayRegistry : IDisposable
 {
+    /// <summary>The most relays one friend's devices add.</summary>
+    public const int PerFriend = 4;
+
+    /// <summary>The most relays all friends add.</summary>
+    public const int FromFriends = 64;
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, IReadOnlyList<Uri>> _sources = new(StringComparer.Ordinal);
     private INetworkTransport? _network;
@@ -71,7 +79,10 @@ public sealed class RelayRegistry : IDisposable
             return;
         }
 
-        List<Uri> union = [.. _sources.GetValueOrDefault("own", []), .. _sources.Where(s => s.Key != "own").OrderBy(s => s.Key, StringComparer.Ordinal).SelectMany(s => s.Value)];
+        // "friends" holds one of each friend, so the first place goes to each friend's own word.
+        IEnumerable<Uri> friends = _sources.Where(s => s.Key != "own").OrderBy(s => s.Key, StringComparer.Ordinal)
+            .SelectMany(s => s.Value.Where(r => !AddressRules.IsN0(r)).Distinct().Take(s.Key == "friends" ? FromFriends : PerFriend));
+        List<Uri> union = [.. _sources.GetValueOrDefault("own", []), .. friends.Distinct().Take(FromFriends)];
         List<Uri> distinct = [.. union.Distinct()];
         if (!distinct.SequenceEqual(_applied))
         {

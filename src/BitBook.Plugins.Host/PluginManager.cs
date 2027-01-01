@@ -19,7 +19,14 @@ namespace BitBook.Plugins.Host;
 /// <param name="Confinement">How it would be confined here.</param>
 /// <param name="Installed">The version installed now, if any.</param>
 /// <param name="NewPermissions">On an update: what it asks for that the installed version didn't.</param>
-public sealed record PluginPreview(PluginManifest Manifest, string PackageHash, SignatureCheck Signature, ConfinementLevel Confinement, InstalledPlugin? Installed, IReadOnlyList<PluginScope> NewPermissions);
+public sealed record PluginPreview(PluginManifest Manifest, string PackageHash, SignatureCheck Signature, ConfinementLevel Confinement, InstalledPlugin? Installed, IReadOnlyList<PluginScope> NewPermissions)
+{
+    /// <summary>
+    /// Whether this replaces a plugin with one that may be somebody else's: an id is only a name anyone can use, so only the
+    /// same author's signature on both shows that they belong together. It would get the other one's data.
+    /// </summary>
+    public bool AuthorChanged => PluginManager.IsAnotherAuthor(Installed, Signature);
+}
 
 /// <summary>An installed plugin and how it runs.</summary>
 /// <param name="Installed">Its registry entry.</param>
@@ -65,6 +72,7 @@ public sealed partial class PluginManager : IAsyncDisposable
     private readonly PluginLog _log;
     private readonly string _staging;
     private readonly ConcurrentDictionary<string, RunningPlugin> _running = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, PluginLimits> _limits = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _active;
 
@@ -103,7 +111,7 @@ public sealed partial class PluginManager : IAsyncDisposable
     /// <summary>
     /// Installs (or updates to) the package the user consented to: the same file (<paramref name="packageHash"/>), the
     /// permissions they granted (a subset of what it asks for), and their extra confirmation where the OS can't confine
-    /// it or it's unsigned. An invalid signature is never installed.
+    /// it, it's unsigned, or it replaces a plugin that may be another author's. An invalid signature is never installed.
     /// </summary>
     /// <exception cref="InvalidOperationException">Refused; the message says why.</exception>
     public async Task<PluginStatus> InstallAsync(string packagePath, string packageHash, IReadOnlyList<string> grants, bool confirmed, CancellationToken cancellationToken)
@@ -138,8 +146,13 @@ public sealed partial class PluginManager : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await StopAsync(manifest.Id).ConfigureAwait(false);
             InstalledPlugin? before = _store.Find(manifest.Id);
+            if (!confirmed && IsAnotherAuthor(before, signature))
+            {
+                throw new InvalidOperationException($"{manifest.Name} is installed from {before!.Author ?? "someone who didn't sign it"}, and this package isn't signed by the same author: confirm to replace it anyway.");
+            }
+
+            await StopAsync(manifest.Id).ConfigureAwait(false);
             _store.WriteCode(manifest.Id, manifest.Version.ToString(3), package.Files);
             if (before is not null && before.Version != manifest.Version.ToString(3))
             {
@@ -161,6 +174,13 @@ public sealed partial class PluginManager : IAsyncDisposable
 
         Changed?.Invoke(this, manifest.Id);
         return Status(manifest.Id)!;
+    }
+
+    /// <summary>Whether <paramref name="package"/> would replace <paramref name="installed"/> without showing that it's by the same author.</summary>
+    internal static bool IsAnotherAuthor(InstalledPlugin? installed, SignatureCheck package)
+    {
+        return installed is not null && (installed.Signature == SignatureState.Verified || package.State == SignatureState.Verified)
+            && (installed.Author is null || installed.Author != package.Author);
     }
 
     /// <summary>Every installed plugin and how it runs.</summary>
@@ -409,6 +429,7 @@ public sealed partial class PluginManager : IAsyncDisposable
     /// <summary>One plugin while it's enabled and the daemon runs: its server, its process, and their supervision.</summary>
     private sealed class RunningPlugin : IAsyncDisposable
     {
+        private const int LongestLine = 500;
         private readonly PluginManager _host;
         private readonly Queue<DateTimeOffset> _crashes = new();
         private readonly CancellationTokenSource _stop = new();
@@ -416,6 +437,7 @@ public sealed partial class PluginManager : IAsyncDisposable
         private PluginProcess? _process;
         private bool _stopping;
         private bool _stopped;
+        private volatile bool _silenced;
         private string _state = "starting";
 
         public RunningPlugin(PluginManager host, InstalledPlugin installed, PluginManifest manifest, IReadOnlyList<PluginScope> grants)
@@ -423,6 +445,9 @@ public sealed partial class PluginManager : IAsyncDisposable
             _host = host;
             Installed = installed;
             Session = NewSession(manifest, grants, Path.Combine(host._staging, manifest.Id));
+
+            // Uploads it never attached: nobody knows their handles any more.
+            PatientFile.DeleteDirectory(Session.StagingDirectory);
             Directory.CreateDirectory(Session.StagingDirectory);
             Socket = Path.Combine(host._socketDirectory, $"p-{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(manifest.Id)))[..12]}.sock");
         }
@@ -521,14 +546,31 @@ public sealed partial class PluginManager : IAsyncDisposable
             return new PluginLaunch(Dotnet(), _host._store.CodeDirectory(Installed.Id, Installed.Version), Session.Manifest.Entry, _host._store.DataDirectory(Installed.Id), Socket);
         }
 
-        private async Task ReadAsync(TextReader lines)
+        private async Task ReadAsync(TextReader output)
         {
             try
             {
-                while (await lines.ReadLineAsync().ConfigureAwait(false) is { } line)
+                // Not line by line: a plugin that never ends its line would fill the memory with it.
+                char[] buffer = new char[4096];
+                StringBuilder line = new();
+                int read;
+                while ((read = await output.ReadAsync(buffer).ConfigureAwait(false)) > 0)
                 {
-                    Output(line);
+                    foreach (char c in buffer.AsSpan(0, read))
+                    {
+                        if (c == '\n')
+                        {
+                            Output(line.ToString());
+                            line.Clear();
+                        }
+                        else if (line.Length < LongestLine && c != '\r')
+                        {
+                            line.Append(c);
+                        }
+                    }
                 }
+
+                Output(line.ToString());
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
             {
@@ -536,11 +578,22 @@ public sealed partial class PluginManager : IAsyncDisposable
             }
         }
 
-        private void Output(string? line)
+        private void Output(string line)
         {
-            if (!string.IsNullOrEmpty(line))
+            if (line.Length == 0)
             {
-                _host._log.Write(Session.Manifest.Id, $"says: {line[..Math.Min(line.Length, 500)]}");
+                return;
+            }
+
+            if (Session.Limits.TryLine())
+            {
+                _silenced = false;
+                _host._log.Write(Session.Manifest.Id, $"says: {line}");
+            }
+            else if (!_silenced)
+            {
+                _silenced = true;
+                _host._log.Write(Session.Manifest.Id, "says more than is logged");
             }
         }
 
@@ -624,7 +677,7 @@ public sealed partial class PluginManager : IAsyncDisposable
 
         private PluginSession NewSession(PluginManifest manifest, IReadOnlyList<PluginScope> grants, string staging)
         {
-            PluginSession session = new(manifest, grants, _host._backend, staging, _host._log, _host._clock);
+            PluginSession session = new(manifest, grants, _host._backend, staging, _host._log, _host._clock, _host._limits.GetOrAdd(manifest.Id, _ => new PluginLimits(_host._clock)));
             session.ContributionChanged += (_, _) => _host.Changed?.Invoke(_host, manifest.Id);
             session.Connected += (_, _) => _host.Changed?.Invoke(_host, manifest.Id);
             return session;

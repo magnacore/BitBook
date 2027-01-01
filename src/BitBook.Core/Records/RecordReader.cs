@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using BitBook.Core.Encodings;
+using BitBook.Core.Layout;
 using BitBook.Core.Formats;
 
 namespace BitBook.Core.Records;
@@ -105,9 +106,9 @@ public static class RecordReader
 
         long seq = f.GetInt("seq") is long s && s >= 1 ? s : throw new FormatException("a profile needs seq ≥ 1");
         string? avatar = f.TryGet("avatar", out _) ? Required(f, "avatar") : null;
-        if (avatar is not null && !avatar.StartsWith("media/", StringComparison.Ordinal))
+        if (avatar is not null && (!avatar.StartsWith("media/", StringComparison.Ordinal) || FeedPaths.CheckSyntax(avatar) is not null))
         {
-            throw new FormatException("a profile avatar is a path under media/");
+            throw new FormatException("a profile avatar is a path under media/ (SPEC §4.1, §6.5)");
         }
 
         return new ProfileRecord(common, seq, name, avatar);

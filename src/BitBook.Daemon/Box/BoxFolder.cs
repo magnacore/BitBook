@@ -25,8 +25,8 @@ internal sealed class BoxFolder(string path, TimeProvider clock)
     /// <summary>Makes what's missing: private directories, and settings with <c>unlock.mode = "plaintext"</c> (nobody is there to type a passphrase).</summary>
     public void Prepare()
     {
-        MakePrivate(path);
-        MakePrivate(PlacesPath);
+        PrivateDirectory.Create(path);
+        PrivateDirectory.Create(PlacesPath);
         if (File.Exists(SettingsPath))
         {
             return;
@@ -97,7 +97,7 @@ internal sealed class BoxFolder(string path, TimeProvider clock)
 
         // The settings are there before the folder has its name: a place never starts with others.
         string making = Path.Combine(path, $".adding-{Guid.NewGuid():N}");
-        MakePrivate(making);
+        PrivateDirectory.Create(making);
         File.WriteAllText(Path.Combine(making, "bitbook.toml"), settings);
         PatientFile.MoveDirectory(making, FolderOf(name));
     }
@@ -106,7 +106,7 @@ internal sealed class BoxFolder(string path, TimeProvider clock)
     public string Remove(string name)
     {
         string removed = Path.Combine(path, "removed");
-        MakePrivate(removed);
+        PrivateDirectory.Create(removed);
         string target = Path.Combine(removed, $"{name}-{clock.GetUtcNow().ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture)}");
         for (int i = 2; Directory.Exists(target); i++)
         {
@@ -137,16 +137,4 @@ internal sealed class BoxFolder(string path, TimeProvider clock)
     }
 
     private InvalidOperationException Unusable(IReadOnlyList<SettingsProblem> errors) => new($"{SettingsPath} can't be used: {string.Join("; ", errors)}");
-
-    private static void MakePrivate(string directory)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            Directory.CreateDirectory(directory);
-        }
-        else
-        {
-            Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-    }
 }

@@ -43,6 +43,8 @@ public sealed partial class DeviceRequests(DaemonOptions options, ContactStore c
     /// <summary>Starts answering <c>DEVICE_ANNOUNCE</c>, with the pending requests read back.</summary>
     public void Start(INetworkTransport network, IdentityKey self)
     {
+        friends.DevicesOffered -= OnOffered;
+        friends.DevicesOffered += OnOffered;
         lock (_lock)
         {
             _pending.Clear();
@@ -76,15 +78,19 @@ public sealed partial class DeviceRequests(DaemonOptions options, ContactStore c
         }
     }
 
-    /// <summary>Approves <paramref name="identity"/>'s announced devices. Returns whether a request was waiting.</summary>
-    public async Task<bool> ApproveAsync(IdentityKey identity, CancellationToken cancellationToken)
+    /// <summary>
+    /// Approves <paramref name="identity"/>'s announced devices: those of <paramref name="list"/>, the one the user saw
+    /// (its payload hash; empty for whichever waits). Another list may have come meanwhile, from someone who holds the
+    /// friend's recovery phrase. Returns whether that request was waiting.
+    /// </summary>
+    public async Task<bool> ApproveAsync(IdentityKey identity, string list, CancellationToken cancellationToken)
     {
         DeviceList? devices;
         (INetworkTransport Network, IdentityKey Self)? running;
         lock (_lock)
         {
             running = _running;
-            if (!_pending.TryGetValue(identity, out devices))
+            if (!_pending.TryGetValue(identity, out devices) || !IsThat(devices, list))
             {
                 return false;
             }
@@ -108,12 +114,12 @@ public sealed partial class DeviceRequests(DaemonOptions options, ContactStore c
     }
 
     /// <summary>Declines the request. Returns whether one was waiting.</summary>
-    public bool Reject(IdentityKey identity)
+    public bool Reject(IdentityKey identity, string list)
     {
         DeviceList? devices;
         lock (_lock)
         {
-            if (!_pending.TryGetValue(identity, out devices))
+            if (!_pending.TryGetValue(identity, out devices) || !IsThat(devices, list))
             {
                 return false;
             }
@@ -122,6 +128,8 @@ public sealed partial class DeviceRequests(DaemonOptions options, ContactStore c
         Remove(identity, devices);
         return true;
     }
+
+    private static bool IsThat(DeviceList waiting, string list) => string.IsNullOrEmpty(list) || waiting.PayloadHash.ToString() == list;
 
     private Task<byte[]?> HandleAsync(EndpointKey from, bool fromStranger, JsonObject message, CancellationToken cancellationToken)
     {
@@ -158,11 +166,21 @@ public sealed partial class DeviceRequests(DaemonOptions options, ContactStore c
             return Task.FromResult<byte[]?>(Message.Error(ErrorCodes.BadRequest, $"the list can't follow the held one: {invalid}"));
         }
 
+        Ask(devices);
+        return Task.FromResult<byte[]?>(Message.Write(MessageTypes.Ok));
+    }
+
+    /// <summary>A friend's new device came with an invite instead of an announcement: the user decides all the same.</summary>
+    private void OnOffered(object? sender, DeviceList devices) => Ask(devices);
+
+    /// <summary>Puts a checked list before the user.</summary>
+    private void Ask(DeviceList devices)
+    {
         lock (_lock)
         {
             if (_pending.TryGetValue(devices.Identity, out DeviceList? waiting) && waiting.PayloadHash == devices.PayloadHash)
             {
-                return Task.FromResult<byte[]?>(Message.Write(MessageTypes.Ok));
+                return;
             }
 
             _pending[devices.Identity] = devices;
@@ -171,7 +189,6 @@ public sealed partial class DeviceRequests(DaemonOptions options, ContactStore c
 
         LogRequested(logger, devices.Identity, devices.Seq);
         Changed?.Invoke(this, devices.Identity);
-        return Task.FromResult<byte[]?>(Message.Write(MessageTypes.Ok));
     }
 
     /// <summary>The friend's newest list known here: their contact's or the one in their main feed.</summary>

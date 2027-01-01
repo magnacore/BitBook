@@ -221,7 +221,7 @@ impl Sidecar for SidecarService {
         &self,
         request: Request<v1::SetRelaysRequest>,
     ) -> Result<Response<v1::SetRelaysResponse>, Status> {
-        self.node().await?.set_relays(&request.get_ref().relays).await?;
+        self.node().await?.set_relays(&request.get_ref().relays).await;
         Ok(Response::new(v1::SetRelaysResponse {}))
     }
 

@@ -65,7 +65,7 @@ public enum DaemonRefusal
 public sealed partial class DaemonCore : IAsyncDisposable
 {
     /// <summary>The API revision the daemon speaks (<c>daemon.proto</c>).</summary>
-    public const uint ApiVersion = 8;
+    public const uint ApiVersion = 9;
 
     private static readonly TimeSpan FailedUnlockDelay = TimeSpan.FromSeconds(1);
 
@@ -1272,7 +1272,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         DeviceRequestList response = new();
         foreach (DeviceRequest request in _deviceRequests.List())
         {
-            PendingDeviceList item = new() { Identity = request.Devices.Identity.ToString(), Seq = (ulong)request.Devices.Seq };
+            PendingDeviceList item = new() { Identity = request.Devices.Identity.ToString(), Seq = (ulong)request.Devices.Seq, List = request.Devices.PayloadHash.ToString() };
             item.NewDevices.AddRange(request.NewDevices.Select(d => ToInfo(d, request.Devices, network.LocalEndpoint)));
             response.Requests.Add(item);
         }
@@ -1281,14 +1281,18 @@ public sealed partial class DaemonCore : IAsyncDisposable
     }
 
     /// <summary>Approves or declines a friend's new devices (<c>daemon.proto</c> DecideDeviceRequest).</summary>
-    public async Task<bool> DecideDeviceRequestAsync(IdentityKey friend, bool approve, CancellationToken cancellationToken)
+    /// <param name="friend">The friend.</param>
+    /// <param name="approve">Yes or no.</param>
+    /// <param name="list">The list the user saw (<c>PendingDeviceList.list</c>); nothing is decided about another one. Empty: whichever waits.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    public async Task<bool> DecideDeviceRequestAsync(IdentityKey friend, bool approve, string list, CancellationToken cancellationToken)
     {
         if (_state != DaemonState.Running)
         {
             throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         }
 
-        return approve ? await _deviceRequests.ApproveAsync(friend, cancellationToken).ConfigureAwait(false) : _deviceRequests.Reject(friend);
+        return approve ? await _deviceRequests.ApproveAsync(friend, list, cancellationToken).ConfigureAwait(false) : _deviceRequests.Reject(friend, list);
     }
 
     /// <summary>
@@ -1301,7 +1305,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
         DeviceSecrets secrets = _secrets ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "Unlock first.");
         IdentityKey identity = _keys.ReadIdentity() ?? throw new DaemonRefusedException(DaemonRefusal.WrongState, "This folder has no identity.");
         EndpointKey target = EndpointKey.TryParse(endpoint, out EndpointKey parsed) ? parsed : throw new DaemonRefusedException(DaemonRefusal.InvalidArgument, "That isn't a device endpoint (bbe1…).");
-        IReadOnlyList<DeviceList> rivals = await _sync.RefreshOwnDevicesAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<DeviceList> rivals = await _sync.RefreshOwnDevicesAsync(cancellationToken, target).ConfigureAwait(false);
         DeviceEntry revoked = await _revoker.RevokeAsync(secrets, identity, network.LocalEndpoint, target, lostAt, unlock, cancellationToken, rivals).ConfigureAwait(false);
         return ToInfo(revoked, _own.Current, network.LocalEndpoint);
     }

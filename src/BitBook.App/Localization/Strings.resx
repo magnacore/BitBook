@@ -351,6 +351,12 @@
   <data name="Settings" xml:space="preserve">
     <value>Settings</value>
   </data>
+  <data name="ShowInFolder" xml:space="preserve">
+    <value>Show in folder</value>
+  </data>
+  <data name="ShowInFolderHint" xml:space="preserve">
+    <value>Show in folder. BitBook doesn't open this kind of file, because it could be a program.</value>
+  </data>
   <data name="ShowMyCode" xml:space="preserve">
     <value>Show my code</value>
   </data>
@@ -902,6 +908,15 @@
   </data>
   <data name="UpdatesVersion" xml:space="preserve">
     <value>Updates version {0}</value>
+  </data>
+  <data name="PluginOtherAuthorUnsignedWarning" xml:space="preserve">
+    <value>The version you have isn't signed, so nobody can tell whether this one is by the same author. It would get that plugin's data. Install it only if you trust where it came from.</value>
+  </data>
+  <data name="PluginOtherAuthorWarning" xml:space="preserve">
+    <value>The version you have is signed by {0}. This one isn't: it may be by someone else, and it would get that plugin's data. Install it only if you know why the author changed.</value>
+  </data>
+  <data name="PluginSays" xml:space="preserve">
+    <value>{0} (plugin): {1}</value>
   </data>
   <data name="PluginUnsignedWarning" xml:space="preserve">
     <value>This plugin is unsigned: nobody vouches for who made it. Install it only if you trust where it came from.</value>

@@ -119,6 +119,51 @@ public sealed class RetentionTests : IDisposable
         Assert.True(purged.IsPurged(_friend, FeedName.AudienceOf("close"), $"media/2026/10/{second}/b.mp4"));
     }
 
+    [Fact]
+    public async Task WhoPostsMostMakesRoomFirstWhateverTheDatesTheyClaim()
+    {
+        // Mallory fills the cap with media dated in the future: before TODO 5.43, everyone else's went instead.
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        FolderLayout layout = new(_root, _me);
+        IdentityKey mallory = Identity(3);
+        Ulid photo = Ulid.New(Now.AddDays(-30));
+        string alices = Write(layout, _friend, FeedName.Main, $"media/2026/10/{photo}/a.jpg", 1000);
+        List<string> flood = [];
+        for (int day = 1; day <= 4; day++)
+        {
+            flood.Add(Write(layout, mallory, FeedName.Main, $"media/2099/01/{Ulid.New(Now.AddYears(70).AddDays(day))}/{day}.mp4", 1000));
+        }
+
+        (Retention retention, _) = New();
+        Assert.Equal(new RetentionResult(0, 2), await retention.RunAsync(_me, months: 6, capBytes: 3000, ct));
+        Assert.True(File.Exists(alices));
+        Assert.Equal(2, flood.Count(File.Exists));
+
+        // And what's dated in the future gets older all the same, from the day it came.
+        foreach (string file in flood.Where(File.Exists))
+        {
+            File.SetLastWriteTimeUtc(file, Now.AddMonths(-7).UtcDateTime);
+        }
+
+        Assert.Equal(new RetentionResult(2, 0), await retention.RunAsync(_me, months: 6, capBytes: 3000, ct));
+        Assert.True(File.Exists(alices));
+    }
+
+    [Fact]
+    public async Task FilesOfKindsNotKnownHereCountToo()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        FolderLayout layout = new(_root, _me);
+        string old = Write(layout, _friend, FeedName.Main, "x/poll/old.bin", 1000);
+        string recent = Write(layout, _friend, FeedName.Main, "x/poll/new.bin", 1000);
+        File.SetLastWriteTimeUtc(old, Now.AddMonths(-7).UtcDateTime);
+        (Retention retention, PurgeList purged) = New();
+        Assert.Equal(new RetentionResult(1, 0), await retention.RunAsync(_me, months: 6, capBytes: long.MaxValue, ct));
+        Assert.Equal((false, true), (File.Exists(old), File.Exists(recent)));
+        Assert.True(purged.IsPurged(_friend, FeedName.Main, "x/poll/old.bin"));
+        Assert.Equal(new RetentionResult(0, 1), await retention.RunAsync(_me, months: 6, capBytes: 500, ct));
+    }
+
     private (Retention, PurgeList) New()
     {
         DaemonOptions options = new(_root, _root, "bitbook-net", Path.Combine(_root, "id"), new KdfSettings(2, 65536));

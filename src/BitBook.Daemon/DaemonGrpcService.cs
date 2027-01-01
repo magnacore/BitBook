@@ -423,7 +423,7 @@ public sealed partial class DaemonGrpcService(DaemonCore core, IHostApplicationL
         ArgumentNullException.ThrowIfNull(context);
         return Refusals(async () => new DecideDeviceRequestResponse
         {
-            Decided = await core.DecideDeviceRequestAsync(Identity(request.Identity), request.Approve, context.CancellationToken).ConfigureAwait(false),
+            Decided = await core.DecideDeviceRequestAsync(Identity(request.Identity), request.Approve, request.List, context.CancellationToken).ConfigureAwait(false),
         });
     }
 

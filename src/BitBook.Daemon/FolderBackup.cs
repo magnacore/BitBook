@@ -12,7 +12,7 @@ public sealed record BackupResult(long Files, long Bytes);
 /// nothing of <c>identity/</c> and the rest of <c>.local/</c> (caches, the lock, the trash): a restore takes it with the
 /// recovery phrase and makes new device keys (SPEC §3.6), because a device's keys never run on two machines (invariant
 /// 4). Files are only read; symbolic links are skipped. Files written meanwhile may be missing from it; after a restore,
-/// friends supply them.
+/// friends supply them. The folders it makes are for the user alone (<see cref="PrivateDirectory"/>).
 /// </summary>
 public static class FolderBackup
 {
@@ -41,12 +41,12 @@ public static class FolderBackup
 
         long files = 0;
         long bytes = 0;
-        Directory.CreateDirectory(target);
+        PrivateDirectory.Create(target);
         foreach (string source in Included(new DirectoryInfo(root), root))
         {
             cancellationToken.ThrowIfCancellationRequested();
             string copy = Path.Combine(target, Path.GetRelativePath(root, source));
-            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            PrivateDirectory.Create(Path.GetDirectoryName(copy)!);
             await using (FileStream from = new(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             await using (FileStream to = new(copy, FileMode.CreateNew, FileAccess.Write))
             {

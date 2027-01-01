@@ -276,11 +276,11 @@ public sealed partial class DevicesViewModel(PlatformServices services, IUiThrea
 
     /// <summary>Approves a friend's new devices.</summary>
     [RelayCommand]
-    public Task ApproveAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = true }).ResponseAsync, Strings.Approved);
+    public Task ApproveAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = true, List = request.List }).ResponseAsync, Strings.Approved);
 
     /// <summary>Refuses a friend's new devices.</summary>
     [RelayCommand]
-    public Task DenyAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = false }).ResponseAsync, Strings.Refused);
+    public Task DenyAsync(PendingDeviceList request) => ChangeAsync(() => Daemon.DecideDeviceRequestAsync(new DecideDeviceRequestRequest { Identity = request.Identity, Approve = false, List = request.List }).ResponseAsync, Strings.Refused);
 
     /// <summary>What a request carries to open the identity key: the passphrase, or (without the key) the phrase.</summary>
     private string UnlockPassphrase => HoldsIdentityKey ? Passphrase : string.Empty;

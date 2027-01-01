@@ -532,6 +532,12 @@ public static class Strings
     /// <summary>"Appearance"</summary>
     public static string SettingsAppearance => Get(nameof(SettingsAppearance));
 
+    /// <summary>"Show in folder"</summary>
+    public static string ShowInFolder => Get(nameof(ShowInFolder));
+
+    /// <summary>"Show in folder. BitBook doesn't open this kind of file, because it could be a program."</summary>
+    public static string ShowInFolderHint => Get(nameof(ShowInFolderHint));
+
     /// <summary>"Show my code"</summary>
     public static string ShowMyCode => Get(nameof(ShowMyCode));
 
@@ -903,6 +909,15 @@ public static class Strings
 
     /// <summary>"Updates version {0}"</summary>
     public static string UpdatesVersion => Get(nameof(UpdatesVersion));
+
+    /// <summary>"The version you have isn't signed, so nobody can tell whether this one is by the same author. …"</summary>
+    public static string PluginOtherAuthorUnsignedWarning => Get(nameof(PluginOtherAuthorUnsignedWarning));
+
+    /// <summary>"The version you have is signed by {0}. This one isn't: it may be by someone else, …"</summary>
+    public static string PluginOtherAuthorWarning => Get(nameof(PluginOtherAuthorWarning));
+
+    /// <summary>"{0} (plugin): {1}"</summary>
+    public static string PluginSays => Get(nameof(PluginSays));
 
     /// <summary>"This plugin is unsigned: nobody vouches for who made it. Install it only if you trust where it came from."</summary>
     public static string PluginUnsignedWarning => Get(nameof(PluginUnsignedWarning));

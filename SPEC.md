@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.5** (2026-12-31), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10, 1.5: §17.11).
+**Version:** **1.5.1** (2027-01-01), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10, 1.5: §17.11, 1.5.1: §17.12).
 - 1.0 is 1.0-rc1 plus errata E1–E18 (§17.4). E12–E18 come from the review of this text against the implementation (TODO 2.18, `docs/validation/spec-1.0-review.md`), which also lists the parts not implemented yet.
 - 1.0-rc1 was draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
@@ -875,6 +875,10 @@ An invite is shown as a QR code containing the URI `bitbook:invite?d=<base64url(
   - `FRIEND_ACCEPT` or `FRIEND_REJECT` for a `pending_out` entry (an invite this node scanned and sent a `FRIEND_REQUEST` for), from any endpoint that the embedded `devices` lists, signed by that invite's `identity`. That's how the inviter's reply reaches the invitee before they're friends, from whichever of the inviter's devices sends it.
 - Anything else MUST close the connection. Nodes MUST rate-limit these attempts.
 
+**From an existing friend (1.5.1):**
+- `UNFRIEND` counts only from a non-revoked `full` or `node` device in the held `devices.json`, never from a `storage` device (§11.2).
+- A `FRIEND_REQUEST` whose `devices` names a device the held list doesn't is no approval of that device, whatever token it carries: the receiver asks its user, as for `DEVICE_ANNOUNCE`, and replaces the held list only then, and only with a valid successor (§3.2).
+
 **Binding the connection to the documents:** for `FRIEND_REQUEST`, `FRIEND_ACCEPT`, `FRIEND_REJECT`, `DEVICE_ANNOUNCE` and `DEVICE_PAIR`, the receiver MUST check that the connection's authenticated remote endpoint key appears in the embedded `devices` document, and that the document is validly signed by its identity key. Otherwise it MUST reject the message with `not_allowed`. For `FRIEND_ACCEPT` and `FRIEND_REJECT`, the `devices` identity MUST also equal the `identity` in the scanned invite. That stops a third party from answering on the inviter's behalf.
 - **Enforcement (V1):** these rules are enforced by an `EndpointHooks::after_handshake` hook, which sees the remote endpoint ID and ALPN. Unknown endpoints are accepted only on `bitbook/1`, and the `bitbook/1` handler then applies the one-message rule.
 
@@ -946,7 +950,7 @@ each other at about the same time. A relay (§10.1) does both; friends can too, 
 
 - The endpoint MUST be built from **`presets::Minimal`**: iroh's empty builder plus the mandatory TLS crypto provider, with **no n0 DNS lookup and no n0 relays**. `Builder::empty()` alone can't bind (V1).
 - Friends-only access MUST be installed as an `EndpointHooks::after_handshake` hook (§9.3, §11.1), plus blob-protocol interception (§11.2).
-- **Relays:** `RelayMode::Custom`, listing only the relays configured by the user, plus friends' relays learned from `FRIEND_ACCEPT`, the ack, and presence.
+- **Relays:** `RelayMode::Custom`, listing only the relays configured by the user, plus friends' relays learned from `FRIEND_ACCEPT`, the ack, and presence. A friend's relay or address that can't be used is left out without giving up the others, and so is a relay of n0's, whoever names it. A node MAY limit how many relays it takes from each friend (1.5.1).
 - **Address lookup:**
   - Mainline DHT with the default `relay_only` address filter. This never publishes IP addresses, and publishes nothing at all without a relay (V4). Publishing can be turned off (`dht_publish = false`).
   - **DHT bootstrap:** nodes SHOULD bootstrap the DHT from reachable friends' nodes (their presence documents' `dht` addresses, §10.3), and MAY fall back to the public Mainline bootstrap servers (`network.dht_public_bootstrap`, default `true`). Those servers learn the node's IP address (THREAT_MODEL A5, TODO D6).
@@ -1054,7 +1058,7 @@ Encryption at rest is used **only for replicas held by devices with role `storag
   "signer": "bbs1q…", "sig": "ed25519:…" }
 ```
 
-- **Recipients** are the KEM keys of every non-revoked `full` and `node` device of every member, plus the owner's own `full` and `node` devices, sorted by KEM key. **`storage` devices are never recipients**, a member's or the owner's: they hold only ciphertext (§11.2, §12.4, 1.2). When a reader device is added or revoked (a newer `devices.json`), the primary writes the next `seq` with the same `EK` (a revoked device also starts a new epoch, §12.1).
+- **Recipients** are the KEM keys of every non-revoked `full` and `node` device of every member, plus the owner's own `full` and `node` devices, sorted by KEM key. **`storage` devices are never recipients**, a member's or the owner's: they hold only ciphertext (§11.2, §12.4, 1.2). A device whose KEM key nothing can be encrypted to (a point of low order, RFC 9180 §7.1.4) is left out, and the others get theirs (1.5.1). When a reader device is added or revoked (a newer `devices.json`), the primary writes the next `seq` with the same `EK` (a revoked device also starts a new epoch, §12.1).
 - Each entry is **HPKE (RFC 9180) base mode**, `mode_base`, with suite **DHKEM(X25519, HKDF-SHA256) / HKDF-SHA256 / ChaCha20-Poly1305** (KEM `0x0020`, KDF `0x0001`, AEAD `0x0003`):
   - `info = "bitbook/v1/epoch-key" || feed_id (32 bytes) || uint64_be(epoch)`
   - `aad` is empty
@@ -1109,7 +1113,7 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
 
 ## 13. Retention and deletion
 
-- **Receiver retention:** each node deletes received records and media older than `retention.months` (default 6, by ULID time) and never re-fetches them. This is local and never signalled to others. The file the current `profile` names as its `avatar` belongs to that state document and stays, whatever its age.
+- **Receiver retention:** each node deletes received records and media older than `retention.months` (default 6, by ULID time) and never re-fetches them. This is local and never signalled to others. A node SHOULD NOT count a record as newer than its arrival, since its author chose the ULID (1.5.1). The file the current `profile` names as its `avatar` belongs to that state document and stays, whatever its age.
 - **Author retention:** the author MAY drop old batches and blobs from their own store once a newer snapshot exists (§8.1). Snapshot omission isn't a removal.
 - **Author deletion:** a `delete` record plus `remove` ops (§6.6). Receivers MUST remove the files and SHOULD remove derived data. There's no enforcement against modified clients.
 - **Unfriending:**
@@ -1126,6 +1130,7 @@ ciphertext = "BBE1" || uint64_be(epoch) || secretstream_header (24) || chunk_1 |
 | Always fetch | records, state documents, thumbnails |
 | Auto-download media | ≤ 50 MiB (friends), ≤ 500 MiB (friends in `aud-close`) |
 | Otherwise | fetched on user request |
+| Files of unknown kinds (`x/<kind>/`, §17.1) | as media, except that nothing asks for them (1.5.1) |
 | Large-file threshold (author side) | 256 MiB, which means `hashseq` with 32 MiB parts (fixed by §6.8, not a setting) |
 | Seeding window | parts kept 14 days after download, then only the reassembled file is kept |
 | Max attachment size (author side) | 2 GiB |
@@ -1216,7 +1221,8 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 | Future-dated records | ULID time more than 24 h ahead of the receiver's clock is displayed at receipt time |
 
 - These are the **fixed limits of `format: 1`**. Senders MUST NOT exceed them. Receivers MUST accept everything within them, and MUST reject anything beyond them. The V5 soak and V8 gossip tests found no reason to change them.
-- **Per-friend quotas** (local policy, THREAT_MODEL A7): stored bytes per friend feed, excluding on-demand media (default 10 GiB), and incoming batches per friend per hour (default 600). When a quota is exceeded, fetching from that feed pauses and the user is told.
+- **Per-friend quotas** (local policy, THREAT_MODEL A7): stored bytes per friend feed, excluding on-demand media (default 10 GiB), and incoming batches per friend per hour (default 600). When a quota is exceeded, fetching from that feed pauses and the user is told. A node SHOULD stop before the quota is passed, not after (1.5.1).
+- **Other local limits (1.5.1):** a node MAY fetch a feed in portions, leave a provider that stops sending for another one, and limit how many warnings one friend's feeds can cause and keep. What it refuses stays refused either way.
 
 ---
 
@@ -1346,3 +1352,14 @@ A shared value in the self feed overrides `bitbook.toml`. The daemon writes the 
 |---|---|---|
 | §12.4 | How a storage node and its owner's devices find each other: the owner's devices ask it for its presence-only chain and when there's something new, and it remembers where they asked from and fetches at once. | Messages, documents and rights are those of §3.2, §9.3 and §10.3. An earlier storage node answers with its mirrors only, and an earlier owner's device never asks: both work as before, by a relay, the DHT or mDNS. |
 | §12.4 | What leaves a mirror: ciphertexts of what the feed has given up, and superseded indexes, on proof only. | `remove` ops and indexes are read as before. An earlier primary removes nothing, which only takes space; an earlier reader or storage node follows the ops it always followed. |
+
+### 17.12 Version 1.5.1 (2027-01-01, PATCH)
+
+From BitBook's own security pass (TODO 5.43). All of it is each node's own choice about what it fetches, keeps and contacts.
+
+| Section | Change | Compatible because |
+|---|---|---|
+| §9.3 | Who may end a friendship, and what a friend request with an unknown device of an existing friend means. | Wording: both follow from §11.2 (a `storage` device only holds mirrors) and §3.6 (the user approves a friend's new device). The sender gets the same answers. |
+| §10.1 | A friend's relay or address that can't be used is left out alone; n0's relays are never used, whoever names them. | Wording: "no n0 relays" already held for the node's own list. |
+| §12.2 | A device whose KEM key nothing can be encrypted to gets no epoch key. | HPKE already refuses such a key; now the others' keys are written all the same. |
+| §13, §14, §16 | Retention doesn't trust a time later than the arrival; files of unknown kinds follow the media policy; quotas stop before they're passed; portions, providers that stall, and limits on warnings. | Local policy, never signalled: no node can tell the difference. |

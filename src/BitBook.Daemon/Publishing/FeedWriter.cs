@@ -7,6 +7,7 @@ using BitBook.Core.Encodings;
 using BitBook.Core.Feeds;
 using BitBook.Core.Layout;
 using BitBook.Core.Manifests;
+using BitBook.Daemon.Media;
 
 namespace BitBook.Daemon.Publishing;
 
@@ -360,6 +361,10 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 {
                     KeepOriginal(file.Content.Span);
                 }
+                else if (!own && IsAnyFile(file.Kind))
+                {
+                    DownloadMark.Set(layout.FileInFeed(owner, feed, file.Path));
+                }
             }
 
             foreach (StagedFile file in staged)
@@ -367,6 +372,10 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
                 string path = layout.FileInFeed(owner, feed, file.Path);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 PatientFile.Move(file.Source, path, overwrite: true);
+                if (!own && IsAnyFile(file.Kind))
+                {
+                    DownloadMark.Set(path);
+                }
             }
 
             List<(Key32 Feed, SigningKey Signer, long Seq)> receipts = [];
@@ -448,6 +457,37 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
             foreach (Func<PublishedBatch, CancellationToken, Task> observer in observers)
             {
                 await observer(batch, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tells the observers of files of an own feed that came after the batches naming them: a large one, or a later
+    /// portion of many small ones. They hear it as the newest batch of another own device, announced again with these files.
+    /// </summary>
+    public async Task ArrivedAsync(IdentityKey owner, FeedName feed, SigningKey? thisDevice, IReadOnlyList<PublishedFile> files, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(files);
+        string manifests = Path.Combine(new FolderLayout(folder, owner).FeedDirectory(owner, feed), ".manifest");
+        if (files.Count == 0 || !Directory.Exists(manifests))
+        {
+            return;
+        }
+
+        foreach (string chain in Directory.EnumerateDirectories(manifests).OrderBy(d => Path.GetFileName(d) == thisDevice?.ToString()).ThenBy(d => d, StringComparer.Ordinal))
+        {
+            string headPath = Path.Combine(chain, "head.json");
+            if (!File.Exists(headPath) || !Head.TryParse(await File.ReadAllBytesAsync(headPath, cancellationToken).ConfigureAwait(false), out Head? head, out _))
+            {
+                continue;
+            }
+
+            string batchPath = Path.Combine(chain, "batches", $"{head.Seq.ToString(CultureInfo.InvariantCulture)}.json");
+            if (File.Exists(batchPath) && Batch.TryParse(await File.ReadAllBytesAsync(batchPath, cancellationToken).ConfigureAwait(false), out Batch? batch, out _))
+            {
+                await NotifyAsync(new PublishedBatch(owner, feed, batch, head, batchPath, files) { FromOtherDevice = true }, cancellationToken).ConfigureAwait(false);
+                return;
             }
         }
     }
@@ -711,6 +751,12 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
     private static long? ReadLastSnapshot(string headPath)
     {
         return File.Exists(headPath) && Head.TryParse(File.ReadAllBytes(headPath), out Head? head, out _) ? head.LastSnapshot : null;
+    }
+
+    /// <summary>Whether a file of this kind may be anything its author attached, and not one of BitBook's own.</summary>
+    private static bool IsAnyFile(string kind)
+    {
+        return kind is not ("post" or "comment" or "reaction" or "edit" or "delete" or "chat" or "profile" or "event" or "thumb" or "state" or "cipher");
     }
 
     /// <summary>

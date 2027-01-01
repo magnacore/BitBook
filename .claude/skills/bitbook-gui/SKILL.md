@@ -35,7 +35,7 @@ Texts: add each to `Localization/Strings.resx` **and** a property line to `Local
 - **Styles beat the Fluent `ControlTheme`'s state selectors**, whatever their specificity: one `ListBox.Navigation ListBoxItem /template/ ContentPresenter#PART_ContentPresenter` setter clears every selected/pointer-over background Fluent draws.
 - **A `MenuFlyout`'s items can bind `$parent[UserControl]`** from a row's `DataTemplate` (checked by opening the menu headless and running the item's command, `LayoutTests.ARowsSecondaryActionsWaitInItsMoreMenuAndWork`): open it with `flyout.ShowAt(button)` and `HeadlessUi.Settle()`.
 
-- **The image decoder throws `NullReferenceException`** (in `Avalonia.Skia.ImmutableBitmap`) on bytes that aren't a picture. Check the signature first: `PictureFormat.IsPicture` / `IsPictureFile`.
+- **The image decoder throws `NullReferenceException`** (in `Avalonia.Skia.ImmutableBitmap`) on bytes that aren't a picture. Check the signature first: `PictureFormat.IsPicture` / `IsPictureFile`. And the size before decoding: `PictureFormat.CanDecode` (a 41 KB PNG of 12,000×12,000 took 775 MB).
 - `Bitmap.CopyPixels` has only the buffer overload `(PixelRect, nint, int bufferSize, int stride)`, in the bitmap's own `Format` (`Rgba8888` or `Bgra8888`): use `Marshal.AllocHGlobal` + `Marshal.Copy` (no `unsafe`).
 - `Bitmap.Save(path)` with a quality int is obsolete (warnings are errors): `Save(path, PngBitmapEncoderOptions.Default)`.
 - **Don't set `Foreground` in the base `TextBlock` style**: it overrides inheritance, so text inside `Button.Filled` or a banner turns `OnSurface`. Colour comes from the window, and components set their on-colour.

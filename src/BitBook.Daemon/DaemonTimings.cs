@@ -34,6 +34,18 @@ public sealed record DaemonTimings(TimeSpan FriendRetry, TimeSpan WatchQuiet, Ti
     /// </summary>
     public TimeSpan ApprovalInterval { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// How long a sync round waits for one of its steps (one of them: all friends, side by side) before it goes on without
+    /// it. The step itself goes on too.
+    /// </summary>
+    public TimeSpan RoundPatience { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long own devices get to hand over a newer device list before this device signs the next one.</summary>
+    public TimeSpan OwnListRefresh { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>The same before a revocation: whoever has the lost device mustn't be able to put it off.</summary>
+    public TimeSpan OwnListRefreshRevoking { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How often retention and the disk cap run (SPEC §13; they also run at every unlock).</summary>
     public TimeSpan RetentionInterval { get; init; } = TimeSpan.FromHours(6);
 

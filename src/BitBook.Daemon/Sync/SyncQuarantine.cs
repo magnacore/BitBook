@@ -50,6 +50,18 @@ public sealed record SyncAlarm(SyncAlarmKind Kind, IdentityKey Owner, FeedName F
 /// <param name="clock">The clock, for <c>alarm.json</c>.</param>
 public sealed class SyncQuarantine(DaemonOptions options, TimeProvider clock)
 {
+    /// <summary>
+    /// How many alarms one friend can cause in <see cref="AlarmWindow"/>. A friend makes as many forks as they like
+    /// (THREAT_MODEL A7): past this, nothing more is kept or said about them for a while. The refusals stand either way.
+    /// </summary>
+    public const int AlarmsPerFriend = 20;
+
+    /// <summary>The time <see cref="AlarmsPerFriend"/> is counted over.</summary>
+    public static readonly TimeSpan AlarmWindow = TimeSpan.FromDays(30);
+
+    /// <summary>The largest held file copied as evidence against a friend. A bigger one is only named.</summary>
+    private const long FriendEvidenceBytes = 1024 * 1024;
+
     private readonly Lock _lock = new();
 
     /// <summary>Raised once for each new alarm.</summary>
@@ -61,7 +73,8 @@ public sealed class SyncQuarantine(DaemonOptions options, TimeProvider clock)
     /// </summary>
     /// <param name="alarm">What was found.</param>
     /// <param name="evidence">Named files: bytes held in memory, or a path to copy (a file already in the folder).</param>
-    public bool Keep(SyncAlarm alarm, IReadOnlyList<(string Name, ReadOnlyMemory<byte>? Bytes, string? CopyFrom)> evidence)
+    /// <param name="friends">Whether it's about a friend's feed, not an own one: then it's limited.</param>
+    public bool Keep(SyncAlarm alarm, IReadOnlyList<(string Name, ReadOnlyMemory<byte>? Bytes, string? CopyFrom)> evidence, bool friends = false)
     {
         ArgumentNullException.ThrowIfNull(alarm);
         ArgumentNullException.ThrowIfNull(evidence);
@@ -71,7 +84,7 @@ public sealed class SyncQuarantine(DaemonOptions options, TimeProvider clock)
         DateTimeOffset time;
         lock (_lock)
         {
-            if (Directory.Exists(directory))
+            if (Directory.Exists(directory) || (friends && Recent(alarm.Owner) >= AlarmsPerFriend))
             {
                 return false;
             }
@@ -87,7 +100,7 @@ public sealed class SyncQuarantine(DaemonOptions options, TimeProvider clock)
                 {
                     File.WriteAllBytes(target, b.ToArray());
                 }
-                else if (copyFrom is not null && File.Exists(copyFrom))
+                else if (copyFrom is not null && File.Exists(copyFrom) && (!friends || new FileInfo(copyFrom).Length <= FriendEvidenceBytes))
                 {
                     File.Copy(copyFrom, target);
                 }
@@ -108,6 +121,17 @@ public sealed class SyncQuarantine(DaemonOptions options, TimeProvider clock)
         Raised?.Invoke(this, alarm with { Evidence = relative.Replace(Path.DirectorySeparatorChar, '/'), Time = time });
         return true;
     }
+
+    /// <summary>How many alarms about <paramref name="owner"/>'s feeds were kept in the last <see cref="AlarmWindow"/>.</summary>
+    private int Recent(IdentityKey owner)
+    {
+        string directory = Path.Combine(options.Folder, ".local", "quarantine", "sync", owner.ToString());
+        DateTimeOffset since = clock.GetUtcNow() - AlarmWindow;
+        return !Directory.Exists(directory) ? 0 : Directory.EnumerateFiles(directory, "alarm.json", SearchOption.AllDirectories).Count(f => ReadTime(f) > since);
+    }
+
+    private static DateTimeOffset ReadTime(string alarm) =>
+        StrictJson.TryParse(File.ReadAllBytes(alarm), out JsonValue? value, out _) && value is JsonObject o && Rfc3339.TryParse(o.GetString("time"), out DateTimeOffset time) ? time : default;
 
     /// <summary>Every alarm kept so far, newest first, read back from each <c>alarm.json</c>; unreadable ones are skipped.</summary>
     public IReadOnlyList<SyncAlarm> List()

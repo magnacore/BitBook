@@ -231,7 +231,7 @@ public sealed record AddedBlob(HashValue Hash, BlobKind Format, long Size, HashV
 /// <param name="Format">Raw or hash sequence.</param>
 /// <param name="Providers">Who to fetch from, in order of preference.</param>
 /// <param name="Destination">For raw blobs, the new file in the folder (absolute); for hash sequences, a name in staging.</param>
-/// <param name="ExpectedSize">The size the feed declares; more stops the download. 0 for no check.</param>
+/// <param name="ExpectedSize">The size the feed declares; more stops the download. An empty file is 0.</param>
 /// <param name="Split">Fetch hash-sequence parts from several providers at once.</param>
 public sealed record FetchRequest(HashValue Hash, BlobKind Format, IReadOnlyList<EndpointKey> Providers, string Destination, long ExpectedSize, bool Split = false);
 

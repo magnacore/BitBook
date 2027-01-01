@@ -176,6 +176,32 @@ public sealed class MediaTests
     }
 
     [Theory]
+    [InlineData("media/holiday.pdf.exe", "application/pdf")]
+    [InlineData("media/holiday.EXE", "image/jpeg")]
+    [InlineData("media/setup.msi", "application/octet-stream")]
+    [InlineData("media/run.sh", "text/plain")]
+    [InlineData("media/app.AppImage", "application/octet-stream")]
+    [InlineData("media/link.desktop", "text/plain")]
+    [InlineData("media/page.html", "text/html")]
+    [InlineData("media/drawing.svg", "image/svg+xml")]
+    [InlineData("media/letter.docm", "application/msword")]
+    [InlineData("media/noextension", "video/mp4")]
+    public async Task WhatCouldBeAProgramIsNeverOpenedOnlyShownInItsFolder(string path, string claimed)
+    {
+        TestRig rig = new();
+        AttachmentViewModel file = new(rig.Services, new InlineUiThread(), "bb1anna", "main", new AttachmentInfo { Path = path, Mime = claimed, Size = 1000, State = MediaState.Present })
+        {
+            LocalPath = Path.Combine(rig.Platform.Folder, path),
+        };
+        Assert.True(file.ShowFileRow);
+        Assert.False(file.CanOpen);
+        Assert.True(file.CanOnlyShow);
+        await file.OpenAsync();
+        Assert.Empty(rig.Platform.Opened);
+        Assert.Equal([file.LocalPath], rig.Platform.Revealed);
+    }
+
+    [Theory]
     [MemberData(nameof(LayoutTests.Widths), MemberType = typeof(LayoutTests))]
     public Task PlayersAndThePictureRenderAtEveryWidth(int width, SizeClass size)
     {
@@ -185,7 +211,9 @@ public sealed class MediaTests
             Assert.Equal(size, shell.SizeClass);
             AttachmentViewModel video = Ready(rig, "media/2026/11/x/lake.mp4", "video/mp4");
             AttachmentViewModel audio = Ready(rig, "media/2026/11/x/song.mp3", "audio/mpeg");
-            StackPanel panel = new() { Children = { new AttachmentBlock { DataContext = video }, new AttachmentBlock { DataContext = audio } } };
+            AttachmentViewModel document = Ready(rig, "media/2026/11/x/minutes.pdf", "application/pdf");
+            AttachmentViewModel program = Ready(rig, "media/2026/11/x/setup.exe", "application/octet-stream");
+            StackPanel panel = new() { Children = { new AttachmentBlock { DataContext = video }, new AttachmentBlock { DataContext = audio }, new AttachmentBlock { DataContext = document }, new AttachmentBlock { DataContext = program } } };
             window.Content = panel;
             HeadlessUi.Settle();
             LayoutTests.CaptureFrame(window, $"Media-idle-{width}");
@@ -223,7 +251,7 @@ public sealed class MediaTests
     private static AttachmentViewModel Ready(TestRig rig, string path, string mime)
     {
         AttachmentViewModel a = new(rig.Services, new InlineUiThread(), "bb1anna", "main", new AttachmentInfo { Path = path, Mime = mime, Size = 1000, State = MediaState.Present });
-        a.LocalPath = Path.Combine(rig.Platform.Folder, path);
+        a.LocalPath = mime.StartsWith("image/", StringComparison.Ordinal) ? Path.Combine(AppContext.BaseDirectory, "pictures", "plain.jpg") : Path.Combine(rig.Platform.Folder, path);
         return a;
     }
 }

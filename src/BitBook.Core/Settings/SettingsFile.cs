@@ -2,6 +2,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 using BitBook.Core.Formats;
+using BitBook.Core.Messages;
 using Tomlyn.Parsing;
 using Tomlyn.Syntax;
 
@@ -80,7 +81,7 @@ public static partial class SettingsFile
         new IntSpec("media.max_attachment_mb", Shared: true, 1, 1_048_576),
         new IntSpec("media.seeding_window_days", Shared: false, 0, 3650),
         new BoolSpec("media.downscale_video_1080p", Shared: true),
-        new ListSpec("network.relays", Shared: true, 16, IsRelayUrl, "an absolute https:// URL without user info, query or fragment"),
+        new ListSpec("network.relays", Shared: true, 16, IsRelayUrl, "an absolute https:// URL without user info, query or fragment, and not one of n0's relays (BitBook uses none of their services)"),
         new BoolSpec("network.dht", Shared: false),
         new BoolSpec("network.dht_publish", Shared: false),
         new BoolSpec("network.dht_public_bootstrap", Shared: false),
@@ -457,7 +458,7 @@ public static partial class SettingsFile
     private static bool IsRelayUrl(string text)
     {
         return Uri.TryCreate(text, UriKind.Absolute, out Uri? uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0
-            && uri.Query.Length == 0 && uri.Fragment.Length == 0 && !text.Contains(' ', StringComparison.Ordinal);
+            && uri.Query.Length == 0 && uri.Fragment.Length == 0 && !text.Contains(' ', StringComparison.Ordinal) && !AddressRules.IsN0(uri);
     }
 
     [GeneratedRegex("^[0-9a-f]{32}$", RegexOptions.CultureInvariant)]

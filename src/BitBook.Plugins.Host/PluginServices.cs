@@ -201,6 +201,12 @@ public sealed partial class PublishingService(PluginSession session) : Publishin
     /// <summary>The largest single upload.</summary>
     public const long MaxUpload = 256L * 1024 * 1024;
 
+    /// <summary>At most this many uploads wait to be attached.</summary>
+    public const int MaxWaiting = 64;
+
+    /// <summary>How long an upload waits to be attached.</summary>
+    public static readonly TimeSpan UploadLifetime = TimeSpan.FromHours(1);
+
     /// <inheritdoc />
     public override async Task<CreatePostReply> CreatePost(CreatePostRequest request, ServerCallContext context)
     {
@@ -245,6 +251,7 @@ public sealed partial class PublishingService(PluginSession session) : Publishin
         ArgumentNullException.ThrowIfNull(requestStream);
         ArgumentNullException.ThrowIfNull(context);
         session.RequireAny(PluginScopeKind.MediaWrite);
+        MakeRoom();
         string handle = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
         string? path = null;
         long size = 0;
@@ -287,12 +294,39 @@ public sealed partial class PublishingService(PluginSession session) : Publishin
                 }
             }
 
-            return path is null ? throw new RpcException(new Status(StatusCode.InvalidArgument, "The upload was empty.")) : new MediaHandle { Handle = handle, Size = (ulong)size };
+            return path is null || size == 0 ? throw new RpcException(new Status(StatusCode.InvalidArgument, "The upload was empty.")) : new MediaHandle { Handle = handle, Size = (ulong)size };
         }
         catch
         {
             Release([handle]);
             throw;
+        }
+    }
+
+    /// <summary>Drops uploads that were never attached, and refuses more while too many wait.</summary>
+    private void MakeRoom()
+    {
+        if (!Directory.Exists(session.StagingDirectory))
+        {
+            return;
+        }
+
+        int waiting = 0;
+        foreach (DirectoryInfo upload in new DirectoryInfo(session.StagingDirectory).EnumerateDirectories())
+        {
+            if (DateTime.UtcNow - upload.LastWriteTimeUtc > UploadLifetime)
+            {
+                PatientFile.DeleteDirectory(upload.FullName);
+            }
+            else
+            {
+                waiting++;
+            }
+        }
+
+        if (waiting >= MaxWaiting)
+        {
+            throw new RpcException(new Status(StatusCode.ResourceExhausted, $"{MaxWaiting} uploads are waiting: attach them to posts first."));
         }
     }
 
@@ -460,7 +494,8 @@ public sealed class NotificationsService(PluginSession session) : Notifications.
             throw new RpcException(new Status(StatusCode.InvalidArgument, "A notification has a title of up to 100 characters and a body of up to 500."));
         }
 
-        session.Backend.Notify(session.Manifest.Id, request.Title, request.Body);
+        session.CountNotification();
+        session.Backend.Notify(session.Manifest.Id, request.Title, request.Body, session.Manifest.Name);
         session.Log.Write(session.Manifest.Id, $"notified: {request.Title}");
         return Task.FromResult(new NotifyReply());
     }

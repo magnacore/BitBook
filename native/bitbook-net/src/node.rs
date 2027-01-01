@@ -16,17 +16,14 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use iroh::address_lookup::memory::MemoryLookup;
+use iroh::dns::{DnsResolver, FallbackMode};
 use iroh::endpoint::{BindOpts, Builder, presets};
 use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMode, RelayUrl, SecretKey};
 use iroh_blobs::api::blobs::{
     AddBytesOptions, AddPathOptions, BlobStatus, ExportMode, ExportOptions, ImportMode,
 };
-use iroh_blobs::api::downloader::{
-    DownloadOptions, DownloadProgressItem, Downloader, Shuffled, SplitStrategy,
-};
 use iroh_blobs::hashseq::HashSeq;
-use iroh_blobs::protocol::GetRequest;
 use iroh_blobs::store::GcConfig;
 use iroh_blobs::store::fs::FsStore;
 use iroh_blobs::store::fs::options::Options as StoreOptions;
@@ -49,6 +46,7 @@ use crate::blob_access::{BlobAcl, FeedId, spawn_blob_access};
 use crate::bootstrap::Launch;
 use crate::endpoint::alpns;
 use crate::events::{ConnectionTracker, EventBus};
+use crate::fetcher::{Fetcher, Report};
 use crate::lan;
 use crate::requests::{BitbookProtocol, RequestHub, StrangerLimiter};
 
@@ -74,6 +72,47 @@ const TAG_PREFIX: &str = "bb/";
 #[must_use]
 pub fn tag_name(hash: &Hash) -> String {
     format!("{TAG_PREFIX}{}", hash.to_hex())
+}
+
+/// How patient a download is with one provider: one that moves less than this much in this time is left for the next
+/// (threat model A7: a friend who accepts a download and then sends nothing, or a drip).
+#[derive(Debug, Clone, Copy)]
+pub struct Pace {
+    /// The time.
+    pub within: Duration,
+    /// What a single blob must move in it.
+    pub blob_bytes: u64,
+    /// What each part of a large file must move in it (several are on their way at once).
+    pub part_bytes: u64,
+}
+
+impl Default for Pace {
+    /// 64 KiB in 30 seconds (2 KiB/s), and 16 KiB for a part.
+    fn default() -> Self {
+        Self {
+            within: Duration::from_secs(30),
+            blob_bytes: 64 * 1024,
+            part_bytes: 16 * 1024,
+        }
+    }
+}
+
+/// What only tests change.
+#[derive(Debug, Clone, Copy)]
+pub struct Tuning {
+    /// How often the blob store collects untagged blobs.
+    pub gc_interval: Duration,
+    /// How patient downloads are.
+    pub pace: Pace,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self {
+            gc_interval: GC_INTERVAL,
+            pace: Pace::default(),
+        }
+    }
 }
 
 /// The parsed `StartRequest`.
@@ -165,7 +204,7 @@ pub struct Node {
     router: Router,
     store: FsStore,
     gossip: Gossip,
-    downloader: Downloader,
+    fetcher: Fetcher,
     peers: Allowlist,
     own: Allowlist,
     acl: BlobAcl,
@@ -249,6 +288,21 @@ impl Node {
         events: EventBus,
         hub: Arc<RequestHub>,
     ) -> Result<Arc<Self>, Status> {
+        Self::start_with(launch, config, events, hub, Tuning::default()).await
+    }
+
+    /// As [`Self::start`], with other timings (for tests).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::start`].
+    pub async fn start_with(
+        launch: &Launch,
+        config: StartConfig,
+        events: EventBus,
+        hub: Arc<RequestHub>,
+        tuning: Tuning,
+    ) -> Result<Arc<Self>, Status> {
         let peers = Allowlist::new();
         let own = Allowlist::new();
         let acl = BlobAcl::new(own.clone());
@@ -259,6 +313,7 @@ impl Node {
                 .secret_key(launch.secret_key.clone())
                 .alpns(alpns())
                 .relay_mode(RelayMode::custom(config.relays.iter().cloned()))
+                .dns_resolver(system_dns())
                 .hooks(FriendsOnlyHooks::new(peers.clone()).with_tracker(tracker.clone()))
         };
         let endpoint = bind(builder, &config).await?;
@@ -277,7 +332,7 @@ impl Node {
             .map_err(|e| Status::internal(format!("store directory: {e}")))?;
         let mut options = StoreOptions::new(&launch.store_dir);
         options.gc = Some(GcConfig {
-            interval: GC_INTERVAL,
+            interval: tuning.gc_interval,
             add_protected: None,
         });
         let store = FsStore::load_with_opts(launch.store_dir.join("blobs.db"), options)
@@ -295,14 +350,14 @@ impl Node {
             .accept(iroh_blobs::ALPN, blobs)
             .accept(iroh_gossip::ALPN, gossip.clone())
             .spawn();
-        let downloader = Downloader::new(&store, &endpoint);
+        let fetcher = Fetcher::new(&store, &endpoint, tuning.pace);
 
         let node = Arc::new(Self {
             endpoint,
             router,
             store,
             gossip,
-            downloader,
+            fetcher,
             peers,
             own,
             acl,
@@ -437,24 +492,22 @@ impl Node {
         Ok(())
     }
 
-    /// Records where a peer may be reached.
+    /// Records where a peer may be reached. Addresses and a relay that can't be used are left out: they're what the
+    /// friend wrote, and the rest still counts.
     ///
     /// # Errors
     ///
-    /// `INVALID_ARGUMENT` for a malformed ID, address or relay.
+    /// `INVALID_ARGUMENT` for a malformed ID.
     pub fn add_address_hints(&self, id: &[u8], direct: &[String], relay: &str) -> Result<(), Status> {
-        let addr = endpoint_addr(endpoint_id(id)?, direct, relay)?;
+        let addr = endpoint_addr(endpoint_id(id)?, direct, relay);
         self.hints.add_endpoint_info(addr);
         Ok(())
     }
 
-    /// Replaces the relay set.
-    ///
-    /// # Errors
-    ///
-    /// `INVALID_ARGUMENT` for a malformed relay URL.
-    pub async fn set_relays(&self, relays: &[String]) -> Result<(), Status> {
-        let wanted: BTreeSet<RelayUrl> = parse_relays(relays)?.into_iter().collect();
+    /// Replaces the relay set. Relays that can't be used are left out: most of the list is what friends named, and one
+    /// of them mustn't take everyone's relays away.
+    pub async fn set_relays(&self, relays: &[String]) {
+        let wanted: BTreeSet<RelayUrl> = relays.iter().filter_map(|r| parse_relay(r).ok()).collect();
         let mut current = self.relays.lock().await;
         for removed in current.difference(&wanted) {
             self.endpoint.remove_relay(removed).await;
@@ -465,7 +518,6 @@ impl Node {
                 .await;
         }
         *current = wanted;
-        Ok(())
     }
 
     /// Replaces the external addresses this endpoint advertises besides its own (SPEC 1.3 §9.5: where friends see it).
@@ -665,6 +717,7 @@ impl Node {
         self.keep(HashAndFormat::hash_seq(root)).await?;
         drop(temps);
         drop(root_temp);
+        self.acl.add_sequence(root);
         self.grant_to_feed(feed, root)?;
         Ok(v1::AddedBlob {
             hash: root.as_bytes().to_vec(),
@@ -708,22 +761,12 @@ impl Node {
                 ));
             }
         };
-        let limit = (request.expected_size > 0).then_some(request.expected_size);
-        let (get, keep) = if format == v1::BlobFormat::Raw {
-            (GetRequest::blob(root), HashAndFormat::raw(root))
-        } else {
-            (GetRequest::all(root), HashAndFormat::hash_seq(root))
-        };
-        let split = if request.split {
-            SplitStrategy::Split
-        } else {
-            SplitStrategy::None
-        };
-        self.download(get, providers, split, limit, Some(progress))
-            .await?;
-        self.keep(keep).await?;
-
+        let limit = request.expected_size;
+        let report = Report::new(progress.clone(), limit);
         let size = if format == v1::BlobFormat::Raw {
+            let held = self.fetcher.blob(root, &providers, limit, Some(&report)).await?;
+            self.keep(HashAndFormat::raw(root)).await?;
+            held.tagged();
             let size = complete_size(&self.store, root).await?;
             check_limit(size, limit)?;
             let options = ExportOptions {
@@ -734,7 +777,13 @@ impl Node {
             self.store.export_with_opts(options).await.map_err(internal)?;
             size
         } else {
-            self.reassemble(root, &destination, limit).await?
+            let (held, sequence) = self
+                .fetcher
+                .sequence(root, &providers, limit, request.split, &report)
+                .await?;
+            self.keep(HashAndFormat::hash_seq(root)).await?;
+            held.tagged();
+            self.reassemble(&sequence, &destination, limit).await?
         };
         Ok(v1::FetchDone {
             path: destination.to_string_lossy().into_owned(),
@@ -761,17 +810,11 @@ impl Node {
             return Err(Status::invalid_argument("a fetch needs at least one provider"));
         }
         let limit = u64::from(request.limit);
-        self.download(
-            GetRequest::blob(root),
-            providers,
-            SplitStrategy::None,
-            Some(limit),
-            None,
-        )
-        .await?;
+        let held = self.fetcher.blob(root, &providers, limit, None).await?;
         let size = complete_size(&self.store, root).await?;
-        check_limit(size, Some(limit))?;
+        check_limit(size, limit)?;
         self.keep(HashAndFormat::raw(root)).await?;
+        held.tagged();
         Ok(self.store.get_bytes(root).await.map_err(internal)?.to_vec())
     }
 
@@ -831,69 +874,8 @@ impl Node {
         Ok(())
     }
 
-    async fn download(
-        &self,
-        request: GetRequest,
-        providers: Vec<EndpointId>,
-        split: SplitStrategy,
-        limit: Option<u64>,
-        progress: Option<&mpsc::Sender<Result<v1::FetchProgress, Status>>>,
-    ) -> Result<(), Status> {
-        // A split download asks each part of the providers in a new random order, so the parts spread over all of them
-        // (V5d); otherwise every part would go to the first one that answers. A single blob keeps the daemon's order.
-        let options = if matches!(split, SplitStrategy::Split) {
-            DownloadOptions::new(request, Shuffled::new(providers), split)
-        } else {
-            DownloadOptions::new(request, providers, split)
-        };
-        let mut items = self
-            .downloader
-            .download_with_opts(options)
-            .stream()
-            .await
-            .map_err(internal)?;
-        let mut provider = Vec::new();
-        let mut failed = None;
-        while let Some(item) = items.next().await {
-            match item {
-                DownloadProgressItem::TryProvider { id, .. } => provider = id.as_bytes().to_vec(),
-                DownloadProgressItem::Progress(done) => {
-                    if limit.is_some_and(|limit| done > limit) {
-                        // Dropping the stream stops the download.
-                        return Err(Status::resource_exhausted("more data arrived than expected"));
-                    }
-                    if let Some(progress) = progress {
-                        let status = v1::FetchStatus {
-                            bytes_done: done,
-                            bytes_total: limit.unwrap_or(0),
-                            provider: provider.clone(),
-                        };
-                        let item = v1::FetchProgress {
-                            kind: Some(v1::fetch_progress::Kind::Status(status)),
-                        };
-                        if progress.send(Ok(item)).await.is_err() {
-                            return Err(Status::cancelled("the daemon stopped listening"));
-                        }
-                    }
-                }
-                DownloadProgressItem::Error(e) => failed = Some(e.to_string()),
-                DownloadProgressItem::DownloadError => {
-                    return Err(Status::not_found(
-                        failed.unwrap_or_else(|| "no provider had the blob".to_owned()),
-                    ));
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    /// Puts a downloaded hash sequence together as one new file. A failed split download just ends, so what's missing
-    /// shows here, before the file is made.
-    async fn reassemble(&self, root: Hash, target: &Path, limit: Option<u64>) -> Result<u64, Status> {
-        complete_size(&self.store, root).await?;
-        let sequence = HashSeq::try_from(self.store.get_bytes(root).await.map_err(internal)?)
-            .map_err(|e| Status::data_loss(format!("not a hash sequence: {e}")))?;
+    /// Puts a downloaded hash sequence together as one new file, once every part is there.
+    async fn reassemble(&self, sequence: &HashSeq, target: &Path, limit: u64) -> Result<u64, Status> {
         let mut size = 0u64;
         for part in sequence.iter() {
             size += complete_size(&self.store, part).await?;
@@ -996,7 +978,7 @@ impl Node {
     /// `INVALID_ARGUMENT` for bad arguments, `UNAVAILABLE` if connecting fails, `DEADLINE_EXCEEDED` on timeout.
     pub async fn request(&self, request: &v1::OutgoingRequest) -> Result<(Vec<u8>, String), Status> {
         let id = endpoint_id(&request.endpoint_id)?;
-        let addr = endpoint_addr(id, &request.direct, &request.relay)?;
+        let addr = endpoint_addr(id, &request.direct, &request.relay);
         let timeout = if request.timeout_ms == 0 {
             Duration::from_secs(30)
         } else {
@@ -1131,6 +1113,15 @@ async fn monitor(node: std::sync::Weak<Node>) {
     }
 }
 
+/// Looks relay names up with this computer's own name servers only: iroh's default asks public ones as well when those
+/// are slow, and they'd learn which relay a circle uses (root invariant 7).
+fn system_dns() -> DnsResolver {
+    DnsResolver::builder()
+        .with_system_defaults()
+        .with_fallback_mode(FallbackMode::Never)
+        .build()
+}
+
 /// Builds the DHT lookup on a port chosen here, so it can be told to friends (SPEC §10.3 `dht`, E10).
 fn build_dht(secret_key: &SecretKey, config: &StartConfig) -> Result<(DhtAddressLookup, u16), String> {
     let port = free_udp_port().map_err(|e| format!("no UDP port for the DHT: {e}"))?;
@@ -1188,8 +1179,8 @@ async fn complete_size(store: &FsStore, hash: Hash) -> Result<u64, Status> {
     }
 }
 
-fn check_limit(size: u64, limit: Option<u64>) -> Result<(), Status> {
-    if limit.is_some_and(|limit| size > limit) {
+fn check_limit(size: u64, limit: u64) -> Result<(), Status> {
+    if size > limit {
         Err(Status::resource_exhausted("the blob is larger than expected"))
     } else {
         Ok(())
@@ -1247,29 +1238,45 @@ fn hash(bytes: &[u8]) -> Result<Hash, Status> {
     Ok(Hash::from_bytes(key32(bytes, "hash")?))
 }
 
-fn endpoint_addr(id: EndpointId, direct: &[String], relay: &str) -> Result<EndpointAddr, Status> {
+/// Where a friend says they are. What can't be used is left out, and the rest still counts. Nor is one of n0's relays
+/// ever contacted (root invariant 7).
+fn endpoint_addr(id: EndpointId, direct: &[String], relay: &str) -> EndpointAddr {
     let mut addr = EndpointAddr::new(id);
-    for socket in parse_addrs(direct)? {
+    for socket in direct.iter().filter_map(|a| SocketAddr::from_str(a).ok()) {
         addr = addr.with_ip_addr(socket);
     }
-    if !relay.is_empty() {
-        addr = addr.with_relay_url(parse_relays(&[relay.to_owned()])?.remove(0));
+    if let Ok(url) = parse_relay(relay) {
+        addr = addr.with_relay_url(url);
     }
-    Ok(addr)
+    addr
 }
 
 fn parse_relays(relays: &[String]) -> Result<Vec<RelayUrl>, Status> {
-    relays
+    relays.iter().map(|r| parse_relay(r)).collect()
+}
+
+fn parse_relay(relay: &str) -> Result<RelayUrl, Status> {
+    if !relay.starts_with("https://") {
+        return Err(Status::invalid_argument(format!(
+            "relay {relay}: only https:// relays"
+        )));
+    }
+    let url =
+        RelayUrl::from_str(relay).map_err(|e| Status::invalid_argument(format!("relay {relay}: {e}")))?;
+    if url.host_str().is_some_and(is_n0) {
+        return Err(Status::invalid_argument(format!(
+            "relay {relay}: BitBook uses none of n0's services"
+        )));
+    }
+    Ok(url)
+}
+
+/// Whether a host belongs to n0, who run iroh's public relays (root invariant 7).
+fn is_n0(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    ["iroh.link", "iroh.network", "n0.computer", "iroh.computer"]
         .iter()
-        .map(|r| {
-            if !r.starts_with("https://") {
-                return Err(Status::invalid_argument(format!(
-                    "relay {r}: only https:// relays"
-                )));
-            }
-            RelayUrl::from_str(r).map_err(|e| Status::invalid_argument(format!("relay {r}: {e}")))
-        })
-        .collect()
+        .any(|n0| host == *n0 || host.ends_with(&format!(".{n0}")))
 }
 
 fn parse_addrs(addrs: &[String]) -> Result<Vec<SocketAddr>, Status> {
@@ -1301,7 +1308,7 @@ fn parse_fingerprints(values: &[String]) -> Result<HashSet<String>, Status> {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{MdnsState, StartConfig, listen_on, parse_fingerprints, parse_relays};
+    use super::{MdnsState, StartConfig, endpoint_addr, listen_on, parse_fingerprints, parse_relays};
     use crate::api::v1;
 
     fn mdns(mode: v1::MdnsMode, fingerprint: Option<&str>) -> MdnsState {
@@ -1350,6 +1357,36 @@ mod tests {
             parse_relays(&["http://relay.example.org".into()]).is_err(),
             "only https relays"
         );
+        assert!(parse_relays(&["https://euw1-1.relay.iroh.network".into()]).is_err());
+        assert!(parse_relays(&["https://USE1-1.Relay.N0.iroh.link./".into()]).is_err());
+        assert!(
+            parse_relays(&["https://notiroh.link".into()]).is_ok(),
+            "another domain"
+        );
+        // A friend who names one of n0's is reached at their other addresses.
+        let friend = iroh::SecretKey::from_bytes(&[7; 32]).public();
+        let addr = endpoint_addr(
+            friend,
+            &["192.0.2.7:4433".into()],
+            "https://euw1-1.relay.iroh.network",
+        );
+        assert_eq!((addr.ip_addrs().count(), addr.relay_urls().count()), (1, 0));
+        let addr = endpoint_addr(friend, &[], "https://relay.example.org");
+        assert_eq!(addr.relay_urls().count(), 1, "any other");
+        // Nor does anything unusable they name take the rest away.
+        for relay in [
+            "https://xn--a.example",
+            "https://[::1",
+            "http://relay.example.org",
+            "",
+        ] {
+            let addr = endpoint_addr(friend, &["nowhere".into(), "192.0.2.7:4433".into()], relay);
+            assert_eq!(
+                (addr.ip_addrs().count(), addr.relay_urls().count()),
+                (1, 0),
+                "{relay}"
+            );
+        }
         assert!(parse_fingerprints(&["FE81C669CB0DD2C756069980A9B8343E".into()]).is_err());
         let bad = v1::StartRequest {
             bind_addrs: vec!["not an address".into()],

@@ -29,6 +29,22 @@ internal sealed class MisbehavingPlugin : BitBookPlugin
             return PluginResult.Failed("unreachable");
         });
         Command("flood", FloodAsync);
+        Command("shout", async (_, _) =>
+        {
+            // One endless line, then thousands.
+            string much = new('x', 64 * 1024);
+            for (int i = 0; i < 200; i++)
+            {
+                await Console.Out.WriteAsync(much).ConfigureAwait(false);
+            }
+
+            for (int i = 0; i < 5000; i++)
+            {
+                await Console.Out.WriteLineAsync($"line {i}").ConfigureAwait(false);
+            }
+
+            return PluginResult.Done("shouted");
+        });
         Command("try", TryAsync);
         Command("probe", ProbeAsync);
     }

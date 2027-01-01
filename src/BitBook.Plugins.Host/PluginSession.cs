@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Threading.Channels;
+using BitBook.Contracts;
 using BitBook.Contracts.Plugin.V1;
 using BitBook.Plugins.Abstractions;
 using Grpc.Core;
@@ -14,30 +15,18 @@ namespace BitBook.Plugins.Host;
 /// </summary>
 public sealed class PluginSession
 {
-    /// <summary>At most this many posts an hour (docs/design/plugin-api.md §4).</summary>
-    public const int PostsPerHour = 60;
-
-    /// <summary>At most this many chat messages an hour.</summary>
-    public const int ChatsPerHour = 300;
-
-    /// <summary>At most this much media a day.</summary>
-    public const long MediaBytesPerDay = 500L * 1024 * 1024;
-
     /// <summary>At most this many updates a second to one contribution.</summary>
     public const int ContributionUpdatesPerSecond = 10;
 
     private readonly ConcurrentDictionary<string, TaskCompletionSource<InvokeResult>> _calls = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _contributions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Queue<DateTimeOffset>> _contributionTimes = new(StringComparer.Ordinal);
-    private readonly Queue<DateTimeOffset> _posts = new();
-    private readonly Queue<DateTimeOffset> _chats = new();
-    private readonly Queue<(DateTimeOffset At, long Bytes)> _media = new();
     private readonly Lock _gate = new();
     private readonly TimeProvider _clock;
     private Channel<HostMessage>? _outgoing;
 
-    /// <summary>Creates the session with a fresh token.</summary>
-    public PluginSession(PluginManifest manifest, IReadOnlyList<PluginScope> granted, IPluginBackend backend, string stagingDirectory, PluginLog log, TimeProvider clock)
+    /// <summary>Creates the session with a fresh token. <paramref name="limits"/> is what the plugin did before, in an earlier session.</summary>
+    public PluginSession(PluginManifest manifest, IReadOnlyList<PluginScope> granted, IPluginBackend backend, string stagingDirectory, PluginLog log, TimeProvider clock, PluginLimits? limits = null)
     {
         Manifest = manifest ?? throw new ArgumentNullException(nameof(manifest));
         Granted = granted ?? throw new ArgumentNullException(nameof(granted));
@@ -45,6 +34,7 @@ public sealed class PluginSession
         StagingDirectory = stagingDirectory;
         Log = log;
         _clock = clock;
+        Limits = limits ?? new PluginLimits(clock);
         Token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
     }
 
@@ -62,6 +52,9 @@ public sealed class PluginSession
 
     /// <summary>The log of its actions.</summary>
     public PluginLog Log { get; }
+
+    /// <summary>What it did lately, counted against its limits.</summary>
+    public PluginLimits Limits { get; }
 
     /// <summary>The token it must send with every call (given on its stdin, never in an argument).</summary>
     public string Token { get; }
@@ -110,37 +103,23 @@ public sealed class PluginSession
     }
 
     /// <summary>Counts a post against the hourly limit, or fails.</summary>
-    public void CountPost() => Count(_posts, PostsPerHour, TimeSpan.FromHours(1), "posts an hour");
+    public void CountPost() => Within(Limits.TryPost(), $"{PluginLimits.PostsPerHour} posts an hour");
 
     /// <summary>Counts a chat message against the hourly limit, or fails.</summary>
-    public void CountChat() => Count(_chats, ChatsPerHour, TimeSpan.FromHours(1), "chat messages an hour");
+    public void CountChat() => Within(Limits.TryChat(), $"{PluginLimits.ChatsPerHour} chat messages an hour");
+
+    /// <summary>Counts a notification against the hourly limit, or fails.</summary>
+    public void CountNotification() => Within(Limits.TryNotification(), $"{PluginLimits.NotificationsPerHour} notifications an hour");
 
     /// <summary>Counts uploaded bytes against the daily limit, or fails.</summary>
-    public void CountMedia(long bytes)
-    {
-        lock (_gate)
-        {
-            DateTimeOffset now = _clock.GetUtcNow();
-            while (_media.Count > 0 && now - _media.Peek().At > TimeSpan.FromDays(1))
-            {
-                _media.Dequeue();
-            }
-
-            if (_media.Sum(m => m.Bytes) + bytes > MediaBytesPerDay)
-            {
-                throw new RpcException(new Status(StatusCode.ResourceExhausted, $"{Manifest.Id} reached its limit of {MediaBytesPerDay / 1024 / 1024} MiB of media a day."));
-            }
-
-            _media.Enqueue((now, bytes));
-        }
-    }
+    public void CountMedia(long bytes) => Within(Limits.TryMedia(bytes), $"{PluginLimits.MediaBytesPerDay / 1024 / 1024} MiB of media a day");
 
     /// <summary>Sets a contribution's tree (already checked), or fails past the update rate.</summary>
     public void SetContribution(string id, string tree)
     {
         lock (_gate)
         {
-            Count(_contributionTimes.GetOrAdd(id, _ => new Queue<DateTimeOffset>()), ContributionUpdatesPerSecond, TimeSpan.FromSeconds(1), "updates a second");
+            Within(PluginLimits.TryCount(_contributionTimes.GetOrAdd(id, _ => new Queue<DateTimeOffset>()), ContributionUpdatesPerSecond, TimeSpan.FromSeconds(1), _clock.GetUtcNow()), $"{ContributionUpdatesPerSecond} updates a second");
             _contributions[id] = tree;
         }
 
@@ -212,31 +191,126 @@ public sealed class PluginSession
         }
     }
 
-    private void Count(Queue<DateTimeOffset> times, int limit, TimeSpan window, string what)
+    private void Within(bool allowed, string limit)
     {
-        lock (_gate)
+        if (!allowed)
         {
-            DateTimeOffset now = _clock.GetUtcNow();
-            while (times.Count > 0 && now - times.Peek() > window)
-            {
-                times.Dequeue();
-            }
-
-            if (times.Count >= limit)
-            {
-                throw new RpcException(new Status(StatusCode.ResourceExhausted, $"{Manifest.Id} reached its limit of {limit} {what}."));
-            }
-
-            times.Enqueue(now);
+            throw new RpcException(new Status(StatusCode.ResourceExhausted, $"{Manifest.Id} reached its limit of {limit}."));
         }
     }
 }
 
-/// <summary>Every plugin action, one line each, in <c>.local/logs/plugins.log</c> (docs/design/plugin-api.md §4).</summary>
+/// <summary>
+/// What one plugin did lately, counted against its limits (docs/design/plugin-api.md §4). The host keeps it for as long as it
+/// runs itself, so a plugin that ends and is started again doesn't begin at zero.
+/// </summary>
+/// <param name="clock">The clock.</param>
+public sealed class PluginLimits(TimeProvider clock)
+{
+    /// <summary>At most this many posts an hour.</summary>
+    public const int PostsPerHour = 60;
+
+    /// <summary>At most this many chat messages an hour.</summary>
+    public const int ChatsPerHour = 300;
+
+    /// <summary>At most this many notifications an hour.</summary>
+    public const int NotificationsPerHour = 60;
+
+    /// <summary>At most this much media a day.</summary>
+    public const long MediaBytesPerDay = 500L * 1024 * 1024;
+
+    /// <summary>At most this many lines of what it prints are logged a minute.</summary>
+    public const int LinesPerMinute = 120;
+
+    private readonly Queue<DateTimeOffset> _posts = new();
+    private readonly Queue<DateTimeOffset> _chats = new();
+    private readonly Queue<DateTimeOffset> _notifications = new();
+    private readonly Queue<DateTimeOffset> _lines = new();
+
+    // One entry a minute, so the smallest uploads can't make it long.
+    private readonly Queue<DateTimeOffset> _mediaTimes = new();
+    private readonly Dictionary<DateTimeOffset, long> _media = [];
+    private readonly Lock _gate = new();
+
+    /// <summary>Counts a post; false when there were too many.</summary>
+    public bool TryPost() => TryCount(_posts, PostsPerHour, TimeSpan.FromHours(1));
+
+    /// <summary>Counts a chat message; false when there were too many.</summary>
+    public bool TryChat() => TryCount(_chats, ChatsPerHour, TimeSpan.FromHours(1));
+
+    /// <summary>Counts a notification; false when there were too many.</summary>
+    public bool TryNotification() => TryCount(_notifications, NotificationsPerHour, TimeSpan.FromHours(1));
+
+    /// <summary>Counts a printed line; false when there were too many.</summary>
+    public bool TryLine() => TryCount(_lines, LinesPerMinute, TimeSpan.FromMinutes(1));
+
+    /// <summary>Counts uploaded bytes; false when it would be too much.</summary>
+    public bool TryMedia(long bytes)
+    {
+        lock (_gate)
+        {
+            DateTimeOffset now = clock.GetUtcNow();
+            while (_mediaTimes.Count > 0 && now - _mediaTimes.Peek() > TimeSpan.FromDays(1))
+            {
+                _media.Remove(_mediaTimes.Dequeue());
+            }
+
+            if (_media.Values.Sum() + bytes > MediaBytesPerDay)
+            {
+                return false;
+            }
+
+            DateTimeOffset minute = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMinute), now.Offset);
+            if (_media.TryAdd(minute, bytes))
+            {
+                _mediaTimes.Enqueue(minute);
+            }
+            else
+            {
+                _media[minute] += bytes;
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>Counts one more in <paramref name="times"/>; false when there are <paramref name="limit"/> in the last <paramref name="window"/>.</summary>
+    internal static bool TryCount(Queue<DateTimeOffset> times, int limit, TimeSpan window, DateTimeOffset now)
+    {
+        while (times.Count > 0 && now - times.Peek() > window)
+        {
+            times.Dequeue();
+        }
+
+        if (times.Count >= limit)
+        {
+            return false;
+        }
+
+        times.Enqueue(now);
+        return true;
+    }
+
+    private bool TryCount(Queue<DateTimeOffset> times, int limit, TimeSpan window)
+    {
+        lock (_gate)
+        {
+            return TryCount(times, limit, window, clock.GetUtcNow());
+        }
+    }
+}
+
+/// <summary>
+/// Every plugin action, one line each, in <c>.local/logs/plugins.log</c> (docs/design/plugin-api.md §4). A full one becomes
+/// <c>plugins.old.log</c>, in place of the one before it.
+/// </summary>
 /// <param name="path">The log file.</param>
 /// <param name="clock">The clock.</param>
 public sealed class PluginLog(string path, TimeProvider clock)
 {
+    /// <summary>How large the log grows.</summary>
+    public const long MaxBytes = 4 * 1024 * 1024;
+
     private readonly Lock _gate = new();
 
     /// <summary>Records what <paramref name="plugin"/> did.</summary>
@@ -245,7 +319,20 @@ public sealed class PluginLog(string path, TimeProvider clock)
         lock (_gate)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.AppendAllText(path, $"{clock.GetUtcNow():yyyy-MM-dd'T'HH:mm:ss'Z'} {plugin} {action.ReplaceLineEndings(" ")}\n");
+            if (new FileInfo(path) is { Exists: true, Length: > MaxBytes })
+            {
+                PatientFile.Move(path, Path.ChangeExtension(path, ".old.log"), overwrite: true);
+            }
+
+            // One line each, and nothing a terminal showing the log would obey.
+            string line = string.Create(action.Length, action, static (to, from) =>
+            {
+                for (int i = 0; i < from.Length; i++)
+                {
+                    to[i] = char.IsControl(from[i]) || from[i] is '\u2028' or '\u2029' ? ' ' : from[i];
+                }
+            });
+            File.AppendAllText(path, $"{clock.GetUtcNow():yyyy-MM-dd'T'HH:mm:ss'Z'} {plugin} {line}\n");
         }
     }
 }

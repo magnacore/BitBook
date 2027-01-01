@@ -701,7 +701,7 @@ public sealed partial class Publisher : IAsyncDisposable
                     string path = running.Layout.FileInFeed(running.Identity, feed, file.Path);
                     try
                     {
-                        await AddBlobAsync(running, feedId, path, hash, sequence, cancellationToken).ConfigureAwait(false);
+                        await AddBlobAsync(running, feedId, path, hash, sequence, cancellationToken, FeedPaths.IsReplaceable(file.Path, feed)).ConfigureAwait(false);
                     }
                     catch (Exception e) when (e is NetworkException or IOException && !File.Exists(path))
                     {

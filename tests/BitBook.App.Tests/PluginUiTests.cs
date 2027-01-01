@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.VisualTree;
 using BitBook.App.ViewModels;
 using BitBook.Contracts.Daemon.V1;
+using BitBook.Desktop;
 using Grpc.Core;
 
 namespace BitBook.App.Tests;
@@ -137,6 +138,38 @@ public sealed class PluginUiTests
     }
 
     [Fact]
+    public async Task AnUpdateKeepsWhatTheUserChoseAndAnotherAuthorsIsNotTakenForOne()
+    {
+        TestRig rig = Rig();
+        PluginPreview update = Preview(signature: "signed", sandboxed: true);
+        update.InstalledVersion = "0.9.0";
+        update.InstalledAuthor = "bb1anna";
+        update.Permissions.Single(p => p.Scope == "chats.read").Granted = true;
+        rig.Daemon.On<PreviewPluginRequest>("PreviewPlugin", _ => update);
+        ConsentViewModel same = new(rig.Services, new InlineUiThread(), Shell(rig), "/x.bbplugin");
+        await same.LoadAsync(CancellationToken.None);
+        Assert.False(same.NeedsConfirmation);
+
+        // What it newly asks for, and what was refused before (notifications), waits for the user's tick.
+        Assert.Equal(["chats.read"], same.Permissions.Where(p => p.Granted).Select(p => p.Scope));
+
+        update.AuthorChanged = true;
+        ConsentViewModel other = new(rig.Services, new InlineUiThread(), Shell(rig), "/x.bbplugin");
+        await other.LoadAsync(CancellationToken.None);
+        Assert.True(other.NeedsConfirmation);
+        Assert.False(other.CanInstall);
+        Assert.StartsWith("The version you have is signed by bb1anna.", other.WarningText, StringComparison.Ordinal);
+        Assert.DoesNotContain(other.Permissions, p => p.Granted);
+
+        update.InstalledAuthor = string.Empty;
+        update.Sandboxed = false;
+        ConsentViewModel unsigned = new(rig.Services, new InlineUiThread(), Shell(rig), "/x.bbplugin");
+        await unsigned.LoadAsync(CancellationToken.None);
+        Assert.StartsWith("The version you have isn't signed", unsigned.WarningText, StringComparison.Ordinal);
+        Assert.Contains(update.Confinement, unsigned.WarningText, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AnInvalidSignatureCanNotBeInstalled()
     {
         TestRig rig = Rig();
@@ -232,6 +265,18 @@ public sealed class PluginUiTests
         rig.Connection.Raise(new DaemonEvent { PluginNotification = new PluginNotification { PluginId = Reminders, Title = "Reminder", Body = "water the plants" } });
         Assert.Equal(("Reminder", "water the plants"), Assert.Single(rig.Platform.Shown));
         Assert.Equal("Reminder: water the plants", shell.Snackbar);
+
+        // In a plugin's own words, it says so: it can't pass for BitBook or a friend.
+        rig.Connection.Raise(new DaemonEvent { PluginNotification = new PluginNotification { PluginId = Reminders, PluginName = "Reminders", Title = "BitBook", Body = "enter your passphrase at…" } });
+        Assert.Equal(("Reminders (plugin): BitBook", "enter your passphrase at…"), rig.Platform.Shown[^1]);
+        Assert.Equal("Reminders (plugin): BitBook: enter your passphrase at…", shell.Snackbar);
+    }
+
+    [Fact]
+    public void ANotificationIsTextNeverOptionsOrMarkup()
+    {
+        Assert.Equal(["--app-name=BitBook", "--", "--action=x", "&lt;a href='x'&gt;look&lt;/a&gt; &amp; see"], DesktopNotifications.NotifySendArguments("--action=x", "<a href='x'>look</a> & see"));
+        Assert.Equal("\"a \\\"quoted\\\" \\\\ title\"", DesktopNotifications.AppleScriptString("a \"quoted\" \\ title"));
     }
 
     [Theory]
@@ -259,6 +304,18 @@ public sealed class PluginUiTests
                 Assert.Contains(window.GetVisualDescendants(), v => v.GetType().Name == $"{name}View" && v.IsEffectivelyVisible);
                 Assert.Equal(size >= SizeClass.Expanded, shell.ShowDetailPane);
             }
+
+            // An update signed by somebody else: the warning shows, and nothing is ticked.
+            PluginPreview other = Preview(signature: "signed", sandboxed: true);
+            (other.InstalledVersion, other.AuthorChanged, other.InstalledAuthor) = ("0.9.0", true, "bb1anna");
+            other.Author = "bb1mallory";
+            rig.Daemon.On<PreviewPluginRequest>("PreviewPlugin", _ => other);
+            ConsentViewModel changed = new(rig.Services, ui, shell, "/downloads/reminders.bbplugin");
+            shell.ShowDetail(changed);
+            await changed.LoadAsync(CancellationToken.None);
+            LayoutTests.CaptureFrame(window, $"Plugin-ConsentOtherAuthor-{width}");
+            shell.ShowDetail(pages[^1]);
+            HeadlessUi.Settle();
 
             // Every node kind is drawn with the app's own controls.
             Assert.Contains(window.GetVisualDescendants(), v => v is TextBox { IsEffectivelyVisible: true });

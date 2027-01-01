@@ -94,10 +94,12 @@ service Sidecar {
   // feeds it belongs to grants that endpoint (OWN_DEVICE endpoints may fetch every blob).
   rpc UpdateFeedBlobs(UpdateFeedBlobsRequest) returns (UpdateFeedBlobsResponse);
 
-  // Where a peer may be reached: direct addresses and a relay, from presence, invites or pairing (SPEC §10.2).
+  // Where a peer may be reached: direct addresses and a relay, from presence, invites or pairing (SPEC §10.2). What
+  // can't be used is left out, and the rest counts: a friend wrote it.
   rpc AddAddressHints(AddAddressHintsRequest) returns (AddAddressHintsResponse);
 
-  // Replaces the relay set: the user's relays plus friends' relays (SPEC §10.1). Never n0's.
+  // Replaces the relay set: the user's relays plus friends' relays (SPEC §10.1). Never n0's: those, and any that can't
+  // be used, are left out, and the rest counts.
   rpc SetRelays(SetRelaysRequest) returns (SetRelaysResponse);
 
   // Changes the mDNS mode and the trusted-network fingerprints (SPEC §10.1, §15), re-evaluated at once.
@@ -408,7 +410,8 @@ message FetchRequest {
     string folder_path = 5;
     string staging_name = 7;
   }
-  // The expected total size: the download stops with RESOURCE_EXHAUSTED once more arrives. 0 means no check.
+  // The size the feed declares, always checked: the download stops with RESOURCE_EXHAUSTED once more arrives, and a
+  // HASH_SEQ must list exactly the parts of a file of this size (each at most 32 MiB). 0 is an empty file.
   uint64 expected_size = 6;
 }
 

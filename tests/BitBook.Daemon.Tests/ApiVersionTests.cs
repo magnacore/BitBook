@@ -21,6 +21,7 @@ public sealed class ApiVersionTests
         [6] = "1fb2d37b0eef590fcf06e583d64b618114c4f58ed8c63d217f6cf38b47e8575f",
         [7] = "d2dc75d93e2c8e04de8e743951ab2eacbf424b2bff3c05b27fc23694c856f1c1",
         [8] = "312dc5c33c2ab86feb66f6949232488d3366b3c85e8858e21044a65ff5f43773",
+        [9] = "ce9292ce15c8eed1de5b505ed2ebbcf34346a9316b6c1f928e92ee3aee52a4c3",
     };
 
     [Fact]

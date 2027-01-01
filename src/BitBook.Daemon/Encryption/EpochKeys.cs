@@ -61,9 +61,13 @@ public sealed partial class EpochKeys(FeedWriter writer, ContactStore contacts, 
     /// </summary>
     public IReadOnlyList<KemKey> Recipients(DeviceList own, IEnumerable<IdentityKey> members) => ReaderKems(Devices(own, members));
 
-    /// <summary>The KEM keys that receive an epoch key: non-revoked <c>full</c> and <c>node</c> devices, sorted, once each.</summary>
+    /// <summary>
+    /// The KEM keys that receive an epoch key: non-revoked <c>full</c> and <c>node</c> devices, sorted, once each. A friend's
+    /// device whose key nothing can be encrypted to goes without, and doesn't keep the others from theirs.
+    /// </summary>
     internal static IReadOnlyList<KemKey> ReaderKems(IEnumerable<DeviceEntry> devices) =>
-        [.. devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Kem).Distinct().OrderBy(k => k.ToString(), StringComparer.Ordinal)];
+        [.. devices.Where(d => !d.IsRevoked && d.Role is DeviceRole.Full or DeviceRole.Node).Select(d => d.Kem).Distinct()
+            .Where(k => Hpke.CanSealTo(k.Key.Span)).OrderBy(k => k.ToString(), StringComparer.Ordinal)];
 
     /// <summary>
     /// Whether a device revoked since can open <paramref name="owner"/>'s <paramref name="feed"/> key at
