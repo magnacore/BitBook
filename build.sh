@@ -51,6 +51,17 @@ require() {
     fi
 }
 
+# A slip in a script that only the packages use would otherwise show up on GitHub, after the push (TODO 5.45a).
+check_scripts() {
+    step "Shell scripts: syntax"
+    cd "${REPO_ROOT}"
+    local script failed=0
+    while IFS= read -r script; do
+        bash -n "${script}" || failed=1
+    done < <(git grep -lE '^#!/(usr/)?bin/(env )?(ba)?sh' -- ':!native/bitbook-net/vendor' | sort)
+    (( failed == 0 )) || { echo "a shell script has a syntax error (above)" >&2; exit 1; }
+}
+
 build_dotnet() {
     require "${DOTNET}"
     cd "${REPO_ROOT}"
@@ -159,10 +170,12 @@ build_clean() {
 
 case "${TARGET}" in
     all)
+        check_scripts
         build_dotnet
         build_rust
         ;;
     dotnet)
+        check_scripts
         build_dotnet
         ;;
     rust)
@@ -175,6 +188,7 @@ case "${TARGET}" in
         build_scale
         ;;
     package)
+        check_scripts
         build_package
         ;;
     tester)
