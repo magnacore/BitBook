@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.RegularExpressions;
 using BitBook.Contracts.Plugin.V1;
 using BitBook.Plugins.Sdk;
-using Google.Protobuf;
 using Grpc.Core;
 
 namespace MastodonImporter;
@@ -19,8 +18,6 @@ internal sealed partial class ImporterPlugin : BitBookPlugin
 {
     /// <summary>The largest post body BitBook takes is 64 KiB; the footer needs some of it.</summary>
     private const int MaxTextBytes = 60 * 1024;
-
-    private const int ChunkBytes = 1024 * 1024;
 
     private string _status = "Nothing imported yet.";
 
@@ -103,20 +100,8 @@ internal sealed partial class ImporterPlugin : BitBookPlugin
 
     private async Task<string> UploadAsync(string file, CancellationToken cancellationToken)
     {
-        using AsyncClientStreamingCall<MediaChunk, MediaHandle> upload = Context.Publishing.UploadMedia(cancellationToken: cancellationToken);
-        await using FileStream stream = File.OpenRead(file);
-        byte[] buffer = new byte[ChunkBytes];
-        string name = SafeName(Path.GetFileName(file));
-        bool first = true;
-        int read;
-        while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0 || first)
-        {
-            await upload.RequestStream.WriteAsync(new MediaChunk { Name = first ? name : string.Empty, Data = ByteString.CopyFrom(buffer, 0, read) }, cancellationToken).ConfigureAwait(false);
-            first = false;
-        }
-
-        await upload.RequestStream.CompleteAsync().ConfigureAwait(false);
-        return (await upload.ResponseAsync.ConfigureAwait(false)).Handle;
+        await using FileStream content = File.OpenRead(file);
+        return await Context.Publishing.UploadAsync(SafeName(Path.GetFileName(file)), content, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>A file name BitBook takes: letters, digits, '.', '-' and '_'.</summary>
