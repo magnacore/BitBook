@@ -1247,7 +1247,13 @@ fn endpoint_addr(id: EndpointId, direct: &[String], relay: &str) -> Result<Endpo
         addr = addr.with_ip_addr(socket);
     }
     if !relay.is_empty() {
-        addr = addr.with_relay_url(parse_relays(&[relay.to_owned()])?.remove(0));
+        let url =
+            RelayUrl::from_str(relay).map_err(|e| Status::invalid_argument(format!("relay {relay}: {e}")))?;
+        // A friend may name any relay as theirs. One of n0's is never contacted (root invariant 7),
+        // and the friend's other addresses still count.
+        if !url.host_str().is_some_and(is_n0) {
+            addr = addr.with_relay_url(url);
+        }
     }
     Ok(addr)
 }
@@ -1310,7 +1316,7 @@ fn parse_fingerprints(values: &[String]) -> Result<HashSet<String>, Status> {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{MdnsState, StartConfig, listen_on, parse_fingerprints, parse_relays};
+    use super::{MdnsState, StartConfig, endpoint_addr, listen_on, parse_fingerprints, parse_relays};
     use crate::api::v1;
 
     fn mdns(mode: v1::MdnsMode, fingerprint: Option<&str>) -> MdnsState {
@@ -1365,6 +1371,17 @@ mod tests {
             parse_relays(&["https://notiroh.link".into()]).is_ok(),
             "another domain"
         );
+        // A friend who names one of n0's is reached at their other addresses.
+        let friend = iroh::SecretKey::from_bytes(&[7; 32]).public();
+        let addr = endpoint_addr(
+            friend,
+            &["192.0.2.7:4433".into()],
+            "https://euw1-1.relay.iroh.network",
+        )
+        .expect("the address counts");
+        assert_eq!((addr.ip_addrs().count(), addr.relay_urls().count()), (1, 0));
+        let addr = endpoint_addr(friend, &[], "https://relay.example.org").expect("any other");
+        assert_eq!(addr.relay_urls().count(), 1);
         assert!(parse_fingerprints(&["FE81C669CB0DD2C756069980A9B8343E".into()]).is_err());
         let bad = v1::StartRequest {
             bind_addrs: vec!["not an address".into()],

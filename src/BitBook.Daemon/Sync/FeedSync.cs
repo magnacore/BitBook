@@ -352,7 +352,7 @@ public sealed partial class FeedSync(
                 if (chain.At(head.Seq) is Batch ours && ours.Hash != head.BatchHash)
                 {
                     problems.Add($"a head of {head.Signer} at {head.Seq} forks the held chain");
-                    Quarantine(new SyncAlarm(SyncAlarmKind.Fork, owner, feed, head.Signer, $"batch {head.Seq} of this device exists twice: this device wrote two histories (its keys may run on two machines)"),
+                    Quarantine(owner != self, new SyncAlarm(SyncAlarmKind.Fork, owner, feed, head.Signer, $"batch {head.Seq} of this device exists twice: this device wrote two histories (its keys may run on two machines)"),
                         [($"held-batch-{head.Seq}.json", ours.StoredBytes, null), ($"other-head-{head.Seq}.json", head.StoredBytes, null)]);
                 }
 
@@ -367,7 +367,7 @@ public sealed partial class FeedSync(
             full |= taken > 0 && room <= 0;
             if (fork is not null && fork.Feed == feedId && fork.Owner == owner && chain.At(chain.Tip) is Batch tip)
             {
-                Quarantine(new SyncAlarm(SyncAlarmKind.Fork, owner, feed, head.Signer, $"batch {fork.Seq} of this device follows another history than the one held: this device wrote two histories (its keys may run on two machines)"),
+                Quarantine(owner != self, new SyncAlarm(SyncAlarmKind.Fork, owner, feed, head.Signer, $"batch {fork.Seq} of this device follows another history than the one held: this device wrote two histories (its keys may run on two machines)"),
                     [($"held-batch-{tip.Seq}.json", tip.StoredBytes, null), ($"other-batch-{fork.Seq}.json", fork.StoredBytes, null), ($"other-head-{head.Seq}.json", head.StoredBytes, null)]);
             }
 
@@ -427,7 +427,7 @@ public sealed partial class FeedSync(
                 await FetchNewestStateAsync(network, providers, layout, owner, feed, path, versions, removedUpTo, devices, heldLists, cancellationToken).ConfigureAwait(false);
             if (diverged.Count > 0)
             {
-                Quarantine(new SyncAlarm(SyncAlarmKind.DevicesDiverged, owner, feed, null,
+                Quarantine(owner != self, new SyncAlarm(SyncAlarmKind.DevicesDiverged, owner, feed, null,
                     "Two versions of your device list disagree. On a device that can add devices, confirm with your passphrase to merge them (MergeDevices)."),
                     [.. diverged.Select(d => ($"devices-{Hashing.Blake3(d).ToHex()[..16]}.json", (ReadOnlyMemory<byte>?)d, (string?)null))]);
             }
@@ -435,12 +435,12 @@ public sealed partial class FeedSync(
             foreach ((byte[] bytes, string reason) in clashes)
             {
                 problems.Add($"{path}: {reason}");
-                Quarantine(new SyncAlarm(SyncAlarmKind.KeyClash, owner, feed, null, $"{path}: {reason}"), [($"{path}-{Hashing.Blake3(bytes).ToHex()[..16]}", bytes, null)]);
+                Quarantine(owner != self, new SyncAlarm(SyncAlarmKind.KeyClash, owner, feed, null, $"{path}: {reason}"), [($"{path}-{Hashing.Blake3(bytes).ToHex()[..16]}", bytes, null)]);
             }
 
             foreach (IGrouping<(long Seq, SigningKey? Signer), StateVersion<byte[]>> fork in forked.GroupBy(f => (f.Seq, f.Signer)))
             {
-                Quarantine(new SyncAlarm(SyncAlarmKind.StateFork, owner, feed, fork.Key.Signer, $"{path}: two versions with seq {fork.Key.Seq}, both signed by this device (its keys may run on two machines)"),
+                Quarantine(owner != self, new SyncAlarm(SyncAlarmKind.StateFork, owner, feed, fork.Key.Signer, $"{path}: two versions with seq {fork.Key.Seq}, both signed by this device (its keys may run on two machines)"),
                     [.. fork.Select(f => ($"{path}-{f.File.Version.Hash.ToHex()[..16]}", (ReadOnlyMemory<byte>?)f.Document, (string?)null))]);
             }
 
@@ -608,7 +608,7 @@ public sealed partial class FeedSync(
             List<string> heldHere = [.. conflict.Paths.Where(p => File.Exists(layout.FileInFeed(owner, feed, p)))];
             string versions = string.Join(", ", conflict.Versions.Select(v => $"{v.Path} {v.Version.Hash}"));
             SigningKey? device = conflict.Versions.SelectMany(v => v.Origins).Select(o => o.Signer).Distinct().Count() == 1 ? conflict.Versions[0].Origin.Signer : null;
-            Quarantine(new SyncAlarm(SyncAlarmKind.Conflict, owner, feed, device, $"{conflict.Reason}: {versions}"),
+            Quarantine(owner != self, new SyncAlarm(SyncAlarmKind.Conflict, owner, feed, device, $"{conflict.Reason}: {versions}"),
                 [.. heldHere.Select(p => (p, (ReadOnlyMemory<byte>?)null, (string?)layout.FileInFeed(owner, feed, p)))]);
             removals.AddRange(heldHere.Where(p => !removals.Contains(p)));
             problems.Add($"{string.Join(", ", conflict.Paths)}: {conflict.Reason}");
@@ -1252,11 +1252,11 @@ public sealed partial class FeedSync(
             .Select(b => DeviceList.TryParse(b, out DeviceList? list, out _) && list.Identity == self ? list : null).OfType<DeviceList>()];
 
     /// <summary>Sets evidence aside and warns once (nothing happens without a quarantine, as in tests of other parts).</summary>
-    private void Quarantine(SyncAlarm alarm, IReadOnlyList<(string Name, ReadOnlyMemory<byte>? Bytes, string? CopyFrom)> evidence)
+    private void Quarantine(bool friends, SyncAlarm alarm, IReadOnlyList<(string Name, ReadOnlyMemory<byte>? Bytes, string? CopyFrom)> evidence)
     {
         try
         {
-            if (quarantine?.Keep(alarm, evidence) == true)
+            if (quarantine?.Keep(alarm, evidence, friends) == true)
             {
                 LogQuarantined(logger, alarm.Kind, alarm.Owner, alarm.Feed.Name, alarm.Detail);
             }

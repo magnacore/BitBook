@@ -57,6 +57,7 @@ public sealed partial class SettingsFileTests
     [InlineData("[network]\nrelays = [\"https://user@relay.example.org\"]\n", "network.relays", 2)]
     [InlineData("[network]\nrelays = [\"https://a.example\", \"https://a.example\"]\n", "network.relays", 2)]
     [InlineData("[network]\nrelays = [\"https://a.example\", 3]\n", "network.relays", 2)]
+    [InlineData("[network]\nrelays = [\"https://euw1-1.relay.iroh.network/\"]\n", "network.relays", 2)]
     [InlineData("[network]\nmdns_trusted = [\"0123456789ABCDEF0123456789abcdef\"]\n", "network.mdns_trusted", 2)]
     [InlineData("[unlock]\nmode = \"none\"\n", "unlock.mode", 2)]
     [InlineData("[ui]\ntheme = \"blue\"\n", "ui.theme", 2)]
