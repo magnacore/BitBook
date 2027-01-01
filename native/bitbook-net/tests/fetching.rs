@@ -2,6 +2,7 @@
 //! Downloads from providers that don't play by the rules (threat model A7, TODO 5.43), on the production node over real
 //! iroh endpoints on localhost.
 
+use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
@@ -15,7 +16,7 @@ use iroh::endpoint::{Connection, presets};
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
 use iroh::{Endpoint, EndpointId, RelayMode, SecretKey};
 use iroh_blobs::hashseq::HashSeq;
-use iroh_blobs::provider::events::{EventMask, EventSender, ProviderMessage, ThrottleMode};
+use iroh_blobs::provider::events::{AbortReason, EventMask, EventSender, ProviderMessage, ThrottleMode};
 use iroh_blobs::store::mem::MemStore;
 use iroh_blobs::{ALPN, BlobsProtocol, Hash};
 use tokio::sync::mpsc;
@@ -126,6 +127,29 @@ fn sequence_request(hash: Hash, providers: &[EndpointId], size: u64, name: &str)
         destination: Some(v1::fetch_request::Destination::StagingName(name.into())),
         expected_size: size,
     }
+}
+
+/// Fetches, and returns the bytes each report said were done.
+async fn reported(
+    node: &Node,
+    request: v1::FetchRequest,
+) -> (Vec<u64>, Result<v1::FetchDone, tonic::Status>) {
+    let (sender, mut receiver) = mpsc::channel(16);
+    let reports = tokio::spawn(async move {
+        let mut done = Vec::new();
+        while let Some(item) = receiver.recv().await {
+            if let Ok(v1::FetchProgress {
+                kind: Some(v1::fetch_progress::Kind::Status(status)),
+            }) = item
+            {
+                done.push(status.bytes_done);
+            }
+        }
+        done
+    });
+    let result = node.fetch(request, &sender).await;
+    drop(sender);
+    (reports.await.unwrap_or_default(), result)
 }
 
 /// Fetches with its progress read and thrown away.
@@ -272,6 +296,79 @@ async fn parts_already_here_outlive_the_collector() -> TestResult {
         start.elapsed()
     );
     assert!(std::fs::read(&done.path)? == content, "the file came whole");
+    node.shutdown().await;
+    Ok(())
+}
+
+/// Progress counts what an earlier try or another provider brought, so it goes on where it was and ends at the whole.
+#[tokio::test]
+async fn progress_goes_on_from_what_is_here() -> TestResult {
+    let dir = Scratch::new("fetch-progress");
+    let node = node(&dir, Tuning::default()).await?;
+    let content: Vec<u8> = (0..3 * 1024 * 1024u32)
+        .map(|i| u8::try_from(i % 241).unwrap_or(0))
+        .collect();
+    let whole = content.len() as u64;
+    let store = MemStore::new();
+    let video = store.add_slice(&content).await?.hash;
+
+    // One that breaks off every time after a good part of it, and one that doesn't.
+    let (events, mut asked) = EventSender::channel(
+        64,
+        EventMask {
+            throttle: ThrottleMode::Intercept,
+            ..EventMask::DEFAULT
+        },
+    );
+    tokio::spawn(async move {
+        let mut sent = HashMap::new();
+        while let Some(message) = asked.recv().await {
+            if let ProviderMessage::Throttle(msg) = message {
+                let sent = sent
+                    .entry((msg.inner.connection_id, msg.inner.request_id))
+                    .or_insert(0);
+                *sent += msg.inner.size;
+                let answer = if *sent > 1024 * 1024 {
+                    // Breaking off throws away what's still on its way, so that arrives first.
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    Err(AbortReason::RateLimited)
+                } else {
+                    Ok(())
+                };
+                msg.tx.send(answer).await.ok();
+            }
+        }
+    });
+    let (flaky, good) = (honest(&store, Some(events)).await?, honest(&store, None).await?);
+    befriend(&node, &[&flaky, &good])?;
+    let target = dir.join("folder").join("video.mp4");
+    let request = |providers: &[&Router]| v1::FetchRequest {
+        hash: video.as_bytes().to_vec(),
+        format: v1::BlobFormat::Raw.into(),
+        providers: providers
+            .iter()
+            .map(|p| p.endpoint().id().as_bytes().to_vec())
+            .collect(),
+        destination: Some(v1::fetch_request::Destination::FolderPath(
+            target.to_string_lossy().into_owned(),
+        )),
+        expected_size: whole,
+        split: false,
+    };
+
+    let (first, broken) = reported(&node, request(&[&flaky])).await;
+    broken.expect_err("it broke off");
+    let held = *first.last().ok_or("no progress")?;
+    assert!(held > 0 && held < whole, "held {held}");
+
+    // Again with both: the flaky one goes on, then the other finishes.
+    let (second, done) = reported(&node, request(&[&flaky, &good])).await;
+    done?;
+    assert!(std::fs::read(&target)? == content, "the file came whole");
+    let start = *second.first().ok_or("no progress")?;
+    assert!(start >= held / 2, "started again at {start} after {held}");
+    assert!(second.is_sorted(), "never back: {second:?}");
+    assert_eq!(second.last(), Some(&whole));
     node.shutdown().await;
     Ok(())
 }

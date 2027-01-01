@@ -248,10 +248,16 @@ impl Fetcher {
         report: Option<&Report>,
     ) -> Result<(), Status> {
         let mut failed = None;
+        // How much of it was reported: what's here counts, whoever sent it and whenever.
+        let mut reported = 0;
         for provider in providers {
             let local = self.local(want).await?;
             if local.is_complete() {
-                return within(local.local_bytes(), want.limit);
+                let here = local.local_bytes();
+                if let Some(report) = report {
+                    report.moved(here.saturating_sub(reported), *provider).await?;
+                }
+                return within(here, want.limit);
             }
             let connection = match self.pool.get_or_connect(*provider).await {
                 Ok(connection) => connection,
@@ -262,7 +268,7 @@ impl Fetcher {
                 }
             };
             match self
-                .try_one(connection.clone(), &local, want, *provider, report)
+                .try_one(connection.clone(), &local, want, *provider, report, &mut reported)
                 .await?
             {
                 None => return Ok(()),
@@ -295,6 +301,7 @@ impl Fetcher {
         want: &Want,
         provider: EndpointId,
         report: Option<&Report>,
+        reported: &mut u64,
     ) -> Result<Option<String>, Status> {
         let here = local.local_bytes();
         let mut items = Box::pin(
@@ -304,7 +311,7 @@ impl Fetcher {
                 .stream(),
         );
         let mut deadline = tokio::time::Instant::now() + self.pace.within;
-        let (mut reported, mut counted) = (0, 0);
+        let mut counted = 0;
         loop {
             let Ok(item) = tokio::time::timeout_at(deadline, items.next()).await else {
                 self.ask_last(provider, STALLED_FOR);
@@ -315,9 +322,11 @@ impl Fetcher {
                     // Dropping the stream stops the download.
                     within(here + moved, want.limit)?;
                     if let Some(report) = report {
-                        report.moved(moved.saturating_sub(reported), provider).await?;
+                        report
+                            .moved((here + moved).saturating_sub(*reported), provider)
+                            .await?;
                     }
-                    reported = moved.max(reported);
+                    *reported = (*reported).max(here + moved);
                     if moved.saturating_sub(counted) >= want.at_least {
                         counted = moved;
                         deadline = tokio::time::Instant::now() + self.pace.within;
