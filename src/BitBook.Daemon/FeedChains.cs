@@ -60,6 +60,24 @@ public static class FeedChains
         return held;
     }
 
+    /// <summary>Every hash the held batches of a feed name: their own, their files' and their snapshots'.</summary>
+    public static HashSet<HashValue> NamedHashes(string directory)
+    {
+        HashSet<HashValue> named = [];
+        foreach (HeldBatch held in ReadHeld(directory).Values.SelectMany(chain => chain))
+        {
+            named.Add(held.Batch.Hash);
+            named.UnionWith(held.Batch.Ops.OfType<AddOp>().Select(op => op.Hash));
+            if (held.Manifest is SnapshotManifest manifest)
+            {
+                named.Add(manifest.Hash);
+                named.UnionWith(manifest.Files.Select(f => f.Hash));
+            }
+        }
+
+        return named;
+    }
+
     /// <summary>
     /// What the batches (and snapshots) of an own feed carry, merged (paths, versions with their origins, tombstones),
     /// reading only its <c>.manifest/</c>: cheap enough to decide what to add next.

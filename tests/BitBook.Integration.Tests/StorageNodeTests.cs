@@ -101,7 +101,7 @@ public sealed class StorageNodeTests : IAsyncLifetime
             ct,
             TimeSpan.FromSeconds(60));
         List<string> refusals = [];
-        MirrorSource? source = await MirrorSource.OpenAsync(bob.Core.Network!, a, FeedName.Main, epoch, key, alicesDevices!, [storageEndpoint], ct, refusals);
+        MirrorSource? source = await new MirrorReader(bob.Options.Folder).OpenAsync(bob.Core.Network!, a, FeedName.Main, epoch, key, alicesDevices!, [storageEndpoint], null, ct, refusals);
         Assert.True(source is not null, string.Join("; ", refusals));
         Assert.Equal(Directory.EnumerateFiles(Path.Combine(storedMirror, "index")).Max(f => long.Parse(Path.GetFileName(f), System.Globalization.CultureInfo.InvariantCulture)), source.Index.Seq);
     }
@@ -481,7 +481,7 @@ public sealed class StorageNodeTests : IAsyncLifetime
             try
             {
                 List<string> refusals = [];
-                MirrorSource? source = await MirrorSource.OpenAsync(network, a, FeedName.Main, epoch, key, devices, [storageEndpoint], ct, refusals);
+                MirrorSource? source = await new MirrorReader(bob.Options.Folder).OpenAsync(network, a, FeedName.Main, epoch, key, devices, [storageEndpoint], null, ct, refusals);
                 mirror = source is null ? $"none ({string.Join("; ", refusals)})" : $"{source.Index.Entries.Count} entries, {source.Heads.Count} heads";
             }
             catch (Exception e) when (e is not OperationCanceledException)
