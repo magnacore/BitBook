@@ -33,6 +33,7 @@
 // - 7 (TODO 5.24): the user's own reactions, `TimelinePost.own_reactions` and `PostReaction.own`; Unreact.
 // - 8 (TODO 5.10a): `StartJoinRequest.only_role`; `Status.copies_waiting`, on a storage device that's full.
 //   WatchEvents begins with the current status (TODO 5.37).
+// - 9 (TODO 5.43): `PendingDeviceList.list` and `DecideDeviceRequestRequest.list`.
 //
 // ERRORS
 // - FAILED_PRECONDITION: the call doesn't fit the current state (for example Unlock without an identity), with
@@ -675,6 +676,8 @@ message PendingDeviceList {
   uint64 seq = 2;
   // The devices it adds.
   repeated DeviceInfo new_devices = 3;
+  // Names this very list; give it back in the decision (API 9).
+  string list = 4;
 }
 
 message DeviceRequestList {
@@ -684,6 +687,9 @@ message DeviceRequestList {
 message DecideDeviceRequestRequest {
   string identity = 1;
   bool approve = 2;
+  // The list the user saw (PendingDeviceList.list): if another one came meanwhile, nothing is decided, and it's shown
+  // first. Empty: whichever waits (API 9).
+  string list = 3;
 }
 
 message DecideDeviceRequestResponse {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Crypto;
@@ -44,6 +45,9 @@ public sealed partial class FriendService : IAsyncDisposable
     private readonly Devices.RecoverySources _sources;
     private readonly InviteStore _invites;
     private readonly ContactStore _contacts;
+
+    /// <summary>Where a friend's unknown device said it is, until the user has approved its list.</summary>
+    private readonly ConcurrentDictionary<IdentityKey, (HashValue List, IReadOnlyList<string> Addresses, Uri? Relay)> _offered = new();
     private readonly RequestRouter _router;
     private readonly DaemonTimings _timings;
     private readonly Networking.RelayRegistry _relays;
@@ -89,6 +93,12 @@ public sealed partial class FriendService : IAsyncDisposable
 
     /// <summary>A friend's state changed, by this user's decision or the other side's message.</summary>
     public event EventHandler<FriendChange>? Changed;
+
+    /// <summary>
+    /// A friend's device that isn't known here sent a friend request with a newer device list: the user decides about it
+    /// (<see cref="DeviceRequests"/>). Until then nothing changes.
+    /// </summary>
+    public event EventHandler<DeviceList>? DevicesOffered;
 
     /// <summary>The folded self feed changed (friends, audiences, read markers, settings): the index follows it.</summary>
     public event EventHandler<SelfState>? SelfStateChanged;
@@ -270,7 +280,13 @@ public sealed partial class FriendService : IAsyncDisposable
             }
 
             Uri? relay = friend.Relay is string r && AddressRules.CheckRelay(r) is null ? new Uri(r) : null;
-            _contacts.Save(contact is null ? new Contact(devices, [], relay, PendingDelivery.None) : contact with { Devices = devices });
+            Contact updated = contact is null ? new Contact(devices, [], relay, PendingDelivery.None) : contact with { Devices = devices };
+            if (_offered.TryRemove(devices.Identity, out (HashValue List, IReadOnlyList<string> Addresses, Uri? Relay) offered) && offered.List == devices.PayloadHash)
+            {
+                updated = updated with { Addresses = offered.Addresses, Relay = offered.Relay };
+            }
+
+            _contacts.Save(updated);
             await ApplyNetworkAsync(running, cancellationToken).ConfigureAwait(false);
 
             // A friend's new or revoked device: the epoch keys of the feeds they read follow (SPEC §12.2), and a revoked one
@@ -775,15 +791,40 @@ public sealed partial class FriendService : IAsyncDisposable
                 return Message.Error(ErrorCodes.ExpiredToken, "this invite has expired");
         }
 
+        Contact? known = _contacts.Get(identity);
+        if (status == FriendStatus.Accepted && known is not null && known.Devices.FindByEndpoint(from) is not { IsRevoked: false, Role: not DeviceRole.Storage })
+        {
+            // Already friends, but not with this device. An invite is no approval of it: whoever holds the friend's recovery
+            // phrase and any open invite could come in this way (THREAT_MODEL A16). The user decides, as after a
+            // DEVICE_ANNOUNCE, and the acceptance goes out once they have. A list that can't follow the held one (an
+            // older one, from before a revocation) is refused.
+            if (!DeviceListRules.Replaces(known.Devices, request.From.Devices))
+            {
+                return Message.Error(ErrorCodes.NotAllowed, "this device isn't in the device list held here");
+            }
+
+            // Where it says it is counts only once it's approved: nothing of this device goes there before.
+            _contacts.Save(known with { Deliver = PendingDelivery.Accept });
+            _offered[identity] = (request.From.Devices.PayloadHash, request.Addresses, request.Relay);
+            DevicesOffered?.Invoke(this, request.From.Devices);
+            return Message.Write(MessageTypes.FriendPending);
+        }
+
+        DeviceList devices = known is null || DeviceListRules.Replaces(known.Devices, request.From.Devices) ? request.From.Devices : known.Devices;
+        if (devices.FindByEndpoint(from) is not { IsRevoked: false })
+        {
+            return Message.Error(ErrorCodes.NotAllowed, "this device isn't in the device list held here");
+        }
+
         if (status == FriendStatus.Accepted)
         {
             // Already friends (they may have lost their state): send the acceptance again rather than asking twice.
-            _contacts.Save(new Contact(request.From.Devices, request.Addresses, request.Relay, PendingDelivery.Accept));
+            _contacts.Save(new Contact(devices, request.Addresses, request.Relay, PendingDelivery.Accept));
             _ = Task.Run(() => DeliverAsync(running, identity, running.Stop.Token), CancellationToken.None);
             return Message.Write(MessageTypes.FriendPending);
         }
 
-        _contacts.Save(new Contact(request.From.Devices, request.Addresses, request.Relay, PendingDelivery.None));
+        _contacts.Save(new Contact(devices, request.Addresses, request.Relay, PendingDelivery.None));
         await AppendAsync(running, SelfEventNames.RequestReceived, identity, [new("request", request.ToJson())], FriendState.PendingIn, cancellationToken).ConfigureAwait(false);
         LogRequestReceived(_logger, identity);
         return Message.Write(MessageTypes.FriendPending);
@@ -817,9 +858,16 @@ public sealed partial class FriendService : IAsyncDisposable
             return Message.Error(ErrorCodes.NotAllowed, "no friend request was sent to this identity");
         }
 
+        // Never an older list than the one held, which may have a device that was revoked since.
         Contact? held = _contacts.Get(identity);
+        DeviceList devices = held is null || DeviceListRules.Replaces(held.Devices, accept.From.Devices) ? accept.From.Devices : held.Devices;
+        if (devices.FindByEndpoint(from) is not { IsRevoked: false, Role: not DeviceRole.Storage })
+        {
+            return Message.Error(ErrorCodes.NotAllowed, "this device isn't in the device list held here");
+        }
+
         IReadOnlyList<string> direct = held?.Addresses is { Count: > 0 } known ? known : _contacts.TakeInviteAddresses(identity);
-        _contacts.Save(new Contact(accept.From.Devices, direct, accept.Relay, held?.Deliver ?? PendingDelivery.None));
+        _contacts.Save(new Contact(devices, direct, accept.Relay, held?.Deliver ?? PendingDelivery.None));
         if (status != FriendStatus.Accepted)
         {
             await AppendAcceptedAsync(running, identity, accept.From.Profile.Name, accept.Relay, [FeedName.Main.Name], cancellationToken).ConfigureAwait(false);
@@ -854,8 +902,8 @@ public sealed partial class FriendService : IAsyncDisposable
 
     private async Task<byte[]> OnUnfriendAsync(Running running, EndpointKey from, CancellationToken cancellationToken)
     {
-        IdentityKey? identity = FriendOwning(running, from);
-        if (identity is not IdentityKey friend)
+        // A storage device has no say in its owner's friendships (SPEC §11.2, THREAT_MODEL A8).
+        if (FriendOf(from) is not IdentityKey friend)
         {
             return Message.Error(ErrorCodes.NotAllowed, "not a friend");
         }

@@ -198,7 +198,7 @@ public sealed partial class SyncService : IAsyncDisposable
         IAsyncEnumerable<NetworkEvent> events = network.SubscribeAsync(running.Stop.Token);
         running.Events = Task.Run(() => WatchNetworkAsync(running, events), CancellationToken.None);
         running.Rounds = Task.Run(() => AntiEntropyAsync(running, ready, running.Stop.Token), CancellationToken.None);
-        running.Seeding = Task.Run(() => SeedHeldAsync(running, running.Stop.Token), CancellationToken.None);
+        running.Seeding = Task.Run(() => LongRunning.TryAsync("seeding friends' feeds", () => SeedHeldAsync(running, running.Stop.Token), _logger, running.Stop.Token), CancellationToken.None);
         return Task.CompletedTask;
     }
 
@@ -1418,6 +1418,7 @@ public sealed partial class SyncService : IAsyncDisposable
             // Looked at before the round: if the friend approved in the middle of it, one more follows soon.
             bool awaited = AwaitsAFriend();
             await SyncAllAsync(running, ct).ConfigureAwait(false);
+            await _copier.CopyWaitingAsync(ct).ConfigureAwait(false);
             double jitter = (Random.Shared.NextDouble() * 2) - 1;
             TimeSpan wait = AntiEntropyInterval + (AntiEntropyJitter * jitter);
             TimeSpan soon = wait;
