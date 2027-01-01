@@ -193,7 +193,7 @@ public sealed partial class AttachmentViewModel : ObservableObject, IAsyncDispos
         }
     }
 
-    /// <summary>Releases the players of <paramref name="attachments"/> (a list being reloaded).</summary>
+    /// <summary>Releases the players of <paramref name="attachments"/> (a list that was replaced).</summary>
     public static async Task ReleaseAsync(IEnumerable<AttachmentViewModel> attachments)
     {
         ArgumentNullException.ThrowIfNull(attachments);
@@ -424,10 +424,10 @@ public sealed partial class TimelineViewModel(PlatformServices services, IUiThre
     {
         string self = Services.Daemon.Status?.Identity ?? string.Empty;
         TimelineResponse? timeline = null;
-        if (await RunAsync(async () => timeline = await Daemon.TimelineAsync(new TimelineRequest { Limit = PageSize }, cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => timeline = await Daemon.TimelineAsync(new TimelineRequest { Limit = PageSize }, cancellationToken: cancellationToken)))
         {
             Me = self.Length > 0 ? Services.Avatars.For(self, string.Empty) : null;
-            await AttachmentViewModel.ReleaseAsync(Posts.SelectMany(p => p.Attachments));
+            List<AttachmentViewModel> replaced = [.. Posts.SelectMany(p => p.Attachments)];
             Posts.Clear();
             foreach (TimelinePost post in timeline!.Posts)
             {
@@ -437,6 +437,7 @@ public sealed partial class TimelineViewModel(PlatformServices services, IUiThre
             HasNewPosts = false;
             IsEmpty = Posts.Count == 0;
             HasOlder = timeline.Posts.Count >= PageSize;
+            await AttachmentViewModel.ReleaseAsync(replaced);
             await MarkReadAsync(cancellationToken);
         }
     }
@@ -600,7 +601,7 @@ public sealed partial class PostDetailViewModel(PlatformServices services, IUiTh
         string self = Services.Daemon.Status?.Identity ?? string.Empty;
         TimelinePost? post = null;
         CommentsResponse? comments = null;
-        if (await RunAsync(async () =>
+        if (await RunLoadAsync(async () =>
         {
             post = await Daemon.GetRecordAsync(new GetRecordRequest { Author = author, Id = id }, cancellationToken: cancellationToken);
             comments = await Daemon.CommentsAsync(new CommentsRequest { PostAuthor = author, PostId = id }, cancellationToken: cancellationToken);
@@ -748,7 +749,7 @@ public sealed partial class ComposeViewModel(PlatformServices services, IUiThrea
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         AudienceList? list = null;
-        if (await RunAsync(async () => list = await Daemon.ListAudiencesAsync(new ListAudiencesRequest(), cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => list = await Daemon.ListAudiencesAsync(new ListAudiencesRequest(), cancellationToken: cancellationToken)))
         {
             Audiences.Clear();
             foreach (AudienceInfo a in list!.Audiences)

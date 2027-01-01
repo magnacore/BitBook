@@ -56,7 +56,7 @@ public sealed partial class ChatsViewModel(PlatformServices services, IUiThread 
     {
         FriendList? friends = null;
         UnreadResponse? unread = null;
-        if (await RunAsync(async () =>
+        if (await RunLoadAsync(async () =>
         {
             friends = await Daemon.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: cancellationToken);
             unread = await Daemon.UnreadAsync(new UnreadRequest(), cancellationToken: cancellationToken);
@@ -137,10 +137,10 @@ public sealed partial class ConversationViewModel(PlatformServices services, IUi
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         ChatResponse? chat = null;
-        if (await RunAsync(async () => chat = await Daemon.ChatAsync(new ChatRequest { Friend = Friend, Limit = 200 }, cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => chat = await Daemon.ChatAsync(new ChatRequest { Friend = Friend, Limit = 200 }, cancellationToken: cancellationToken)))
         {
             string self = Services.Daemon.Status?.Identity ?? string.Empty;
-            await AttachmentViewModel.ReleaseAsync(Messages.SelectMany(m => m.Attachments));
+            List<AttachmentViewModel> replaced = [.. Messages.SelectMany(m => m.Attachments)];
             Messages.Clear();
             foreach (ChatMessage m in chat!.Messages.Reverse())
             {
@@ -157,6 +157,7 @@ public sealed partial class ConversationViewModel(PlatformServices services, IUi
                 Messages.Add(new MessageItem(m, own, Display.Relative(Display.TimeOf(m.Id), DateTimeOffset.UtcNow), files));
             }
 
+            await AttachmentViewModel.ReleaseAsync(replaced);
             if (chat.Messages.FirstOrDefault(m => m.Author == Friend) is { } newest)
             {
                 await RunAsync(() => Daemon.MarkReadAsync(new MarkReadRequest { FeedOwner = Friend, Feed = $"chat-{self}", Upto = newest.Id }, cancellationToken: cancellationToken).ResponseAsync);
@@ -244,7 +245,7 @@ public sealed partial class FriendsViewModel(PlatformServices services, IUiThrea
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         FriendList? list = null;
-        if (await RunAsync(async () => list = await Daemon.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => list = await Daemon.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: cancellationToken)))
         {
             Replace(Friends, list!.Friends.Select(f => new FriendRow(f, Services.Avatars.For(f.Identity, f.Name))));
             Replace(Requests, list.PendingIn);
@@ -344,7 +345,7 @@ public sealed partial class InviteViewModel(PlatformServices services, IUiThread
     public override async Task LoadAsync(CancellationToken cancellationToken)
     {
         InviteInfo? invite = null;
-        if (await RunAsync(async () => invite = await Daemon.CreateInviteAsync(new CreateInviteRequest { ValidSeconds = 15 * 60 }, cancellationToken: cancellationToken)))
+        if (await RunLoadAsync(async () => invite = await Daemon.CreateInviteAsync(new CreateInviteRequest { ValidSeconds = 15 * 60 }, cancellationToken: cancellationToken)))
         {
             Uri = invite!.Uri;
             Expires = DateTimeOffset.TryParse(invite.Expires, System.Globalization.CultureInfo.InvariantCulture, out DateTimeOffset at) ? at.ToLocalTime().ToString(Strings.TimeFormat, System.Globalization.CultureInfo.CurrentCulture) : invite.Expires;
@@ -460,7 +461,7 @@ public sealed partial class AudiencesViewModel(PlatformServices services, IUiThr
     {
         AudienceList? list = null;
         FriendList? friends = null;
-        if (await RunAsync(async () =>
+        if (await RunLoadAsync(async () =>
         {
             list = await Daemon.ListAudiencesAsync(new ListAudiencesRequest(), cancellationToken: cancellationToken);
             friends = await Daemon.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: cancellationToken);
@@ -665,7 +666,7 @@ public sealed partial class SyncViewModel(PlatformServices services, IUiThread u
         SyncWarningList? warnings = null;
         SettingsResponse? settings = null;
         Status? status = null;
-        if (await RunAsync(async () =>
+        if (await RunLoadAsync(async () =>
         {
             status = await Daemon.GetStatusAsync(new GetStatusRequest(), cancellationToken: cancellationToken);
             friends = await Daemon.ListFriendsAsync(new ListFriendsRequest(), cancellationToken: cancellationToken);

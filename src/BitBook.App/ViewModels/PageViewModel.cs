@@ -31,6 +31,9 @@ public sealed class AvaloniaUiThread : IUiThread
 /// <param name="ui">The UI thread.</param>
 public abstract partial class PageViewModel(PlatformServices services, IUiThread ui) : ObservableObject
 {
+    private int _started;
+    private int _shown;
+
     /// <summary>The platform services.</summary>
     protected PlatformServices Services { get; } = services;
 
@@ -55,6 +58,24 @@ public abstract partial class PageViewModel(PlatformServices services, IUiThread
     public virtual Task LoadAsync(CancellationToken cancellationToken)
     {
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Runs the calls of a load, like <see cref="RunAsync"/>. Returns whether to show their answer: not if they failed, or if
+    /// a load that started later was shown already. Loads overlap (a page reloads on every change the daemon reports, and after
+    /// what the user does), and the older answer may come last; it would stay until the next change (TODO 5.40). Show the
+    /// answer without awaiting anything in between.
+    /// </summary>
+    protected async Task<bool> RunLoadAsync(Func<Task> calls)
+    {
+        int load = ++_started;
+        if (!await RunAsync(calls).ConfigureAwait(true) || load < _shown)
+        {
+            return false;
+        }
+
+        _shown = load;
+        return true;
     }
 
     /// <summary>Runs a daemon call with the busy flag on; a refusal sets <see cref="Error"/>. Returns whether it succeeded.</summary>
