@@ -77,6 +77,9 @@ public abstract class DelegatingTransport(INetworkTransport inner) : INetworkTra
     public virtual Task DropAsync(IReadOnlyCollection<HashValue> hashes, CancellationToken cancellationToken) => Inner.DropAsync(hashes, cancellationToken);
 
     /// <inheritdoc />
+    public virtual Task<IReadOnlyList<HashValue>> ListBlobsAsync(CancellationToken cancellationToken) => Inner.ListBlobsAsync(cancellationToken);
+
+    /// <inheritdoc />
     public virtual Task JoinTopicAsync(Key32 topicId, IReadOnlyCollection<EndpointKey> bootstrap, CancellationToken cancellationToken) => Inner.JoinTopicAsync(topicId, bootstrap, cancellationToken);
 
     /// <inheritdoc />

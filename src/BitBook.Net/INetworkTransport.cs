@@ -94,6 +94,9 @@ public interface INetworkTransport : IAsyncDisposable
     /// <summary>Stops keeping and serving blobs (retention, seeding window).</summary>
     public Task DropAsync(IReadOnlyCollection<HashValue> hashes, CancellationToken cancellationToken);
 
+    /// <summary>The blobs kept until <see cref="DropAsync"/>: what was added and what was fetched, a hash sequence by its own hash.</summary>
+    public Task<IReadOnlyList<HashValue>> ListBlobsAsync(CancellationToken cancellationToken);
+
     /// <summary>Joins a gossip topic with bootstrap peers (SPEC §9.4). Idempotent.</summary>
     public Task JoinTopicAsync(Key32 topicId, IReadOnlyCollection<EndpointKey> bootstrap, CancellationToken cancellationToken);
 

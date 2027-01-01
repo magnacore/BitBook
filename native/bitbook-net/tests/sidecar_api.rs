@@ -502,15 +502,28 @@ async fn blobs_flow_only_through_feed_grants_and_are_placed_safely() -> TestResu
         Code::ResourceExhausted
     );
 
-    // Dropping the blob keeps Alice's own file (it was only referenced).
+    // Dropping the blob keeps Alice's own file (it was only referenced); until then, it's listed.
+    assert_eq!(kept(&mut alice.client).await?, vec![added.hash.clone()]);
+    assert!(kept(&mut bob.client).await?.contains(&added.hash));
     alice
         .client
         .drop(v1::DropRequest {
             hashes: vec![added.hash.clone()],
         })
         .await?;
+    assert!(kept(&mut alice.client).await?.is_empty());
     assert_eq!(std::fs::read(&original)?, content);
     Ok(())
+}
+
+/// Everything the store keeps.
+async fn kept(client: &mut Client) -> Result<Vec<Vec<u8>>, Status> {
+    let mut messages = client.list_blobs(v1::ListBlobsRequest {}).await?.into_inner();
+    let mut hashes = Vec::new();
+    while let Some(some) = messages.message().await? {
+        hashes.extend(some.hashes);
+    }
+    Ok(hashes)
 }
 
 #[tokio::test]

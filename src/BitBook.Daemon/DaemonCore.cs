@@ -102,6 +102,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
     private readonly Lock _subscribersLock = new();
     private readonly List<Channel<DaemonEvent>> _subscribers = [];
     private readonly Sync.Retention? _retention;
+    private readonly Sync.BlobSweep? _sweep;
     private readonly AuthorSnapshots? _snapshots;
     private readonly Sync.Transfers? _transfers;
     private readonly Media.IDiskSpace? _disk;
@@ -155,19 +156,22 @@ public sealed partial class DaemonCore : IAsyncDisposable
     /// <param name="mirrors">Keeps the mirror feeds for storage devices (SPEC §12.4, TODO 5.1c).</param>
     /// <param name="storage">What this device runs when it's a <c>storage</c> device (TODO 5.1d).</param>
     /// <param name="sightings">Where own devices were seen (TODO 5.10a).</param>
+    /// <param name="sweep">Lets the blob store forget what the folder no longer holds.</param>
     public DaemonCore(
         DaemonOptions options, FolderLock folderLock, KeyStore keys, INetworkFactory networks, InviteStore invites, FeedWriter writer, FriendService friends, Publisher publisher,
         Watching.FolderWatcher watcher, Messaging.RequestRouter router, Sync.AccessControl access, Sync.FeedIndexer indexer, Sync.SyncService sync,
         Networking.RelayRegistry relays, Presence.PresenceService presence, CommentCopier copier, OwnDevices own, DeviceAdder adder, DeviceRevoker revoker, DeviceRequests deviceRequests,
         RecoverySources recoverySources, ContactStore contacts, TimeProvider clock, ILogger<DaemonCore> logger, Sync.SyncQuarantine? quarantine = null,
         Sync.Retention? retention = null, DaemonTimings? timings = null, AuthorSnapshots? snapshots = null, Sync.Transfers? transfers = null,
-        Media.IDiskSpace? disk = null, Encryption.Mirrors? mirrors = null, Encryption.StorageNode? storage = null, Sync.OwnSightings? sightings = null)
+        Media.IDiskSpace? disk = null, Encryption.Mirrors? mirrors = null, Encryption.StorageNode? storage = null, Sync.OwnSightings? sightings = null,
+        Sync.BlobSweep? sweep = null)
     {
         _storage = storage;
         _sightings = sightings;
         _mirrors = mirrors;
         _disk = disk;
         _retention = retention;
+        _sweep = sweep;
         _snapshots = snapshots;
         _transfers = transfers;
         if (transfers is not null)
@@ -1573,6 +1577,7 @@ public sealed partial class DaemonCore : IAsyncDisposable
 
             // Where it is goes into its own chain of main, the only thing it signs (SPEC §3.2, §10.3).
             await _presence.StartAsync(network, secrets, identity, relays, cancellationToken).ConfigureAwait(false);
+            _sweep?.Start(network, identity, _timings.RetentionInterval);
             LogUnlocked(_logger, network.LocalEndpoint);
             return;
         }
@@ -1591,11 +1596,17 @@ public sealed partial class DaemonCore : IAsyncDisposable
         await _sync.StartAsync(network, identity, _settings.Media, _watcher.InitialCheck, cancellationToken).ConfigureAwait(false);
         _retention?.Start(identity, _settings.Retention.Months, (long)_settings.Storage.DiskCapGb * 1000 * 1000 * 1000, _timings.RetentionInterval, _watcher.InitialCheck, _settings.Storage.TrashMonths);
         _snapshots?.Start(identity, Ed25519KeyPair.FromSeed(secrets.SigningSeed), TimeSpan.FromDays(_settings.Retention.SnapshotIntervalDays), _timings.SnapshotCheckInterval, network, _watcher.InitialCheck);
+        _sweep?.Start(network, identity, _timings.RetentionInterval);
         LogUnlocked(_logger, network.LocalEndpoint);
     }
 
     private async Task StopNetworkAsync()
     {
+        if (_sweep is not null)
+        {
+            await _sweep.StopAsync().ConfigureAwait(false);
+        }
+
         if (_storageMode is { } storageMode)
         {
             // A storage device ran only the storage node (and the relays).
