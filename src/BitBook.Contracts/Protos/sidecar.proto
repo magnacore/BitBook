@@ -408,7 +408,8 @@ message FetchRequest {
     string folder_path = 5;
     string staging_name = 7;
   }
-  // The expected total size: the download stops with RESOURCE_EXHAUSTED once more arrives. 0 means no check.
+  // The size the feed declares, always checked: the download stops with RESOURCE_EXHAUSTED once more arrives, and a
+  // HASH_SEQ must list exactly the parts of a file of this size (each at most 32 MiB). 0 is an empty file.
   uint64 expected_size = 6;
 }
 

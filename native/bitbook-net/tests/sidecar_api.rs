@@ -434,6 +434,7 @@ async fn blobs_flow_only_through_feed_grants_and_are_placed_safely() -> TestResu
         destination: Some(v1::fetch_request::Destination::FolderPath(
             path.to_string_lossy().into_owned(),
         )),
+        expected_size: content.len() as u64,
         ..Default::default()
     };
     // No grant yet: the feed's blobs are closed to Bob.

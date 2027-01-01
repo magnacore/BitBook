@@ -15,8 +15,9 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use iroh::EndpointId;
 use iroh_blobs::Hash;
+use iroh_blobs::protocol::GetRequest;
 use iroh_blobs::provider::events::{
-    AbortReason, ConnectMode, EventMask, EventSender, ProviderMessage, RequestMode,
+    AbortReason, ConnectMode, EventMask, EventSender, ObserveMode, ProviderMessage, RequestMode,
 };
 
 use crate::access::Allowlist;
@@ -40,6 +41,9 @@ pub struct BlobAcl {
 struct AclState {
     readers: HashMap<FeedId, HashSet<EndpointId>>,
     blob_feeds: HashMap<Hash, HashSet<FeedId>>,
+    /// Large files imported in parts: the list of parts also opens the parts. Of any other blob only its own bytes are
+    /// served, whatever it looks like: a file made up of other blobs' hashes would otherwise open those (TODO 5.43).
+    sequences: HashSet<Hash>,
 }
 
 impl BlobAcl {
@@ -71,6 +75,15 @@ impl BlobAcl {
         }
     }
 
+    /// Records that `root` is the list of parts of a large file imported here, so who may have it may have the parts.
+    pub fn add_sequence(&self, root: Hash) {
+        self.state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .sequences
+            .insert(root);
+    }
+
     /// Records that `hashes` no longer belong to `feed`.
     pub fn remove_blobs(&self, feed: FeedId, hashes: impl IntoIterator<Item = Hash>) {
         let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
@@ -89,7 +102,23 @@ impl BlobAcl {
         let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
         for hash in hashes {
             state.blob_feeds.remove(&hash);
+            state.sequences.remove(&hash);
         }
+    }
+
+    /// Returns whether `endpoint` may have this request answered: the blob itself and, if the request reaches into the
+    /// blobs it lists, those.
+    #[must_use]
+    pub fn answers(&self, request: &GetRequest, endpoint: &EndpointId) -> bool {
+        self.is_allowed(&request.hash, endpoint)
+            && (request.ranges.is_blob()
+                || self.own_devices.contains(endpoint)
+                || self
+                    .state
+                    .read()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .sequences
+                    .contains(&request.hash))
     }
 
     /// Returns whether `endpoint` may download `hash`.
@@ -110,13 +139,14 @@ impl BlobAcl {
     }
 }
 
-/// The event mask BitBook uses for the blob provider: intercept connects and reads, and disable push.
+/// The event mask BitBook uses for the blob provider: intercept connects, reads and observing, and disable push.
 #[must_use]
 pub fn event_mask() -> EventMask {
     EventMask {
         connected: ConnectMode::Intercept,
         get: RequestMode::Intercept,
         get_many: RequestMode::Intercept,
+        observe: ObserveMode::Intercept,
         push: RequestMode::Disabled,
         ..EventMask::DEFAULT
     }
@@ -150,7 +180,7 @@ pub fn spawn_blob_access(connections: Allowlist, acl: BlobAcl) -> EventSender {
                 ProviderMessage::GetRequestReceived(msg) => {
                     let allowed = peers
                         .get(&msg.inner.connection_id)
-                        .is_some_and(|endpoint| acl.is_allowed(&msg.inner.request.hash, endpoint));
+                        .is_some_and(|endpoint| acl.answers(&msg.inner.request, endpoint));
                     msg.tx.send(permission(allowed)).await.ok();
                 }
                 ProviderMessage::GetManyRequestReceived(msg) => {
@@ -161,6 +191,13 @@ pub fn spawn_blob_access(connections: Allowlist, acl: BlobAcl) -> EventSender {
                             .iter()
                             .all(|hash| acl.is_allowed(hash, endpoint))
                     });
+                    msg.tx.send(permission(allowed)).await.ok();
+                }
+                ProviderMessage::ObserveRequestReceived(msg) => {
+                    // Asking how much of a blob is here tells whether it's here at all.
+                    let allowed = peers
+                        .get(&msg.inner.connection_id)
+                        .is_some_and(|endpoint| acl.is_allowed(&msg.inner.request.hash, endpoint));
                     msg.tx.send(permission(allowed)).await.ok();
                 }
                 // Other events aren't requested by the mask, and push is disabled.

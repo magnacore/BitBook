@@ -16,8 +16,11 @@ use iroh::endpoint::Connection;
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
 use iroh::{Endpoint, EndpointId, SecretKey};
 use iroh_blobs::api::downloader::Downloader;
+use iroh_blobs::hashseq::HashSeq;
+use iroh_blobs::protocol::ObserveRequest;
 use iroh_blobs::store::mem::MemStore;
-use iroh_blobs::{BlobsProtocol, Hash};
+use iroh_blobs::{BlobsProtocol, Hash, HashAndFormat};
+use tokio_stream::StreamExt;
 
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
@@ -107,6 +110,25 @@ impl Node {
         let downloader = Downloader::new(&self.store, self.router.endpoint());
         let attempt = tokio::time::timeout(TIMEOUT, downloader.download(hash, [from])).await;
         matches!(attempt, Ok(Ok(()))) && self.store.has(hash).await.unwrap_or(false)
+    }
+
+    async fn fetch_all(&self, content: HashAndFormat, from: EndpointId) -> bool {
+        let downloader = Downloader::new(&self.store, self.router.endpoint());
+        let attempt = tokio::time::timeout(TIMEOUT, downloader.download(content, [from])).await;
+        matches!(attempt, Ok(Ok(())))
+    }
+
+    /// Whether `of` answers how much of a blob it has.
+    async fn sees(
+        &self,
+        hash: Hash,
+        of: EndpointId,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let connection = self.router.endpoint().connect(of, iroh_blobs::ALPN).await?;
+        let mut answers = Box::pin(self.store.remote().observe(connection, ObserveRequest::new(hash)));
+        Ok(tokio::time::timeout(TIMEOUT, answers.next())
+            .await?
+            .is_some_and(|answer| answer.is_ok()))
     }
 
     async fn echo(&self, to: EndpointId, alpn: &[u8]) -> Option<Vec<u8>> {
@@ -263,4 +285,45 @@ fn grant(acl: &BlobAcl, hash: Hash, endpoints: impl IntoIterator<Item = iroh::En
     let feed = *hash.as_bytes();
     acl.set_feed_access(feed, endpoints);
     acl.add_blobs(feed, [hash]);
+}
+
+/// A file is served as a file, whatever it holds: one that lists other blobs' hashes doesn't open those, unless it is
+/// the list of parts of a large file imported here (TODO 5.43).
+#[tokio::test]
+async fn a_file_that_lists_other_blobs_does_not_open_them() -> TestResult {
+    let (alice, mallory) = (Node::spawn().await?, Node::spawn().await?);
+    alice.befriend(&mallory);
+    mallory.befriend(&alice);
+    let private = alice.add(b"for somebody else").await?;
+    let list: HashSeq = [private].into_iter().collect();
+    let list = alice.store.add_bytes(list.into_inner()).await?.hash;
+    alice.acl.set_feed_access([1; 32], [mallory.id()]);
+    alice.acl.add_blobs([1; 32], [list]);
+    assert!(mallory.fetch(list, alice.id()).await, "the file itself is theirs");
+
+    let everything = HashAndFormat::hash_seq(list);
+    assert!(!mallory.fetch_all(everything, alice.id()).await);
+    assert!(!mallory.store.has(private).await?, "it isn't a way in");
+
+    // Control: the same list, as a large file's parts.
+    alice.acl.add_sequence(list);
+    assert!(mallory.fetch_all(everything, alice.id()).await);
+    assert!(mallory.store.has(private).await?);
+    Ok(())
+}
+
+/// Whether a blob is here is nobody's business who may not read it.
+#[tokio::test]
+async fn a_friend_cannot_ask_whether_a_blob_is_here() -> TestResult {
+    let (alice, mallory) = (Node::spawn().await?, Node::spawn().await?);
+    alice.befriend(&mallory);
+    mallory.befriend(&alice);
+    let private = alice.add(b"seen only by others").await?;
+    assert!(!mallory.sees(private, alice.id()).await?);
+
+    // Control: a reader of the feed is told.
+    alice.acl.set_feed_access([1; 32], [mallory.id()]);
+    alice.acl.add_blobs([1; 32], [private]);
+    assert!(mallory.sees(private, alice.id()).await?);
+    Ok(())
 }

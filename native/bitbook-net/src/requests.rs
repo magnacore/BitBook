@@ -30,6 +30,9 @@ pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the daemon has to answer an incoming message.
 pub const REPLY_TIMEOUT: Duration = Duration::from_mins(1);
 
+/// How long a peer has to take the reply.
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// How long a stranger has to open its one stream.
 pub const STRANGER_STREAM_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -240,10 +243,15 @@ async fn serve_stream(
     };
     match hub.dispatch(remote, from_stranger, seen_at, message).await {
         Outcome::Reply(reply) => {
-            if write_frame(&mut send, &reply).await.is_ok() {
-                let _ = send.finish();
-                // Let the reply reach the peer before the stream (or a stranger's connection) goes away.
-                let _ = send.stopped().await;
+            let answer = async {
+                if write_frame(&mut send, &reply).await.is_ok() {
+                    let _ = send.finish();
+                    // Let the reply reach the peer before the stream (or a stranger's connection) goes away.
+                    let _ = send.stopped().await;
+                }
+            };
+            if tokio::time::timeout(WRITE_TIMEOUT, answer).await.is_err() {
+                let _ = send.reset(VarInt::from_u32(NO_REPLY_CODE));
             }
         }
         Outcome::Close => {
