@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using BitBook.Contracts;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Devices;
 using BitBook.Core.Encodings;
@@ -83,7 +84,7 @@ public sealed class CommentFlowTests : IAsyncLifetime
         await World.EventuallyAsync(async () => File.Exists(copy) && (await CommentsAsync(alice, aliceStatus, post, ct)).Comments.Count == 1, ct);
 
         // Alice deletes the copy by hand (TODO 2.8): someone else's record is removed from her feed, not "deleted".
-        File.Delete(copy);
+        PatientFile.Delete(copy);
         await World.EventuallyAsync(async () => (await LoadAliceMainAsync(alice, aliceStatus, aliceId, ct)).Merge.Tombstones.Contains(path)
             && (await CommentsAsync(alice, aliceStatus, post, ct)).Comments.Count == 0, ct);
 
@@ -136,7 +137,7 @@ public sealed class CommentFlowTests : IAsyncLifetime
         string bobsCopy = new FolderLayout(bob.Options.Folder, IdentityKey.Parse(bobStatus.Identity)).FileInFeed(aliceId, FeedName.Main, path);
         await World.EventuallyAsync(() => Task.FromResult(File.Exists(bobsCopy)), ct);
 
-        File.Delete(copy);
+        PatientFile.Delete(copy);
         await alice.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
         await alice.Client.SyncNowAsync(new SyncNowRequest(), cancellationToken: ct);
         Assert.False(File.Exists(copy));

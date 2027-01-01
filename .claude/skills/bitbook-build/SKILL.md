@@ -81,6 +81,7 @@ Always set `DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1`. BitBook allows no te
 32. **Upgrading iroh** (TODO 5.45): move all five pins together with `n0-mainline`, `netdev` (the version netwatch uses), `blake3` and `bytes` in `Cargo.toml`, `IROH_VERSION` in `service.rs`, the copies in `vendor/` (its README), and the relay recipe (`deploy/relay`, then `check-locally.sh`). Then the soak, `v2_trace.sh` and a run against the last test build: two versions have to talk to each other.
 33. **`cargo clippy` also lints path dependencies**: `--no-deps` keeps it to our code. Warnings in `vendor/` are silenced in that copy's own `[lints]`.
 34. **Known holes:** RustSec's list doesn't have everything; iroh's authors publish some notices only on their repositories (`gh api repos/n0-computer/<name>/security-advisories`). `packaging/known-holes.py` reads both.
+35. **Tests that touch files in a running daemon's folder** use `PatientFile` (`Delete`, `Move`), never `File`: on Windows the daemon may be reading the file at that moment, and the test fails once in many runs (TODO 5.46).
 
 ## Proving a rule works
 

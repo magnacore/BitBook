@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Text;
+using BitBook.Contracts;
 using BitBook.Contracts.Daemon.V1;
 using BitBook.Core.Encodings;
 using BitBook.Core.Layout;
@@ -355,7 +356,7 @@ public sealed class StorageNodeTests : IAsyncLifetime
 
         // Without the storage device nobody has it, and the answer says so.
         await _world.StopAsync(storage);
-        File.Delete(last);
+        PatientFile.Delete(last);
         RpcException none = await Assert.ThrowsAsync<RpcException>(async () =>
             await bob.Client.FetchMediaAsync(new FetchMediaRequest { FeedOwner = posts[1].Post.FeedOwner, Feed = posts[1].Post.Feed, Path = posts[1].Post.AttachmentList[0].Path }, cancellationToken: ct));
         Assert.Equal(StatusCode.Unavailable, none.StatusCode);
