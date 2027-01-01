@@ -99,6 +99,12 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         _gate.Dispose();
     }
 
+    /// <summary>
+    /// A batch is published and every observer has dealt with it: its blobs are in the store, its readers have their grants,
+    /// its feed's topic is joined. Whoever is told about it now can have it.
+    /// </summary>
+    public event EventHandler<PublishedBatch>? Settled;
+
     /// <summary>Calls <paramref name="observer"/> after every published batch. It must not throw.</summary>
     public void Subscribe(Func<PublishedBatch, CancellationToken, Task> observer)
     {
@@ -670,6 +676,8 @@ public sealed class FeedWriter(string folder, TimeProvider clock) : IDisposable
         {
             await observer(published, cancellationToken).ConfigureAwait(false);
         }
+
+        Settled?.Invoke(this, published);
     }
 
     /// <summary>

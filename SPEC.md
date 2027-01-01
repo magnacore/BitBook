@@ -1,6 +1,6 @@
 # BitBook Specification
 
-**Version:** **1.5.3** (2027-01-01), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10, 1.5: §17.11, 1.5.1: §17.12, 1.5.2: §17.13, 1.5.3: §17.14).
+**Version:** **1.6** (2027-01-01), for `format: 1` and protocol `bitbook/1`. 1.0 (2026-10-31) was final: later changes follow §17.1, and each version's changes are listed at the end of §17 (1.1: §17.5, 1.2: §17.6, 1.2.1: §17.7, 1.3: §17.8, 1.3.1: §17.9, 1.4: §17.10, 1.5: §17.11, 1.5.1: §17.12, 1.5.2: §17.13, 1.5.3: §17.14, 1.6: §17.15).
 - 1.0 is 1.0-rc1 plus errata E1–E18 (§17.4). E12–E18 come from the review of this text against the implementation (TODO 2.18, `docs/validation/spec-1.0-review.md`), which also lists the parts not implemented yet.
 - 1.0-rc1 was draft 0.5, frozen after five review rounds.
 - Draft 0.5 (the content of 1.0-rc1) fixes the pre-freeze reviews (TODO S0.12, S0.13):
@@ -859,7 +859,7 @@ An invite is shown as a QR code containing the URI `bitbook:invite?d=<base64url(
 | `FRIEND_ACCEPT` | inviter → invitee (after the user approves) | `devices`, `profile`, `audiences` (feed names the invitee may read), `relay` | `FRIEND_ACCEPT_ACK` with `audiences` (the feed names the inviter may read) and `relay` |
 | `FRIEND_REJECT` | inviter → invitee (optional) | `devices` (so the invitee can bind the sender, see below) | `OK` (no fields) |
 | `UNFRIEND` | either way (optional courtesy) | none | `OK` |
-| `HEADS_QUERY` | any friend or own device | `owner` (the feed owner's identity) and `feeds`: a list of `feed_id`, or `null` for **every** feed of that owner the responder may serve to the requester | `HEADS`: `feeds`, a list of `{ "name": <feed name>, "feed_id": …, "heads": [<head>, …] }` with **every chain's** latest head, **only** for feeds the requester may read (§11). Others are silently omitted. Optionally `seen` (1.3): the `ip:port` the query arrived from, when it came over a direct path (§9.5). |
+| `HEADS_QUERY` | any friend or own device | `owner` (the feed owner's identity) and `feeds`: a list of `feed_id`, or `null` for **every** feed of that owner the responder may serve to the requester. Optionally `news` (1.6): `true` when the sender has something the responder can't have heard of by gossip (§9.4) | `HEADS`: `feeds`, a list of `{ "name": <feed name>, "feed_id": …, "heads": [<head>, …] }` with **every chain's** latest head, **only** for feeds the requester may read (§11). Others are silently omitted. Optionally `seen` (1.3): the `ip:port` the query arrived from, when it came over a direct path (§9.5). |
 | `DEVICE_ANNOUNCE` | new, unknown device of a friend (§3.6) | `devices` (a higher `seq`, identity-signed) | `OK`: the receiver asks its user to approve. Or `DEVICES_CURRENT` with `devices`, the receiver's held `devices.json`, if it's the same or a higher `seq`. |
 | `DEVICE_CLAIM_REQUEST` | existing own device → new device (§3.5) | `token`, `identity` | `DEVICE_CLAIM` with `claim` (§3.2), or `ERROR` |
 | `DEVICE_PAIR` | existing own device → new device (§3.5) | `token`, `identity`, `devices` (the new identity-signed `devices.json` including the new device), `role`, optionally `identity_key` (only on explicit user choice) | `PAIR_ACK` (no fields) once the new device has stored it (the user confirmed the code before `DEVICE_CLAIM`, §3.5 step 3, E14), or `ERROR` |
@@ -912,6 +912,10 @@ topic_id = BLAKE3.derive_key("bitbook/v1/gossip-topic", feed_id (32) || topic_ke
   - **immediately after (re)connecting** to a friend
 
   Heads learned this way are handled exactly like gossiped heads. Delivery is therefore **eventually complete**, and gossip only lowers latency.
+- **News (1.6):** a reader can't be in a topic it doesn't know: that of a feed that's new to it (a first chat message or comment starts an outbox, §7.4; an audience it was added to) or of a feed whose `topic_key` changed. Without more, it would find out in its next round.
+  - The device that publishes such an `audience.json` SHOULD send every reading device (`full`, `node`) of those readers, and the owner's other reading devices if the topic is new, a `HEADS_QUERY` with `news: true` (`feeds` MAY be empty), after the batch can be fetched. It SHOULD do the same for a new friend once it lets them in (§9.3).
+  - A device that gets `news: true` from a friend's or an own device answers as usual and SHOULD then send that same device a `HEADS_QUERY` with `feeds: null`. It MUST bound how often: one question to a device at a time is enough. Any other value than `true` counts as absent.
+  - A device that joined a topic SHOULD ask the feed's owner once more when its first neighbour there appears: what was published between its last question and then was announced to others only.
 
 
 ### 9.5 Seen addresses and introductions (1.3)
@@ -1379,3 +1383,9 @@ From BitBook's own security pass (TODO 5.43). All of it is each node's own choic
 |---|---|---|
 | §9.1 | The iroh version. | iroh 1.x keeps its wire protocol; 1.2.0 and 1.7.0 nodes connect (checked, TODO 5.45). |
 | §10.3 | "Shared only here" spelled out for the networking library (TODO 5.43b). | Wording: the rule is as old as the section. A stranger still gets its answers, over the path it came by. |
+
+### 17.15 Version 1.6 (2027-01-01, MINOR)
+
+| Section | Change | Compatible because |
+|---|---|---|
+| §9.3, §9.4 | `HEADS_QUERY` MAY carry `news`: the sender has something the receiver can't have heard of by gossip, so it's asked at once (TODO 5.46). | An optional field of a message: earlier nodes ignore unknown fields (§17.1) and answer the question. They learn of it in their next round, as before. |

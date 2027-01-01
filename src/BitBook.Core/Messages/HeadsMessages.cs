@@ -18,15 +18,27 @@ public sealed record HeadsQuery(IdentityKey Owner, IReadOnlyList<Key32>? Feeds)
     /// <summary>The message type.</summary>
     public const string Type = "HEADS_QUERY";
 
+    /// <summary>
+    /// The sender has something the receiver can't have heard of by gossip (a feed that's new to it, or one that moved to
+    /// another topic), so the receiver asks the sender for its heads now (SPEC 1.6 §9.4). Anything but <c>true</c> is no news.
+    /// </summary>
+    public bool News { get; init; }
+
     private const int MaxFeeds = Limits.FeedsPerOwner;
 
     /// <summary>The message bytes.</summary>
     public byte[] ToBytes()
     {
-        return Message.Write(Type, [
+        List<KeyValuePair<string, JsonValue>> fields = [
             new("owner", new JsonString(Owner.ToString())),
             new("feeds", Feeds is null ? JsonNull.Instance : new JsonArray(Feeds.Select(f => (JsonValue)new JsonString(f.ToHex())))),
-        ]);
+        ];
+        if (News)
+        {
+            fields.Add(new("news", new JsonBool(true)));
+        }
+
+        return Message.Write(Type, fields);
     }
 
     /// <summary>Reads a <c>HEADS_QUERY</c>.</summary>
@@ -40,9 +52,10 @@ public sealed record HeadsQuery(IdentityKey Owner, IReadOnlyList<Key32>? Feeds)
             return false;
         }
 
+        bool news = message.TryGet("news", out JsonValue? flag) && flag is JsonBool { Value: true };
         if (!message.TryGet("feeds", out JsonValue? value) || value is JsonNull)
         {
-            query = new HeadsQuery(owner, null);
+            query = new HeadsQuery(owner, null) { News = news };
             error = null;
             return true;
         }
@@ -65,7 +78,7 @@ public sealed record HeadsQuery(IdentityKey Owner, IReadOnlyList<Key32>? Feeds)
             feeds.Add(feed);
         }
 
-        query = new HeadsQuery(owner, feeds);
+        query = new HeadsQuery(owner, feeds) { News = news };
         error = null;
         return true;
     }
