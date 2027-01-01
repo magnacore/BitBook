@@ -561,6 +561,10 @@ async fn v5d_parts_download_in_parallel_from_three_providers() -> TestResult {
     let root = root.expect("root");
     let receiver = Node::spawn(&dir.join("receiver"), SecretKey::generate()).await?;
     connect(&receiver, &providers, root);
+    for provider in &providers {
+        // As the sidecar does when it adds a large file: the list opens its parts (TODO 5.43).
+        provider.acl.add_sequence(root);
+    }
     let ids: Vec<EndpointId> = providers.iter().map(Node::id).collect();
 
     let started = Instant::now();
