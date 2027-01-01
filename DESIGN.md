@@ -192,7 +192,7 @@ Every attachment, whether image, audio or video, moves through visible states. T
 | **Not downloaded** (over the auto-download limit) | Thumbnail (or waveform placeholder for audio), size, duration | "Download (1.2 GB)" |
 | **Downloading** | Thumbnail with a linear progress bar and label ("42% · from Anna") | Pause, cancel |
 | **Verifying** | Progress bar in an indeterminate state, "Verifying…" | none |
-| **Ready** | The playable media (§7.2–7.4) | Play, open |
+| **Ready** | The playable media (§7.2–7.4) | Play; open a document in the system's program for it; **show in its folder** anything that could be a program (`OpenRules` lists what may be opened, everything else is only shown) |
 | **Failed** | Thumbnail, `ErrorContainer` label, reason ("No friend with this file is online") | Retry |
 
 A post's **text always appears first** (SPEC §8.4). Media never blocks reading.
@@ -272,12 +272,12 @@ Each screen gets a short spec (states, empty state, errors, compact and expanded
 
 - **Where:** Me → **Plugins** opens the plugins page as the detail (beside the list on expanded and large layouts, over it on compact and medium).
 - **Plugins page:** how plugins are confined here (an info banner when sandboxed, an error-coloured banner when not), **Install a plugin…** (a file picker), the installed list (name, version · state, description; a row opens the plugin), the running plugins' **panels**, and their **commands** (the command palette: `[[commands]]` and `command-palette` contributions; a row runs it and its answer shows as a snackbar). Empty state: "No plugins yet. Plugins add to BitBook, with only the permissions you give them."
-- **Consent dialog** (before anything is installed): name and version ("Updates version …" for an update), authors, description, the signature ("Signed by …", "Unsigned", or why it doesn't verify, which blocks the install), license, package hash, the confinement banner, and **"It asks to:"** with one check box per permission in plain words (ticked, each may be unticked; "new" marks what an update adds). Unsigned or not sandboxed: an error-coloured box with the warning and "I understand. Install it anyway.", which must be ticked before **Install** enables.
+- **Consent dialog** (before anything is installed): name and version ("Updates version …" for an update), authors, description, the signature ("Signed by …", "Unsigned", or why it doesn't verify, which blocks the install), license, package hash, the confinement banner, and **"It asks to:"** with one check box per permission in plain words (ticked at a first install, each may be unticked; an update ticks only what's granted now, and "new" marks what it adds). Unsigned, not sandboxed, or an update whose author isn't the installed version's (then nothing is ticked): an error-coloured box with the warning and "I understand. Install it anyway.", which must be ticked before **Install** enables.
 - **Plugin page:** back to the list, name, version, state (Running, Starting, Turned off, Stopped) and an on/off switch, description, signature, the last error (after a crash or when turned off), **"It may:"** with a switch per permission (a refused change flips back and shows why), its **settings page** if it has one, and **Remove plugin** with an inline confirmation ("Its data moves to the trash in your BitBook folder", emptied after `storage.trash_months`, 6 by default).
 - **Panel page:** "From <plugin>", a progress line until the plugin shows something, then its tree. A refused action shows its reason as the page's error.
 - **Post actions:** a "Plugins" row of outlined buttons under the reactions on the post page.
 - **"via <plugin>"** after the time on a post card, and in a chat bubble's footer, when a plugin wrote it.
-- **Plugin notifications** (with the `notifications` permission) show as system notifications and as a snackbar.
+- **Plugin notifications** (with the `notifications` permission) show as system notifications and as a snackbar, with the plugin's name first ("Reminders (plugin): …"), so they can't pass for BitBook's own or a friend's.
 
 ---
 
