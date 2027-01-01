@@ -112,10 +112,8 @@ internal sealed class MisbehavingPlugin : BitBookPlugin
 
     private async Task UploadAsync(CancellationToken cancellationToken)
     {
-        using AsyncClientStreamingCall<MediaChunk, MediaHandle> upload = Context.Publishing.UploadMedia(cancellationToken: cancellationToken);
-        await upload.RequestStream.WriteAsync(new MediaChunk { Name = "../../escape.txt", Data = Google.Protobuf.ByteString.CopyFromUtf8("x") }, cancellationToken).ConfigureAwait(false);
-        await upload.RequestStream.CompleteAsync().ConfigureAwait(false);
-        await upload.ResponseAsync.ConfigureAwait(false);
+        using MemoryStream content = new("x"u8.ToArray());
+        await Context.Publishing.UploadAsync("../../escape.txt", content, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Tries to leave the sandbox: read a file, connect to a loopback port, write its own code; reports each.</summary>
