@@ -34,6 +34,7 @@ Turn the built programs into what users install: per platform, the desktop app, 
 - **Licenses travel with the binaries:** the runtime's `LICENSE.txt` and `ThirdPartyNotices.txt`, `third-party/` with every package's and crate's license files and an `INDEX.txt`, and the DEP-5 `copyright` file.
 - **One icon, one source:** every icon comes from `icons/source.png` through `icons/make-icons.py`; change the picture or the script, run it, and commit what it writes. At 16–32 px the book is brought closer, since the whole picture is unreadable there. The window's `WmClass` (`Program.cs`) must equal the desktop entry's `StartupWMClass`, or the taskbar shows a blank icon.
 - The `.deb`'s Maintainer is a placeholder (`maintainers@bitbook.invalid`) until the project has an address: set `BITBOOK_MAINTAINER` for a real release.
+- **`known-holes.py`** compares the Rust libraries with published security notices (TODO 5.45, run by `holes.yml`). `ACCEPTED` names what can't touch BitBook, each with its reason; never add one just to make it pass.
 
 ## Work Guidance
 

@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Known holes (TODO 5.45): compares every library BitBook ships with the published security notices, when a list of
+# libraries changes and every week, because a notice can come long after a release. GitHub tells the owner when it fails.
+#
+# Rust: RustSec's list, and the notices iroh's authors publish only on their own repositories. .NET: nuget.org's list.
+# Same rules as ci.yml: only GitHub's own actions, pinned by commit; a read-only token; no secrets; no telemetry.
+name: Known holes
+
+on:
+  push:
+    branches: [develop, main]
+    paths: ["**/Cargo.lock", "**/packages.lock.json", "Directory.Packages.props", "packaging/known-holes.py", ".github/workflows/holes.yml"]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+
+jobs:
+  holes:
+    name: Libraries against published notices
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Rust
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --quiet --depth 1 https://github.com/rustsec/advisory-db "${RUNNER_TEMP}/advisory-db"
+          mkdir "${RUNNER_TEMP}/notices"
+          for repository in iroh noq iroh-blobs iroh-gossip n0-mainline net-tools; do
+              gh api "repos/n0-computer/${repository}/security-advisories?per_page=100" > "${RUNNER_TEMP}/notices/n0-computer--${repository}.json"
+          done
+          python3 -I packaging/known-holes.py "${RUNNER_TEMP}/advisory-db" "${RUNNER_TEMP}/notices" \
+              native/bitbook-net/Cargo.lock docs/test-vectors/generator/Cargo.lock
+      - name: .NET
+        if: always()
+        run: |
+          dotnet restore BitBook.slnx --locked-mode
+          dotnet list BitBook.slnx package --vulnerable --include-transitive --format json > "${RUNNER_TEMP}/nuget.json"
+          python3 -I - "${RUNNER_TEMP}/nuget.json" <<'EOF'
+          import json, sys
+          answer = json.load(open(sys.argv[1]))
+          bad = {(p["id"], p["resolvedVersion"], v["severity"], v["advisoryurl"])
+                 for project in answer["projects"] for framework in project.get("frameworks", [])
+                 for kind in ("topLevelPackages", "transitivePackages") for p in framework.get(kind, []) for v in p.get("vulnerabilities", [])}
+          for line in sorted(bad):
+              print("HOLE:", *line)
+          print(f"{len(answer['projects'])} projects,", f"{len(bad)} holes" if bad else "PASS: no known holes")
+          sys.exit(1 if bad or not answer["projects"] else 0)
+          EOF
